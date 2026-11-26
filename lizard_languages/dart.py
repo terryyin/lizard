@@ -17,7 +17,9 @@ class _NullableQuestionMark(str):
 
 _NULLABLE_QUESTION = _NullableQuestionMark('?')
 _AFTER_DECLARATION_NAME = frozenset((',', ')', ']', '}', ';', '='))
-_POSSIBLE_NULLABLE_GENERIC = re.compile(r'>\s*(?:\?|/[/*])')
+# A comment after '>' alone does not require a scan of the token stream.
+_POSSIBLE_NULLABLE_GENERIC = re.compile(
+    r'>\s*(?:/\*(?:[^*]|\*(?!/))*\*/\s*|//[^\n]*\n\s*)*\?(?![?.])')
 
 
 class DartReader(CLikeReader):
@@ -130,7 +132,7 @@ def _mark_nullable_questions(tokens):
         token = pending.popleft() if pending else next(tokens, None)
         if token is None:
             break
-        if not _is_trivia(token):
+        if not (token.isspace() or token.startswith(('//', '/*'))):
             # The shared tokenizer can keep a group such as `<int?>` whole.
             if token == '?' and not after_type_operator and (
                     previous == '>' or _is_packed_type_arguments(previous)):
