@@ -183,6 +183,13 @@ class JavaScriptFunctionsMixin:
             self.context.add_to_long_function_name(" " + token)
 
     def _dec(self, token):
+        if (token in ('as', 'satisfies') and not self._signature
+                and self._grouped_object_member and self.last_token == '}'
+                and self._parameter_bindings.at_root
+                and self.context.class_field_annotations
+                and self._assertion_operand()):
+            self._consume_type_annotation()
+            return
         if not self._signature and self._parameter_bindings.in_object_pattern:
             if token == '(' and self._grouped_object_member:
                 self._read_grouped_object_method(token)
