@@ -110,6 +110,24 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         }
         """, "rows"))
 
+    def test_grouped_object_operand_keeps_enclosing_if_open(self):
+        code = '''function selectNested(enabled, value, fallback) {
+          if (enabled) {
+            const selected = (value || {value: fallback});
+            if (selected) return selected;
+          }
+          return null;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code('select.' + extension, code).function_list
+
+                self.assertEqual([('selectNested', 2)], [
+                    (f.name, f.max_nesting_depth) for f in functions
+                ])
+
     def test_logical_operators_in_parentheses_after_a_member(self):
         self.assertEqual(0, self.nesting_depth("""
         function ready(config, user, flag) {

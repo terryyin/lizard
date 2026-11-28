@@ -1105,6 +1105,24 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
                         for f in functions
                     ])
 
+    def test_logical_sequence_continues_across_two_grouped_object_lookups(self):
+        code = '''function chooseTarget(
+            cached, region, regionalUs, regionalEu, systemUs, systemEu, fallback) {
+          const selected = (cached
+            || {us: regionalUs, eu: regionalEu}[region]
+            || {us: systemUs, eu: systemEu}[region]
+            || fallback);
+          return selected;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                functions = analyze('targets.' + extension, code).function_list
+
+                self.assertEqual([('chooseTarget', 4, 1)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
     def test_object_operand_does_not_join_separate_logical_statements(self):
         for initializer in ('enabled && {debug: true}', '(enabled && {debug: true})'):
             with self.subTest(initializer=initializer):
