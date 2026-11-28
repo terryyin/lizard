@@ -149,6 +149,26 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
 
         self.assert_grouped_assignment_depth(code, 'selectEndpoint')
 
+    def test_grouped_object_ends_its_ternary_before_a_sibling_decision(self):
+        code = '''function endpointWithPort(enabled = true, cached = '', secure = true, port = 443) {
+          let endpoint = '';
+          if (enabled)
+            endpoint = (cached || { host: secure ? 'https' : 'http' }.host)
+              + (port ? ':' + port : '');
+          return endpoint;
+        }'''
+        control = '''function endpointWithPort(enabled = true, cached = '', secure = true, port = 443) {
+          let endpoint = '';
+          if (enabled) {
+            const protocol = cached || (secure ? 'https' : 'http');
+            const suffix = port ? ':' + port : '';
+            endpoint = protocol + suffix;
+          }
+          return endpoint;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'endpointWithPort', control)
+
     def test_logical_operators_in_parentheses_after_a_member(self):
         self.assertEqual(0, self.nesting_depth("""
         function ready(config, user, flag) {
@@ -168,8 +188,9 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         self.assertEqual([('set', 1), ('bind', 0)],
                          [(f.name, f.max_nesting_depth) for f in result])
 
-    def assert_grouped_assignment_depth(self, code, name):
-        scalar_control = code.replace('{ host: fallback }.host', 'fallback')
+    def assert_grouped_assignment_depth(self, code, name, scalar_control=None):
+        if scalar_control is None:
+            scalar_control = code.replace('{ host: fallback }.host', 'fallback')
         for extension in ('js', 'ts'):
             for extensions in (['ND'], ['cognitive', 'ND', 'NS'], ['NS', 'ND', 'cognitive']):
                 with self.subTest(extension=extension, extensions=extensions):
