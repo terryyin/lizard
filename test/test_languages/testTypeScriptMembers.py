@@ -168,6 +168,32 @@ function next() {{
                         [(f.name, f.start_line, f.end_line, f.parameters,
                           f.cyclomatic_complexity) for f in functions])
 
+    def test_grouped_assertions_keep_qualified_keywords_in_the_type(self):
+        for extension in ('ts', 'tsx'):
+            for member in ('as', 'in', 'readonly'):
+                with self.subTest(extension=extension, member=member):
+                    code = f"""declare const validators: {{
+  {member}: {{ run(ready: boolean): boolean; }}
+}};
+const handler = ({{
+  run(ready: boolean): boolean {{
+    return ready ? true : false;
+  }},
+}} satisfies typeof validators.{member} satisfies {{
+  run(ready: boolean): boolean;
+}});
+export function next(ready: boolean) {{
+  return handler.run(ready);
+}}
+"""
+                    functions = analyze_file.analyze_source_code(
+                        'handler.' + extension, code).function_list
+
+                    self.assertEqual(
+                        [('run', 5, 7, ['ready'], 2), ('next', 11, 13, ['ready'], 1)],
+                        [(f.name, f.start_line, f.end_line, f.parameters,
+                          f.cyclomatic_complexity) for f in functions])
+
 
 class Test_TypeScript_class_members(unittest.TestCase):
     def test_decorators_on_methods(self):
