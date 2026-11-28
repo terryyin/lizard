@@ -98,11 +98,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                     if owner is None:
                         context.open_block()
                     else:
-                        # The object's brace pair leaves a pending body open.
-                        owner.block_levels.append(0)
+                        _open_expression_brace(owner)
                 elif token == '${' and context.current_function in recovered_groups:
-                    # Its matching '}' is an expression delimiter too.
-                    context.current_function.block_levels.append(0)
+                    _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
@@ -111,6 +109,20 @@ class LizardExtension(object):  # pylint: disable=R0903
                 recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
             yield token
+
+
+class _ExpressionBrace:
+    """The enclosing statement's pending levels, held until the expression closes."""
+
+    __slots__ = ('enclosing_levels',)
+
+    def __init__(self, enclosing_levels):
+        self.enclosing_levels = enclosing_levels
+
+
+def _open_expression_brace(function):
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+    function.levels_awaiting_body = 0
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -141,9 +153,16 @@ class NDFileInfoAddition(FileInfoBuilder):
         function.levels_awaiting_body = 0
 
     def close_block(self):
-        """A block end releases the levels its block took over."""
-        levels = self.current_function.block_levels
-        return self.add_nd_condition(-(levels.pop() if levels else 1))
+        """Release the levels owned by the closing brace."""
+        function = self.current_function
+        levels = function.block_levels
+        released = levels.pop() if levels else 1
+        if isinstance(released, _ExpressionBrace):
+            # The enclosing levels have remained part of the nesting depth.
+            enclosing_levels = released.enclosing_levels
+            released = function.levels_awaiting_body
+            function.levels_awaiting_body = enclosing_levels
+        return self.add_nd_condition(-released)
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
@@ -215,7 +234,7 @@ def _init_nesting_depth_data(self, *_):
     self.nesting_depth = 0
     self.max_nesting_depth = 0
     self.levels_awaiting_body = 0  # structure levels closed by their body
-    self.block_levels = []  # structure levels each open block will close
+    self.block_levels = []  # levels or expression frames owned by open braces
     self.condition_depth = 0   # Track nesting depth within conditions
     self.prev_was_else = False  # Track "else if" to not add nesting for the if (Issue #418)
 
