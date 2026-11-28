@@ -51,6 +51,9 @@ class LizardExtension(object):  # pylint: disable=R0903
         ).union(block_ends, block_starts, loops)
         context = reader.context
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
+        recovered_groups = {}
+        if grouped_owner:
+            depth_tokens = depth_tokens.union(('${',))
         for token in tokens:
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
@@ -73,7 +76,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.open_condition()
                 # Handle closing parenthesis - end of condition
                 elif token == ')':
-                    context.close_condition()
+                    owner = context.close_condition()
+                    if recovered_groups and owner in recovered_groups and \
+                            owner.condition_depth < recovered_groups[owner]:
+                        del recovered_groups[owner]
                 # Handle other loop keywords (if, for, while, etc.)
                 elif token in loops \
                         and not getattr(token, 'is_optional', False) \
@@ -81,14 +87,28 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.open_level()
 
                 if token in block_starts:
-                    # The reader abandons this provisional function at '{'.
                     owner = grouped_owner() if grouped_owner and token == '{' else None
-                    context.open_block(owner)
+                    if owner is not None:
+                        # The reader abandons the provisional function here.
+                        recovered_groups.setdefault(owner, owner.condition_depth)
+                    elif (recovered_groups
+                          and getattr(implied_semicolons, 'opens_object', False)
+                          and context.current_function in recovered_groups):
+                        owner = context.current_function
+                    if owner is None:
+                        context.open_block()
+                    else:
+                        # The object's brace pair leaves a pending body open.
+                        owner.block_levels.append(0)
+                elif token == '${' and context.current_function in recovered_groups:
+                    # Its matching '}' is an expression delimiter too.
+                    context.current_function.block_levels.append(0)
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if l_depth < 0:
                 l_depth = 0
+                recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
             yield token
 
@@ -114,10 +134,9 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
-    def open_block(self, function=None):
+    def open_block(self):
         """The block takes over the levels awaiting their body."""
-        if function is None:
-            function = self.current_function
+        function = self.current_function
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 
@@ -141,12 +160,15 @@ class NDFileInfoAddition(FileInfoBuilder):
         function = self.current_function
         if function.condition_depth > 0:
             function.condition_depth -= 1
-        elif self.stacked_functions:
+            return function
+        if self.stacked_functions:
             # The function did not read the "(" of this ")": the reader
             # started it inside a group that the function around it read.
             enclosing = self.stacked_functions[-1]
             if enclosing.condition_depth > 0:
                 enclosing.condition_depth -= 1
+                return enclosing
+        return None
 
     def get_condition_depth(self):
         return self.current_function.condition_depth
