@@ -1020,6 +1020,32 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
                     for f in functions
                 ])
 
+    def test_logical_sequence_continues_across_a_grouped_object_lookup(self):
+        for first, second, expected in (('||', '||', 1), ('&&', '&&', 1), ('||', '&&', 2)):
+            for extension in ('js', 'ts'):
+                with self.subTest(first=first, second=second, extension=extension):
+                    code = f'''function pick(cached, source, primary, fallback) {{
+  const selected = (cached {first} {{primary}}[source]
+    {second} fallback);
+  return selected;
+}}'''
+                    functions = analyze('pick.' + extension, code).function_list
+
+                    self.assertEqual([('pick', 3, expected)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions
+                    ])
+
+    def test_object_operand_does_not_join_separate_logical_statements(self):
+        for initializer in ('enabled && {debug: true}', '(enabled && {debug: true})'):
+            with self.subTest(initializer=initializer):
+                code = f'''function separate(enabled, ready, send) {{
+  const options = {initializer}
+  ready && send(options)
+}}'''
+
+                self.assertEqual([2], cogc('separate.js', code))
+
     def test_statement_after_parentheses_on_same_line(self):
         self.assertEqual([3], cogc("a.js", """
             function sync(a, b, c) {
