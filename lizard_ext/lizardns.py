@@ -246,22 +246,29 @@ patch_append_method(_init_nested_structure_data, FunctionInfo, "__init__")
 class _ConditionalExpressionStructures(LizardExtension):
     """Reuse an open if for a plain, unbraced alternative."""
 
-    def __init__(self):
+    _branch_ends = frozenset(('{', '}', ';'))
+
+    def __init__(self, scala_interpolation):
         super().__init__()
+        self._scala_interpolation = scala_interpolation
         self._open_if = False
 
-    def track(self, tokens, reader):
-        scala_interpolation = getattr(reader, 'has_scala_interpolation', False)
+    def _start_file(self, reader):
+        super()._start_file(reader)
+        self._conditional_tokens = self._global_tokens | self.structures
+
+    def track(self, tokens):
+        """Save and restore the active branch across Scala splices."""
         scopes = []
         for token in tokens:
-            interpolation = (scala_interpolation and token in ('{', '}')
+            interpolation = (token in ('{', '}')
                              and getattr(token, 'is_scala_interpolation', False))
             if interpolation:
                 self._track_interpolation_scope(scopes, token)
             else:
                 if scopes and token in self.structures:
                     scopes[-1][2] = True
-                if token in ('{', '}', ';') or (self.br_count and token in self.structures):
+                if self._ends_open_if(token):
                     self._open_if = False
             yield token
 
@@ -277,6 +284,10 @@ class _ConditionalExpressionStructures(LizardExtension):
                 scopes[-1][2] = True
 
     def _state_global(self, token):
+        if token not in self._conditional_tokens:
+            return
+        if self._open_if and not self._scala_interpolation and self._ends_open_if(token):
+            self._open_if = False
         if token in self.structures and not getattr(token, 'is_member_name', False):
             if token == 'if':
                 self._open_if = self.structure_piles[-1] == 0
@@ -284,8 +295,15 @@ class _ConditionalExpressionStructures(LizardExtension):
                 self._open_if = False
         super()._state_global(token)
 
+    def _in_structure_head(self, token):
+        # The base state advances the parentheses after this check.
+        if self._open_if and not self._scala_interpolation and self._ends_open_if(token):
+            self._open_if = False
+        super()._in_structure_head(token)
+
     def _after_else(self, token):
-        same_if = self._open_if and token not in ('if', '(', '->')
+        same_if = (self._open_if and token not in ('if', '(', '->')
+                   and (self._scala_interpolation or not self._ends_open_if(token)))
         self._open_if = False
         if same_if:
             # The first clause has not ended with a brace or semicolon.
@@ -294,6 +312,9 @@ class _ConditionalExpressionStructures(LizardExtension):
         else:
             super()._after_else(token)
 
+    def _ends_open_if(self, token):
+        return token in self._branch_ends or (self.br_count and token in self.structures)
+
 
 def _with_expression_counter(read):
     @wraps(read)
@@ -301,8 +322,11 @@ def _with_expression_counter(read):
         languages = getattr(reader, 'language_names', ())
         if (languages and languages[0] in ('kotlin', 'scala')
                 and not getattr(reader, 'interpolation_braces', None)):
-            counter = _ConditionalExpressionStructures()
-            return read(counter, counter.track(tokens, reader), reader)
+            scala_interpolation = getattr(reader, 'has_scala_interpolation', False)
+            counter = _ConditionalExpressionStructures(scala_interpolation)
+            if scala_interpolation:
+                tokens = counter.track(tokens)
+            return read(counter, tokens, reader)
         return read(self, tokens, reader)
 
     return dispatch
