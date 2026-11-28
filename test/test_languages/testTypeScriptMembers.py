@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import analyze_file
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -139,6 +141,31 @@ class Test_TypeScript_members(unittest.TestCase):
         )
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
+
+
+    def test_grouped_method_assertion_does_not_report_the_type_signature(self):
+        for extension in ('ts', 'tsx'):
+            for operator in ('as', 'satisfies'):
+                with self.subTest(extension=extension, operator=operator):
+                    code = f"""const handler = ({{
+  run(ready: boolean): boolean {{
+    return ready ? true : false;
+  }},
+}} {operator} {{
+  run(ready: boolean): boolean;
+}});
+
+function next() {{
+  return handler.run(true);
+}}
+"""
+                    functions = analyze_file.analyze_source_code(
+                        'handler.' + extension, code).function_list
+
+                    self.assertEqual(
+                        [('run', 2, 4, ['ready'], 2), ('next', 9, 11, [], 1)],
+                        [(f.name, f.start_line, f.end_line, f.parameters,
+                          f.cyclomatic_complexity) for f in functions])
 
 
 class Test_TypeScript_class_members(unittest.TestCase):
