@@ -128,6 +128,27 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
                     (f.name, f.max_nesting_depth) for f in functions
                 ])
 
+    def test_grouped_object_operand_stays_in_unbraced_if_body(self):
+        code = '''function chooseStatus(enabled, cached, fallback) {
+          let label = "disabled";
+          if (enabled)
+            label = (cached || { host: fallback }.host) ? "ready" : "unavailable";
+          return label;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'chooseStatus')
+
+    def test_grouped_object_with_template_fallback_keeps_enclosing_if_open(self):
+        code = '''function selectEndpoint(enabled, cached, fallback, port) {
+          if (enabled) {
+            const endpoint = (cached || { host: fallback }.host || `localhost:${port}`);
+            if (endpoint) return endpoint;
+          }
+          return null;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'selectEndpoint')
+
     def test_logical_operators_in_parentheses_after_a_member(self):
         self.assertEqual(0, self.nesting_depth("""
         function ready(config, user, flag) {
@@ -146,6 +167,20 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         """).function_list
         self.assertEqual([('set', 1), ('bind', 0)],
                          [(f.name, f.max_nesting_depth) for f in result])
+
+    def assert_grouped_assignment_depth(self, code, name):
+        scalar_control = code.replace('{ host: fallback }.host', 'fallback')
+        for extension in ('js', 'ts'):
+            for extensions in (['ND'], ['cognitive', 'ND', 'NS'], ['NS', 'ND', 'cognitive']):
+                with self.subTest(extension=extension, extensions=extensions):
+                    analyzer = FileAnalyzer(get_extensions(extensions))
+
+                    functions = analyzer.analyze_source_code(name + '.' + extension, code).function_list
+                    control = analyzer.analyze_source_code(
+                        name + '.' + extension, scalar_control).function_list
+
+                    self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in control])
+                    self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in functions])
 
     def nesting_depth(self, code, name):
         result = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
