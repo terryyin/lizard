@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -240,6 +242,24 @@ function retry() { return new Network.Retry(); }
         self.assertEqual(
             [('catch', 2), ('retry', 1)],
             [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_abstract_namespace_keyword_method_leaves_global_parameters_empty(self):
+        code = '''
+namespace Network {
+  export abstract class Retry {
+    abstract catch(error: Error): void;
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        for filename in ('retry.ts', 'retry.tsx'):
+            with self.subTest(filename=filename):
+                functions = analyzer.analyze_source_code(filename, code).function_list
+
+                self.assertEqual([('*global*', 1, [])], [
+                    (f.name, f.cyclomatic_complexity, f.parameters) for f in functions
+                ])
 
     def test_namespace_identifier_in_expression_keeps_the_object_method(self):
         code = '''
