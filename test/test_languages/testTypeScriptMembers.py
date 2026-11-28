@@ -145,7 +145,9 @@ class Test_TypeScript_members(unittest.TestCase):
 
     def test_grouped_method_assertion_does_not_report_the_type_signature(self):
         for extension in ('ts', 'tsx'):
-            for operator in ('as', 'satisfies'):
+            for operator in (
+                    'as', 'satisfies', 'as const satisfies',
+                    'satisfies { run(ready: boolean): boolean } satisfies'):
                 with self.subTest(extension=extension, operator=operator):
                     code = f"""const handler = ({{
   run(ready: boolean): boolean {{
