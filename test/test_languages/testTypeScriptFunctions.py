@@ -261,6 +261,24 @@ namespace Network {
                     (f.name, f.cyclomatic_complexity, f.parameters) for f in functions
                 ])
 
+    def test_abstract_namespace_keyword_method_retains_qualified_parameter_type(self):
+        code = '''namespace Network {
+  export namespace Protocol {
+    export interface Failure { code: number }
+  }
+  export abstract class Retry {
+    abstract catch(error: Protocol.Failure): void;
+    close(): boolean { return true; }
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        functions = analyzer.analyze_source_code('retry.ts', code).function_list
+
+        self.assertEqual([('close', 1), ('*global*', 10)],
+                         [(f.name, f.nloc) for f in functions])
+
     def test_namespace_identifier_in_expression_keeps_the_object_method(self):
         code = '''
 const namespace = "name";
