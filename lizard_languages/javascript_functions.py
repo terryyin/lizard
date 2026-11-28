@@ -175,8 +175,12 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
-            self._parameter_bindings = JavaScriptBindings(
-                ')', self.context.current_function)
+            parameter_owner = self.context.current_function
+            if (self._in_abstract_context and self.as_namespace_class
+                    and getattr(self.function_name, 'is_member_name', False)):
+                # This signature did not open its own function record.
+                parameter_owner = None
+            self._parameter_bindings = JavaScriptBindings(')', parameter_owner)
             self._decorated_parameters = False
             self._state = self._dec
             self.context.add_to_long_function_name(" " + token)
