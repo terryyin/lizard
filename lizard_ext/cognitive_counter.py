@@ -13,6 +13,13 @@ _EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
+class _GroupedObjectBrace(str):
+    """The object operand that resolves a provisional parameter group."""
+
+
+_GROUPED_OBJECT_BRACE = _GroupedObjectBrace('{')
+
+
 class _InterpolationEnd(str):
     """A template close that still acts as a logical separator."""
 
@@ -139,6 +146,12 @@ class _Counter(_FunctionCandidates):
             if _markup_opens_jsx_attribute(token):
                 openers.append((_JSX_ATTRIBUTE, function))
         elif token in _CLOSER_OF:
+            if token == '{' and self.candidates and self.previous in self.logical_ops:
+                grouped_operand = getattr(self.reader, 'grouped_logical_object_operand', None)
+                if grouped_operand and grouped_operand():
+                    # Keep the outer sequence at its current expression depth.
+                    openers.append((_GROUPED_OBJECT_BRACE, function))
+                    return function, '['
             openers.append((token, function))
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
@@ -148,6 +161,8 @@ class _Counter(_FunctionCandidates):
             opener, function = openers.pop()
             if opener == '${':
                 token = _INTERPOLATION_END
+            elif opener is _GROUPED_OBJECT_BRACE:
+                token = ']'
         return function, token
 
     def _process(self, token):
