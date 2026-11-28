@@ -50,6 +50,7 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
+        grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         for token in tokens:
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
@@ -80,7 +81,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.open_level()
 
                 if token in block_starts:
-                    context.open_block()
+                    # The reader abandons this provisional function at '{'.
+                    owner = grouped_owner() if grouped_owner and token == '{' else None
+                    context.open_block(owner)
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
@@ -111,9 +114,10 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
-    def open_block(self):
+    def open_block(self, function=None):
         """The block takes over the levels awaiting their body."""
-        function = self.current_function
+        if function is None:
+            function = self.current_function
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 

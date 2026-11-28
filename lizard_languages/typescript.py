@@ -152,13 +152,19 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
-    def grouped_logical_object_operand(self):
-        """Whether the next brace resolves a provisional parameter group."""
+    def grouped_logical_object_owner(self):
+        """Return the enclosing function when this brace ends a provisional signature."""
+        context = self.context
+        if not getattr(context.current_function, 'optimistic', False):
+            return None
         states = self.parallel_states
         if not states or not isinstance(states[0], TypeScriptStates):
-            return False
+            return None
         state = active_js_state(states[0])
-        return state._state == state._dec and state._expression_operand('{')
+        if (context.stacked_functions and state._state == state._dec
+                and state._expression_operand('{')):
+            return context.stacked_functions[-1]
+        return None
 
     def script_tokens(self, code):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
