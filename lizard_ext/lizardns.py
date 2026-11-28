@@ -286,24 +286,26 @@ class _ConditionalExpressionStructures(LizardExtension):
     def _state_global(self, token):
         if token not in self._conditional_tokens:
             return
-        if self._open_if and not self._scala_interpolation and self._ends_open_if(token):
-            self._open_if = False
         if token in self.structures and not getattr(token, 'is_member_name', False):
             if token == 'if':
                 self._open_if = self.structure_piles[-1] == 0
-            elif token != 'else':
+            elif token != 'else' or (not self._scala_interpolation and self.br_count):
                 self._open_if = False
+        elif self._open_if and not self._scala_interpolation and self._ends_open_if(token):
+            self._open_if = False
         super()._state_global(token)
 
     def _in_structure_head(self, token):
         # The base state advances the parentheses after this check.
-        if self._open_if and not self._scala_interpolation and self._ends_open_if(token):
+        if (self._open_if and not self._scala_interpolation
+                and token in self._conditional_tokens and self._ends_open_if(token)):
             self._open_if = False
         super()._in_structure_head(token)
 
     def _after_else(self, token):
         same_if = (self._open_if and token not in ('if', '(', '->')
-                   and (self._scala_interpolation or not self._ends_open_if(token)))
+                   and (self._scala_interpolation or token not in self._conditional_tokens
+                        or not self._ends_open_if(token)))
         self._open_if = False
         if same_if:
             # The first clause has not ended with a brace or semicolon.
