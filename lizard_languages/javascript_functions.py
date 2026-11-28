@@ -188,7 +188,7 @@ class JavaScriptFunctionsMixin:
                 and self._parameter_bindings.at_root
                 and self.context.class_field_annotations
                 and self._assertion_operand()):
-            self._consume_type_annotation()
+            self._consume_type_annotation(chained_assertions=True)
             return
         if not self._signature and self._parameter_bindings.in_object_pattern:
             if token == '(' and self._grouped_object_member:

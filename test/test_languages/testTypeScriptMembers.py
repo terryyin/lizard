@@ -142,7 +142,6 @@ class Test_TypeScript_members(unittest.TestCase):
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
 
-
     def test_grouped_method_assertion_does_not_report_the_type_signature(self):
         for extension in ('ts', 'tsx'):
             for operator in (
