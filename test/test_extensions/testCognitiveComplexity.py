@@ -263,6 +263,61 @@ class TestCppNesting(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([3], cogc(filename, code))
 
+    def test_control_header_keeps_the_ternary_true_arm_open_at_a_comma(self):
+        self.assertEqual([4], cogc("cache.c", """
+            void record_access(void);
+
+            int select_value(int allowed, int cached) {
+                if (allowed ? record_access(), cached ? 1 : 2 : 0)
+                    return 1;
+                return 0;
+            }
+        """))
+
+    def test_gnu_omitted_middle_preserves_the_outer_ternary(self):
+        code = """
+            int select_value(int allowed, int cached, int online) {
+                return allowed ? cached ? /* use cached */ : 1 : online ? 2 : 3;
+            }
+        """
+        for filename in ("cache.c", "cache.cpp"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_bracket_digraphs_preserve_the_outer_ternary(self):
+        code = """
+            int select_value(int allowed, int online, const int *cached) {
+                return allowed ? cached<:0:> : online ? 2 : 3;
+            }
+        """
+        for filename in ("cache.c", "cache.cpp", "cache.m", "cache.mm"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_qualified_template_argument_is_not_a_bracket_digraph(self):
+        self.assertEqual([4], cpp("""
+            struct Policy {};
+            template<class T> int read();
+            int choose(int, int);
+
+            int select_value(bool allowed, bool online, bool cached) {
+                return choose(allowed ? read<::Policy>() : online ? 1 : 2,
+                              cached ? 3 : 4);
+            }
+        """))
+
+    def test_spaced_operator_less_than_keeps_the_ternary_separator(self):
+        self.assertEqual([2], cpp("""
+            struct Cache {
+                bool operator<(int) const;
+            };
+            bool use(bool (Cache::*compare)(int) const, int score);
+
+            bool pick(bool allowed, bool online, bool (Cache::*fallback)(int) const) {
+                return use(allowed ? &Cache::operator < : fallback, online ? 1 : 2);
+            }
+        """))
+
     def test_ternaries_in_opposite_arms_are_siblings(self):
         self.assertEqual([5], cogc("cache.c", """
             int select_value(int allowed, int cached, int online) {
@@ -667,6 +722,48 @@ class TestOtherBraceLanguages(unittest.TestCase):
                 return 0
             }"""))
 
+    def test_go_logical_sequences_in_separate_statements(self):
+        self.assertEqual([2], cogc("a.go", """
+            func allowed(enabled, verified, active bool) bool {
+                ready := enabled && verified &&
+                    active
+                allowed := enabled && ready
+                return allowed
+            }"""))
+
+    def test_go_logical_sequence_before_an_if(self):
+        self.assertEqual([3], cogc("a.go", """
+            func visible(enabled, verified bool, allowed func() bool) bool {
+                ready := enabled && allowed() /* Check only when enabled.
+                */ if ready && verified {
+                    return true
+                }
+                return false
+            }"""))
+
+    def test_go_logical_sequence_after_a_trailing_dot_float(self):
+        self.assertEqual([3, 1], cogc("a.go", """
+            func visible(enabled bool, timeout float64) bool {
+                ready := enabled && timeout > 0.
+                if enabled && ready {
+                    return true
+                }
+                return false
+            }
+
+            func active(enabled bool, state struct{ ready, active bool }) bool {
+                return enabled && state.
+                    ready && state.active
+            }"""))
+
+    def test_go_logical_sequence_after_a_function_literal(self):
+        self.assertEqual([0, 2], cogc("a.go", """
+            func enabledForCallback(enabled bool) bool {
+                ready := enabled && nil != func() {}
+                allowed := enabled && ready
+                return allowed
+            }"""))
+
     def test_csharp_nullable_types_are_not_ternaries(self):
         self.assertEqual([1], cogc("a.cs", """
             class A {
@@ -995,6 +1092,33 @@ class TestJavaScriptKeywordAsTheNameOfAMember(unittest.TestCase):
                       static %s() { return this?.%s(); }   // +1 recursion
                     }""" % (name, name)))
 
+    def test_optional_method_call_on_another_object(self):
+        code = """
+            function run(plugin) {
+              return plugin?.run();
+            }"""
+        for filename in ('a.js', 'a.ts'):
+            with self.subTest(filename=filename):
+                self.assertEqual([0], cogc(filename, code))
+
+    def test_optional_method_call_on_grouped_this(self):
+        self.assertEqual([2], cogc("a.js", """
+            class Retry {
+              run(attempts) {
+                if (attempts > 0) (this)?.run(attempts - 1);
+              }
+            }"""))
+
+    def test_optional_method_call_on_type_asserted_this(self):
+        for receiver in ('(this as Retry | undefined)', 'this!'):
+            with self.subTest(receiver=receiver):
+                self.assertEqual([2], cogc("a.ts", """
+                    class Retry {
+                      run(this: Retry | undefined, attempts: number): void {
+                        if (attempts > 0) %s?.run(attempts - 1);
+                      }
+                    }""" % receiver))
+
     def test_other_languages_can_call_a_structure_word(self):
         self.assertEqual([4], cogc("a.pl", """
 sub catch {
@@ -1047,6 +1171,67 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
               const ok = (active && verified) || guest;     // +1 +1
               return ok;
             }"""))
+
+    def test_logical_operator_before_object_in_grouped_initializer(self):
+        for operator in ('||', '&&'):
+            with self.subTest(operator=operator):
+                functions = analyze("select.js", """
+                    function select(value, fallback) {
+                      const selected = (value %s {value: fallback});
+                      {
+                        if (selected) use(selected)
+                      }
+                      return selected
+                    }
+                """ % operator).function_list
+                self.assertEqual([("select", 3, 2)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_logical_sequence_continues_across_a_grouped_object_lookup(self):
+        for first, second, expected in (('||', '||', 1), ('&&', '&&', 1), ('||', '&&', 2)):
+            for extension in ('js', 'ts'):
+                with self.subTest(first=first, second=second, extension=extension):
+                    code = f'''function pick(cached, source, primary, fallback) {{
+  const selected = (cached {first} {{primary}}[source]
+    {second} fallback);
+  return selected;
+}}'''
+                    functions = analyze('pick.' + extension, code).function_list
+
+                    self.assertEqual([('pick', 3, expected)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions
+                    ])
+
+    def test_logical_sequence_continues_across_two_grouped_object_lookups(self):
+        code = '''function chooseTarget(
+            cached, region, regionalUs, regionalEu, systemUs, systemEu, fallback) {
+          const selected = (cached
+            || {us: regionalUs, eu: regionalEu}[region]
+            || {us: systemUs, eu: systemEu}[region]
+            || fallback);
+          return selected;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                functions = analyze('targets.' + extension, code).function_list
+
+                self.assertEqual([('chooseTarget', 4, 1)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_object_operand_does_not_join_separate_logical_statements(self):
+        for initializer in ('enabled && {debug: true}', '(enabled && {debug: true})'):
+            with self.subTest(initializer=initializer):
+                code = f'''function separate(enabled, ready, send) {{
+  const options = {initializer}
+  ready && send(options)
+}}'''
+
+                self.assertEqual([2], cogc('separate.js', code))
 
     def test_statement_after_parentheses_on_same_line(self):
         self.assertEqual([3], cogc("a.js", """

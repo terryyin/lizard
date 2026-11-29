@@ -10,7 +10,6 @@ class _BraceActions(object):
     """Keyword increments, lookaheads, and languages without brace blocks."""
 
     def _keyword_actions(self, profile):
-        self.track_ternary_arms = self.reader.language_names[0] in ('cpp', 'objectivec')
         actions = {'{': self._open_block, '}': self._close_block,
                    ';': self._semicolon, 'else': self._else}
         for tokens, action in ((profile.ifs, self._if),
@@ -24,8 +23,6 @@ class _BraceActions(object):
                 actions[token] = action
         if profile.ternary:
             actions['?'] = self._question
-            if self.track_ternary_arms:
-                actions[':'] = self._ternary_colon
         return actions
 
     def _if(self):
@@ -39,9 +36,8 @@ class _BraceActions(object):
     def _else(self):
         if self._in_switch_body():
             return                      # Kotlin ``when { else -> }``
+        self._pop_ternaries()
         frames = self.state.frames
-        while frames and frames[-1].kind == 'ternary':
-            frames.pop()
         # ``if (a) b else c`` without ';' (Kotlin, Scala, R ...)
         if frames and frames[-1].kind in _IF_LIKE and \
                 frames[-1].phase == BODY and not frames[-1].braced:
@@ -92,8 +88,7 @@ class _BraceActions(object):
             state.pending_ternary = 0
             if token in _NULLABLE_TYPE_FOLLOWERS:
                 return
-        self._structural()
-        self._push('ternary', BODY)
+        self._start_ternary()
 
     def _resolve_pending_logical(self, token):
         """C++: ``T&& x = ...`` and ``auto&& x : v`` are not logical ands."""
