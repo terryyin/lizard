@@ -5,6 +5,7 @@ import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
+from . import code_reader
 from .golike import GoLikeStates
 from .token_pattern import compiled_token_pattern, tokens_in_span
 __author__ = 'David Baum'
@@ -141,7 +142,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}  # Pattern matching
-    _ternary_operators = {'?'}
+    _ternary_operators = set()
+    # Keep the operator or wildcard as an expression token.
+    _question_mark = code_reader.MemberName('?')
 
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
@@ -149,7 +152,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is not None or not ('"""' in source_code or '${' in source_code or '$"' in source_code):
+        if token_class is not None:
+            return CodeReader.generate_tokens(source_code, r'|""".*?"""(?!")' + addition, token_class)
+        if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
             return CodeReader.generate_tokens(source_code, addition, token_class)
         addition = _STRING_DELIMITERS + addition
         patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
@@ -165,6 +170,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1)
         line_start = 0
         for token in tokens:
+            if token == '?' and type(token) is str:
+                token = self._question_mark
             if not token.isspace():
                 if line_start:
                     if not token.startswith(('//', '/*')):

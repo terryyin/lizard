@@ -12,7 +12,7 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import ReturnTypeColon, return_type_colon
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import awaiting_function_body, end_before_line_token
+from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
 
 # One token, so each ? in ?? is not its own ternary decision.
@@ -151,6 +151,20 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             self._implied_semicolons = ImpliedSemicolons()
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
+
+    def grouped_logical_object_owner(self):
+        """Return the enclosing function when this brace ends a provisional signature."""
+        context = self.context
+        if not getattr(context.current_function, 'optimistic', False):
+            return None
+        states = self.parallel_states
+        if not states or not isinstance(states[0], TypeScriptStates):
+            return None
+        state = active_js_state(states[0])
+        if (context.stacked_functions and state._state == state._dec
+                and state._expression_operand('{')):
+            return context.stacked_functions[-1]
+        return None
 
     def script_tokens(self, code):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""

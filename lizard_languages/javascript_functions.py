@@ -13,6 +13,8 @@ __all__ = (
 
 
 class JavaScriptFunctionsMixin:
+    _arrow_only_signature = False
+
     def _read_parenthesis_group(self):
         """Only possible signatures need provisional binding frames."""
         if parameter_group(self._prev_token):
@@ -40,7 +42,13 @@ class JavaScriptFunctionsMixin:
 
     def _pop_function_from_stack(self):
         if self.started_function:
-            self.context.end_of_function()
+            context = self.context
+            function = context.current_function
+            context.end_of_function()
+            if function.defined_in_function:
+                # A callback can own the final line of the enclosing arrow.
+                enclosing = context.current_function
+                enclosing.end_line = max(enclosing.end_line, function.end_line)
         if self._expression_body:
             self._close_expression_body()
         self.started_function = None
@@ -67,7 +75,17 @@ class JavaScriptFunctionsMixin:
         before it is counted.  A token that cannot start the body shows that
         the signature was an expression, `x = (a)` + `if (b)`: the function
         is discarded now, so the token counts for the function around it."""
-        if token in ('{', '=>', ':') or (
+        if token == '{':
+            # An initializer such as `x = (value)` needs an arrow.
+            # Its following brace belongs to a separate block.
+            # pylint: disable-next=comparison-with-callable
+            if self._arrow_only_signature and self._state == self._expecting_func_opening_bracket:
+                self._discard_signature()
+                if not self._class_body_pending:
+                    self._end_statement()
+                    self.next(self._expecting_statement_or_block)
+            return
+        if token in ('=>', ':') or (
                 token == ';' and self.as_object and self._in_abstract_context):
             return      # for _expecting_func_opening_bracket
         self._discard_signature()
@@ -198,9 +216,8 @@ class JavaScriptFunctionsMixin:
         if token == '@':
             self._decorated_parameters = True  # constructor(@Inject(T) x)
         elif self._expression_operand(token):
-            # `x = (items.map(f))`, `x = (g(y))`: a call or member access at
-            # the root of the group, so an expression; read it as one so the
-            # arrows in it are found. Re-read the name before this token.
+            # A call, member access or logical object operand at the group
+            # root makes this an expression. Replay the preceding token.
             name = self.last_token
             self._abandon_optimistic_parameter_group()
             self.next(self._state_global, name)
@@ -227,12 +244,17 @@ class JavaScriptFunctionsMixin:
         self.context.add_to_long_function_name(" " + token)
 
     def _expression_operand(self, token):
+        if token not in ('.', '?.', '(', '{'):
+            return False
         bindings = self._parameter_bindings
         name = self.last_token
-        return (token in ('.', '?.', '(') and not self._decorated_parameters
-                and bindings.at_root and not bindings.in_expression
-                and not bindings._in_parameter_type
-                and name == bindings.previous and name not in ('this', 'new')
+        if (self._decorated_parameters or not bindings.at_root
+                or bindings.in_expression or bindings._in_parameter_type
+                or name != bindings.previous):
+            return False
+        if token == '{':
+            return name in ('&&', '||') and not self._expression_body
+        return (name not in ('this', 'new')
                 and (name[0].isalpha() or name[0] in ('_', '$')))
 
     def _expecting_func_opening_bracket(self, token):
