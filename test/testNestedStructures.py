@@ -46,6 +46,26 @@ def test_elseif_excludes_finished_loops_and_file_guard():
     assert php_nested_structures(source) == {'shippingLabel': 2}
 
 
+def test_elseif_after_unbraced_match_return():
+    source = '''<?php
+    function deliveryLabel($ready, $pending, $backordered, $method) {
+        if ($ready)
+            return match ($method) {
+                'express' => 'Priority',
+                default => 'Ready',
+            };
+        elseif ($pending) {
+            if ($backordered) {
+                return 'Backordered';
+            }
+        }
+        return 'Queued';
+    }
+    '''
+
+    assert php_nested_structures(source) == {'deliveryLabel': 2}
+
+
 def php_nested_structures(source):
     analyzer = FileAnalyzer(get_extensions(['ns']))
     functions = analyzer.analyze_source_code('shipping.php', source).function_list
