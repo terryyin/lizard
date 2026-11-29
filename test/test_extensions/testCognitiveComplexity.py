@@ -338,6 +338,36 @@ class TestCppNesting(unittest.TestCase):
             with self.subTest(operator=operator):
                 self.assertEqual([5], cpp(code.replace("operator<", "operator" + operator)))
 
+    def test_assignment_operator_name_preserves_logical_and(self):
+        self.assertEqual([1], cpp("""
+            struct Cache { Cache& operator=(const Cache&); };
+            using Apply = Cache& (Cache::*)(const Cache&);
+
+            bool should_apply(Apply apply, bool ready) {
+                return apply == &Cache::operator= && ready;
+            }
+        """))
+
+    def test_operator_comma_keeps_a_nested_false_arm(self):
+        self.assertEqual([3], cpp("""
+            struct Cache { bool operator,(int) const; };
+            using Compare = bool (Cache::*)(int) const;
+
+            int select_value(bool ready, Compare compare) {
+                return ready ? 1 : compare == &Cache::operator, ? 2 : 3;
+            }
+        """))
+
+    def test_c_identifier_named_operator_keeps_its_comma_separator(self):
+        code = """
+            int select_value(int ready, int operator, int cached) {
+                return (ready ? 1 : operator, cached ? 2 : 3);
+            }
+        """
+        for filename in ("cache.c", "cache.h"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, code))
+
     def test_label_address_starts_a_ternary_arm(self):
         code = """
             int dispatch(int fast, int cached, int online) {
