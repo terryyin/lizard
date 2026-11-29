@@ -324,6 +324,40 @@ class TestCppNesting(unittest.TestCase):
             }
         """))
 
+    def test_overloaded_operator_name_keeps_its_ternary(self):
+        code = """
+            struct Cache { bool operator<(int) const; };
+            using Compare = bool (Cache::*)(int) const;
+
+            int choose_score(bool ready, bool cached, Compare compare) {
+                return ready ? compare == &Cache::operator< ? 1 : 2
+                             : cached ? 3 : 4;
+            }
+        """
+        for operator in ("<", ","):
+            with self.subTest(operator=operator):
+                self.assertEqual([5], cpp(code.replace("operator<", "operator" + operator)))
+
+    def test_label_address_starts_a_ternary_arm(self):
+        code = """
+            int dispatch(int fast, int cached, int online) {
+                void *slow_path = &&slow;
+                void *remote_path = &&remote;
+                void *target = fast ? cached ? &&hit : slow_path
+                                    : online ? remote_path : slow_path;
+                goto *target;
+            hit:
+                return 1;
+            remote:
+                return 2;
+            slow:
+                return 3;
+            }
+        """
+        for filename in ("dispatch.c", "dispatch.cpp"):
+            with self.subTest(filename=filename):
+                self.assertEqual([6], cogc(filename, code))
+
     def test_ternaries_in_opposite_arms_are_siblings(self):
         self.assertEqual([5], cogc("cache.c", """
             int select_value(int allowed, int cached, int online) {
