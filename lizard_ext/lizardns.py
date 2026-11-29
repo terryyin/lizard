@@ -344,10 +344,12 @@ class _PHPNestedStructures(LizardExtension):
         super()._pop_scope()
 
     def _block_ending(self, token):
-        if token not in ('elseif', 'else'):
+        if token in ('elseif', 'else'):
+            if not getattr(token, 'is_member_name', False) and self._continue_if(token):
+                return
+        elif token != ';' or self._previous != '}':
+            # A braced expression in an unbraced body can end with '};'.
             self._if_levels[-1].clear()
-        elif not getattr(token, 'is_member_name', False) and self._continue_if(token):
-            return
         super()._block_ending(token)
 
     def pile_up_within_block(self):
