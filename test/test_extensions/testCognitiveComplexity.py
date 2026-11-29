@@ -290,12 +290,14 @@ class TestCppNesting(unittest.TestCase):
                 return allowed ? cached<:0:> : online ? 2 : 3;
             }
         """
-        for filename in ("cache.c", "cache.cpp", "cache.m", "cache.mm"):
-            with self.subTest(filename=filename):
-                self.assertEqual([3], cogc(filename, code))
+        for splice in ("", "\\\n", "\\\r\n", "\\ \n", "??/\n"):
+            spelling = code.replace("<:", "<" + splice + ":").replace(":>", ":" + splice + ">")
+            for filename in ("cache.c", "cache.cpp", "cache.m", "cache.mm"):
+                with self.subTest(filename=filename, splice=splice):
+                    self.assertEqual([3], cogc(filename, spelling))
 
     def test_qualified_template_argument_is_not_a_bracket_digraph(self):
-        self.assertEqual([4], cpp("""
+        code = """
             struct Policy {};
             template<class T> int read();
             int choose(int, int);
@@ -304,7 +306,11 @@ class TestCppNesting(unittest.TestCase):
                 return choose(allowed ? read<::Policy>() : online ? 1 : 2,
                               cached ? 3 : 4);
             }
-        """))
+        """
+        for splice in ("", "\\\n"):
+            spelling = code.replace("read<::Policy>", "read<:" + splice + ":Policy>")
+            with self.subTest(splice=splice):
+                self.assertEqual([4], cpp(spelling))
 
     def test_spaced_operator_less_than_keeps_the_ternary_separator(self):
         self.assertEqual([2], cpp("""
