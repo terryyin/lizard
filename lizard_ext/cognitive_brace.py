@@ -26,6 +26,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
         self.track_ternary_arms = reader.language_names[0] in ('cpp', 'objectivec')
+        self.cpp_operator_names = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -56,7 +58,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                 return
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
-                if self.track_ternary_arms and state.prev in ('=', '?', ':'):
+                label_operand = state.prev in ('?', ':') or (state.prev == '=' and state.prev2 != 'operator')
+                if self.track_ternary_arms and label_operand:
                     return  # GNU label address at the start of an operand.
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
                     state.pending_logical = token
@@ -64,6 +67,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                 return
             self._logical_operator(token)
         elif token in _EXPRESSION_BREAKERS:
+            if self.track_ternary_arms and token in (',', '=') and state.prev == 'operator':
+                if self.cpp_operator_names or state.prev2 == '::':
+                    return  # The punctuation belongs to the C++ operator name.
             state.logical.pop(state.pdepth, None)
         if self.track_ternary_arms:
             # The tokenizer keeps splices for physical line counting.
