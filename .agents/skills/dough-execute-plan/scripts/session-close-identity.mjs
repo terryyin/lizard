@@ -1,41 +1,14 @@
 // Resolve the close's session before any push. Native evidence is a fallback
 // only when the checkout has no competing Dashboard launches.
 import { readFile } from "node:fs/promises";
-import { sessionTitlePathBeside } from "./dashboard-landing.mjs";
 import { readSessionEvidence } from "./execution-session-evidence.mjs";
 import {
   resolvePublicationLandingContext,
   severalLaunchesOpen,
 } from "./resolve-publication-landing-context.mjs";
 import { sessionRecordPath } from "./sealed-session-record.mjs";
-import {
-  parseSharedCheckoutNote,
-  sharedCheckoutNoteOnReadFailure,
-  sharedCheckoutNotePathBeside,
-} from "./shared-checkout-note.mjs";
-
-// The Dashboard's shared-checkout note beside the landing context, if any; a
-// note that exists but cannot be read is overlap of unknown start.
-async function sharedCheckoutNote(landingContext) {
-  try {
-    return parseSharedCheckoutNote(
-      await readFile(sharedCheckoutNotePathBeside(landingContext), "utf8"),
-    );
-  } catch (error) {
-    return sharedCheckoutNoteOnReadFailure(error);
-  }
-}
-
-async function launchTitle(landingContext) {
-  try {
-    return JSON.parse(
-      await readFile(sessionTitlePathBeside(landingContext), "utf8"),
-    );
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return undefined;
-  }
-}
+import { readSharedCheckoutNote } from "./read-shared-checkout-note.mjs";
+import { hasSessionStory } from "./session-record.mjs";
 
 async function namedSession(retained, landingContext, checkout) {
   if (landingContext) {
@@ -43,8 +16,7 @@ async function namedSession(retained, landingContext, checkout) {
     return {
       sessionId: launch.reference,
       story: launch.identity,
-      title: await launchTitle(landingContext),
-      sharedCheckout: await sharedCheckoutNote(landingContext),
+      sharedCheckout: await readSharedCheckoutNote(landingContext),
     };
   }
   if (retained || (await severalLaunchesOpen(checkout))) return {};
@@ -55,7 +27,7 @@ async function namedSession(retained, landingContext, checkout) {
 }
 
 export async function closeTarget({
-  session: { sessionId: retained, story, title },
+  session: { sessionId: retained, story },
   backlogPath,
   ...request
 }) {
@@ -64,7 +36,11 @@ export async function closeTarget({
     ...request,
   });
   const named = await namedSession(retained, landingContext, request);
-  const refusal = identityRefusal(retained, named.sessionId);
+  const boundStory =
+    landingContext === undefined ? (named.story ?? story) : named.story;
+  const refusal =
+    identityRefusal(retained, named.sessionId) ??
+    storyRefusal(story, named.story, boundStory);
   if (refusal) {
     return {
       refused: {
@@ -78,8 +54,7 @@ export async function closeTarget({
   sessionRecordPath(sessionId, backlogPath);
   return {
     sessionId,
-    story: story ?? named.story,
-    title: named.title ?? title,
+    story: boundStory,
     native: named.native === true,
     landingContext,
     sharedCheckout: named.sharedCheckout,
@@ -100,5 +75,24 @@ function identityRefusal(retained, named) {
         "no landing context reference or retained session id names this session",
     };
   }
+  return undefined;
+}
+
+function storyRefusal(retained, named, bound) {
+  if (
+    named &&
+    retained !== undefined &&
+    retained !== null &&
+    named !== retained
+  )
+    return {
+      status: "session-story-conflict",
+      error: `retained story ${retained} differs from the session's story ${named}`,
+    };
+  if (!hasSessionStory(bound))
+    return {
+      status: "session-story-missing",
+      error: "no story identity is bound to this session",
+    };
   return undefined;
 }

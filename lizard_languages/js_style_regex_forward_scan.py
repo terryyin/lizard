@@ -1,16 +1,21 @@
 '''Full forward regex-context scan when of/await/for/async structure matters.'''
 
+import re
+
 from .js_style_regex_context import (
+    _BASIC_WHITESPACE,
     _EXPRESSION_KEYWORDS,
+    _JS_WHITESPACE,
     _LINE_ENDS,
     _REGEX_LITERAL_RE,
     _RUBY_EXPRESSION_KEYWORDS,
     _STRING_LINE_ENDS,
     _apply_marks,
 )
+from .ruby_documentation import match_opaque_span, may_have_documentation
 
 
-def mark_forward(source, js_family):
+def mark_forward(source, js_family, *, jsx=False):
     """Full forward context when of/await/for/async structure matters."""
     n = len(source)
     i = 0
@@ -24,6 +29,7 @@ def mark_forward(source, js_family):
     marks = []
     match_literal = _REGEX_LITERAL_RE.match
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS
+    whitespace = _JS_WHITESPACE if js_family and not jsx else _BASIC_WHITESPACE
     line_ends = _LINE_ENDS
 
     def after_operand(next_can_regex=False, next_expect_property=False):
@@ -123,7 +129,7 @@ def mark_forward(source, js_family):
         nonlocal paren_depth, async_nesting
         ch = source[i]
 
-        if ch in ' \t\v\f' or ch in line_ends:
+        if ch in whitespace:
             i += 1
             return
         if js_family and ch == '/' and i + 1 < n and source[i + 1] == '/':
@@ -228,6 +234,20 @@ def mark_forward(source, js_family):
         i += 1
         after_operand()
 
-    while i < n:
-        advance()
+    if not js_family and may_have_documentation(source):
+        from .ruby import _PERCENT_LITERAL
+        percent_literal = re.compile(_PERCENT_LITERAL, re.S)
+        # A quote in documentation must not hide a later regex.
+        while i < n:
+            if source[i] in '=%_':
+                span = match_opaque_span(source, i, percent_literal)
+                if span:
+                    if source[i] == '%':
+                        after_operand()
+                    i = span.end()
+                    continue
+            advance()
+    else:
+        while i < n:
+            advance()
     return _apply_marks(source, marks)
