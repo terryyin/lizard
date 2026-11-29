@@ -50,10 +50,11 @@ class ImpliedSemicolons:
     brackets or an object literal, or while a structure waits for its
     head or its body, `if (ready)` + line break + `run()`."""
 
-    __slots__ = ('before_token',)
+    __slots__ = ('before_token', 'opens_object')
 
     def __init__(self):
         self.before_token = False
+        self.opens_object = False  # valid only for the current opening brace
 
     # pylint: disable=R0912,R0914,R0915,R1702
     def read(self, tokens, context):
@@ -146,6 +147,7 @@ class ImpliedSemicolons:
                         is_object = _object_starts(
                             token, previous, before_previous, groups,
                             line == last_line)
+                        self.opens_object = is_object
                         # The braces of an object literal, a JSX child or
                         # a template interpolation hold an expression, as
                         # parentheses do.
