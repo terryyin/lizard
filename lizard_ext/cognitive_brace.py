@@ -56,6 +56,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                 return
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
+                if self.track_ternary_arms and state.prev in ('=', '?', ':'):
+                    return  # GNU label address at the start of an operand.
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
                     state.pending_logical = token
                     state.pending_logical_word = False
