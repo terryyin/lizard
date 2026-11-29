@@ -64,7 +64,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         elif token in _EXPRESSION_BREAKERS:
             state.logical.pop(state.pdepth, None)
         if self.track_ternary_arms:
-            token = _BRACKET_DIGRAPHS.get(token, token)
+            # The tokenizer keeps splices for physical line counting.
+            spelling = token
+            if '\n' in token and token.startswith(('<\\', ':\\', '<??/', ':??/')):
+                spelling = token[0] + token[-1]
+            token = _BRACKET_DIGRAPHS.get(spelling, token)
         if token in ('(', '['):
             self._open_bracket()
         elif token in (')', ']'):

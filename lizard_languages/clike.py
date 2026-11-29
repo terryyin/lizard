@@ -14,8 +14,12 @@ _CPP_RAW_STRING_TOKEN = (
 # In C and C++, a backslash at the end of a line continues a // comment on the next line.
 _C_LINE_COMMENT = r"|\/\/(?:\\\n|[^\n])*"
 
+_C_LINE_SPLICES = r'(?:(?:\\|\?\?/)[^\S\r\n]*\r?\n)*'
 # C++ lex.pptoken: <:: starts with a lone < unless followed by : or >.
-_C_BRACKET_DIGRAPHS = r"|<:(?!:(?![:>]))|:>"
+# Keep a spliced :: together too, so neither colon ends a ternary arm.
+_C_COLON_PUNCTUATION = (
+    rf'|<{_C_LINE_SPLICES}:(?!{_C_LINE_SPLICES}:(?!{_C_LINE_SPLICES}[:>]))'
+    rf'|:{_C_LINE_SPLICES}[:>]')
 
 
 class CCppCommentsMixin(object):  # pylint: disable=R0903
@@ -53,7 +57,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         return clike_tokens(
-            source_code, addition + _C_LINE_COMMENT + _C_BRACKET_DIGRAPHS,
+            source_code, addition + _C_LINE_COMMENT + _C_COLON_PUNCTUATION,
             token_class)
 
     def preprocess(self, tokens):
