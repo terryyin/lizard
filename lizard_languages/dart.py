@@ -17,9 +17,9 @@ class _NullableQuestionMark(str):
 
 _NULLABLE_QUESTION = _NullableQuestionMark('?')
 _AFTER_DECLARATION_NAME = frozenset((',', ')', ']', '}', ';', '='))
-# A comment after '>' alone does not require a scan of the token stream.
-_POSSIBLE_NULLABLE_GENERIC = re.compile(
-    r'>\s*(?:/\*(?:[^*]|\*(?!/))*\*/\s*|//[^\n]*\n\s*)*\?(?![?.])')
+_QUESTION_AFTER_TYPE_OR_BLOCK = re.compile(r'(?:>|\*/)\s*\?(?![?.])')
+_LINE_COMMENT = re.compile(r'//[^\n]*')
+_QUESTION_AFTER_SPACE = re.compile(r'\s*\?(?![?.])')
 
 
 class DartReader(CLikeReader):
@@ -118,9 +118,17 @@ class DartReader(CLikeReader):
             token_class
         )
         # Nullable metric markers belong to the default string token stream.
-        if token_class is None and _POSSIBLE_NULLABLE_GENERIC.search(source_code):
+        if token_class is None and _may_have_nullable_generic(source_code):
             return _mark_nullable_questions(tokens)
         return tokens
+
+
+def _may_have_nullable_generic(source):
+    if _QUESTION_AFTER_TYPE_OR_BLOCK.search(source):
+        return True
+    # All possible line-comment starts on one line share its end.
+    return any(_QUESTION_AFTER_SPACE.match(source, comment.end())
+               for comment in _LINE_COMMENT.finditer(source))
 
 
 def _mark_nullable_questions(tokens):
