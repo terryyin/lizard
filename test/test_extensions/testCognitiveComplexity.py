@@ -1072,6 +1072,67 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
               return ok;
             }"""))
 
+    def test_logical_operator_before_object_in_grouped_initializer(self):
+        for operator in ('||', '&&'):
+            with self.subTest(operator=operator):
+                functions = analyze("select.js", """
+                    function select(value, fallback) {
+                      const selected = (value %s {value: fallback});
+                      {
+                        if (selected) use(selected)
+                      }
+                      return selected
+                    }
+                """ % operator).function_list
+                self.assertEqual([("select", 3, 2)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_logical_sequence_continues_across_a_grouped_object_lookup(self):
+        for first, second, expected in (('||', '||', 1), ('&&', '&&', 1), ('||', '&&', 2)):
+            for extension in ('js', 'ts'):
+                with self.subTest(first=first, second=second, extension=extension):
+                    code = f'''function pick(cached, source, primary, fallback) {{
+  const selected = (cached {first} {{primary}}[source]
+    {second} fallback);
+  return selected;
+}}'''
+                    functions = analyze('pick.' + extension, code).function_list
+
+                    self.assertEqual([('pick', 3, expected)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions
+                    ])
+
+    def test_logical_sequence_continues_across_two_grouped_object_lookups(self):
+        code = '''function chooseTarget(
+            cached, region, regionalUs, regionalEu, systemUs, systemEu, fallback) {
+          const selected = (cached
+            || {us: regionalUs, eu: regionalEu}[region]
+            || {us: systemUs, eu: systemEu}[region]
+            || fallback);
+          return selected;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                functions = analyze('targets.' + extension, code).function_list
+
+                self.assertEqual([('chooseTarget', 4, 1)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_object_operand_does_not_join_separate_logical_statements(self):
+        for initializer in ('enabled && {debug: true}', '(enabled && {debug: true})'):
+            with self.subTest(initializer=initializer):
+                code = f'''function separate(enabled, ready, send) {{
+  const options = {initializer}
+  ready && send(options)
+}}'''
+
+                self.assertEqual([2], cogc('separate.js', code))
+
     def test_statement_after_parentheses_on_same_line(self):
         self.assertEqual([3], cogc("a.js", """
             function sync(a, b, c) {

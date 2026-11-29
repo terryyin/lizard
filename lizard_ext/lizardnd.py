@@ -50,6 +50,10 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
+        grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
+        recovered_groups = {}
+        if grouped_owner:
+            depth_tokens = depth_tokens.union(('${',))
         for token in tokens:
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
@@ -72,7 +76,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.open_condition()
                 # Handle closing parenthesis - end of condition
                 elif token == ')':
-                    context.close_condition()
+                    owner = context.close_condition()
+                    if recovered_groups and owner in recovered_groups and \
+                            owner.condition_depth < recovered_groups[owner]:
+                        del recovered_groups[owner]
                 # Handle other loop keywords (if, for, while, etc.)
                 elif token in loops \
                         and not getattr(token, 'is_optional', False) \
@@ -80,14 +87,42 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.open_level()
 
                 if token in block_starts:
-                    context.open_block()
+                    owner = grouped_owner() if grouped_owner and token == '{' else None
+                    if owner is not None:
+                        # The reader abandons the provisional function here.
+                        recovered_groups.setdefault(owner, owner.condition_depth)
+                    elif (recovered_groups
+                          and getattr(implied_semicolons, 'opens_object', False)
+                          and context.current_function in recovered_groups):
+                        owner = context.current_function
+                    if owner is None:
+                        context.open_block()
+                    else:
+                        _open_expression_brace(owner)
+                elif token == '${' and context.current_function in recovered_groups:
+                    _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if l_depth < 0:
                 l_depth = 0
+                recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
             yield token
+
+
+class _ExpressionBrace:
+    """The enclosing statement's pending levels, held until the expression closes."""
+
+    __slots__ = ('enclosing_levels',)
+
+    def __init__(self, enclosing_levels):
+        self.enclosing_levels = enclosing_levels
+
+
+def _open_expression_brace(function):
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+    function.levels_awaiting_body = 0
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -118,9 +153,16 @@ class NDFileInfoAddition(FileInfoBuilder):
         function.levels_awaiting_body = 0
 
     def close_block(self):
-        """A block end releases the levels its block took over."""
-        levels = self.current_function.block_levels
-        return self.add_nd_condition(-(levels.pop() if levels else 1))
+        """Release the levels owned by the closing brace."""
+        function = self.current_function
+        levels = function.block_levels
+        released = levels.pop() if levels else 1
+        if isinstance(released, _ExpressionBrace):
+            # The enclosing levels have remained part of the nesting depth.
+            enclosing_levels = released.enclosing_levels
+            released = function.levels_awaiting_body
+            function.levels_awaiting_body = enclosing_levels
+        return self.add_nd_condition(-released)
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
@@ -137,12 +179,15 @@ class NDFileInfoAddition(FileInfoBuilder):
         function = self.current_function
         if function.condition_depth > 0:
             function.condition_depth -= 1
-        elif self.stacked_functions:
+            return function
+        if self.stacked_functions:
             # The function did not read the "(" of this ")": the reader
             # started it inside a group that the function around it read.
             enclosing = self.stacked_functions[-1]
             if enclosing.condition_depth > 0:
                 enclosing.condition_depth -= 1
+                return enclosing
+        return None
 
     def get_condition_depth(self):
         return self.current_function.condition_depth
@@ -189,7 +234,7 @@ def _init_nesting_depth_data(self, *_):
     self.nesting_depth = 0
     self.max_nesting_depth = 0
     self.levels_awaiting_body = 0  # structure levels closed by their body
-    self.block_levels = []  # structure levels each open block will close
+    self.block_levels = []  # levels or expression frames owned by open braces
     self.condition_depth = 0   # Track nesting depth within conditions
     self.prev_was_else = False  # Track "else if" to not add nesting for the if (Issue #418)
 

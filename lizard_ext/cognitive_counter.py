@@ -13,6 +13,14 @@ _EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
+class _GroupedObjectDelimiter(str):
+    """Delimiters of a group recovered from a provisional parameter list."""
+
+
+_GROUPED_OBJECT_PAREN = _GroupedObjectDelimiter('(')
+_GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
+
+
 class _InterpolationEnd(str):
     """A template close that still acts as a logical separator."""
 
@@ -139,6 +147,11 @@ class _Counter(_FunctionCandidates):
             if _markup_opens_jsx_attribute(token):
                 openers.append((_JSX_ATTRIBUTE, function))
         elif token in _CLOSER_OF:
+            if (token == '{' and self.previous in self.logical_ops
+                    and self._grouped_object_operand(function)):
+                # Keep the outer sequence at its current expression depth.
+                openers.append((_GROUPED_OBJECT_BRACE, function))
+                return function, '['
             openers.append((token, function))
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
@@ -148,7 +161,24 @@ class _Counter(_FunctionCandidates):
             opener, function = openers.pop()
             if opener == '${':
                 token = _INTERPOLATION_END
+            elif opener is _GROUPED_OBJECT_BRACE:
+                token = ']'
         return function, token
+
+    def _grouped_object_operand(self, function):
+        openers = self.openers
+        if not openers or openers[-1][0] != '(':
+            return False
+        delimiter, owner = openers[-1]
+        if delimiter is _GROUPED_OBJECT_PAREN:
+            return owner is function
+        if self.candidates:
+            grouped_owner = getattr(self.reader, 'grouped_logical_object_owner', None)
+            if grouped_owner and grouped_owner() is owner:
+                # Keep the group marked until its matching ')' pops it.
+                openers[-1] = (_GROUPED_OBJECT_PAREN, owner)
+                return True
+        return False
 
     def _process(self, token):
         raise NotImplementedError
