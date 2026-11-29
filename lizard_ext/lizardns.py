@@ -70,10 +70,13 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
-        if 'python' in getattr(reader, 'language_names', ()):
+        languages = getattr(reader, 'language_names', ())
+        if 'python' in languages:
             return self._indented_structures(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
+        if 'php' in languages:
+            return _PHPNestedStructures()._read_tokens(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
@@ -82,11 +85,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
-        if ('php' in getattr(reader, 'language_names', ())
-                and not isinstance(self, _PHPNestedStructures)):
-            counter = _PHPNestedStructures()
-            counter._start_file(reader)
-            self._state = counter._read_php_token
 
     def _set_structure_keywords(self, structures):
         self._structure_keywords = structures
@@ -248,34 +246,50 @@ class _PHPNestedStructures(LizardExtension):
         'endwhile': 'while', 'endswitch': 'switch',
     }
     _BRANCH_KEYWORDS = _ALTERNATIVE_HEADS | _ALTERNATIVE_ENDS.keys() | {'elseif', 'else'}
+    _BRANCH_INITIALS = frozenset(
+        initial for word in _BRANCH_KEYWORDS for initial in (word[0], word[0].upper()))
     _BEFORE_NAME = frozenset(('->', '?->', '::', 'function', '(', ','))
+
+    def _read_tokens(self, tokens, reader):
+        self._start_file(reader)
+        branch_initials = self._BRANCH_INITIALS
+        branch_keywords = self._BRANCH_KEYWORDS
+        for token in tokens:
+            token_for_metric = token
+            if token[:1] in branch_initials:
+                word = token.lower()
+                if word in branch_keywords and not getattr(token, 'is_member_name', False):
+                    if word in ('else', 'elseif') and self._previous in self._BEFORE_NAME:
+                        token_for_metric = ''
+                    else:
+                        token_for_metric = word
+            self._state(token_for_metric)
+            self._previous = token
+            yield token
 
     def _start_file(self, reader):
         super()._start_file(reader)
+        self._php_global_tokens = self._global_tokens | self._BRANCH_KEYWORDS
         self._if_levels = [[]]
         self._alternate = [None]
-        self._function = None
-        self._function_scopes = {self.context.global_pseudo_function: 0}
+        self._function = self.context.global_pseudo_function
+        self._function_scopes = {self._function: 0}
         self._scope_start = 0
         self._previous = None
 
-    def _read_php_token(self, token):
-        function = self.context.current_function
+    def _remember_function_scope(self, function):
+        # Record the first depth before it can change, or before counting.
+        # A suspended function can also start at this depth.
         if function is not self._function:
             self._function = function
-            self._scope_start = self._function_scopes.setdefault(function, len(self.structure_piles))
-        word = token.lower()
-        if word in self._BRANCH_KEYWORDS and not getattr(token, 'is_member_name', False):
-            if self._previous not in self._BEFORE_NAME or word not in ('else', 'elseif'):
-                token_for_metric = word
-            else:
-                token_for_metric = ''
-        else:
-            token_for_metric = token
-        self._state(token_for_metric)
-        self._previous = token
+            depth = len(self.structure_piles)
+            for enclosing in self.context.stacked_functions:
+                self._function_scopes.setdefault(enclosing, depth)
+            self._scope_start = self._function_scopes.setdefault(function, depth)
 
     def _state_global(self, token):
+        if token not in self._php_global_tokens:
+            return
         if token in ('else', 'elseif') and not getattr(token, 'is_member_name', False):
             if self._continue_if(token):
                 return
@@ -333,12 +347,14 @@ class _PHPNestedStructures(LizardExtension):
             self._state(token)
 
     def _push_scope(self):
+        self._remember_function_scope(self.context.current_function)
         super()._push_scope()
         self._if_levels.append([])
         self._alternate.append(None)
 
     def _pop_scope(self):
         if len(self.structure_piles) > 1:
+            self._remember_function_scope(self.context.current_function)
             self._if_levels.pop()
             self._alternate.pop()
         super()._pop_scope()
@@ -355,6 +371,7 @@ class _PHPNestedStructures(LizardExtension):
     def pile_up_within_block(self):
         self._increment_current_scope()
         function = self.context.current_function
+        self._remember_function_scope(function)
         level = sum(self.structure_piles[self._scope_start:])
         function.max_nested_structures = max(getattr(function, 'max_nested_structures', 0), level)
 
