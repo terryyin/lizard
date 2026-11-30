@@ -48,6 +48,10 @@ class TestCommentOptions(unittest.TestCase):
      'int refresh() { return 1; }', 'Cache::refresh'),
     ('cache.cpp', 'struct Cache {', 'virtual int read() = 0;',
      'int refresh() { return 1; }', 'Cache::refresh'),
+    ('cache.cpp', 'struct Cache {', 'virtual int read(const char* path) = 0;',
+     'int refresh() { return 1; }', 'Cache::refresh'),
+    ('cache.cpp', '#include <array>\nstruct Cache {', 'virtual int read(std::array<int, 4> values) = 0;',
+     'int refresh() { return 1; }', 'Cache::refresh'),
     ('cache.cs', 'abstract class Cache {', 'public abstract int Read();',
      'int Refresh() { return 1; }', 'Cache::Refresh'),
     ('cache.ts', 'abstract class Cache {', 'abstract read(): number;',
@@ -62,6 +66,8 @@ class TestCommentOptions(unittest.TestCase):
 def test_forgiveness_stays_with_a_bodyless_declaration(
         filename, header, signature, implementation, name):
     code = f'{header}\n// #lizard forgives\n{signature}\n{implementation}\n}}'
+    if filename.endswith('.cpp'):
+        code += ';'
     analyzer = FileAnalyzer(get_extensions([]))
 
     functions = analyzer.analyze_source_code(filename, code).function_list
@@ -502,6 +508,15 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
                  ['muted', 'live'], id='template-less-than-operator'),
     pytest.param('void read(void (*callback)(decltype(0) value));',
                  ['muted', 'live'], id='nested-type-query'),
+    pytest.param('int read(const char* path);', ['muted', 'live'], id='const-pointer'),
+    pytest.param('int read(volatile unsigned short mask);', ['muted', 'live'], id='volatile-type'),
+    pytest.param('int read(struct Config* packet);', ['muted', 'live'], id='elaborated-type'),
+    pytest.param('int read(char16_t prefix);', ['muted', 'live'], id='wide-character-type'),
+    pytest.param('int read(...);', ['muted', 'live'], id='variadic'),
+    pytest.param('int read(Config packet);', ['muted', 'live'], id='named-class-type'),
+    pytest.param('int read(int (&callback)(int) noexcept(false));',
+                 ['muted', 'live'], id='non-void-function-reference'),
+    pytest.param('int capacity(blocks and mask);', ['live'], id='alternative-and'),
     pytest.param('int read(int bytes[blocks * 64]);',
                  ['muted', 'live'], id='array-bound'),
     pytest.param('void read(Unit<int, blocks + 1> size);',
