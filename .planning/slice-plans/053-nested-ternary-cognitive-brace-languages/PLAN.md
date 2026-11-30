@@ -86,3 +86,11 @@ Slice-plan refinement was unnecessary because one bounded change owns the
 branch transition and its proof. The scratch result fits in the two
 existing extension modules and leaves the reader paths intact. The review
 found no remaining slice-specific concerns.
+
+## Execution complete
+
+Product advice: no change. The correction aligns brace-language ternary
+scoring with the JavaScript family, matching the maintenance direction.
+Kotlin elvis, a C# nullable cast, C++ `case` and range-`for`, an
+Objective-C message, and a Swift dictionary literal scored the same before
+and after the change.
