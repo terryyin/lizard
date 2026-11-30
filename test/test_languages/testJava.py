@@ -142,6 +142,21 @@ class Help {
             self.assertEqual((offset, offset + len(token)), match.span())
             offset += len(token)
 
+    def test_unicode_string_keeps_an_exact_custom_capture(self):
+        literal = r'\u0022value\u0022'
+        code = 'class Config { String label = ' + literal + '; }'
+        observed = []
+
+        def token_class(match):
+            if match.group() == literal:
+                observed.append((match.group('label'), match.span()))
+            return match.group()
+
+        list(JavaReader.generate_tokens(code, r'|\\u0022(?P<label>value)\\u0022', token_class))
+
+        start = code.index(literal)
+        self.assertEqual([('value', (start, start + len(literal)))], observed)
+
     def test_function_with_throws(self):
         result = get_java_function_list("void fun() throws e1, e2{}")
         self.assertEqual(1, len(result))
