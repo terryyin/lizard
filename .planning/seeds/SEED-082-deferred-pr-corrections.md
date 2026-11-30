@@ -13,92 +13,111 @@ replacement. Beneficiary: Lizard users who read the affected metric. Each
 correction exceeded SEED-081's 15-minute correction bound. Baseline for every
 reproducer: master `26fca478`.
 
-<a id="nd-else-if-all-languages"></a>
-
-### ND re-opens else-if bodies in every brace language (PR #754)
-
-**Identity:** SEED-082#nd-else-if-all-languages
-
-**Source:** [PR #754](https://github.com/terryyin/lizard/pull/754) head `6da684ca`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/754#issuecomment-7279585160) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `fun f(){ if(a){x()} else if(b){ if(a){y()} } }` (Kotlin) reports
-ND 2, as C++ does with the PR. The fix keys off reader knowledge, not the
-hard-coded `_EXPLICIT_BRANCH_ENDS` language list in `lizard_ext/lizardnd.py`.
-
-**Actual with PR:** only cpp/java/go/rust/swift/php/csharp/dart/objectivec/solidity
-are fixed; Kotlin, JS/TS, Scala, Groovy keep ND 1.
-
-**Prerequisite inside the correction:** removing the list exposes a JS ND level
-leak: `function f(r){ if (r.p) { run(x => { return 1; }); } else if (r.q) { b(); } }`
-gives ND 2, expected 1. Estimate 1–2 h.
-
-<a id="ns-plain-else-kotlin-scala"></a>
-
-### NS plain else in Kotlin and Scala without monkey-patching (PR #793)
-
-**Identity:** SEED-082#ns-plain-else-kotlin-scala
-
-**Source:** [PR #793](https://github.com/terryyin/lizard/pull/793) head `cf79546b`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/793#issuecomment-7279585767) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `if (rush) 10 else 0` adds no extra NS level in Kotlin and Scala
-(the PR's tests), with dispatch in the existing `LizardExtension.__call__`/state
-methods and no code depending on the unmerged #750 Scala interpolation attributes.
-
-**Actual with PR:** behavior correct (Kotlin 328 / Scala 370 corpus decreases,
-all fixes) but `__call__` is reassigned at module level with a per-file
-language-name dispatch, and ~40 lines read `has_scala_interpolation` etc., which
-master never sets. Estimate 30–60 min.
-
-<a id="java-ternary-field-initializers"></a>
-
-### Java ternary field initializers keep following methods (PR #757)
-
-**Identity:** SEED-082#java-ternary-field-initializers
-
-**Source:** [PR #757](https://github.com/terryyin/lizard/pull/757) head `4a814ca2`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/757#issuecomment-7279586487) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `class A1 { private final String a = flag ? load() : compute();\n A1() { if (x) {} } }`
-reports `A1::A1` at line 2.
-
-**Actual with PR:** only one-token fallbacks are fixed; `: compute()`, `: Y.CONST`,
-`: y[0]`, `: x + y`, lambdas and nested ternaries still yield a fake `A1::load`
-spanning lines 1–2. Root cause: the shared C-like reader treats `) :` as a C++
-constructor initializer list; Java's `:` handling belongs in `JavaStates`. The PR
-also bundles Unicode-escaped text-block delimiters. Estimate 1–2 h.
-
 <a id="forgive-bodyless-declarations"></a>
 
 ### Forgive directives do not leak past bodyless declarations (PR #769)
 
 **Identity:** SEED-082#forgive-bodyless-declarations
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/054-forgive-bodyless-declarations/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e8c25d147c6fb4cead85baf54284b4f90e992b889c3115ef8e68c857e995accf","plan":"b1d7207b1b0594bf3501052ac9c05bfc0d58b535b3f277937c62ec0e1deebdc3"}}
+```
 
-**Source:** [PR #769](https://github.com/terryyin/lizard/pull/769) head `9bd502df`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/769#issuecomment-7279587054) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
+**Source:** [PR #769](https://github.com/terryyin/lizard/pull/769). Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/769#issuecomment-7279587054) on 2026-11-30 (head `9bd502df`: Kotlin only, with a 4-tuple core `forgive_directive` only Kotlin read). The contributor answered the same day with head `313a095e`: all seven readers fixed, but through ~500 lines of product code (positional directive bookkeeping with `next_token`/`scope_start`/`inline_next`, namespace start tokens, a new `CppStates` with C++ expression heuristics) instead of the requested "drop pending forgiveness when a provisional function is abandoned". The correction lands on the contributor branch (maintainer edits allowed) or as a replacement; take it over if the PR has no acceptable update by 2026-12-14.
 
-**Expected:** `// #lizard forgives` before Java `abstract int read();`, C++
-`virtual int read() = 0;`, C#, TypeScript, Scala, Swift or Kotlin bodyless
-declarations forgives nothing else; the core drops pending forgiveness when a
-provisional function is abandoned, for all languages.
+**Goal:** a Lizard user who writes `// #lizard forgives` before a declaration
+without a body (abstract or interface method, pure virtual, C prototype) sees
+the next real function still reported. Today the pending directive silently
+forgives that next function in every reader except Rust, hiding a warning the
+user never asked to hide. Estimate 1–3 h.
 
-**Actual with PR:** only Kotlin fixed; the core records a 4-tuple
-`forgive_directive` for every language that only Kotlin reads. Estimate 1–3 h.
+**Scope:**
+
+- One core rule: when a reader reaches a bodyless declaration, the core drops
+  the pending forgiveness. Readers only report that point; they keep no
+  forgiveness state of their own.
+- Readers covered: C, C++, Java, C#, TypeScript, Scala, Swift and Kotlin. Rust
+  already behaves correctly and is unchanged.
+- Scala today reads a bodyless `def read(): Int` as owning the body of the
+  next `def` (reported as `read` with the next function's CCN). Ending the
+  bodyless `def` there is required for its key example.
+- Pinned by one parametrized test across those languages through
+  `analyze_file`.
+- Boundary assumption: the directive belongs to the next declaration, as
+  documented ("inside a function or before a function"). Any construct a
+  reader reads as a provisional function and then abandons spends it, so a
+  directive before `Foo x(a);` no longer reaches the function after it.
+  Positional tracking of which declaration a directive precedes is not
+  undertaken.
+- Scope limits: `#lizard forgives(metrics)` and `#lizard forgive global` are
+  unchanged; trailing directives on the same line as a declaration keep their
+  current behavior.
+
+**Key examples:**
+
+| Language | Code (each followed by `int f(){ if(a) return 1; return 2; }` or the language's equivalent) | Result |
+| --- | --- | --- |
+| Java | `// #lizard forgives` then `abstract int read();` | `f` reported (today: hidden) |
+| C++ | `// #lizard forgives` then `virtual int read() = 0;` | `f` reported |
+| C | `// #lizard forgives` then `int read(void);` | `f` reported |
+| C# | `// #lizard forgives` then `public abstract int Read();` | `F` reported |
+| TypeScript | `// #lizard forgives` then `abstract read(): number;` | `f` reported |
+| Scala | `// #lizard forgives` then `def read(): Int` | `f` reported |
+| Swift | `// #lizard forgives` in a protocol, then `func read() -> Int` | `f` after the protocol reported |
+| Kotlin | `// #lizard forgives` then `abstract fun read(): Int` | `f` after the class reported |
+
+- Unchanged: `// #lizard forgives` before `int f(){…}` forgives `f`, and
+  `int g(){…}` after it is still reported.
+- Unchanged: `// #lizard forgives` then `@Override` then `public int f(){…}`
+  forgives `f`.
+- Unchanged (Rust): a directive inside a function body before a nested
+  `extern` block keeps forgiving that function; one directly before a
+  bodyless `fn` inside the block is spent.
+- Boundary: `// #lizard forgives`, `Foo x(a);`, `int f(){…}` reports `f`
+  (today: hidden).
 
 <a id="python-fstring-format-fields"></a>
 
 ### Python f-string format fields and reused quotes, lean tokenizer (PR #771)
 
 **Identity:** SEED-082#python-fstring-format-fields
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/052-python-fstring-format-fields/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"022afacfc9d8efc11f8feef8248c2953933cc3deff20ddc5b1d96e0de956bb36","plan":"b331cfd0bcf1bdf27e0b2f848c93d87f7de3ad1945d895397c9fb0a859e3dbe9"}}
+```
 
-**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771) head `1a33dd36`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/771#issuecomment-7279587811) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
+**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771).
+The [2026-11-30 review](https://github.com/terryyin/lizard/pull/771#issuecomment-7279587811)
+requested a smaller default-path fix after inconclusive timing on `1a33dd36`.
+The [contributor revision](https://github.com/terryyin/lizard/pull/771#issuecomment-7289735363)
+arrived before the 2026-12-14 takeover date. Qualify that contribution, using
+`bbc7797b` as the reviewed head.
 
-**Expected:** the PR's behavior (e.g. CPython `dataclasses.add_fn` CCN 6;
-`traceback.py` NS restored after `f'...{_safe_string(e, '__notes__', repr)}'`;
-`{id(self):#x}` not read as a comment) with the default tokenizer path fixed and
-the existing path kept when a custom `token_class`/`addition` is supplied.
+**Goal.** Python users get accurate CCN and NS when replacement fields contain
+format text, reuse the outer quotes, or continue across physical lines.
 
-**Actual with PR:** correct behavior, but `python_tokens.py` grows ~100→540 lines,
-mostly to replay the `token_class`/`addition` callback contract inside f-string
-fields, which no production caller uses; timing inconclusive on a loaded host.
-Estimate 2–4 h, then re-time.
+**Scope.** Correct regular Python analysis while preserving the legacy
+`PythonReader.generate_tokens` behavior for callers supplying `addition` or
+`token_class`, including pattern precedence and callback arguments. Keep
+expression tokens available to the condition counter and preserve function
+boundaries and suite counting. Recheck GDScript because it shares the Python
+reader. Re-time the revised tokenizer on fixed workloads. Custom hooks retain
+the old replacement-field behavior, and full Python grammar support is deferred.
+
+**Key examples.**
+
+- Analyzing `return f"{score:#{8 if padded else 4}x}"` in `show_score` reports
+  CCN 2. The `#` is a format flag and the nested field contributes a decision.
+  A plain `{id(self):#x}` field counts no decision of its own.
+- On CPython v3.14.0, `dataclasses.add_fn` reports CCN 6. In `traceback.py`,
+  reusing single quotes in `f'...{_safe_string(e, '__notes__', repr)}'` preserves
+  the surrounding function and later suites. `TracebackException.__init__`
+  reports NS 4 and `format_exception_only` reports NS 2.
+- A multiline field containing a conditional expression contributes to CCN and
+  continues its enclosing statement. A following nested `if` and the next
+  function retain their own suite counts and boundaries.
+- A custom factory scanning `f"{value:#{width}x}" + thing` receives the same
+  original-source and field-local matches, in the same order and at the same
+  iterator steps as on trunk. A custom quote pattern retains precedence, and
+  a combined pattern and factory can still read named capture groups.
 
 <a id="quoted-key-arrow-parameters"></a>
 
@@ -122,12 +141,42 @@ Estimate 1–2 h.
 ### Nested ternary false-arm cognitive nesting in C, Java and other brace languages
 
 **Identity:** SEED-082#nested-ternary-cognitive-brace-languages
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/053-nested-ternary-cognitive-brace-languages/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d530c0455e79f67c78fae1d2e6076cb5bb596cb26d0eaee4f5900ba7e585ac1f","plan":"51d59d17440f92024e7a576ca2fbf2e4cdb27791dbee322c95ad51e59e5da51f"}}
+```
 
-**Source:** found while reviewing [PR #795](https://github.com/terryyin/lizard/pull/795)
-(merged in SEED-081 for JS/TS only).
+**Source:** Found while reviewing [PR #795](https://github.com/terryyin/lizard/pull/795).
+Merge `a9154805` delivered the branch transition for the JavaScript family.
+At `13011f5c`, the dual-arm examples score 6 in C, C++, Java, C#, PHP, and Swift.
 
-**Expected:** `a ? b ? 1 : 2 : c ? 3 : 4` scores cognitive 5 in C and Java, as JS/TS
-now do; the false-arm closure lives in `cognitive_brace` for every
-`profile.ternary` language.
+**Goal**
 
-**Actual:** 6 in C and Java (likely C++, C#, PHP too). Estimate 1–2 h.
+Give Lizard users the same cognitive-complexity charge for equivalent nested
+ternaries in brace languages.
+
+**Scope**
+
+- For brace profiles that recognize ternaries, a conditional colon ends the
+  completed ternaries in its true arm at the same brace and bracket depth.
+  The outer ternary continues to contribute nesting in its false arm. The
+  shared cognitive brace counter owns this transition.
+- Preserve JavaScript-family recognition of conditional colons, including
+  arrow-body boundaries and TypeScript annotations. Preserve recognition of
+  existing ternary operators, grouping and statement boundaries, and metrics
+  other than cognitive complexity.
+- Language syntax and tokenization changes, new operator recognition, and
+  repairs to unrelated cognitive scoring are outside this correction.
+
+**Key examples**
+
+- Analyzing a function returning `a ? b ? 1 : 2 : c ? 3 : 4` reports cognitive
+  complexity 5 in C, C++, Java, C#, Swift, JavaScript, and TypeScript. The outer
+  ternary contributes 1 and each nested arm contributes 2. The PHP example
+  `$a ? $b ? 1 : 2 : ($c ? 3 : 4)` also reports 5.
+- The false-arm chain `a ? 1 : b ? 2 : c ? 3 : 4` still reports 6 in C because
+  each later conditional nests under the one before it. The C header
+  `if (a ? b ? 1 : 0 : c ? 0 : 1) {}` reports 6, including the `if`.
+- The GNU C expression `a ? b ?: c ? 1 : 2 : d ? 3 : 4` reports 5. The
+  omitted-middle operator keeps its current zero charge and its colon leaves
+  the enclosing ternary's true arm open. C# `a ? g(value: b ? 1 : 2) : c ? 3 : 4`
+  keeps its score of 5 across the named-argument colon.
