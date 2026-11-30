@@ -6,8 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Run the lizard process issue and process…](seeds/SEED-081-ad-hoc-work.md#ad-hoc-work) — SEED-081#ad-hoc-work
-
 ## Backlog list
 
 - [ND re-opens else-if bodies in every brace language (PR #754)](seeds/SEED-082-deferred-pr-corrections.md#nd-else-if-all-languages) — SEED-082#nd-else-if-all-languages
