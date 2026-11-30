@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-082_nested-ternary-cognitive-brace-languages.json",
+      "identity": "SEED-082#nested-ternary-cognitive-brace-languages",
+      "completedAt": "2026-11-30T23:47:11.393Z",
+      "blob": "d2df5205979b26ea4247e9bf110689d3e1c0a8c3"
+    },
+    {
       "fileName": "SEED-082_java-ternary-field-initializers.json",
       "identity": "SEED-082#java-ternary-field-initializers",
       "completedAt": "2026-11-30T14:17:08.916Z",
