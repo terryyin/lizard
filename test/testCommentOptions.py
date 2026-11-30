@@ -119,6 +119,22 @@ object Cache {
     def live(): Int = { 2 }
 }
 ''', ['read', 'live'], id='scala-projected-return-type'),
+    pytest.param('cache.scala', '''
+class inline
+object Cache {
+    def read(): Int Either
+        inline = { Left(1) }
+    def live(): Int = { 2 }
+}
+''', ['read', 'live'], id='scala-infix-return-type'),
+    pytest.param('cache.scala', '''
+trait Cache {
+    def read(): Int
+    // #lizard forgives
+    inline def muted(): Int = 1
+    def live(): Int = 2
+}
+''', ['live'], id='scala-inline-next-method'),
     pytest.param('cache.java', '''
 class Cache {
     // #lizard forgives
