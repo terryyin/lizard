@@ -295,15 +295,18 @@ def test_grouped_async_property_arrow_owns_its_logical_default(suffix):
 
 
 @pytest.mark.parametrize('suffix', ('js', 'ts'))
-def test_grouped_call_to_async_keeps_callback(suffix):
+@pytest.mark.parametrize('value', ('async(item => item ? 1 : 0)',
+                                   '(async(item => item ? 1 : 0))'))
+def test_property_call_to_async_keeps_callback(suffix, value):
     source = """function async(value) { return value; }
 function makeConfig() {
   return {
-    'cache:run': (async(item => item ? 1 : 0)),
-    run: (async(item => item ? 1 : 0)),
+    'cache:run': VALUE,
+    run: VALUE,
   };
 }
-"""
+function after() {}
+""".replace('VALUE', value)
 
     result = functions(source, suffix, 'cognitive')
 
@@ -312,18 +315,26 @@ function makeConfig() {
         ('(anonymous)', 2, 1, 4, 4, ['item']),
         ('(anonymous)', 2, 1, 5, 5, ['item']),
         ('makeConfig', 1, 0, 2, 7, []),
+        ('after', 1, 0, 8, 8, []),
     ]
 
 
-@pytest.mark.parametrize('suffix', ('js', 'ts'))
-def test_callback_in_property_arrow_default_owns_its_logical_default(suffix):
+@pytest.mark.parametrize(('suffix', 'callback'), (
+    ('js', '(value = primary || backup)'),
+    ('ts', '(value = primary || backup)'),
+    ('js', 'async (value = primary || backup)'),
+    ('ts', 'async (value = primary || backup)'),
+    ('ts', 'async (value = primary || backup): Promise<number>'),
+))
+def test_callback_in_property_arrow_default_owns_its_logical_default(suffix, callback):
     source = """function makeConfig(primary, backup) {
   return {
-    'cache:run': (inner = (value = primary || backup) => value ? 1 : 0) => inner(),
-    run: (inner = (value = primary || backup) => value ? 1 : 0) => inner()
+    'cache:run': (inner = CALLBACK => value ? 1 : 0) => inner(),
+    run: (inner = CALLBACK => value ? 1 : 0) => inner()
   };
 }
-"""
+function after() {}
+""".replace('CALLBACK', callback)
 
     result = functions(source, suffix, 'cognitive')
 
@@ -333,6 +344,7 @@ def test_callback_in_property_arrow_default_owns_its_logical_default(suffix):
         ('(anonymous)', 4, 2, 4, 4, ['value']),
         ('run', 2, 0, 4, 4, ['inner']),
         ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
+        ('after', 1, 0, 7, 7, []),
     ]
 
 
