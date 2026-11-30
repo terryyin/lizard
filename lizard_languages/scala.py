@@ -80,6 +80,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         '@', 'abstract', 'final', 'implicit', 'inline', 'lazy', 'override', 'private',
         'protected', 'sealed', 'transparent',
     }
+    _CONTINUES_RETURN_TYPE = _CONTINUES_AT_LINE_END | {'(', '[', 'with'}
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
@@ -130,9 +131,12 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if token == "=":
             self.context.bind_forgiveness()
             self._state = self._expect_function_body
+        elif token == '`':
+            self._state = self._quoted_return_type_name
         elif token in (';', '}') or (self.last_token != '.' and (
                 token in self._DEFINITION_STARTS
-                or self.context.newline and token in self._DEFINITION_MODIFIERS)):
+                or (self.context.newline and token in self._DEFINITION_MODIFIERS
+                    and self.last_token not in self._CONTINUES_RETURN_TYPE))):
             next_token = None if token in (';', '}') else self.context.fileinfo.token_count
             self.context.abandon_declaration(
                 next_token=next_token, scope_start=self._scope_start)
@@ -140,6 +144,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.next(self._state_global, token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
+
+    def _quoted_return_type_name(self, token):
+        if token == '`':
+            self._state = self._expect_function_impl
 
     def _fold_definition(self):
         self.fold_into_enclosing_function()

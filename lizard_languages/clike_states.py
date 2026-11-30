@@ -119,9 +119,22 @@ class CLikeStates(CodeStateMachine):
     def _abandon_signature(self):
         context = self.context
         if (context.forgive and not self._in_initializer
-                and context.current_function.unqualified_name not in self._assertion_names):
+                and context.current_function.unqualified_name not in self._assertion_names
+                and not self._has_initializer_arguments(context.current_function.full_parameters)):
             scope_start = max(self._scope_start, context.namespace_start_token)
             context.abandon_declaration(scope_start=scope_start)
+
+    @staticmethod
+    def _has_initializer_arguments(parameters):
+        # A literal can start a direct initializer argument, but a default
+        # argument in a declaration comes after its parameter's type.
+        for parameter in parameters:
+            first, _, _ = parameter.lstrip().partition(' ')
+            if first and (first[0].isdigit() or first[0] in "\"'+-"
+                          or first.startswith('.') and first[1:2].isdigit()
+                          or first in ('true', 'false', 'nullptr')):
+                return True
+        return False
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _state_throw(self, _):
