@@ -9,8 +9,6 @@ The code borrows heavily from implementation of Nesting Depth extension
 originally written by Mehrdad Meh and Terry Yin.
 """
 
-from functools import wraps
-
 from lizard import FunctionInfo
 from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
@@ -54,6 +52,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                       'do', 'try', 'catch', 'switch', 'finally',
                       'except', 'with'])
     matching_structures = set(['else', 'elif', 'catch', 'finally'])
+    _branch_ends = frozenset(('{', '}', ';'))
 
     @staticmethod
     def set_args(parser):
@@ -81,6 +80,9 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self.structure_piles = [0]
+        languages = getattr(reader, 'language_names', ())
+        self._reuse_if_for_else = bool(languages and languages[0] in ('kotlin', 'scala'))
+        self._open_if = False
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
@@ -194,8 +196,10 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         if not hasattr(self.context.current_function, "max_nested_structures"):
             self.context.current_function.max_nested_structures = 0
         if token == '{':
+            self._open_if = False
             self._push_scope()
         elif token in ';}':
+            self._open_if = False
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
@@ -205,7 +209,12 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             elif token == 'else':
                 self._state = self._after_else
             else:
-                self._state = self._in_structure_head
+                self._open_if = (self._reuse_if_for_else and token == 'if'
+                                 and not self.structure_piles[-1])
+                if self._open_if:
+                    self._state = self._in_if_expression_head
+                else:
+                    self._state = self._in_structure_head
         elif token in ('.', '?.'):
             self._state = self._member_name
 
@@ -216,10 +225,23 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             self._state(token)
 
     def _after_else(self, token):
-        """An `else if` continues its chain as one structure."""
+        """Continue an `else if` chain or reuse an open `if` for plain `else`."""
+        if self._open_if:
+            self._open_if = False
+            if token not in ('if', '(', '->') and token not in self._branch_ends:
+                self._state = self._state_global
+                self._state(token)
+                return
         self._state = self._in_structure_head
         if token != 'if':
             self._state(token)
+
+    def _in_if_expression_head(self, token):
+        # A decision inside the condition needs its own depth.
+        if token in self._branch_ends or (self.br_count and token in self._structure_keywords):
+            self._open_if = False
+            self._state = self._in_structure_head
+        self._in_structure_head(token)
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
@@ -241,97 +263,3 @@ def _init_nested_structure_data(self, *_):
 
 
 patch_append_method(_init_nested_structure_data, FunctionInfo, "__init__")
-
-
-class _ConditionalExpressionStructures(LizardExtension):
-    """Reuse an open if for a plain, unbraced alternative."""
-
-    _branch_ends = frozenset(('{', '}', ';'))
-
-    def __init__(self, scala_interpolation):
-        super().__init__()
-        self._scala_interpolation = scala_interpolation
-        self._open_if = False
-
-    def _start_file(self, reader):
-        super()._start_file(reader)
-        self._conditional_tokens = self._global_tokens | self.structures
-
-    def track(self, tokens):
-        """Save and restore the active branch across Scala splices."""
-        scopes = []
-        for token in tokens:
-            interpolation = (token in ('{', '}')
-                             and getattr(token, 'is_scala_interpolation', False))
-            if interpolation:
-                self._track_interpolation_scope(scopes, token)
-            else:
-                if scopes and token in self.structures:
-                    scopes[-1][2] = True
-                if self._ends_open_if(token):
-                    self._open_if = False
-            yield token
-
-    def _track_interpolation_scope(self, scopes, token):
-        if token == '{':
-            scopes.append([self._open_if, self.br_count, False])
-            self._open_if = False
-        elif scopes:
-            open_if, brackets, has_structure = scopes.pop()
-            # A decision in a condition's splice needs its own depth.
-            self._open_if = open_if and not (brackets and has_structure)
-            if scopes and has_structure:
-                scopes[-1][2] = True
-
-    def _state_global(self, token):
-        if token not in self._conditional_tokens:
-            return
-        if token in self.structures and not getattr(token, 'is_member_name', False):
-            if token == 'if':
-                self._open_if = self.structure_piles[-1] == 0
-            elif token != 'else' or (not self._scala_interpolation and self.br_count):
-                self._open_if = False
-        elif self._open_if and not self._scala_interpolation and self._ends_open_if(token):
-            self._open_if = False
-        super()._state_global(token)
-
-    def _in_structure_head(self, token):
-        # The base state advances the parentheses after this check.
-        if (self._open_if and not self._scala_interpolation
-                and token in self._conditional_tokens and self._ends_open_if(token)):
-            self._open_if = False
-        super()._in_structure_head(token)
-
-    def _after_else(self, token):
-        same_if = (self._open_if and token not in ('if', '(', '->')
-                   and (self._scala_interpolation or token not in self._conditional_tokens
-                        or not self._ends_open_if(token)))
-        self._open_if = False
-        if same_if:
-            # The first clause has not ended with a brace or semicolon.
-            self._state = self._state_global
-            self._state(token)
-        else:
-            super()._after_else(token)
-
-    def _ends_open_if(self, token):
-        return token in self._branch_ends or (self.br_count and token in self.structures)
-
-
-def _with_expression_counter(read):
-    @wraps(read)
-    def dispatch(self, tokens, reader=None):
-        languages = getattr(reader, 'language_names', ())
-        if (languages and languages[0] in ('kotlin', 'scala')
-                and not getattr(reader, 'interpolation_braces', None)):
-            scala_interpolation = getattr(reader, 'has_scala_interpolation', False)
-            counter = _ConditionalExpressionStructures(scala_interpolation)
-            if scala_interpolation:
-                tokens = counter.track(tokens)
-            return read(counter, tokens, reader)
-        return read(self, tokens, reader)
-
-    return dispatch
-
-
-LizardExtension.__call__ = _with_expression_counter(LizardExtension.__call__)

@@ -3,6 +3,7 @@ import unittest
 import pytest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_ext.lizardns import LizardExtension
 
 from .testNestedStructures import process_cpp
 
@@ -211,4 +212,18 @@ def test_conditional_expression_else(suffix, expression, depth):
 
     assert [(function.name, function.max_nested_structures) for function in functions] == [
         ('shippingTier', depth),
+    ]
+
+
+def test_kotlin_uses_the_supplied_structure_keywords():
+    class LoopStructures(LizardExtension):
+        structures = {'for', 'while', 'do'}
+
+    analyzer = FileAnalyzer(get_extensions([LoopStructures()]))
+    source = 'fun shippingTier(rush: Boolean): Int = if (rush) 10 else 0'
+
+    functions = analyzer.analyze_source_code('shipping.kt', source).function_list
+
+    assert [(function.name, function.max_nested_structures) for function in functions] == [
+        ('shippingTier', 0),
     ]
