@@ -11,7 +11,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Backlog list
 
-- [Java ternary field initializers keep following methods (PR #757)](seeds/SEED-082-deferred-pr-corrections.md#java-ternary-field-initializers) — SEED-082#java-ternary-field-initializers
 - [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations
 - [Python f-string format fields, lean tokenizer (PR #771)](seeds/SEED-082-deferred-pr-corrections.md#python-fstring-format-fields) — SEED-082#python-fstring-format-fields
 - [Quoted-key arrow parameters via existing key owner (PR #784)](seeds/SEED-082-deferred-pr-corrections.md#quoted-key-arrow-parameters) — SEED-082#quoted-key-arrow-parameters

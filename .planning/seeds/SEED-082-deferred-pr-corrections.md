@@ -102,53 +102,6 @@ Scala corpora and requested two structural changes. The PR wraps
 `LizardExtension.__call__` at module scope and reads Scala interpolation
 attributes provided only by the unmerged #750.
 
-<a id="java-ternary-field-initializers"></a>
-
-### Java ternary field initializers keep following methods (PR #757)
-
-**Identity:** SEED-082#java-ternary-field-initializers
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"unselected"}
-```
-
-**Source:** [PR #757](https://github.com/terryyin/lizard/pull/757), reviewed at head `4a814ca2`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/757#issuecomment-7279586487) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14. The contributor updated the PR to head `555c9ed1` the same day.
-
-**Goal:** Java users see a constructor or method that follows a field
-initialised with a conditional expression (`cond ? a() : b`) reported under its
-own name and lines, whatever the expression after `:` is. Today those fields
-fold the following member into a fake method named after the call before `:`,
-which hides that member's CCN and distorts the class's function list. PR #757
-then merges with that complete fix.
-
-**Scope:**
-
-- Java has no constructor initializer list. Its reader handles `:` after a
-  declaration's `)` itself, so the shared C-like reader never starts the C++
-  initializer-list path for Java. No ternary flag or per-alternative fallback
-  states.
-- Unchanged: Java `:` in enhanced `for`, `assert … : …`, switch labels and
-  record patterns inside method bodies; other C-like languages' initializer
-  lists.
-- Excluded: Unicode-escaped text-block delimiters. They go in a separate PR.
-- Delivery: the contributor's update `555c9ed1` already takes this approach.
-  It touches only `lizard_languages/java.py` (`JavaStates._state_dec_to_imp`)
-  and `testJava.py`. Under this seed's rule, an update goes through PR review
-  first (`lizard-process-pr`), and a takeover happens only if that review
-  rejects it.
-
-**Key examples** (function name, start–end line):
-
-| Code | Master `26fca478` | Expected (PR `555c9ed1`) |
-| --- | --- | --- |
-| `class A1 { private final String a = flag ? load() : compute();` / `A1() { if (x) {} } }` | `A1::load` 1–2 | `A1::A1` 2–2, CCN 2 |
-| Same with `: Y.CONST`, `: y[0]`, `: x + y`, `: List.of(1).size()`, `: () -> {…}`, `: g ? 2 : 3` | fake `load` | constructor kept |
-| `? load() : null`, `? readScale() : -1` (the PR's original cases) | fake method | constructor kept |
-| `for (String s : list()) {}`, `assert check(x) : msg();`, `case Point(int x, int y):` in a method | correct | unchanged |
-
-Probe on 2026-11-30: `555c9ed1` gives the expected result for every row, merges
-cleanly with master `9dc55406`, passes the full suite (4196 passed) and has
-green CI.
-
 <a id="forgive-bodyless-declarations"></a>
 
 ### Forgive directives do not leak past bodyless declarations (PR #769)
