@@ -66,3 +66,18 @@ def test_forgiveness_stays_with_a_bodyless_declaration(
     functions = analyzer.analyze_source_code(filename, code).function_list
 
     assert [function.name for function in functions] == [name]
+
+
+def test_forgiveness_after_scala_signature_applies_to_the_next_method():
+    code = '''trait Cache {
+    def read(): Int
+    // #lizard forgives
+    private def refresh(): Int = { 1 }
+    def live(): Int = 2
+}
+'''
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code('cache.scala', code).function_list
+
+    assert [function.name for function in functions] == ['live']
