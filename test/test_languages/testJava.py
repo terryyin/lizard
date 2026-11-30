@@ -344,6 +344,31 @@ class A {
                          [(function.name, function.start_line, function.end_line)
                           for function in result])
 
+    def test_ternary_field_expressions_preserve_constructor_range(self):
+        cases = (
+            ('int', 'compute()'),
+            ('int', 'Value.DEFAULT'),
+            ('int', 'values[0]'),
+            ('int', 'left + right'),
+            ('int', 'java.util.List.of(1).size()'),
+            ('int', 'alternate ? 2 : 3'),
+            ('Runnable', '() -> { if (alternate) run(); }'),
+        )
+        for field_type, fallback in cases:
+            with self.subTest(fallback=fallback):
+                code = f'''class Cache {{
+    {field_type} value = enabled ? load() : {fallback};
+    Cache() {{ if (enabled) run(); }}
+}}
+'''
+
+                functions = get_java_function_list(code)
+
+                self.assertEqual(
+                    [('Cache::Cache', 3, 3, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in functions])
+
     def test_negative_ternary_fallback_preserves_constructor(self):
         for fallback in ('-1', '-.5'):
             with self.subTest(fallback=fallback):
