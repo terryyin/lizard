@@ -190,20 +190,21 @@ def test_quoted_arrow_keeps_grouped_literal_return_type(literal):
     ]
 
 
-def test_quoted_arrow_keeps_a_grouped_generic_callable_return():
+@pytest.mark.parametrize('key,name', [("'callback:generic'", '(anonymous)'), ('plain', 'plain')])
+def test_property_arrow_keeps_a_grouped_generic_callable_return(key, name):
     source = """export const handlers = {
-  'callback:generic': (enabled: boolean): (<T>(value: T) => T) => {
+  CALLBACK: (enabled: boolean): (<T>(value: T) => T) => {
     return <T>(value: T) => {
       if (!enabled) throw new Error('disabled');
       return value;
     };
   },
 };
-"""
+""".replace('CALLBACK', key)
 
     assert summaries(functions(source, 'ts')) == [
         ('(anonymous)', 2, 3, 6, ['value']),
-        ('(anonymous)', 1, 2, 7, ['enabled']),
+        (name, 1, 2, 7, ['enabled']),
     ]
 
 
@@ -229,6 +230,25 @@ function response(text) {
         ('configure', ['ready'], 1), ('response', ['text'], 2),
     ]
     assert result[-1].max_nesting_depth == 0
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_property_arrow_defaults_keep_logical_cognitive_complexity(suffix):
+    source = """function configure(primary, backup) {
+  return {
+    'cache:read': (value = primary || backup, limit) => value,
+    read: (value = primary || backup, limit) => value,
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert [(f.name, f.parameters, f.cognitive_complexity) for f in result] == [
+        ('(anonymous)', ['value', 'limit'], 1),
+        ('read', ['value', 'limit'], 1),
+        ('configure', ['primary', 'backup'], 0),
+    ]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))

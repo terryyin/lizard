@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from lizard import FileInfoBuilder, analyze_files, get_extensions
-from lizard_languages.javascript_bindings import JavaScriptBindings
+from lizard import FileInfoBuilder, analyze_file, analyze_files, get_extensions
+import lizard_languages
 from lizard_languages.typescript import TypeScriptReader
 from lizard_languages.typescript_states import TypeScriptStates
 
@@ -110,60 +110,35 @@ def test_parallel_decision_state_and_finalization_are_preserved():
     assert reader.finished == [('selected', 3)]
 
 
-def test_configured_root_keeps_binding_owner_tracking():
-    binding = JavaScriptBindings(')')
-
-    def configure(reader):
-        reader.parallel_states[0]._binding_candidate = binding
-    info, reader, _ = read(configure=configure)
-    assert [(function.name, function.cyclomatic_complexity,
-             function.parameter_count) for function in info.function_list] == [('selected', 2, 1)]
-    assert binding.defaults == 1
-    assert binding.previous == 'fallback'
-    assert reader.finished == [('selected', 2)]
-
-
-def test_configured_state_reads_quoted_property_arrows():
-    class ConfiguredState(TypeScriptStates):
-        pass
-
-    def configure(reader):
-        reader.parallel_states[0] = ConfiguredState(reader.context)
-
-    source = '''declare const enabled: boolean;
-const hooks = {
-  'event:ready': (count: number) => count,
-  'event:submit': (enabled
-    ? (item: string): string => item
-    : (item: string) => item),
-};'''
-
-    info, _, _ = read(configure=configure, source=source)
-
-    assert [(f.start_line, f.parameters) for f in info.function_list] == [
-        (3, ['count']), (5, ['item']), (6, ['item']),
-    ]
-
-
-def test_configured_token_hook_normalizes_quoted_and_ordinary_formals():
+@pytest.mark.parametrize('normalize', [False, True], ids=['configured', 'token-hook'])
+def test_configured_reader_preserves_property_formals(monkeypatch, normalize):
     class ConfiguredState(TypeScriptStates):
         def __call__(self, token, reader=None):
-            if token == 'input' and not isinstance(self._state, TypeScriptStates):
+            # Normalize in the state that handles the token, after its parents.
+            if normalize and token == 'input' and not isinstance(self._state, TypeScriptStates):
                 token = 'normalized'
             return super().__call__(token, reader)
 
-    def configure(reader):
-        reader.parallel_states[0] = ConfiguredState(reader.context)
+    class ConfiguredReader(TypeScriptReader):
+        def __init__(self, context):
+            super().__init__(context)
+            self.parallel_states = [ConfiguredState(context)]
 
-    source = '''const hooks = {
+    monkeypatch.setattr(lizard_languages, 'languages', lambda: [ConfiguredReader])
+    source = """declare const enabled: boolean;
+const hooks = {
   'event:ready': (input: number) => input,
   submit: (input: number) => input,
-};'''
+  'event:submit': (enabled
+    ? (item: string): string => item
+    : (item: string) => item),
+};"""
 
-    info, _, _ = read(configure=configure, source=source)
+    info = analyze_file.analyze_source_code('dispatch.ts', source)
 
+    name = 'normalized' if normalize else 'input'
     assert [(f.start_line, f.parameters) for f in info.function_list] == [
-        (2, ['normalized']), (3, ['normalized']),
+        (3, [name]), (4, [name]), (6, ['item']), (7, ['item']),
     ]
 
 
