@@ -9,6 +9,30 @@ class ReturnTypeColon(str):
     """A colon confirmed to belong to an arrow's return annotation."""
 
 
+def is_grouped_property_value(tokens):
+    """Distinguish a grouped expression from the formals of a property arrow."""
+    code = (token for token in tokens
+            if not (token.isspace() or token.startswith(('//', '/*'))
+                    or getattr(token, 'is_jsx_markup', False)))
+    first = next(code, None)
+    if first in ('(', 'async', 'function'):
+        # The signature reader already recognizes these groups and keeps
+        # the property name for a function created directly inside one.
+        return False
+    if first != ')':
+        depth = 1
+        for token in code:
+            if token == '(':
+                depth += 1
+            elif token == ')':
+                depth -= 1
+                if not depth:
+                    break
+        else:
+            return False
+    return next(code, None) not in ('=>', ':')
+
+
 def return_type_colon(tokens, depth):
     """Use the existing type reader; a conditional must keep its separator."""
     annotation = TypeScriptTypeAnnotationStates(None)

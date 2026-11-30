@@ -9,8 +9,8 @@ from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
-from .typescript_states import TypeScriptStates, _BuiltinTypeScriptStates
-from .typescript_signatures import ReturnTypeColon, return_type_colon
+from .typescript_states import TypeScriptStates
+from .typescript_signatures import ReturnTypeColon, is_grouped_property_value, return_type_colon
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
@@ -137,7 +137,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
-        self.parallel_states = [_BuiltinTypeScriptStates(context)]
+        self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None
         self._implied_semicolons = None
 
@@ -214,7 +214,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         allowed_process = (
             CodeReader.process_token, TypeScriptReader.process_token)
         if (type(states) not in (list, tuple) or len(states) != 1
-                or type(states[0]) is not _BuiltinTypeScriptStates
+                or type(states[0]) is not TypeScriptStates
                 or getattr(states[0], '_binding_candidate', False) is not None
                 or type(self).process_token not in allowed_process
                 or getattr(self.process_token, '__func__', None)
@@ -333,6 +333,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif token == '(' and state.last_token == ':':
+                        property_state = state.pending_property_arrow()
+                        if property_state is not None:
+                            tokens, lookahead = tee(tokens)
+                            if is_grouped_property_value(lookahead):
+                                property_state.function_name = ''
+                            del lookahead
+                            yield token
+                            break
                     else:
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
