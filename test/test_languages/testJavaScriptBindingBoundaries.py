@@ -251,14 +251,90 @@ def test_property_arrow_defaults_keep_logical_cognitive_complexity(suffix):
     ]
 
 
-@pytest.mark.parametrize('key', ("'cache:render'", 'render'))
-def test_call_through_grouped_property_value_keeps_callback(key):
-    source = ("const handlers = { KEY: (createRenderer)(item => item || fallback) };\n"
-              "function after() {}\n").replace('KEY', key)
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+@pytest.mark.parametrize('callee', ('(keep)', '((keep))'))
+def test_call_through_grouped_property_value_keeps_callback(suffix, callee):
+    source = """function keep(value) { return value; }
+function makeConfig() {
+  return {
+    'cache:run': CALLEE(item => item ? 1 : 0),
+    run: CALLEE(item => item ? 1 : 0),
+  };
+}
+function after() {}
+""".replace('CALLEE', callee)
 
-    assert summaries(functions(source, 'ts')) == [
-        ('(anonymous)', 2, 1, 1, ['item']), ('after', 1, 2, 2, []),
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('keep', 1, 0, 1, 1, ['value']),
+        ('(anonymous)', 2, 1, 4, 4, ['item']),
+        ('(anonymous)', 2, 1, 5, 5, ['item']),
+        ('makeConfig', 1, 0, 2, 7, []),
+        ('after', 1, 0, 8, 8, []),
     ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_grouped_async_property_arrow_owns_its_logical_default(suffix):
+    source = """function makeConfig(primary, backup) {
+  return {
+    'cache:run': (async (value = primary || backup) => value ? 1 : 0),
+    run: (async (value = primary || backup) => value ? 1 : 0),
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 4, 2, 3, 3, ['value']),
+        ('run', 4, 2, 4, 4, ['value']),
+        ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_callback_in_property_arrow_default_owns_its_logical_default(suffix):
+    source = """function makeConfig(primary, backup) {
+  return {
+    'cache:run': (inner = (value = primary || backup) => value ? 1 : 0) => inner(),
+    run: (inner = (value = primary || backup) => value ? 1 : 0) => inner()
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 4, 2, 3, 3, ['value']),
+        ('(anonymous)', 2, 0, 3, 3, ['inner']),
+        ('(anonymous)', 4, 2, 4, 4, ['value']),
+        ('run', 2, 0, 4, 4, ['inner']),
+        ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
+    ]
+
+
+def test_property_arrow_conditional_return_type_has_no_runtime_decision():
+    source = """type Result = number;
+const hooks = {
+  'cache:run': (enabled: number): (Result extends number ? number : string) => enabled,
+  run: (enabled: number): (Result extends number ? number : string) => enabled,
+};
+"""
+
+    result = functions(source, 'ts', 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 1, 0, 3, 3, ['enabled']),
+        ('run', 1, 0, 4, 4, ['enabled']),
+    ]
+
+
+def cognitive_summaries(result):
+    return [(name, ccn, function.cognitive_complexity, start, end, parameters)
+            for function, (name, ccn, start, end, parameters)
+            in zip(result, summaries(result))]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))
