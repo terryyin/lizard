@@ -169,7 +169,7 @@ is spent at the protocol's closing `}`, wherever it sits inside the body.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: the Scala row reports `f`. A second assertion without the directive
 reports `f` (line 3, CCN 2) instead of `read`. Both are red on trunk. A
@@ -181,6 +181,18 @@ Behavior: a Scala `def` with no `=` is followed by another `def` or the closing
 `}` → the file is analyzed → the bodyless `def` owns no body, the next
 function is reported under its own name, and a directive before the bodyless
 `def` forgives nothing else.
+
+Accepted proof: `BODYLESS_DIRECTIVES[Scala]`, `[Scala bodyless def before
+closing brace]` and `testScala.py::test_bodyless_def_owns_no_body`
+(`('f', 3, 2)`) red before, green after. Full suite 4218 passed, 6 skipped.
+Refactor: Scala and Kotlin share `GoLikeStates._abandon_bodyless_declaration`
+(fold, spend the directive, un-count the first line and token, re-dispatch).
+Learning (follow-up, outside this slice's promise): a parameterless bodyless
+Scala member, `def size: Int`, goes through the parameterless-`def` path,
+which cannot tell it from `def size: Int = 1` at `:`, so a directive before
+it still hides the next function. A further refactor candidate: the
+fold-and-un-count step without spending also appears in Scala's parameterless
+path, Swift `_computed_property_body` and Rust `_fold_signature`.
 
 ## Concern evidence
 

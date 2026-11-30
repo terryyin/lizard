@@ -109,13 +109,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         elif token == '{':
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
-            # `abstract fun f(): Int` or `private set` has no body. Its first
-            # line and token were already counted in the enclosing scope.
-            self.fold_into_enclosing_function()
-            self.context.abandon_declaration()
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
-            self.next(self._state_global, token)
+            # `abstract fun f(): Int` or `private set` has no body.
+            self._abandon_bodyless_declaration(token)
 
     def _ends_declaration(self, token):
         # Kotlin semicolons are optional, so a declaration without a body

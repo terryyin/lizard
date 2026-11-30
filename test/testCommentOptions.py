@@ -59,6 +59,11 @@ BODYLESS_DIRECTIVES = [
     ("Swift", "a.swift", "protocol P {\n// #lizard forgives\n"
      "func read() -> Int\n}\nfunc f() -> Int { if a { return 1 }; return 2 }",
      ["f"]),
+    ("Scala", "a.scala", "trait A {\n// #lizard forgives\n"
+     "def read(): Int\ndef f(): Int = { if (a) 1 else 2 }\n}", ["f"]),
+    ("Scala bodyless def before closing brace", "a.scala",
+     "trait A {\n// #lizard forgives\ndef read(): Int\n}\n"
+     "def f(): Int = { if (a) 1 else 2 }", ["f"]),
     ("abandoned non-function", "a.cpp",
      "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
 ]
