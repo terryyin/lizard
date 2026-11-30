@@ -19,9 +19,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
-    def __init__(self, context, chained_assertions=False):
+    def __init__(self, context, chained_assertions=False, property_arrow_return=False):
         super().__init__(context)
         self._chained_assertions = chained_assertions
+        self._property_arrow_return = property_arrow_return
         self.saved_token = None
         self._brackets = []
         self._expect_type = True
@@ -35,6 +36,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
 
+    @property
+    def owns_return_type_question(self):
+        return self._property_arrow_return and (self._brackets or self._conditional_type)
+
     def _state_global(self, token):
         if token.isspace():
             self._line_break |= '\n' in token
@@ -42,6 +47,9 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         newline = self._line_break or self.context is not None and self.context.newline
         self._line_break = False
         brackets = self._brackets
+        if token == '?' and getattr(token, 'is_optional', False):
+            # The default condition counter already charged this punctuation.
+            self.context.add_condition(-1)
         if brackets:
             if len(brackets) == 1:
                 if self._parenthesis_first is None:

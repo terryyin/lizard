@@ -5,7 +5,7 @@ from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
 
@@ -200,7 +200,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self.last_token == 'async' and self._prev_token == 'async'
                 and not self.context.newline)
             self._parenthesis_prefix = self._prev_token
-            if (self._prev_token in ('.', 'new')
+            if isinstance(token, ArrowParameterOpen):
+                self._signature = self._arrow_only_signature = True
+                self.next(self._function, token)
+            elif (self._prev_token in ('.', 'new')
                     or self._binding_candidate
                     and self._binding_candidate.in_expression):
                 self._read_parenthesis_group()

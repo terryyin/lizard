@@ -2,6 +2,7 @@
 
 from .javascript_expression import active_js_state, ends_expression
 from .javascript_statements import opens_object
+from .typescript_signatures import ArrowParameterOpen
 
 
 _CLASS_EXPRESSION_PREFIXES = frozenset((
@@ -44,9 +45,13 @@ class JavaScriptObjectsMixin:
     def pending_property_arrow(self):
         """Find the property reader waiting for an arrow or grouped value."""
         state = active_js_state(self)
-        if (state.as_object and state._state == state._state_global
-                and state._in_prop_value and state.function_name
-                and state.last_tokens == state.function_name):
+        if (not state.as_object or not state._in_prop_value
+                or state._state != state._state_global):
+            return None
+        if self.last_token == 'async':
+            if not state.as_class and state._open_groups and state._prev_token == 'async':
+                return state
+        elif state.function_name and state.last_tokens == state.function_name:
             return state
         return None
 
@@ -128,18 +133,18 @@ class JavaScriptObjectsMixin:
                 self._consume_generic_type_params()
             return True
         elif token == '(':
-            # Check if this is a method call (previous token was . or new)
-            if self._prev_token == '.' or self._prev_token == 'new':
-                # Method call inside object — use its group reader so
-                # the matching ')' doesn't escape the object reader.
+            if self._prev_token in ('.', 'new') or self.last_token == ')':
+                # Calls, including calls through a grouped value, own
+                # their arguments and closing parenthesis.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # In property value (after ':'), identifier( is a function call
-            # unless it's the prop name itself: prop: (...) => {} is arrow fn
-            if self._in_prop_value and self.last_tokens != '=' and (
-                    not self.function_name
-                    or self.last_tokens != self.function_name):
+            # unless it can still open the parameters of an arrow.
+            confirmed_arrow = isinstance(token, ArrowParameterOpen)
+            if (self._in_prop_value and not confirmed_arrow and self.last_tokens != '='
+                    and (not self.function_name
+                         or self.last_tokens != self.function_name)):
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
@@ -150,7 +155,7 @@ class JavaScriptObjectsMixin:
                     self._async_named_prefix or self._in_prop_value
                     and self.last_token == 'async' and not self.context.newline))
             self._signature = self.last_token not in ('=', ':')
-            self._arrow_only_signature = not self._signature or (
+            self._arrow_only_signature = confirmed_arrow or not self._signature or (
                 self.last_token == 'async' and self.last_tokens == '='
                 and not self.holds_members)
             if not self.started_function:

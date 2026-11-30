@@ -1,4 +1,4 @@
-"""Confirm ambiguous return annotations before analysis consumes their tokens."""
+"""Distinguish possible signatures and return annotations from expressions."""
 
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
@@ -9,28 +9,46 @@ class ReturnTypeColon(str):
     """A colon confirmed to belong to an arrow's return annotation."""
 
 
+class ArrowParameterOpen(str):
+    """The opening parenthesis of a confirmed arrow signature."""
+
+
 def is_grouped_property_value(tokens):
     """Distinguish a grouped expression from the formals of a property arrow."""
-    code = (token for token in tokens
-            if not (token.isspace() or token.startswith(('//', '/*'))
-                    or getattr(token, 'is_jsx_markup', False)))
+    code = _signature_tokens(tokens)
     first = next(code, None)
     if first in ('(', 'async', 'function'):
         # The signature reader already recognizes these groups and keeps
         # the property name for a function created directly inside one.
         return False
-    if first != ')':
-        depth = 1
-        for token in code:
-            if token == '(':
-                depth += 1
-            elif token == ')':
-                depth -= 1
-                if not depth:
-                    break
-        else:
-            return False
-    return next(code, None) not in ('=>', ':')
+    return _parenthesis_follower(first, code) not in (None, '=>', ':')
+
+
+def is_arrow_parameter_group(tokens, has_annotations):
+    """Check the token after a possible arrow's parameters."""
+    code = _signature_tokens(tokens)
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '=>' or (follower == ':' and has_annotations)
+
+
+def _signature_tokens(tokens):
+    return (token for token in tokens
+            if not (token.isspace() or token.startswith(('//', '/*'))
+                    or getattr(token, 'is_jsx_markup', False)))
+
+
+def _parenthesis_follower(first, code):
+    if first == ')':
+        return next(code, None)
+    depth = 1 + (first == '(')
+    for token in code:
+        if token == '(':
+            depth += 1
+        elif token == ')':
+            depth -= 1
+            if not depth:
+                return next(code, None)
+    return None
 
 
 def return_type_colon(tokens, depth):

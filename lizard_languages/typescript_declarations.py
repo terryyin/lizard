@@ -190,9 +190,11 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self, chained_assertions=False):
+    def _consume_type_annotation(self, chained_assertions=False,
+                                 property_arrow_return=False):
         typeStates = TypeScriptTypeAnnotationStates(
-            self.context, chained_assertions=chained_assertions)
+            self.context, chained_assertions=chained_assertions,
+            property_arrow_return=property_arrow_return)
 
         def callback():
             if typeStates.saved_token:
