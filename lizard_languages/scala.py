@@ -77,9 +77,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     FUNC_KEYWORD = 'def'
     _DEFINITION_STARTS = {'def', 'val', 'var', 'type', 'class', 'object', 'trait'}
     _DEFINITION_MODIFIERS = {
-        '@', 'abstract', 'final', 'implicit', 'inline', 'lazy', 'override', 'private',
-        'protected', 'sealed', 'transparent',
+        '@', 'abstract', 'final', 'implicit', 'lazy', 'override', 'private',
+        'protected', 'sealed',
     }
+    _SOFT_DEFINITION_MODIFIERS = {'inline', 'transparent'}
     _CONTINUES_RETURN_TYPE = _CONTINUES_AT_LINE_END | {'#', 'with'}
 
     def __init__(self, context, open_bodies=None):
@@ -143,16 +144,30 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 or (self.context.newline and token in self._DEFINITION_MODIFIERS
                     and self.last_token not in self._CONTINUES_RETURN_TYPE))):
             next_token = None if token in (';', '}') else self.context.fileinfo.token_count
-            self.context.abandon_declaration(
-                next_token=next_token, scope_start=self._scope_start)
-            self._fold_definition()
-            self.next(self._state_global, token)
+            self._abandon_signature(token, next_token)
+        elif token in self._SOFT_DEFINITION_MODIFIERS and self.context.newline:
+            self._modifier_start = self.context.fileinfo.token_count
+            self._state = self._after_soft_modifier
         else:
             super(ScalaStates, self)._expect_function_impl(token)
 
     def _quoted_return_type_name(self, token):
         if token == '`':
             self._state = self._expect_function_impl
+
+    def _after_soft_modifier(self, token):
+        # Scala also allows these contextual words as type names.
+        if token in self._SOFT_DEFINITION_MODIFIERS:
+            return
+        if token in self._DEFINITION_STARTS or token in self._DEFINITION_MODIFIERS:
+            self._abandon_signature(token, self._modifier_start)
+        else:
+            self.next(self._expect_function_impl, token)
+
+    def _abandon_signature(self, token, next_token):
+        self.context.abandon_declaration(next_token=next_token, scope_start=self._scope_start)
+        self._fold_definition()
+        self.next(self._state_global, token)
 
     def _fold_definition(self):
         self.fold_into_enclosing_function()
