@@ -235,7 +235,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                                 indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
             else:
-                reading_leading_space = True
+                # Indentation on the next line still belongs to the string.
+                reading_leading_space = not isinstance(token, FStringExpressionToken)
                 current_leading_spaces = 0
             if not token.isspace() or token == '\n':
                 yield token
