@@ -5,7 +5,7 @@ Language parser for C, C++ -like languages.
 import re
 import itertools
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CLikeStates
+from .clike_states import CLikeStates, CppStates
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
@@ -43,7 +43,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
         self.parallel_states = (
-                CLikeStates(context),
+                CppStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
 
@@ -381,6 +381,8 @@ class CLikeNestingStackStates(CodeStateMachine):
             self._state = self._dot
         elif token in self._TYPE_KEYWORDS:
             self._state = self._read_namespace
+        elif token == "extern":
+            self._state = self._read_linkage
         elif token == "{":
             self.context.add_bare_nesting()
         elif token == '}':
@@ -388,6 +390,20 @@ class CLikeNestingStackStates(CodeStateMachine):
 
     def _dot(self, _):
         self._state = self._state_global
+
+    def _read_linkage(self, token):
+        if token.startswith('"'):
+            self._state = self._read_linkage_group
+        else:
+            self.next(self._state_global, token)
+
+    def _read_linkage_group(self, token):
+        self._state = self._state_global
+        if token == "{":
+            # A linkage group bounds its declarations without qualifying their names.
+            self.context.add_namespace('', self.context.fileinfo.token_count)
+        else:
+            self._state_global(token)
 
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""

@@ -98,7 +98,7 @@ class JavaScriptFunctionsMixin:
                 and token != '{'):
             # A line break after ")" ends the statement unless "{" opens the
             # body (`function f()\n{`). A line break before "=>" is invalid.
-            self._discard_signature()
+            self._discard_signature(next_token=self.context.fileinfo.token_count + 1)
             if not self.started_function:
                 return
         if (self._state == self._state_global
@@ -138,7 +138,7 @@ class JavaScriptFunctionsMixin:
             return
         self._discard_signature()
 
-    def _discard_signature(self):
+    def _discard_signature(self, *, next_token=None):
         """The signature was an expression, `x = (a) && b`: discard the
         function that its "(" started.  In an arrow's expression body,
         `v => o.x = (v) && b`, the "(" started none, so the arrow goes on
@@ -148,13 +148,13 @@ class JavaScriptFunctionsMixin:
             function.long_name, function.full_parameters = self._arrow_signature
             self.context.add_condition(-self._parameter_bindings.defaults)
         elif self.started_function:
-            self._abandon_function()
+            self._abandon_function(next_token=next_token)
         self._state = self._state_global
 
-    def _abandon_function(self):
+    def _abandon_function(self, *, next_token=None):
         """Discard an optimistic signature that proved to be an expression."""
         expression = self.context.current_function
-        self.context.abandon_provisional_function()
+        self.context.abandon_provisional_function(next_token=next_token)
         self.started_function = None
         # Conditions, tokens and lines of the expression, as in
         # "x = (a && b) || c", belong to the function around it; its first

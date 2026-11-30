@@ -80,7 +80,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         '@', 'abstract', 'final', 'implicit', 'lazy', 'override', 'private',
         'protected', 'sealed',
     }
-    _SOFT_DEFINITION_MODIFIERS = {'inline', 'transparent'}
+    _SOFT_DEFINITION_MODIFIERS = {'infix', 'inline', 'transparent'}
     _CONTINUES_RETURN_TYPE = _CONTINUES_AT_LINE_END | {'#', 'with'}
 
     def __init__(self, context, open_bodies=None):

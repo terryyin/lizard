@@ -10,6 +10,9 @@ class CLikeStates(CodeStateMachine):
     parameter_bracket_close = ')>'
     _scope_start = 0
     _assertion_names = {'static_assert', '_Static_assert'}
+    _EXPRESSION_STARTS = {
+        'true', 'false', 'nullptr', 'sizeof', 'alignof', 'typeid', 'noexcept', 'new', 'delete',
+    }
 
     def __init__(self, context):
         super(CLikeStates, self).__init__(context)
@@ -118,15 +121,17 @@ class CLikeStates(CodeStateMachine):
 
     def _abandon_signature(self):
         context = self.context
-        function = context.current_function
-        if (context.forgive and not self._in_initializer
-                and function.unqualified_name not in self._assertion_names
-                and not self._has_initializer_arguments(function)):
+        if context.forgive and self._is_function_declaration():
             scope_start = max(self._scope_start, context.namespace_start_token)
             context.abandon_declaration(scope_start=scope_start)
 
-    @staticmethod
-    def _has_initializer_arguments(function):
+    def _is_function_declaration(self):
+        function = self.context.current_function
+        return (not self._in_initializer
+                and function.unqualified_name not in self._assertion_names
+                and not self._has_initializer_arguments(function))
+
+    def _has_initializer_arguments(self, function):
         # Grouped expressions are kept in the signature but not in the list
         # of top-level parameter tokens.
         if function.long_name.partition('(')[2].lstrip().startswith('('):
@@ -135,12 +140,14 @@ class CLikeStates(CodeStateMachine):
         # a declaration starts with its parameter's type.
         for parameter in function.full_parameters:
             first, _, _ = parameter.lstrip().partition(' ')
-            if first and (first[0].isdigit() or first[0] in "\"'+-"
-                          or first.startswith('.') and first[1:2].isdigit()
-                          or first in ('true', 'false', 'nullptr', 'sizeof', 'alignof',
-                                       'typeid', 'noexcept', 'new', 'delete')):
+            if self._starts_expression(first):
                 return True
         return False
+
+    def _starts_expression(self, token):
+        return bool(token) and (token[0].isdigit() or token[0] in "\"'+-"
+                                or token[0] == '.' and token[1:2].isdigit()
+                                or token in self._EXPRESSION_STARTS)
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _state_throw(self, _):
@@ -289,3 +296,47 @@ class CLikeStates(CodeStateMachine):
             # End of capture list, now expect parameters
             self._state = self._state_lambda_params
         # Otherwise, continue in capture list
+
+
+class CppStates(CLikeStates):
+    _EXPRESSION_STARTS = CLikeStates._EXPRESSION_STARTS | {
+        'const_cast', 'dynamic_cast', 'reinterpret_cast', 'static_cast',
+    }
+    _TYPE_EXPRESSION_PREFIXES = {'decltype', 'typeof', '__typeof', '__typeof__'}
+
+    def __init__(self, context):
+        super().__init__(context)
+        self._typedef_scopes = set()
+        self._nested_arguments = False
+        self._has_expression_argument = False
+
+    def _state_global(self, token):
+        if token == 'typedef':
+            self._typedef_scopes.add(self.context.current_nesting_level)
+        elif token == ';' and self._typedef_scopes:
+            self._typedef_scopes.discard(self.context.current_nesting_level)
+        super()._state_global(token)
+
+    def _state_function(self, token):
+        if token == '(':
+            self._has_expression_argument = False
+        super()._state_function(token)
+
+    def _state_dec(self, token):
+        depth = len(self.bracket_stack)
+        if depth == 1 and token == '(':
+            # A nested parameter list cannot start with a value. A type
+            # query, array bound or default argument can contain expressions.
+            parameters = self.context.current_function.full_parameters
+            prefix = parameters[-1].split() if parameters else ()
+            self._nested_arguments = (self.last_token not in self._TYPE_EXPRESSION_PREFIXES
+                                      and '=' not in prefix and '[' not in prefix)
+        elif (depth == 2 and self._nested_arguments and self.bracket_stack[-1] == '('
+                and self.last_token in ('(', ',') and self._starts_expression(token)):
+            self._has_expression_argument = True
+        super()._state_dec(token)
+
+    def _is_function_declaration(self):
+        return (not self._has_expression_argument
+                and self.context.current_nesting_level not in self._typedef_scopes
+                and super()._is_function_declaration())

@@ -182,11 +182,11 @@ class FileInfoBuilder(object):
 
         return restore
 
-    def abandon_provisional_function(self):
-        """Drop a speculative function and directives read inside it."""
+    def abandon_provisional_function(self, *, next_token=None):
+        """Drop a speculative function and keep directives for the next declaration."""
         function = self.current_function
         function.abandoned = True  # for the extensions
-        self._take_forgiveness(source=function)
+        self._take_forgiveness(next_token, source=function)
         self._resume_enclosing_function()
 
     def end_of_function(self, *, next_token=None, inline_next=False):
