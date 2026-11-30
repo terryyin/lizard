@@ -153,7 +153,7 @@ class Test_Python_fstring_complexity(unittest.TestCase):
         self.assertIn('\\\n', tokens)
         self.assertNotIn('\\', tokens)
 
-    def test_token_factory_replays_dynamic_format_fields_in_source_order(self):
+    def test_token_factory_visits_dynamic_format_fields_in_order(self):
         from lizard_languages.python import PythonReader
 
         for field, pieces in (
@@ -219,7 +219,7 @@ class Test_Python_fstring_complexity(unittest.TestCase):
             ('label', (26, 31), source, 0, len(source)),
         ], calls)
 
-    def test_token_factory_keeps_source_scan_origin_after_reused_quotes(self):
+    def test_token_factory_sees_legacy_matches_at_reused_quotes(self):
         from lizard_languages.python import PythonReader
 
         source = 'f"{record["value"]}" + label'
@@ -227,16 +227,21 @@ class Test_Python_fstring_complexity(unittest.TestCase):
 
         def rename_label(match):
             token = match.group()
+            if match.string is source:
+                calls.append((token, match.span(), match.pos, match.endpos))
             if token == 'label':
-                calls.append((match.span(), match.string, match.pos, match.endpos))
                 if match.pos == 0:
                     return 'unit'
             return token
 
         tokens = list(PythonReader.generate_tokens(source, token_class=rename_label))
 
-        self.assertEqual(['f', 'record', '[', '"value"', ']', ' ', '+', ' ', 'unit'], tokens)
-        self.assertEqual([((23, len(source)), source, 0, len(source))], calls)
+        self.assertEqual(['f', 'record', 'value', '"]}"', ' ', '+', ' ', 'unit'], tokens)
+        self.assertEqual([
+            (source[start:end], (start, end), 0, len(source))
+            for start, end in ((0, 1), (1, 11), (11, 16), (16, 20), (20, 21),
+                               (21, 22), (22, 23), (23, 28))
+        ], calls)
 
     def test_custom_token_pattern_keeps_precedence_and_capture_groups(self):
         from lizard_languages.python import PythonReader
@@ -261,15 +266,21 @@ class Test_Python_fstring_complexity(unittest.TestCase):
                 tokens = list(PythonReader.generate_tokens(source, token_class=comment_out_debug))
                 self.assertEqual(expected, tokens)
 
-    def test_format_hash_flag_leaves_width_visible_to_the_factory(self):
+    def test_custom_tokenization_uses_legacy_format_tokens(self):
         from lizard_languages.python import PythonReader
 
-        def rename_width(match):
-            return 'columns' if match[0] == 'width' else match[0]
+        def rename_value(match):
+            return 'amount' if match[0] == 'value' else match[0]
 
-        tokens = list(PythonReader.generate_tokens('f"{value:#{width}x}"', token_class=rename_width))
-
-        self.assertEqual(['f', 'value', ':', '#', '{', 'columns', '}', 'x'], tokens)
+        source = 'f"{value:#{width}x}" + billing.total'
+        addition = r'|billing\.total'
+        for pattern, factory, value, label in (
+                (addition, None, 'value', ['billing.total']),
+                ('', rename_value, 'amount', ['billing', '.', 'total']),
+                (addition, rename_value, 'amount', ['billing.total'])):
+            with self.subTest(addition=pattern, token_class=factory):
+                tokens = list(PythonReader.generate_tokens(source, pattern, factory))
+                self.assertEqual(['f', value, ':', '#{width}x', ' ', '+', ' '] + label, tokens)
 
     def test_field_factory_waits_until_the_consumer_advances_past_the_prefix(self):
         from lizard_languages.python import PythonReader
