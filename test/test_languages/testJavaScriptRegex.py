@@ -209,6 +209,19 @@ function stable() { return 1; }
             extensions=self.script_extensions)
         self.assert_regex_token(source, '/', count=2)
 
+    def test_jsx_for_headers_keep_regexes_after_unicode_whitespace(self):
+        for modifier, header in (('', 'for\u00a0'), ('async ', 'for\ufeffawait\ufeff')):
+            with self.subTest(header=header):
+                source = (
+                    f'{modifier}function check(labels, label, report) {{\n'
+                    f'  {header}(const item of /[ ?]/.test(label) ? labels : []) report(item);\n'
+                    '}\n'
+                    'function stable() { return 1; }\n'
+                )
+                self.assert_functions(
+                    source, [('check', 1, 3, 3), ('stable', 4, 4, 1)],
+                    extensions=('jsx', 'tsx'))
+
     def assert_regex_token(self, source, token, count=1):
         for reader in (JavaScriptReader, TypeScriptReader):
             with self.subTest(reader=reader.__name__):

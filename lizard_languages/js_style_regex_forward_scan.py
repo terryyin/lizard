@@ -168,7 +168,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         nonlocal paren_depth, async_nesting, operand_close
         ch = source[i]
 
-        if ch in whitespace:
+        if ch in whitespace or (pending_for and ch in _JS_WHITESPACE):
             i += 1
             return
         if js_family and ch == '/' and i + 1 < n and source[i + 1] == '/':
