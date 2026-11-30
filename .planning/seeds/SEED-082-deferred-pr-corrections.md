@@ -19,7 +19,7 @@ reproducer: master `26fca478`.
 
 **Identity:** SEED-082#nd-else-if-all-languages
 
-**Source:** [PR #754](https://github.com/terryyin/lizard/pull/754) head `6da684ca`.
+**Source:** [PR #754](https://github.com/terryyin/lizard/pull/754) head `6da684ca`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/754#issuecomment-7279585160) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** `fun f(){ if(a){x()} else if(b){ if(a){y()} } }` (Kotlin) reports
 ND 2, as C++ does with the PR. The fix keys off reader knowledge, not the
@@ -38,7 +38,7 @@ gives ND 2, expected 1. Estimate 1–2 h.
 
 **Identity:** SEED-082#ns-plain-else-kotlin-scala
 
-**Source:** [PR #793](https://github.com/terryyin/lizard/pull/793) head `cf79546b`.
+**Source:** [PR #793](https://github.com/terryyin/lizard/pull/793) head `cf79546b`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/793#issuecomment-7279585767) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** `if (rush) 10 else 0` adds no extra NS level in Kotlin and Scala
 (the PR's tests), with dispatch in the existing `LizardExtension.__call__`/state
@@ -55,7 +55,7 @@ master never sets. Estimate 30–60 min.
 
 **Identity:** SEED-082#java-ternary-field-initializers
 
-**Source:** [PR #757](https://github.com/terryyin/lizard/pull/757) head `4a814ca2`.
+**Source:** [PR #757](https://github.com/terryyin/lizard/pull/757) head `4a814ca2`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/757#issuecomment-7279586487) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** `class A1 { private final String a = flag ? load() : compute();\n A1() { if (x) {} } }`
 reports `A1::A1` at line 2.
@@ -72,7 +72,7 @@ also bundles Unicode-escaped text-block delimiters. Estimate 1–2 h.
 
 **Identity:** SEED-082#forgive-bodyless-declarations
 
-**Source:** [PR #769](https://github.com/terryyin/lizard/pull/769) head `9bd502df`.
+**Source:** [PR #769](https://github.com/terryyin/lizard/pull/769) head `9bd502df`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/769#issuecomment-7279587054) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** `// #lizard forgives` before Java `abstract int read();`, C++
 `virtual int read() = 0;`, C#, TypeScript, Scala, Swift or Kotlin bodyless
@@ -88,7 +88,7 @@ provisional function is abandoned, for all languages.
 
 **Identity:** SEED-082#python-fstring-format-fields
 
-**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771) head `1a33dd36`.
+**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771) head `1a33dd36`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/771#issuecomment-7279587811) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** the PR's behavior (e.g. CPython `dataclasses.add_fn` CCN 6;
 `traceback.py` NS restored after `f'...{_safe_string(e, '__notes__', repr)}'`;
@@ -106,7 +106,7 @@ Estimate 2–4 h, then re-time.
 
 **Identity:** SEED-082#quoted-key-arrow-parameters
 
-**Source:** [PR #784](https://github.com/terryyin/lizard/pull/784) head `377c6102`.
+**Source:** [PR #784](https://github.com/terryyin/lizard/pull/784) head `377c6102`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/784#issuecomment-7279588338) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
 **Expected:** quoted property keys (`'q': <T>(a, b) => …`) reuse the
 identifier-key/binding path; CogC for `'q1': (a = x || y, b) => …` equals the
