@@ -71,17 +71,36 @@ no longer under-reported. PR #754 then merges with that complete fix.
 ### NS plain else in Kotlin and Scala without monkey-patching (PR #793)
 
 **Identity:** SEED-082#ns-plain-else-kotlin-scala
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"ac097a0ba78b3fec7ca234ba53e5102feab3aed613b71663218d120a65ea56fa","plan":"60d7aa69eac5fffa97b106217d3390de3065062c740aa4d3b17364dd61c53792"}}
+```
 
 **Source:** [PR #793](https://github.com/terryyin/lizard/pull/793) head `cf79546b`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/793#issuecomment-7279585767) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
-**Expected:** `if (rush) 10 else 0` adds no extra NS level in Kotlin and Scala
-(the PR's tests), with dispatch in the existing `LizardExtension.__call__`/state
-methods and no code depending on the unmerged #750 Scala interpolation attributes.
+**Goal:** Give Kotlin and Scala users an accurate NS value for conditional
+expressions. A plain `else` that continues an open `if` reuses its level.
 
-**Actual with PR:** behavior correct (Kotlin 328 / Scala 370 corpus decreases,
-all fixes) but `__call__` is reassigned at module level with a per-file
-language-name dispatch, and ~40 lines read `has_scala_interpolation` etc., which
-master never sets. Estimate 30–60 min.
+**Scope:** Use the existing NS dispatch and state machine to handle the open
+`if` case. The correction keeps dispatch inside `LizardExtension.__call__`
+or its state methods and works on master independently of #750. It preserves
+the reviewed branch boundaries, the other NS reader paths, and the other
+function metrics. Scala interpolation support and broader changes to how
+NS matches conditional branches are outside this correction.
+
+**Key examples**
+
+- Analyzing a Kotlin or Scala `shippingTier` function with the expression
+  `if (rush) 10 else 0` reports NS 1. The current analyzer reports NS 2.
+- With `if (rush) { 10 } else { 0 }`, the function still reports NS 1.
+- With `if (rush) 10 else if (pickup) 0 else (5 + (if (heavy) { if (insured) 4 else 3 } else 2))`,
+  the function still reports NS 3.
+- With `if (if (pickup) heavy else insured) 4 else 2`, the function still
+  reports NS 2.
+
+The maintainer review of `cf79546b` confirmed the behavior on Kotlin and
+Scala corpora and requested two structural changes. The PR wraps
+`LizardExtension.__call__` at module scope and reads Scala interpolation
+attributes provided only by the unmerged #750.
 
 <a id="java-ternary-field-initializers"></a>
 
