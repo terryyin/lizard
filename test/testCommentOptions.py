@@ -1,4 +1,6 @@
 import unittest
+import pytest
+from lizard import analyze_file
 from unittest.mock import Mock, patch
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
@@ -36,3 +38,49 @@ class TestCommentOptions(unittest.TestCase):
     def test_function_with_forgives_without_parentheses_still_works(self):
         function_list = get_cpp_function_list("void foo(){/* #lizard forgives */}")
         self.assertEqual(0, len(function_list))
+
+
+F_BODY = "{ if(a) return 1; return 2; }\n"
+BODYLESS_DIRECTIVES = [
+    ("Java", "A.java", "abstract class A {\n// #lizard forgives\n"
+     "abstract int read();\nint f()" + F_BODY + "}", ["A::f"]),
+    ("C++", "a.cpp", "class A {\n// #lizard forgives\n"
+     "virtual int read() = 0;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C", "a.h", "// #lizard forgives\nint read(void);\nint f()" + F_BODY,
+     ["f"]),
+    ("C#", "A.cs", "abstract class A {\n// #lizard forgives\n"
+     "public abstract int Read();\npublic int F()" + F_BODY + "}", ["A::F"]),
+    ("TypeScript", "a.ts", "abstract class A {\n// #lizard forgives\n"
+     "abstract read(): number;\nf() { if (a) return 1; return 2; }\n}",
+     ["f"]),
+    ("Kotlin", "a.kt", "abstract class A {\n// #lizard forgives\n"
+     "abstract fun read(): Int\n}\nfun f(): Int { if (a) return 1; return 2 }",
+     ["f"]),
+    ("abandoned non-function", "a.cpp",
+     "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
+]
+FUNCTION_DIRECTIVES = [
+    ("directive before a function", "a.cpp",
+     "// #lizard forgives\nint f()" + F_BODY + "int g()" + F_BODY, ["g"]),
+    ("@Override method", "A.java", "class A {\n// #lizard forgives\n"
+     "@Override\npublic int f()" + F_BODY + "}", []),
+]
+
+
+def reported_names(filename, code):
+    functions = analyze_file.analyze_source_code(filename, code).function_list
+    return [f.name for f in functions]
+
+
+@pytest.mark.parametrize("case, filename, code, expected", BODYLESS_DIRECTIVES,
+                         ids=[row[0] for row in BODYLESS_DIRECTIVES])
+def test_directive_before_bodyless_declaration_is_spent(
+        case, filename, code, expected):
+    assert reported_names(filename, code) == expected
+
+
+@pytest.mark.parametrize("case, filename, code, expected", FUNCTION_DIRECTIVES,
+                         ids=[row[0] for row in FUNCTION_DIRECTIVES])
+def test_directive_before_a_function_forgives_only_it(
+        case, filename, code, expected):
+    assert reported_names(filename, code) == expected

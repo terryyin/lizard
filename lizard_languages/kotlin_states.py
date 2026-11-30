@@ -112,6 +112,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             # `abstract fun f(): Int` or `private set` has no body. Its first
             # line and token were already counted in the enclosing scope.
             self.fold_into_enclosing_function()
+            self.context.abandon_declaration()
             self.context.current_function.nloc -= 1
             self.context.current_function.token_count -= 1
             self.next(self._state_global, token)

@@ -101,7 +101,7 @@ The command was `nix develop -c python` with
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: a parametrized test in `test/testCommentOptions.py` with the seed rows
 for Java, C++, C, C#, TypeScript and Kotlin. It also covers the unchanged
@@ -115,6 +115,16 @@ again. `testRust.py` stays green unchanged. Run `test/testCommentOptions.py`,
 Behavior: `// #lizard forgives` precedes a bodyless declaration in one of these
 readers → the file is analyzed → the next real function is reported, and a
 directive directly before a function still forgives only it.
+
+Accepted proof: `test_directive_before_bodyless_declaration_is_spent`
+(`BODYLESS_DIRECTIVES`, 7 rows) was 7 red on trunk and red again with the
+core rule scratch-removed; `test_directive_before_a_function_forgives_only_it`
+(`FUNCTION_DIRECTIVES`, 2 guard rows) green throughout. Focused suites
+including `testRust.py`: 1710 passed. Full suite: 4213 passed, 6 skipped.
+Learning: Java, C++ and C# report class members as `A::f`/`A::F`; later rows
+must expect the reader's qualified name. Refactor follow-up candidate (out of
+scope here): `rust.py` sets `context.forgive = False` directly and could call
+`abandon_declaration()`.
 
 ### 2. Swift states live in their own module
 

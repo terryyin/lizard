@@ -133,6 +133,10 @@ class FileInfoBuilder(object):
     def add_parameter_declaration(self, name, declaration):
         self.current_function.add_parameter_declaration(name, declaration)
 
+    def abandon_declaration(self):
+        '''A bodyless declaration spends a pending forgive directive.'''
+        self.forgive = False
+
     def end_of_function(self):
         if not self.forgive:
             if self.current_function.name != '*global*' or not self.forgive_global:
