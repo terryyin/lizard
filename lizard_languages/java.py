@@ -115,6 +115,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
 
     @CodeStateMachine.read_until_then(';')
     def _state_element_default(self, _token, _tokens):
+        self.context.discard_pending_forgiveness()
         self._state = self._state_global
 
     def _state_imp(self, token):

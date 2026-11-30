@@ -75,6 +75,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
+    _DEFINITION_STARTS = {'def', 'val', 'var', 'type', 'class', 'object', 'trait'}
+    _DEFINITION_MODIFIERS = {
+        '@', 'abstract', 'final', 'implicit', 'inline', 'lazy', 'override', 'private',
+        'protected', 'sealed', 'transparent',
+    }
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
@@ -116,17 +121,25 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
-            self.fold_into_enclosing_function()
-            # The enclosing function already counted the `def` and its line.
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
+            self._fold_definition()
             self._state = self._state_global
 
     def _expect_function_impl(self, token):
         if token == "=":
             self._state = self._expect_function_body
+        elif (token in (';', '}') or token in self._DEFINITION_STARTS
+              or self.context.newline and token in self._DEFINITION_MODIFIERS):
+            self.context.discard_pending_forgiveness(next_declaration=token not in (';', '}'))
+            self._fold_definition()
+            self.next(self._state_global, token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
+
+    def _fold_definition(self):
+        self.fold_into_enclosing_function()
+        # The enclosing function already counted the `def` and its line.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""

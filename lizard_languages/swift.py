@@ -239,6 +239,7 @@ class SwiftStates(GoLikeStates):  # pylint: disable=R0903
             self._accessor_tokens = []
             self._state = self._accessor_head
         elif token == 'protocol':
+            self._protocol_has_requirements = False
             self._state = self._protocol
         elif token in ('let', 'var') \
                 and self.context.current_function is \
@@ -398,7 +399,14 @@ class SwiftStates(GoLikeStates):  # pylint: disable=R0903
         self._remember(token)
         self._state = self._state_global
 
-    @CodeStateMachine.read_inside_brackets_then("{}")
-    def _protocol(self, end_token):
-        if end_token == "}":
-            self._state = self._state_global
+    def _protocol(self, token):
+        if token == '{':
+            self.br_count += 1
+        elif token == '}':
+            self.br_count -= 1
+            if not self.br_count:
+                if self._protocol_has_requirements:
+                    self.context.discard_pending_forgiveness()
+                self._state = self._state_global
+        elif self.br_count == 1 and token in ('func', 'subscript', 'init', 'var'):
+            self._protocol_has_requirements = True

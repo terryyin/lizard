@@ -70,15 +70,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _read_local_class_body(self):
         context = self.context
-        enclosing_forgiveness = context.forgive, context.forgive_directive
-
-        def restore_forgiveness():
-            context.forgive, context.forgive_directive = enclosing_forgiveness
-
         # The class has its own declarations while the enclosing function
         # remains active for metrics.
-        context.forgive = False
-        context.forgive_directive = None
+        restore_forgiveness = context.isolate_forgiveness()
         self.next(self._state_global)
         self.sub_state(KotlinStates(
             context, accessor_declaration_scope=context.current_function,
@@ -128,26 +122,6 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self.context.current_function.token_count -= 1
             self.next(self._state_global, token)
 
-    def _finish_declaration_forgiveness(self, token):
-        context = self.context
-        if not context.forgive or context.forgive_directive is None:
-            return
-        owner, line, token_count, follows_code = context.forgive_directive
-        declaration = context.current_function
-        if owner is self._accessor_declaration_scope and owner is context.stacked_functions[-1]:
-            context.forgive = False
-        elif owner is declaration:
-            # A comment between two accessors can introduce the next one
-            # even when both accessors are on the same line.
-            next_accessor = token in self._ACCESSORS and line == context.current_line
-            # The boundary token already counts. Any earlier token after
-            # the comment still belonged to this declaration.
-            more_header_tokens = context.fileinfo.token_count > token_count + 1
-            if (follows_code or more_header_tokens) and not next_accessor:
-                context.forgive = False
-            else:
-                context.forgive_directive = (context.stacked_functions[-1], line, token_count, follows_code)
-
     def _ends_declaration(self, token):
         # Kotlin semicolons are optional, so a declaration without a body
         # also ends where the next declaration starts a line, or where the
@@ -159,7 +133,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                      or self.last_token in self._ACCESSOR_MODIFIERS))))
         self._track_type(token)
         if ends:
-            self._finish_declaration_forgiveness(token)
+            self.context.discard_pending_forgiveness(
+                next_declaration=token not in (';', '}'), adjacent=token in self._ACCESSORS)
         return ends
 
     def _start_header(self):

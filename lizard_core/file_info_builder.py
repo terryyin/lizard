@@ -61,12 +61,11 @@ class FileInfoBuilder(object):
     the context information that's needed for the building.
     '''
 
-    forgive_directive = None
-
     def __init__(self, filename):
         self.fileinfo = FileInformation(filename, 0)
         self.current_line = 0
         self.forgive = False
+        self._forgiveness_token = 0
         self.forgive_global = False
         self.newline = True
         self.global_pseudo_function = FunctionInfo('*global*', filename, 0)
@@ -134,6 +133,29 @@ class FileInfoBuilder(object):
 
     def add_parameter_declaration(self, name, declaration):
         self.current_function.add_parameter_declaration(name, declaration)
+
+    def forgive_function(self, line):
+        self.forgive = True
+        # A directive on its own line can precede the next declaration when
+        # the reader sees that declaration before it closes the prior one.
+        self._forgiveness_token = self.fileinfo.token_count + (
+            self.current_function.end_line != line)
+
+    def discard_pending_forgiveness(self, *, next_declaration=False, adjacent=False):
+        """Release a directive when its declaration has no function body."""
+        if (not next_declaration
+                or self._forgiveness_token < self.fileinfo.token_count - adjacent):
+            self.forgive = False
+
+    def isolate_forgiveness(self):
+        """Give a declaration scope its own pending directive."""
+        saved = self.forgive, self._forgiveness_token
+        self.forgive = False
+
+        def restore():
+            self.forgive, self._forgiveness_token = saved
+
+        return restore
 
     def end_of_function(self):
         if not self.forgive:

@@ -78,6 +78,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         return CodeStateMachine.__call__(self, token)
 
     def _end_statement(self):
+        if self._in_abstract_context:
+            self.context.discard_pending_forgiveness()
         self.function_name = ''
         self._pop_function_from_stack()
         self._static_seen = False

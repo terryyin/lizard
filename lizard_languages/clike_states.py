@@ -101,6 +101,8 @@ class CLikeStates(CodeStateMachine):
             self._state = self._state_attribute
             self._state(token)
         elif not (token[0].isalpha() or token[0] == '_'):
+            if token in (';', '='):
+                self.context.discard_pending_forgiveness()
             self._state = self._state_global
             self._state(token)
         else:
