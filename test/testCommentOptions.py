@@ -489,6 +489,8 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
     pytest.param('int capacity(config->size);', ['live'], id='pointer-member'),
     pytest.param('int capacity(config->load());', ['live'], id='pointer-call'),
     pytest.param('int capacity(getConfig()->size);', ['live'], id='pointer-member-after-call'),
+    pytest.param('int capacity{getConfig(0)->size};', ['live'], id='brace-initializer-member-access'),
+    pytest.param('int capacity{getConfig()->size};', ['live'], id='brace-initializer-empty-call'),
     pytest.param('int (*callback)(int) = nullptr;', ['live'], id='function-pointer-variable'),
     pytest.param('auto (*callback)(int) -> int = digest::final;',
                  ['live'], id='pointer-initializer-ending-in-final'),
@@ -550,6 +552,7 @@ template<class Key> bool operator<(Formatter, Key);
 struct Config {{ int size; int load() const; }};
 Config* config;
 Config* getConfig();
+Config* getConfig(int);
 namespace digest {{ int final(int); }}
 using final = int;
 // #lizard forgives
