@@ -68,7 +68,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.clear_prev_was_else()
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
-                elif token == 'if' and token in loops and context.reuse_if_level():
+                elif token == 'if' and token in loops and context.reuse_if_level(reader):
                     pass
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
@@ -207,15 +207,20 @@ class NDFileInfoAddition(FileInfoBuilder):
         function = self.current_function
         function.prev_was_else = function.token_count if value else False
 
-    def reuse_if_level(self):
+    def reuse_if_level(self, reader):
         function = self.current_function
         else_position = function.prev_was_else
         if else_position is False:
             return False
         function.prev_was_else = False
-        # An adjacent else-if needs a new level if the prior body closed it.
-        return (function.levels_awaiting_body > 0
-                or function.token_count != else_position + 1)
+        # A chain continuation needs a new level only after the prior body closes.
+        if (not getattr(reader, 'else_if_continues_chain', True)
+                or function.levels_awaiting_body > 0):
+            return True
+        if function.token_count == else_position + 1:
+            return False
+        # Some readers include whitespace in the token count.
+        return getattr(reader, 'previous_code_token', None) != 'else'
 
     def clear_prev_was_else(self):
         self.current_function.prev_was_else = False

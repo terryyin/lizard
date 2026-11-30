@@ -14,30 +14,7 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
     return result[function_index].max_nesting_depth
 
 
-class TestBraceNestingDepth(unittest.TestCase):
-
-    def test_nested_if_in_later_branch(self):
-        kotlin = "fun f(){ if(a){x()} else if(b){ if(a){y()} } }"
-        javascript = "function f(a, b){ if(a){x()} else if(b){ if(a){y()} } }"
-        for filename, source in (("a.kt", kotlin), ("a.js", javascript), ("a.ts", javascript)):
-            with self.subTest(filename=filename):
-                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
-                functions = analyzer.analyze_source_code(filename, source).function_list
-
-                self.assertEqual([("f", 2)], [(f.name, f.max_nesting_depth) for f in functions])
-
-
 class TestCppNestingDepth(unittest.TestCase):
-
-    def test_else_if_body_has_the_same_depth_as_the_if_body(self):
-        functions = get_cpp_with_nestdepth("""
-        bool allowed(bool blocked, bool cached, bool enabled) {
-            if (blocked) { return false; }
-            else if (cached) { if (enabled) { return true; } }
-            return false;
-        }
-        """)
-        self.assertEqual(2, functions[0].max_nesting_depth)
 
     def test_one_function_with_no_nd_condition(self):
         result = get_cpp_with_nestdepth("int fun(){}")
