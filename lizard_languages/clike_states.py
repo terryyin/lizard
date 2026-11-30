@@ -320,6 +320,7 @@ class CppStates(CLikeStates):
         self._read_parameter_prefix = False
         self._definite_declaration = False
         self._leading_parameter_type = None
+        self._has_trailing_return_prefix = False
         self._virtual = False
         self._cpp_parameters = context is not None and not context.fileinfo.filename.lower().endswith('.c')
 
@@ -337,6 +338,7 @@ class CppStates(CLikeStates):
     def try_new_function(self, name):
         # A candidate named from an earlier signature can be a pointer variable.
         self._read_parameter_prefix = self._cpp_parameters and '(' not in name
+        self._has_trailing_return_prefix = self._read_parameter_prefix and self.last_token == 'auto'
         self._definite_declaration = self._virtual or (
             self._read_parameter_prefix and self.last_token == 'void')
         self._leading_parameter_type = None
@@ -376,9 +378,9 @@ class CppStates(CLikeStates):
 
     @CodeStateMachine.read_until_then(';{')
     def _state_trailing_return(self, token, _):
-        # Reparsed function-pointer names also have a trailing return type.
-        if token == ';' and '(' not in self.context.current_function.name:
-            self._definite_declaration = True
+        # A call in an initializer can also reach this state through `->`.
+        if token == ';':
+            self._definite_declaration = self._virtual or self._has_trailing_return_prefix
         self.next(self._state_dec_to_imp, token)
 
     def _is_function_declaration(self):
