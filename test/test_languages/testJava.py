@@ -314,6 +314,110 @@ class A {
         self.assertEqual(["(anonymous)::g", "A::f"], [f.name for f in result])
         self.assertEqual(16, result[1].token_count)
 
+    def test_method_call_in_ternary_field_preserves_constructor(self):
+        result = get_java_function_list("""class OptionalCache {
+    private final String cache = Boolean.getBoolean("cache") ? load() : null;
+
+    OptionalCache() {}
+    private String load() { return "default"; }
+}
+""")
+        self.assertEqual([('OptionalCache::OptionalCache', 4, 4), ('OptionalCache::load', 5, 5)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_field_expressions_preserve_constructor_range(self):
+        cases = (
+            ('int', 'compute()'),
+            ('int', 'Value.DEFAULT'),
+            ('int', 'values[0]'),
+            ('int', 'left + right'),
+            ('int', 'java.util.List.of(1).size()'),
+            ('int', 'alternate ? 2 : 3'),
+            ('Runnable', '() -> { if (alternate) run(); }'),
+        )
+        for field_type, fallback in cases:
+            with self.subTest(fallback=fallback):
+                code = f'''class Cache {{
+    {field_type} value = enabled ? load() : {fallback};
+    Cache() {{ if (enabled) run(); }}
+}}
+'''
+
+                functions = get_java_function_list(code)
+
+                self.assertEqual(
+                    [('Cache::Cache', 3, 3, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in functions])
+
+    def test_negative_ternary_fallback_preserves_constructor(self):
+        for fallback in ('-1', '-.5'):
+            with self.subTest(fallback=fallback):
+                result = get_java_function_list(f'''class ScreenConfig {{
+    private final double scale = Boolean.getBoolean("uiScale") ? readScale() : {fallback};
+
+    ScreenConfig() {{}}
+    private double readScale() {{ return 2; }}
+}}
+''')
+                self.assertEqual(
+                    [('ScreenConfig::ScreenConfig', 4, 4), ('ScreenConfig::readScale', 5, 5)],
+                    [(function.name, function.start_line, function.end_line) for function in result])
+
+    def test_method_call_in_anonymous_ternary_field_preserves_method(self):
+        result = get_java_function_list("""class EscaperFactory {
+    interface Escaper { char[] escapeUnsafe(char c); }
+
+    Escaper build(String replacement) {
+        return new Escaper() {
+            final char[] replacementChars =
+                replacement != null ? replacement.toCharArray() : null;
+
+            @Override
+            public char[] escapeUnsafe(char c) {
+                return replacementChars;
+            }
+        };
+    }
+}
+""")
+        self.assertEqual([('(anonymous)::escapeUnsafe', 10, 12), ('EscaperFactory::build', 4, 14)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_field_before_closing_brace_preserves_outer_member(self):
+        result = get_java_function_list("""class CacheConfig {
+    class Entry {
+        int limit = Boolean.getBoolean("cache") ? capacity() : 1;
+    }
+
+    int capacity() {
+        return 4;
+    }
+}
+""")
+        self.assertEqual([('CacheConfig::capacity', 6, 8)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_text_block_preserves_nested_members(self):
+        result = get_java_function_list('''class TokenConfig {
+    class Nested {
+        String tokens = """
+            " int size = ready ? capacity() : null; } void ghost() {} "
+            """;
+
+        Nested() {}
+        void member() {}
+    }
+
+    void outer() {}
+}
+''')
+        self.assertEqual(['Nested::Nested', 'Nested::member', 'TokenConfig::outer'],
+                         [function.name for function in result])
+
     def test_record_with_explicit_constructor(self):
         result = get_java_function_list("""
 record R(int x, int y) {

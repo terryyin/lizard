@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-082_java-ternary-field-initializers.json",
+      "identity": "SEED-082#java-ternary-field-initializers",
+      "completedAt": "2026-11-30T14:17:08.916Z",
+      "blob": "157103efe0ea15a0baf05d48db667f2ca2efbd95"
+    },
+    {
       "fileName": "SEED-081_ad-hoc-work.json",
       "identity": "SEED-081#ad-hoc-work",
       "completedAt": "2026-11-30T12:55:23.198Z",
