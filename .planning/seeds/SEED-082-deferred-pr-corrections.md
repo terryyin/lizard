@@ -34,18 +34,44 @@ provisional function is abandoned, for all languages.
 ### Python f-string format fields and reused quotes, lean tokenizer (PR #771)
 
 **Identity:** SEED-082#python-fstring-format-fields
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/052-python-fstring-format-fields/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"022afacfc9d8efc11f8feef8248c2953933cc3deff20ddc5b1d96e0de956bb36","plan":"b331cfd0bcf1bdf27e0b2f848c93d87f7de3ad1945d895397c9fb0a859e3dbe9"}}
+```
 
-**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771) head `1a33dd36`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/771#issuecomment-7279587811) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
+**Source:** [PR #771](https://github.com/terryyin/lizard/pull/771).
+The [2026-11-30 review](https://github.com/terryyin/lizard/pull/771#issuecomment-7279587811)
+requested a smaller default-path fix after inconclusive timing on `1a33dd36`.
+The [contributor revision](https://github.com/terryyin/lizard/pull/771#issuecomment-7289735363)
+arrived before the 2026-12-14 takeover date. Qualify that contribution, using
+`bbc7797b` as the reviewed head.
 
-**Expected:** the PR's behavior (e.g. CPython `dataclasses.add_fn` CCN 6;
-`traceback.py` NS restored after `f'...{_safe_string(e, '__notes__', repr)}'`;
-`{id(self):#x}` not read as a comment) with the default tokenizer path fixed and
-the existing path kept when a custom `token_class`/`addition` is supplied.
+**Goal.** Python users get accurate CCN and NS when replacement fields contain
+format text, reuse the outer quotes, or continue across physical lines.
 
-**Actual with PR:** correct behavior, but `python_tokens.py` grows ~100→540 lines,
-mostly to replay the `token_class`/`addition` callback contract inside f-string
-fields, which no production caller uses; timing inconclusive on a loaded host.
-Estimate 2–4 h, then re-time.
+**Scope.** Correct regular Python analysis while preserving the legacy
+`PythonReader.generate_tokens` behavior for callers supplying `addition` or
+`token_class`, including pattern precedence and callback arguments. Keep
+expression tokens available to the condition counter and preserve function
+boundaries and suite counting. Recheck GDScript because it shares the Python
+reader. Re-time the revised tokenizer on fixed workloads. Custom hooks retain
+the old replacement-field behavior, and full Python grammar support is deferred.
+
+**Key examples.**
+
+- Analyzing `return f"{score:#{8 if padded else 4}x}"` in `show_score` reports
+  CCN 2. The `#` is a format flag and the nested field contributes a decision.
+  A plain `{id(self):#x}` field counts no decision of its own.
+- On CPython v3.14.0, `dataclasses.add_fn` reports CCN 6. In `traceback.py`,
+  reusing single quotes in `f'...{_safe_string(e, '__notes__', repr)}'` preserves
+  the surrounding function and later suites. `TracebackException.__init__`
+  reports NS 4 and `format_exception_only` reports NS 2.
+- A multiline field containing a conditional expression contributes to CCN and
+  continues its enclosing statement. A following nested `if` and the next
+  function retain their own suite counts and boundaries.
+- A custom factory scanning `f"{value:#{width}x}" + thing` receives the same
+  original-source and field-local matches, in the same order and at the same
+  iterator steps as on trunk. A custom quote pattern retains precedence, and
+  a combined pattern and factory can still read named capture groups.
 
 <a id="quoted-key-arrow-parameters"></a>
 
