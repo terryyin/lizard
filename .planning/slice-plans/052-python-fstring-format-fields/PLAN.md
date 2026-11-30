@@ -192,6 +192,25 @@ The Python analyzer, readers, NS extension and API workload are unchanged
 by that advance. Renew the full integrated checks and paired CLI proof on
 the combined tree before publishing to trunk.
 
+The combined source and test snapshot `a322dc50` passed full pytest and
+`make` with 4,281 tests and six skips. The paired CLI comparison with
+`7428345e` passed across 48 pairs with a 95% interval of −7.12% to +1.05%
+and a point estimate of −3.12%. One-minute host load was 7.53 before and
+7.20 after. The fixed 138-file corpus and both CLI observation hashes
+were verified through the complete run.
+
+Trunk then advanced to `e3bcd2df` with a cognitive-complexity-only change.
+The API and CLI workloads select `ns`. The extension loader loads only the
+requested metric, so neither workload imports the changed cognitive modules.
+The paired evidence still applies. The final integration check compares the
+candidate with the combined source and test snapshot `7d574ce7`.
+
+GitHub Actions run `46538900846` passed on story branch revision `8d1d8224`.
+The Intent Coverage scratch check at that revision confirmed that the
+relocated case-guard test catches an early function ending caused by
+treating a continued replacement-field line as a statement start. The
+baseline and restored checks passed.
+
 ## Execution complete
 
 Product advice: no change. The scoped f-string fixes and the existing
