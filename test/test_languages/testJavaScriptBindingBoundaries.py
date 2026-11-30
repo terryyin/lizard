@@ -295,6 +295,27 @@ def test_grouped_async_property_arrow_owns_its_logical_default(suffix):
 
 
 @pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_grouped_call_to_async_keeps_callback(suffix):
+    source = """function async(value) { return value; }
+function makeConfig() {
+  return {
+    'cache:run': (async(item => item ? 1 : 0)),
+    run: (async(item => item ? 1 : 0)),
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('async', 1, 0, 1, 1, ['value']),
+        ('(anonymous)', 2, 1, 4, 4, ['item']),
+        ('(anonymous)', 2, 1, 5, 5, ['item']),
+        ('makeConfig', 1, 0, 2, 7, []),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
 def test_callback_in_property_arrow_default_owns_its_logical_default(suffix):
     source = """function makeConfig(primary, backup) {
   return {
