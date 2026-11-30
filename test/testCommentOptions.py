@@ -560,13 +560,21 @@ int live() {{ return 2; }}
 
 @pytest.mark.parametrize('filename, code, name', (
     pytest.param('cache.cpp', '''
-struct Base { virtual int read(); };
+#include <array>
+struct Base { virtual int read(std::array<int, 4>) = 0; };
 struct Cache : Base {
     // #lizard forgives
-    int read() override = 0;
+    int read(std::array<int, 4>) override = 0;
     int live() { return 2; }
 };
 ''', 'Cache::live', id='cpp-pure-override'),
+    pytest.param('cache.cpp', '''
+struct Cache {
+    // #lizard forgives
+    virtual int (*read())(int) = 0;
+    int live() { return 2; }
+};
+''', 'Cache::live', id='cpp-pure-function-pointer-return'),
     pytest.param('cache.cs', '''
 abstract class Cache {
     // #lizard forgives
