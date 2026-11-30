@@ -58,6 +58,7 @@ class ImpliedSemicolons:
 
     # pylint: disable=R0912,R0914,R0915,R1702
     def read(self, tokens, context):
+        context.closed_class_expression = False
         # Each token passes here, so the state is in local variables.
         last_closed_operand = context.last_closed_function_operand = None
         blocks = []             # the blocks around the open one
@@ -87,6 +88,9 @@ class ImpliedSemicolons:
                 if token == '}':
                     last_closed_operand = context.last_closed_function_operand
                 if busy or line != last_line or token == '}':
+                    if (previous == '}' and context.closed_class_expression
+                            and token != 'else' and not (token == 'while' and open_loops)):
+                        object_ended = True
                     if found:
                         found = self.before_token = False
                     if loop_ended:
@@ -141,6 +145,7 @@ class ImpliedSemicolons:
                             loop_ends = False
                             busy = True
                     elif token == '}':
+                        context.closed_class_expression = False
                         object_ended = bool(blocks) and is_object
                         if blocks:
                             (groups, head, open_loops, loop_ends,
