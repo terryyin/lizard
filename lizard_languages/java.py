@@ -111,6 +111,10 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             # Annotation type element, e.g. `String value() default "m";`, has no body
             self._state = self._state_element_default
             return
+        if token == ':':
+            # Java has no constructor initializer list.
+            self.next(self._state_global, token)
+            return
         super()._state_dec_to_imp(token)
 
     @CodeStateMachine.read_until_then(';')

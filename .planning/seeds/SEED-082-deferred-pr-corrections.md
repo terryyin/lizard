@@ -13,59 +13,6 @@ replacement. Beneficiary: Lizard users who read the affected metric. Each
 correction exceeded SEED-081's 15-minute correction bound. Baseline for every
 reproducer: master `26fca478`.
 
-<a id="nd-else-if-all-languages"></a>
-
-### ND re-opens else-if bodies in every brace language (PR #754)
-
-**Identity:** SEED-082#nd-else-if-all-languages
-
-**Source:** [PR #754](https://github.com/terryyin/lizard/pull/754) head `6da684ca`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/754#issuecomment-7279585160) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `fun f(){ if(a){x()} else if(b){ if(a){y()} } }` (Kotlin) reports
-ND 2, as C++ does with the PR. The fix keys off reader knowledge, not the
-hard-coded `_EXPLICIT_BRANCH_ENDS` language list in `lizard_ext/lizardnd.py`.
-
-**Actual with PR:** only cpp/java/go/rust/swift/php/csharp/dart/objectivec/solidity
-are fixed; Kotlin, JS/TS, Scala, Groovy keep ND 1.
-
-**Prerequisite inside the correction:** removing the list exposes a JS ND level
-leak: `function f(r){ if (r.p) { run(x => { return 1; }); } else if (r.q) { b(); } }`
-gives ND 2, expected 1. Estimate 1–2 h.
-
-<a id="ns-plain-else-kotlin-scala"></a>
-
-### NS plain else in Kotlin and Scala without monkey-patching (PR #793)
-
-**Identity:** SEED-082#ns-plain-else-kotlin-scala
-
-**Source:** [PR #793](https://github.com/terryyin/lizard/pull/793) head `cf79546b`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/793#issuecomment-7279585767) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `if (rush) 10 else 0` adds no extra NS level in Kotlin and Scala
-(the PR's tests), with dispatch in the existing `LizardExtension.__call__`/state
-methods and no code depending on the unmerged #750 Scala interpolation attributes.
-
-**Actual with PR:** behavior correct (Kotlin 328 / Scala 370 corpus decreases,
-all fixes) but `__call__` is reassigned at module level with a per-file
-language-name dispatch, and ~40 lines read `has_scala_interpolation` etc., which
-master never sets. Estimate 30–60 min.
-
-<a id="java-ternary-field-initializers"></a>
-
-### Java ternary field initializers keep following methods (PR #757)
-
-**Identity:** SEED-082#java-ternary-field-initializers
-
-**Source:** [PR #757](https://github.com/terryyin/lizard/pull/757) head `4a814ca2`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/757#issuecomment-7279586487) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** `class A1 { private final String a = flag ? load() : compute();\n A1() { if (x) {} } }`
-reports `A1::A1` at line 2.
-
-**Actual with PR:** only one-token fallbacks are fixed; `: compute()`, `: Y.CONST`,
-`: y[0]`, `: x + y`, lambdas and nested ternaries still yield a fake `A1::load`
-spanning lines 1–2. Root cause: the shared C-like reader treats `) :` as a C++
-constructor initializer list; Java's `:` handling belongs in `JavaStates`. The PR
-also bundles Unicode-escaped text-block delimiters. Estimate 1–2 h.
-
 <a id="forgive-bodyless-declarations"></a>
 
 ### Forgive directives do not leak past bodyless declarations (PR #769)

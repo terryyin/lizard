@@ -221,8 +221,15 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
+## DD-499 — A conditional PR takeover was admitted after the contributor had already revised
+
+Concrete defect. The seed made the takeover conditional: "take the correction over if the PR has no update by 2026-12-14". It was refined, planned, marked Ready and Taken on 2026-11-30, before that date. The contributor pushed a revision (`97763da8`) at 13:38 UTC that addressed both requested changes, then commented at 19:39 UTC. Neither readiness nor Take checked the condition. Execution caught it only because the plan restated the check, and stopped before Slice 1. The developer reviewed and merged PR #793 (`0ed4074c`), and the correction was dropped.
+
+### Occurrences
+- Execution: SEED-082#ns-plain-else-kotlin-scala. Plan recovery: `9dc55406e727f4082b7d0c2efcaf43e553bc3521:.planning/slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md`.
+
 ## Retention
 
-- Highest allocated local number: 498
+- Highest allocated local number: 499
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.
