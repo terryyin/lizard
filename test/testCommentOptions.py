@@ -135,6 +135,14 @@ trait Cache {
     def live(): Int = 2
 }
 ''', ['live'], id='scala-inline-next-method'),
+    pytest.param('cache.scala', '''
+trait Counter {
+    def read(): Int
+    // #lizard forgives
+    infix def muted(n: Int): Int = n
+    def live(): Int = 2
+}
+''', ['live'], id='scala-infix-next-method'),
     pytest.param('cache.java', '''
 class Cache {
     // #lizard forgives
@@ -208,6 +216,78 @@ static_assert(true);
 int muted() { return 1; }
 int live() { return 2; }
 ''', ['live'], id='cpp-static-assert'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int capacity(static_cast<int>(64u));
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-static-cast-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int capacity(int(64u));
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-functional-cast-initializer'),
+    pytest.param('cache.cpp', '''
+constexpr int roundUp(int size) { return size + 1; }
+// #lizard forgives
+int capacity(roundUp(63));
+int muted() { return 1; }
+int live() { return 2; }
+''', ['roundUp', 'live'], id='cpp-call-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+typedef int Callback(int);
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-function-typedef'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+extern "C" { int read(); }
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-before-linkage-group'),
+    pytest.param('cache.cpp', '''
+namespace Cache {
+    // #lizard forgives
+    extern "C" { int read(); }
+}
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-before-nested-linkage-group'),
+    pytest.param('cache.cpp', '''
+extern "C" {
+    // #lizard forgives
+    int read();
+}
+int refresh() { return 1; }
+int live() { return 2; }
+''', ['refresh', 'live'], id='cpp-inside-linkage-group'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+extern "C" int read();
+int refresh() { return 1; }
+int live() { return 2; }
+''', ['refresh', 'live'], id='cpp-direct-linkage'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int read(decltype(64u) size, int scale = int(2));
+int refresh() { return 1; }
+int live() { return 2; }
+''', ['refresh', 'live'], id='cpp-expression-in-parameter-declaration'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int read(int(int));
+int refresh() { return 1; }
+int live() { return 2; }
+''', ['refresh', 'live'], id='cpp-function-type-parameter'),
+    pytest.param('cache.cpp', '''
+#include <array>
+// #lizard forgives
+int read(std::array<int, 42> sizes);
+int refresh() { return 1; }
+int live() { return 2; }
+''', ['refresh', 'live'], id='cpp-non-type-template-argument-in-parameter'),
     pytest.param('cache.java', '''
 class Cache {
     static int read() { return 0; }
@@ -235,6 +315,19 @@ declare function read(): number
 function muted() { return 1; }
 function live() { return 2; }
 ''', ['live'], id='typescript-after-ambient-function'),
+    pytest.param('cache.ts', '''
+const capacity = 64
+const limit = (capacity)
+// #lizard forgives
+function muted() { return 1; }
+function live() { return 2; }
+''', ['live'], id='typescript-after-grouped-initializer'),
+    pytest.param('cache.ts', '''
+const capacity = 64
+const limit = (/* #lizard forgives */ capacity)
+function refresh() { return 1; }
+function live() { return 2; }
+''', ['refresh', 'live'], id='typescript-directive-in-grouped-initializer'),
     pytest.param('cache.ts', '''
 // #lizard forgives
 declare function read(
