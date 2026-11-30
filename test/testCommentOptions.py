@@ -1,5 +1,9 @@
 import unittest
 from unittest.mock import Mock, patch
+
+import pytest
+
+from lizard import FileAnalyzer, get_extensions
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
 class TestCommentOptions(unittest.TestCase):
@@ -36,3 +40,29 @@ class TestCommentOptions(unittest.TestCase):
     def test_function_with_forgives_without_parentheses_still_works(self):
         function_list = get_cpp_function_list("void foo(){/* #lizard forgives */}")
         self.assertEqual(0, len(function_list))
+
+
+@pytest.mark.parametrize('filename, header, signature, implementation, name', (
+    ('cache.java', 'abstract class Cache {', 'abstract int read();',
+     'int refresh() { return 1; }', 'Cache::refresh'),
+    ('cache.cpp', 'struct Cache {', 'virtual int read() = 0;',
+     'int refresh() { return 1; }', 'Cache::refresh'),
+    ('cache.cs', 'abstract class Cache {', 'public abstract int Read();',
+     'int Refresh() { return 1; }', 'Cache::Refresh'),
+    ('cache.ts', 'abstract class Cache {', 'abstract read(): number;',
+     'refresh(): number { return 1; }', 'refresh'),
+    ('cache.scala', 'trait Cache {', 'def read(): Int',
+     'def refresh(): Int = { 1 }', 'refresh'),
+    ('cache.swift', 'protocol Cache {', 'func read() -> Int',
+     '}\nfunc refresh() -> Int { return 1', 'refresh'),
+    ('cache.kt', 'abstract class Cache {', 'abstract fun read(): Int',
+     'fun refresh(): Int { return 1; }', 'refresh'),
+))
+def test_forgiveness_stays_with_a_bodyless_declaration(
+        filename, header, signature, implementation, name):
+    code = f'{header}\n// #lizard forgives\n{signature}\n{implementation}\n}}'
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code(filename, code).function_list
+
+    assert [function.name for function in functions] == [name]
