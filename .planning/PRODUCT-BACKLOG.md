@@ -6,8 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations ([plan](slice-plans/054-forgive-bodyless-declarations/PLAN.md))
-
 ## Backlog list
 
 - [Forgive directives do not leak past the remaining bodyless shapes](seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes) — SEED-082#forgive-remaining-bodyless-shapes

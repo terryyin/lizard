@@ -4,10 +4,15 @@
 
 **Source:** [Forgive directives do not leak past the remaining bodyless shapes](../../seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes),
 a retrospective correction of
-[SEED-082#forgive-bodyless-declarations](../../seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations).
-Provenance: [plan 054](../054-forgive-bodyless-declarations/PLAN.md), all
-four slices done in `e309575b`, `8047c8be`, `a47a6d0b` and `72455e6a` on base
-`4d49f0aa`, branch `claude/forgive-directives-do-not-leak-past-bodyless-dec`.
+SEED-082#forgive-bodyless-declarations (story at
+`6097e831fa79825e76cc4c9902c54a4c417c601e:.planning/seeds/SEED-082-deferred-pr-corrections.md`).
+Provenance: plan 054 at
+`6097e831fa79825e76cc4c9902c54a4c417c601e:.planning/slice-plans/054-forgive-bodyless-declarations/PLAN.md`,
+slices 1–4 in `e309575b`, `8047c8be`, `a47a6d0b` and `72455e6a` on base
+`4d49f0aa`. Slice 5 (`403cffef`) later made `abandon_declaration()` spend
+only a directive that was waiting when the declaration began and that no
+enclosing real function owns (`begun=False` before the declaration starts);
+recheck this plan's premises against that rule before execution.
 
 ## Goal and scope
 

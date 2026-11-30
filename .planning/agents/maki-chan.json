@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Maki-chan",
-  "email": "maki-chan@example.org",
-  "identity": "SEED-082#forgive-bodyless-declarations",
-  "mode": "story-branch",
-  "branch": "claude/forgive-directives-do-not-leak-past-bodyless-dec",
-  "host": "claude"
-}
