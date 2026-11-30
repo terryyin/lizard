@@ -7,14 +7,19 @@ from lizard_ext.lizardnd import LizardExtension as NestDepth
 class TestBraceNestingDepth(unittest.TestCase):
 
     def test_nested_if_in_later_branch(self):
-        kotlin = "fun f(){ if(a){x()} else if(b){ if(a){y()} } }"
-        javascript = "function f(a, b){ if(a){x()} else if(b){ if(a){y()} } }"
-        for filename, source in (("a.kt", kotlin), ("a.js", javascript), ("a.ts", javascript)):
+        branch = "if (a) { return; } else if (b) { if (a) { return; } }"
+        for filename, signature in (
+                ("a.kt", "fun configure(a: Boolean, b: Boolean)"),
+                ("a.js", "function configure(a, b)"),
+                ("a.ts", "function configure(a: boolean, b: boolean)"),
+                ("a.scala", "def configure(a: Boolean, b: Boolean): Unit ="),
+                ("a.groovy", "void configure(boolean a, boolean b)")):
             with self.subTest(filename=filename):
+                source = f"{signature} {{ {branch} }}"
                 analyzer = FileAnalyzer(get_extensions([NestDepth()]))
                 functions = analyzer.analyze_source_code(filename, source).function_list
 
-                self.assertEqual([("f", 2)], [(f.name, f.max_nesting_depth) for f in functions])
+                self.assertEqual([("configure", 2)], [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_else_if_body_has_the_same_depth_as_the_if_body(self):
         functions = get_cpp_with_nestdepth("""

@@ -74,38 +74,28 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         self.assertEqual([('load', 1), ('pick', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
-    def test_callback_does_not_change_depth_of_next_branch(self):
-        for branch in ("else if", "if"):
-            with self.subTest(branch=branch):
-                code = f"""function f(r) {{
-                    if (r.p) {{ run(x => {{ return 1; }}); }}
-                    {branch} (r.q) {{ b(); }}
-                }}"""
+    def test_block_arrows_keep_their_own_and_the_enclosing_depth(self):
+        callback = "{ save(value => { return value; }); }"
+        assigned = "{ const callback = value => { return value; }; save(callback); }"
+        nested = "{ save(value => { if (value) { if (value.ready) return value; } }); if (a) save(a); }"
+        sibling = "if (b) { if (a) save(b); }"
+        cases = (
+            (callback, "else if (b) { save(b); }", "(anonymous)", 0, 1),
+            ("save((value) => { return value; });", "if (b) { save(b); }", "(anonymous)", 0, 1),
+            (callback, sibling, "(anonymous)", 0, 2),
+            (assigned, sibling, "callback", 0, 2),
+            (nested, "else if (b) { save(b); }", "(anonymous)", 2, 2),
+        )
+        for filename in ("a.js", "a.ts"):
+            for body, following, name, arrow_depth, enclosing_depth in cases:
+                with self.subTest(filename=filename, body=body, following=following):
+                    code = f"function configure(a, b, save) {{ if (a) {body} {following} }}"
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
 
-                self.assertEqual(1, self.nesting_depth(code, "f"))
+                    functions = analyzer.analyze_source_code(filename, code).function_list
 
-    def test_callback_brace_does_not_take_over_braceless_if_body(self):
-        code = """function f(r) {
-            if (r.p) run((x) => { return 1; });
-            if (r.q) { b(); }
-        }"""
-
-        self.assertEqual(1, self.nesting_depth(code, "f"))
-
-    def test_callback_keeps_nested_and_enclosing_depths(self):
-        code = """function f(r) {
-            if (r.p) {
-                run(x => { if (x) { if (x.ready) return 1; } });
-                if (r.q) { b(); }
-            }
-            else if (r.s) { b(); }
-        }"""
-        analyzer = FileAnalyzer(get_extensions([NestDepth()]))
-
-        functions = analyzer.analyze_source_code("a.js", code).function_list
-
-        self.assertEqual([("(anonymous)", 2), ("f", 2)],
-                         [(f.name, f.max_nesting_depth) for f in functions])
+                    self.assertEqual([(name, arrow_depth), ("configure", enclosing_depth)],
+                                     [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_braceless_ifs_after_a_nested_function(self):
         self.assertEqual(1, self.nesting_depth("""
