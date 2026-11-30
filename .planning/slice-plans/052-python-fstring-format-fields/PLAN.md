@@ -94,7 +94,7 @@ their assertions intact into the suite/statement group used by slice 2.
 Keep each changed file within the post-change size check and verify collected
 test IDs after the moves.
 
-Execution proof: PR #771 advanced to `88554ed8` by merging `master`. Relative
+**Execution proof.** PR #771 advanced to `88554ed8` by merging `master`. Relative
 to `bbc7797b`, the change to the NS extension came from trunk. The tokenizer,
 Python reader, GDScript reader and f-string tests retained their reviewed
 contents. The clean integration at `2c72831d` preserves contributor history.
@@ -108,12 +108,14 @@ to 2, and the plain hex-format control kept CCN 1 with quoted format text.
 reused-quote example stayed fixed. Pattern and factory tokens, callback spans,
 source buffers, scan bounds, named captures, order and behavior at the first
 `next()` matched trunk. GDScript still emitted the whole quoted token.
+The independent refactor derived the nested-string matcher from the shared
+prefix set and preserved spans and groups across 16,542 prefix contexts.
 
 ### 2. Preserve Python suite boundaries across replacement fields
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Analyze a multiline replacement field within a Python suite. Field
 expressions still contribute decisions, and continued lines preserve
@@ -141,6 +143,36 @@ with `--workload api --extension ns` on the Python corpus and
 interval, host load, and revisions for each. Explain any material slowdown
 before acceptance and repeat inconclusive measurement on a quiet host.
 Keep the final candidate at the ordinary PR review and hosted-check gates.
+
+**Execution proof.** Slice 1 was accepted on the story branch at `a8c3d59c`.
+The NS extension still dispatches by reader, and the extracted indentation
+scan owns per-function open levels. The 409 focused tests passed with two
+existing skips, and 10 extension registration and output tests passed. The
+22 soft-keyword cases kept their class and method identities and both class
+bodies were preserved. In the continuation example, `render` now ends on
+line 8 with CCN 4 and NS 2, and the next function stays on lines 10–11.
+In CPython's `traceback.py`, `TracebackException.__init__` moved from NS 1 to
+4 and `format_exception_only` from 0 to 2. All 71 function names and
+boundaries matched trunk. The complete seed and hook observations matched
+the pre-extraction Python output.
+
+Full pytest and `make` each passed with 4,233 tests and six skips. The paired
+measurements compare `aadf2102` with the source and test snapshot `294f7cc0`
+on the 134-file API corpus and 138-file CLI corpus, with `ns` enabled. Initial
+95% intervals were −11.01% to +4.95% for API and −9.41% to +4.15% for CLI.
+The corresponding one-minute loads rose from 5.98 to 10.96 and from 10.96
+to 17.20. Both intervals crossed the runner's 3% upper bound. The longer
+repetitions use 24 pairs with the same revisions, source hashes and corpora.
+The API repetition passed with an interval of −13.44% to −8.59% and
+one-minute loads of 12.52 before and 11.22 after. The CLI repetition was
+centered at −0.26% with an interval of −6.73% to +6.66% and loads of 10.73
+before and 14.15 after. An eight-pair scheduling diagnostic found greater
+wall-time variability under utility scheduling. The next CLI run used
+the normal scheduler, a quieter starting window and 48 pairs. It passed
+with an interval of −10.28% to −2.07%, one-minute loads of 6.62 before and
+9.52 after, and stable pre/post observations on both revisions. PR #771's
+exact contributor head `88554ed8` retained successful applicable hosted
+checks. The story branch's final revision has its own hosted check.
 
 ## Concern evidence
 
