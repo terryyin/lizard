@@ -8,7 +8,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations ([plan](slice-plans/054-forgive-bodyless-declarations/PLAN.md))
 - [Python f-string format fields, lean tokenizer (PR #771)](seeds/SEED-082-deferred-pr-corrections.md#python-fstring-format-fields) — SEED-082#python-fstring-format-fields ([plan](slice-plans/052-python-fstring-format-fields/PLAN.md))
+- [Nested ternary cognitive nesting in brace languages](seeds/SEED-082-deferred-pr-corrections.md#nested-ternary-cognitive-brace-languages) — SEED-082#nested-ternary-cognitive-brace-languages ([plan](slice-plans/053-nested-ternary-cognitive-brace-languages/PLAN.md))
 
 ## Backlog list
 
-- [Nested ternary cognitive nesting in brace languages](seeds/SEED-082-deferred-pr-corrections.md#nested-ternary-cognitive-brace-languages) — SEED-082#nested-ternary-cognitive-brace-languages
