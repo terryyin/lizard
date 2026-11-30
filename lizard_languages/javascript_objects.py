@@ -204,6 +204,8 @@ class JavaScriptObjectsMixin:
         object_reader = self._read_binding_candidate(
             '}', callback, as_object=True, track_complexity=False)
         object_reader.as_class = self._class_body_pending
+        if object_reader.as_class:
+            object_reader._scope_start = self.context.fileinfo.token_count
         object_reader.holds_members = self._opens_members()
         self._class_body_pending = False
         object_reader._static_seen = self._static_seen

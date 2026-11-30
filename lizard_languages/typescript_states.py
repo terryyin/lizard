@@ -30,6 +30,8 @@ _CONDITIONAL_COLON = _ConditionalColon(':')
 class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                        JavaScriptObjectsMixin, TypeScriptDeclarationsMixin,
                        CodeStateMachine):
+    _scope_start = 0
+
     def __init__(self, context):
         super().__init__(context)
         self.last_tokens = ''
@@ -77,20 +79,26 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         """Dispatch a token this state's binding candidate has already read."""
         return CodeStateMachine.__call__(self, token)
 
-    def _end_statement(self):
-        if self._in_abstract_context:
-            self.context.discard_pending_forgiveness()
+    def _end_statement(self, *, next_token=None):
+        self._abandon_abstract_member(next_token=next_token)
         self.function_name = ''
         self._pop_function_from_stack()
         self._static_seen = False
         self._async_seen = False
-        self._in_abstract_context = False
         self._in_prop_value = False
         self._prev_token = ''
         if self.last_token != ',':
             self._declaration_binding = None
 
+    def _abandon_abstract_member(self, *, next_token=None):
+        if self._in_abstract_context:
+            if self.as_class and self.context.class_field_annotations:
+                self.context.abandon_declaration(
+                    next_token=next_token, scope_start=self._scope_start)
+            self._in_abstract_context = False
+
     def statemachine_before_return(self):
+        self._abandon_abstract_member()
         if self.started_function:
             self._pop_function_from_stack()
 
@@ -240,6 +248,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             # Expression arrows read object operands; block bodies and typed
             # signatures awaiting a real body still open a nested function.
             if self.started_function and not self._expression_body:
+                self.context.bind_forgiveness()
                 self.context.current_function.javascript_async_body = self._async_signature
                 self.sub_state(
                     self.__class__(self.context),
@@ -275,7 +284,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 # A ternary can continue a class field on the next line.
                 and (token != '?' or not (self.as_class and self._in_prop_value))
                 and (not self._expression_body or self.last_token == ',')):
-            self._end_statement()
+            self._end_statement(next_token=(
+                None if token in (';', ',') else self.context.fileinfo.token_count))
 
         if token in _BODY_AND_TAIL_TOKENS:
             if token == '{' and self._function_operand and self.started_function and not self._expression_body:

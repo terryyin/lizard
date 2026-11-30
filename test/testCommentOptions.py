@@ -6,6 +6,7 @@ import pytest
 from lizard import FileAnalyzer, get_extensions
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
+
 class TestCommentOptions(unittest.TestCase):
 
     def test_function_with_comment_option_should_be_forgiven(self):
@@ -81,3 +82,326 @@ def test_forgiveness_after_scala_signature_applies_to_the_next_method():
     functions = analyzer.analyze_source_code('cache.scala', code).function_list
 
     assert [function.name for function in functions] == ['live']
+
+
+@pytest.mark.parametrize('filename, code, names', (
+    pytest.param('cache.scala', '''
+def same(x: AnyRef): x.type = { x }
+def live(): Int = { 2 }
+''', ['same', 'live'], id='scala-singleton-return-type'),
+    pytest.param('cache.java', '''
+class Cache {
+    // #lizard forgives
+    int muted() {
+        abstract class Local { abstract int read(); }
+        return 1;
+    }
+    int live() { return 2; }
+}
+''', ['Cache::live'], id='java-enclosing-method'),
+    pytest.param('cache.ts', '''
+abstract class Cache {
+    abstract read(): number
+    // #lizard forgives
+    muted() { return 1; }
+    live() { return 2; }
+}
+''', ['live'], id='typescript-next-method'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+function muted() {
+    abstract class Cache { abstract read(): number; }
+    return 1;
+}
+function live() { return 2; }
+''', ['live'], id='typescript-enclosing-function'),
+    pytest.param('cache.cpp', '''
+int read();
+// #lizard forgives
+int n = read();
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+static_assert(true);
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-static-assert'),
+    pytest.param('cache.java', '''
+class Cache {
+    static int read() { return 0; }
+    // #lizard forgives
+    static int n = read();
+    int muted() { return 1; }
+    int live() { return 2; }
+}
+''', ['Cache::read', 'Cache::live'], id='java-initializer'),
+    pytest.param('cache.kt', '''
+fun read(): Int = 1
+// #lizard forgives
+fun muted(): Int { return 2 }
+fun live(): Int { return 3 }
+''', ['read', 'live'], id='kotlin-after-expression-body'),
+    pytest.param('cache.scala', '''
+def read(): Int = 1
+// #lizard forgives
+def muted(): Int = { 2 }
+def live(): Int = { 3 }
+''', ['read', 'live'], id='scala-after-expression-body'),
+    pytest.param('cache.ts', '''
+declare function read(): number
+// #lizard forgives
+function muted() { return 1; }
+function live() { return 2; }
+''', ['live'], id='typescript-after-ambient-function'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+declare function read(
+    key: () => number
+): (index: number) => string;
+function live() { return 2; }
+''', ['live'], id='typescript-ambient-function-types'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+const cache = { abstract() { return 1; } };
+function muted() { return 1; }
+function live() { return 2; }
+''', ['live'], id='typescript-contextual-abstract-name'),
+    pytest.param('cache.swift', '''
+// #lizard forgives
+protocol Cache { func read() -> Int }
+func muted() -> Int { 1 }
+func live() -> Int { 2 }
+''', ['live'], id='swift-directive-before-protocol'),
+    pytest.param('cache.kt', '''
+class Cache {
+    var n: Int = 1
+        private set /* #lizard forgives */ public get() = field
+    fun live(): Int { return 2 }
+}
+''', ['live'], id='kotlin-modified-getter'),
+    pytest.param('cache.scala', '''
+// #lizard forgives
+def muted(): Int = { trait Cache { def read(): Int; }; 1 }
+def live(): Int = { 2 }
+''', ['live'], id='scala-enclosing-method'),
+    pytest.param('cache.java', '''
+// #lizard forgives
+abstract class Cache { abstract int read(); }
+class Demo { int muted() { return 1; } int live() { return 2; } }
+''', ['Demo::live'], id='java-directive-before-type'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+struct Cache { virtual int read() = 0; };
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-directive-before-type'),
+    pytest.param('cache.cs', '''
+// #lizard forgives
+abstract class Cache { public abstract int Read(); }
+class Demo { int Muted() { return 1; } int Live() { return 2; } }
+''', ['Demo::Live'], id='cs-directive-before-type'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+abstract class Cache { abstract read(): number; }
+function muted() { return 1; }
+function live() { return 2; }
+''', ['live'], id='ts-directive-before-type'),
+    pytest.param('cache.kt', '''
+// #lizard forgives
+abstract class Cache { abstract fun read(): Int }
+fun muted(): Int { return 1; }
+fun live(): Int { return 2; }
+''', ['live'], id='kt-directive-before-type'),
+    pytest.param('cache.scala', '''
+// #lizard forgives
+trait Cache { def read(): Int; }
+def muted(): Int = { 1 }
+def live(): Int = { 2 }
+''', ['live'], id='scala-directive-before-type'),
+    pytest.param('cache.java', '''
+class Cache {
+    int muted() {
+        // #lizard forgives
+        abstract class Local { abstract int read(); }
+        return 1;
+    }
+    int live() { return 2; }
+}
+''', ['Cache::live'], id='java-body-directive-before-local-type'),
+    pytest.param('cache.ts', '''
+function muted() {
+    // #lizard forgives
+    abstract class Cache { abstract read(): number; }
+    return 1;
+}
+function live() { return 2; }
+''', ['live'], id='typescript-body-directive-before-local-type'),
+    pytest.param('cache.scala', '''
+def muted(): Int = {
+    // #lizard forgives
+    trait Cache { def read(): Int; }
+    1
+}
+def live(): Int = { 2 }
+''', ['live'], id='scala-body-directive-before-local-type'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+interface Cache {
+    reader: (key: string) => number;
+    read(): number;
+}
+function muted() { return 1; }
+function live() { return 2; }
+''', ['live'], id='typescript-typed-interface-field-before-method'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+struct Cache {
+    // #lizard forgives
+    virtual int read() = 0;
+};
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-directives-in-two-scopes'),
+    pytest.param('cache.swift', '''
+protocol Cache {
+    func /* #lizard forgives */ read() -> Int
+}
+func live() -> Int { 2 }
+''', ['live'], id='swift-requirement-directive-mid-signature'),
+    pytest.param('cache.ts', '''
+interface Cache {
+    read() /* #lizard forgives */: number;
+}
+function live() { return 2; }
+''', ['live'], id='typescript-interface-directive-mid-signature'),
+))
+def test_analysis_respects_declaration_boundaries(filename, code, names):
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code(filename, code).function_list
+
+    assert [function.name for function in functions] == names
+
+
+@pytest.mark.parametrize('filename, code, name', (
+    pytest.param('cache.cpp', '''
+struct Base { virtual int read(); };
+struct Cache : Base {
+    // #lizard forgives
+    int read() override = 0;
+    int live() { return 2; }
+};
+''', 'Cache::live', id='cpp-pure-override'),
+    pytest.param('cache.cs', '''
+abstract class Cache {
+    // #lizard forgives
+    public abstract int Read<T>() where T : class;
+    int Live() { return 2; }
+}
+''', 'Cache::Live', id='csharp-type-constraint'),
+    pytest.param('cache.ts', '''
+abstract class Cache {
+    // #lizard forgives
+    abstract read(): number
+}
+function live() { return 2; }
+''', 'live', id='typescript-final-class-member'),
+    pytest.param('cache.ts', '''
+abstract class Cache {
+    // #lizard forgives
+    abstract read();
+    live() { return 2; }
+}
+''', 'live', id='typescript-untyped-abstract-method'),
+    pytest.param('cache.ts', '''
+interface Cache {
+    // #lizard forgives
+    read(): number;
+}
+function live() { return 2; }
+''', 'live', id='typescript-interface-method'),
+    pytest.param('cache.ts', '''
+// #lizard forgives
+declare function read(): number;
+function live() { return 2; }
+''', 'live', id='typescript-ambient-function'),
+    pytest.param('cache.scala', '''
+trait Cache {
+    // #lizard forgives
+    def read: Int
+    def live(): Int = 2
+}
+''', 'live', id='scala-parameterless-method'),
+    pytest.param('cache.scala', '''
+trait Cache {
+    // #lizard forgives
+    def read[A]: A
+    def live(): Int = 2
+}
+''', 'live', id='scala-parameterless-generic-method'),
+    pytest.param('cache.swift', '''
+protocol Cache {
+    // #lizard forgives
+    init?(value: Int)
+}
+func live() -> Int { 2 }
+''', 'live', id='swift-failable-initializer'),
+    pytest.param('cache.swift', '''
+protocol Cache {
+    // #lizard forgives
+    init!(value: Int)
+}
+func live() -> Int { 2 }
+''', 'live', id='swift-implicitly-unwrapped-initializer'),
+))
+def test_forgiveness_ends_with_bodyless_declaration(filename, code, name):
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code(filename, code).function_list
+
+    assert [function.name for function in functions] == [name]
+
+
+@pytest.mark.parametrize('filename, code, names', (
+    pytest.param('cache.kt', '''
+fun muted(): Int {
+    class Cache {
+        // #lizard forgives
+        fun read(): Int { return 1; }
+        fun refresh(): Int { return 2; }
+    }
+    return 0
+}
+fun live(): Int { return 3; }
+''', ['refresh', 'muted', 'live'], id='kotlin-local-class'),
+    pytest.param('cache.scala', '''
+def muted(): Int = {
+    trait Cache { /* #lizard forgives */ def read(): Int; }
+    1
+}
+def live(): Int = { 2 }
+''', ['muted', 'live'], id='scala-local-trait'),
+))
+def test_inner_directive_is_consumed_without_forgiving_its_enclosing_function(
+        filename, code, names):
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code(filename, code).function_list
+
+    assert [function.name for function in functions] == names
+
+
+def test_cpp_override_keeps_the_reported_signature():
+    code = '''
+struct Base { virtual int read(); };
+struct Cache : Base {
+    int read() override { return 2; }
+};
+'''
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code('cache.cpp', code).function_list
+
+    assert [function.long_name for function in functions] == ['Cache::read()']

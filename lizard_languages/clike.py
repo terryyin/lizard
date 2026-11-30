@@ -402,8 +402,9 @@ class CLikeNestingStackStates(CodeStateMachine):
         """Processes namespace/class/struct names from declarations."""
         self._state = self._state_global
         if token == "{":
-            self.context.add_namespace(''.join(itertools.takewhile(
-                lambda x: x not in self.__namespace_separators, saved)))
+            name = ''.join(itertools.takewhile(
+                lambda x: x not in self.__namespace_separators, saved))
+            self.context.add_namespace(name, self.context.fileinfo.token_count)
 
     @CodeStateMachine.read_inside_brackets_then("<>", "_state_global")
     def _template_declaration(self, _):

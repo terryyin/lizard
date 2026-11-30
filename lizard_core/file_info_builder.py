@@ -24,9 +24,16 @@ class NestingStack(object):
     def add_bare_nesting(self):
         self.nesting_stack.append(self._create_nesting())
 
-    def add_namespace(self, token):
+    def add_namespace(self, token, start_token=0):
         self.pending_function = None
-        self.nesting_stack.append(Namespace(token))
+        self.nesting_stack.append(Namespace(token, start_token))
+
+    @property
+    def namespace_start_token(self):
+        for scope in reversed(self.nesting_stack):
+            if isinstance(scope, Namespace):
+                return scope.start_token
+        return 0
 
     def start_new_function_nesting(self, function):
         self.pending_function = function
@@ -64,8 +71,7 @@ class FileInfoBuilder(object):
     def __init__(self, filename):
         self.fileinfo = FileInformation(filename, 0)
         self.current_line = 0
-        self.forgive = False
-        self._forgiveness_token = 0
+        self._forgiveness = None
         self.forgive_global = False
         self.newline = True
         self.global_pseudo_function = FunctionInfo('*global*', filename, 0)
@@ -134,34 +140,87 @@ class FileInfoBuilder(object):
     def add_parameter_declaration(self, name, declaration):
         self.current_function.add_parameter_declaration(name, declaration)
 
-    def forgive_function(self, line):
-        self.forgive = True
-        # A directive on its own line can precede the next declaration when
-        # the reader sees that declaration before it closes the prior one.
-        self._forgiveness_token = self.fileinfo.token_count + (
-            self.current_function.end_line != line)
+    @property
+    def forgive(self):
+        return self._forgiveness is not None
 
-    def discard_pending_forgiveness(self, *, next_declaration=False, adjacent=False):
-        """Release a directive when its declaration has no function body."""
-        if (not next_declaration
-                or self._forgiveness_token < self.fileinfo.token_count - adjacent):
-            self.forgive = False
+    @forgive.setter
+    def forgive(self, value):
+        if value:
+            self.forgive_function(self.current_line)
+        else:
+            self._forgiveness = None
+
+    def forgive_function(self, line):
+        if self._forgiveness is None:
+            self._forgiveness = []
+        self._forgiveness.append((
+            self.fileinfo.token_count, self.current_function.end_line != line,
+            self.current_function,
+        ))
+
+    def bind_forgiveness(self):
+        """A confirmed body owns its directive even while nested code is read."""
+        if self._take_forgiveness():
+            self.current_function.forgiven = True
+
+    def abandon_declaration(self, *, next_token=None, scope_start=None, inline_next=False):
+        """Consume directives within the bounds of a bodyless declaration.
+
+        Readers pass the index of an opening scope token or the index of the
+        first token of the next declaration when they share either boundary.
+        """
+        self._take_forgiveness(next_token, scope_start, inline_next)
 
     def isolate_forgiveness(self):
         """Give a declaration scope its own pending directive."""
-        saved = self.forgive, self._forgiveness_token
-        self.forgive = False
+        saved = self._forgiveness
+        self._forgiveness = None
 
         def restore():
-            self.forgive, self._forgiveness_token = saved
+            self._forgiveness = saved
 
         return restore
 
-    def end_of_function(self):
-        if not self.forgive:
+    def abandon_provisional_function(self):
+        """Drop a speculative function and directives read inside it."""
+        function = self.current_function
+        function.abandoned = True  # for the extensions
+        self._take_forgiveness(source=function)
+        self._resume_enclosing_function()
+
+    def end_of_function(self, *, next_token=None, inline_next=False):
+        forgiven = self._take_forgiveness(next_token, inline_next=inline_next)
+        if not (forgiven or self.current_function.forgiven):
             if self.current_function.name != '*global*' or not self.forgive_global:
                 self.fileinfo.function_list.append(self.current_function)
-        self.forgive = False
+        self._resume_enclosing_function()
+
+    def _take_forgiveness(
+            self, next_token=None, scope_start=None, inline_next=False, source=None):
+        directives = self._forgiveness
+        if directives is None:
+            return False
+        if next_token is not None or scope_start is not None or source is not None:
+            remaining = [
+                directive for directive in directives
+                if self._outside_declaration(directive, next_token, scope_start, inline_next, source)
+            ]
+            self._forgiveness = remaining or None
+            return len(remaining) < len(directives)
+        self._forgiveness = None
+        return True
+
+    @staticmethod
+    def _outside_declaration(directive, next_token, scope_start, inline_next, source):
+        position, own_line, owner = directive
+        # The reader can find a boundary only upon seeing the next token.
+        return ((scope_start is not None and position < scope_start)
+                or (source is not None and owner is not source)
+                or (next_token is not None and position >= next_token - 1
+                    and (own_line or inline_next)))
+
+    def _resume_enclosing_function(self):
         if self.stacked_functions:
             self.current_function = self.stacked_functions.pop()
         else:

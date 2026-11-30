@@ -154,9 +154,7 @@ class JavaScriptFunctionsMixin:
     def _abandon_function(self):
         """Discard an optimistic signature that proved to be an expression."""
         expression = self.context.current_function
-        expression.abandoned = True     # for the extensions
-        self.context.forgive = True
-        self.context.end_of_function()
+        self.context.abandon_provisional_function()
         self.started_function = None
         # Conditions, tokens and lines of the expression, as in
         # "x = (a && b) || c", belong to the function around it; its first
@@ -190,6 +188,7 @@ class JavaScriptFunctionsMixin:
             # The body may start on the next line: `(e) =>\n  f(e)`.
             self.context.current_function.start_line = arrow_line
         if self.started_function and token != '{':
+            self.context.bind_forgiveness()
             self.context.current_function.javascript_async_body = self._async_signature
         if token == '{':
             # A block body closes any expression body (`a => b => {}`).
@@ -371,7 +370,7 @@ class JavaScriptFunctionsMixin:
             # Abstract method declaration ends with ';' — no body
             if self.started_function:
                 self._pop_function_from_stack()
-            self._in_abstract_context = False
+            self._abandon_abstract_member()
             self.next(self._state_global)
         elif token != '{' and token != '=>':
             self._discard_signature()

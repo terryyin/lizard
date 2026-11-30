@@ -23,8 +23,9 @@ BARE_NESTING = Nesting()
 
 class Namespace(Nesting):  # pylint: disable=R0903
 
-    def __init__(self, name):
+    def __init__(self, name, start_token=0):
         self.name = name
+        self.start_token = start_token
 
     @property
     def name_in_space(self):
@@ -32,6 +33,7 @@ class Namespace(Nesting):  # pylint: disable=R0903
 
 
 class FunctionInfo(Nesting):  # pylint: disable=R0902
+    forgiven = False
 
     def __init__(self, name, filename, start_line=0, ccn=1):
         self.cyclomatic_complexity = ccn

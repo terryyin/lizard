@@ -1,5 +1,6 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
+from .code_reader import CodeStateMachine
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .javascript_expression import OPERAND_WORDS, ends_expression
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
@@ -40,16 +41,8 @@ class TypeScriptDeclarationsMixin:
             self._ts_declare = False
             return False
         if token == 'function' and getattr(self, '_ts_declare', False):
-            # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
-
-            def skip_declared_function(t):
-                if t == ';' or self.context.newline:
-                    self.next(self._state_global)
-                    return True
-                return False
-            self.next(skip_declared_function)
+            self.next(self._read_ambient_signature)
             return True
         self._ts_declare = False
 
@@ -127,19 +120,25 @@ class TypeScriptDeclarationsMixin:
         # Skip interface declarations — method signatures are not runtime functions
         if token == 'interface':
             brace_count = 0
-            interface_started = False
+            interface_start = None
+            has_signatures = False
 
             def skip_interface(t):
-                nonlocal brace_count, interface_started
+                nonlocal brace_count, interface_start, has_signatures
                 # A template literal type's '${' closes with '}' too.
                 if t in ('{', '${'):
-                    interface_started = interface_started or t == '{'
+                    if interface_start is None and t == '{':
+                        interface_start = self.context.fileinfo.token_count
                     brace_count += 1
                 elif t == '}' and brace_count:
                     brace_count -= 1
-                    if brace_count == 0 and interface_started:
+                    if brace_count == 0 and interface_start is not None:
+                        if has_signatures:
+                            self.context.abandon_declaration(scope_start=interface_start)
                         self.next(self._state_global)
                         return True
+                elif t == '(' and brace_count == 1:
+                    has_signatures = True
                 return False
 
             self.next(skip_interface)
@@ -147,11 +146,37 @@ class TypeScriptDeclarationsMixin:
 
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
+            if self.context.newline:
+                self._abandon_abstract_member(next_token=self.context.fileinfo.token_count)
             self._in_abstract_context = True
             return True
         if token == 'class' and self._class_body_pending:
             self._remember_class_role()
         return False
+
+    def _read_ambient_signature(self, token):
+        if token == '<':
+            self._consume_generic_type_params(self._read_ambient_signature)
+        elif token == '(':
+            self.next(self._read_ambient_parameters, token)
+        elif token in (';', '}'):
+            self._end_ambient_signature(token)
+
+    @CodeStateMachine.read_inside_brackets_then('()', '_after_ambient_parameters')
+    def _read_ambient_parameters(self, _):
+        pass
+
+    def _after_ambient_parameters(self, token):
+        if token == ':':
+            self.next(self._end_ambient_signature)
+            self._consume_type_annotation()
+        else:
+            self._end_ambient_signature(token)
+
+    def _end_ambient_signature(self, token):
+        next_token = None if token in (';', '}') else self.context.fileinfo.token_count
+        self.context.abandon_declaration(next_token=next_token)
+        self.next(self._state_global, None if token == ';' else token)
 
     def _assertion_operand(self):
         """Assertions follow consumed operands, not expression/statement starts."""

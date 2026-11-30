@@ -401,12 +401,15 @@ class SwiftStates(GoLikeStates):  # pylint: disable=R0903
 
     def _protocol(self, token):
         if token == '{':
+            if not self.br_count:
+                self._protocol_start = self.context.fileinfo.token_count
             self.br_count += 1
         elif token == '}':
             self.br_count -= 1
             if not self.br_count:
                 if self._protocol_has_requirements:
-                    self.context.discard_pending_forgiveness()
+                    self.context.abandon_declaration(scope_start=self._protocol_start)
                 self._state = self._state_global
-        elif self.br_count == 1 and token in ('func', 'subscript', 'init', 'var'):
+        elif self.br_count == 1 and (
+                token in ('func', 'var') or self._introduced_function(token) is not None):
             self._protocol_has_requirements = True

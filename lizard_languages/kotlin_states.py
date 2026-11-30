@@ -26,6 +26,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None):
         super().__init__(context)
+        self._scope_start = context.fileinfo.token_count
         self._in_when_cases = in_when_cases
         self._expr_nesting = 0
         self._accessor_name = None
@@ -110,13 +111,19 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _expect_function_impl(self, token):
         if token == '=':
+            self.context.bind_forgiveness()
             self._expr_nesting = 0
             self._state = self._expression_body
         elif token == '{':
+            self.context.bind_forgiveness()
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
             # `abstract fun f(): Int` or `private set` has no body. Its first
             # line and token were already counted in the enclosing scope.
+            next_token = None if token in (';', '}') else self.context.fileinfo.token_count
+            self.context.abandon_declaration(
+                next_token=next_token, scope_start=self._scope_start,
+                inline_next=token in self._ACCESSORS or token in self._ACCESSOR_MODIFIERS)
             self.fold_into_enclosing_function()
             self.context.current_function.nloc -= 1
             self.context.current_function.token_count -= 1
@@ -128,14 +135,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         # other accessor follows it: `private set public get() { }`.
         ends = token in (';', '}') or (not self._type_is_open() and (
             (self.context.newline and token in self._DECLARATION_STARTS)
-            or (token in self._ACCESSORS and token != self._accessor_name
-                and (self.last_token == self._accessor_name
-                     or self.last_token in self._ACCESSOR_MODIFIERS))))
+            or self._starts_accessor_after_bodyless_accessor(token)))
         self._track_type(token)
-        if ends:
-            self.context.discard_pending_forgiveness(
-                next_declaration=token not in (';', '}'), adjacent=token in self._ACCESSORS)
         return ends
+
+    def _starts_accessor_after_bodyless_accessor(self, token):
+        if self._accessor_name is None or token == self._accessor_name:
+            return False
+        if self.last_token == self._accessor_name:
+            return token in self._ACCESSORS or token in self._ACCESSOR_MODIFIERS
+        return token in self._ACCESSORS and self.last_token in self._ACCESSOR_MODIFIERS
 
     def _start_header(self):
         self._type_depth = 0
@@ -198,7 +207,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
     def _end_expression_body(self, token):
-        self.context.end_of_function()
+        next_token = None if token == '}' else self.context.fileinfo.token_count
+        self.context.end_of_function(
+            next_token=next_token, inline_next=token in self._ACCESSORS)
         self.next(self._state_global, token)
 
     def statemachine_before_return(self):

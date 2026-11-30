@@ -51,6 +51,7 @@ class JavaClassBodyStates(JavaStates):
         self.class_name = self._own_class_name = class_name
         self.is_record = self._own_is_record = is_record
         self._enclosing_function = context.last_function
+        self._scope_start = context.fileinfo.token_count
         self._pending_member = False
         self._pending_counts = (0, 0, 0)
         self._after_static_keyword = False

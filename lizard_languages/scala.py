@@ -83,6 +83,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
+        self._scope_start = context.fileinfo.token_count
         self._brackets = 0
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
@@ -119,17 +120,22 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if token in ('(', '[', '<'):
             super()._expect_function_dec(token)
         else:
-            # A definition without parameters, such as `def size = 1`, is
-            # not a function. Its tokens count in the enclosing function.
+            # Parameterless definitions count in the enclosing function.
+            if token == ':':
+                self.context.abandon_declaration(scope_start=self._scope_start)
             self._fold_definition()
             self._state = self._state_global
 
     def _expect_function_impl(self, token):
         if token == "=":
+            self.context.bind_forgiveness()
             self._state = self._expect_function_body
-        elif (token in (';', '}') or token in self._DEFINITION_STARTS
-              or self.context.newline and token in self._DEFINITION_MODIFIERS):
-            self.context.discard_pending_forgiveness(next_declaration=token not in (';', '}'))
+        elif token in (';', '}') or (self.last_token != '.' and (
+                token in self._DEFINITION_STARTS
+                or self.context.newline and token in self._DEFINITION_MODIFIERS)):
+            next_token = None if token in (';', '}') else self.context.fileinfo.token_count
+            self.context.abandon_declaration(
+                next_token=next_token, scope_start=self._scope_start)
             self._fold_definition()
             self.next(self._state_global, token)
         else:
@@ -211,7 +217,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         expression continues on the new line."""
         if (self._state in (self._function_body,) and self._brackets <= 0
                 and not self._continues_on(token, after_blank_line)):
-            self._end_function_body()
+            self._end_function_body(next_token=self.context.fileinfo.token_count + 1)
 
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
@@ -231,9 +237,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The `while (cond)` of `do ... while (cond)`.
         return token == 'while' and self._open_dos > 0
 
-    def _end_function_body(self):
+    def _end_function_body(self, *, next_token=None):
         self.open_bodies.pop()
-        self.context.end_of_function()
+        self.context.end_of_function(next_token=next_token)
         self._state = self._state_global
 
     def statemachine_before_return(self):
