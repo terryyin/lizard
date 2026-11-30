@@ -302,13 +302,24 @@ class CppStates(CLikeStates):
     _EXPRESSION_STARTS = CLikeStates._EXPRESSION_STARTS | {
         'const_cast', 'dynamic_cast', 'reinterpret_cast', 'static_cast',
     }
-    _TYPE_EXPRESSION_PREFIXES = {'decltype', 'typeof', '__typeof', '__typeof__'}
+    _EXPRESSION_TOKENS = {
+        '{', '+', '-', '/', '%', '|', '^', '!', '?', '.', '=', '==', '!=',
+        '<=', '>', '>=', '||', '++', '--', '+=', '-=', '*=', '/=', '&=', '^=',
+        '|=', '<<=', '>>=',
+    }
+    _PARAMETER_GROUP_PREFIXES = {
+        'decltype', 'noexcept', 'typeof', '__typeof', '__typeof__',
+        '__attribute', '__attribute__', '__declspec',
+    }
+    _GROUP_END = {'(': ')', '[': ']', '{': '}', '<': '>'}
 
     def __init__(self, context):
         super().__init__(context)
         self._typedef_scopes = set()
-        self._nested_arguments = False
         self._has_expression_argument = False
+        self._parameter_groups = []
+        self._parameter_default = False
+        self._cpp_parameters = context is not None and not context.fileinfo.filename.lower().endswith('.c')
 
     def _state_global(self, token):
         if token == 'typedef':
@@ -320,23 +331,55 @@ class CppStates(CLikeStates):
     def _state_function(self, token):
         if token == '(':
             self._has_expression_argument = False
+            self._parameter_groups.clear()
+            self._parameter_default = False
         super()._state_function(token)
 
     def _state_dec(self, token):
-        depth = len(self.bracket_stack)
-        if depth == 1 and token == '(':
-            # A nested parameter list cannot start with a value. A type
-            # query, array bound or default argument can contain expressions.
-            parameters = self.context.current_function.full_parameters
-            prefix = parameters[-1].split() if parameters else ()
-            self._nested_arguments = (self.last_token not in self._TYPE_EXPRESSION_PREFIXES
-                                      and '=' not in prefix and '[' not in prefix)
-        elif (depth == 2 and self._nested_arguments and self.bracket_stack[-1] == '('
-                and self.last_token in ('(', ',') and self._starts_expression(token)):
-            self._has_expression_argument = True
+        if self._cpp_parameters and self.br_count and not self._has_expression_argument:
+            self._read_parameter_token(token)
         super()._state_dec(token)
 
+    def _read_parameter_token(self, token):
+        """Find expression tokens outside groups that can contain them in declarations."""
+        if self._parameter_groups:
+            self._skip_parameter_group(token)
+            return
+        previous = self.last_token
+        if token in ('<', '[') or token == '(' and previous in self._PARAMETER_GROUP_PREFIXES:
+            self._parameter_groups.append(self._GROUP_END[token])
+        elif self._parameter_default:
+            if token in ('(', '{'):
+                self._parameter_groups.append(self._GROUP_END[token])
+            elif token == ',':
+                self._parameter_default = False
+        elif token == '=' and self.br_count == 1:
+            self._parameter_default = True
+        elif token in self._EXPRESSION_TOKENS or token[0].isdigit() or token[-1] in "\"'":
+            self._has_expression_argument = True
+        elif previous in ('(', ','):
+            # A parameter needs a type before any grouped declarator or pointer.
+            self._has_expression_argument = (
+                self._starts_expression(token) or
+                self.br_count == 1 and token in ('(', '*', '**', '&', '&&'))
+
+    def _skip_parameter_group(self, token):
+        # Template arguments, array bounds, attributes and type queries can
+        # contain expressions without making the surrounding slot an initializer.
+        groups = self._parameter_groups
+        if token == groups[-1]:
+            groups.pop()
+        elif token in ('(', '[', '{') or token == '<' and groups[-1] == '>':
+            groups.append(self._GROUP_END[token])
+        elif token == ')' and groups[-1] == '>':
+            # An apparent template argument list cannot cross a closing parenthesis.
+            groups.clear()
+
     def _is_function_declaration(self):
-        return (not self._has_expression_argument
-                and self.context.current_nesting_level not in self._typedef_scopes
+        return (self.context.current_nesting_level not in self._typedef_scopes
                 and super()._is_function_declaration())
+
+    def _has_initializer_arguments(self, function):
+        if self._cpp_parameters:
+            return self._has_expression_argument
+        return super()._has_initializer_arguments(function)
