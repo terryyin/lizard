@@ -181,3 +181,18 @@ The first owns the lexical decision and hook contract. The second owns the
 reader and extension behavior when those tokens span physical lines. The
 benchmarks and full-suite checks belong to the final integrated candidate.
 This review found no remaining slice-specific concern.
+
+## Integration validation
+
+The second slice was accepted on the story branch at `d8b31be8`. Its source
+and test tree matches the benchmark snapshot `294f7cc0`. While that proof
+ran, trunk advanced to `7428345e` and included PR #784. Its JavaScript
+and TypeScript readers can affect the JSX entries in the frozen CLI corpus.
+The Python analyzer, readers, NS extension and API workload are unchanged
+by that advance. Renew the full integrated checks and paired CLI proof on
+the combined tree before publishing to trunk.
+
+## Execution complete
+
+Product advice: no change. The scoped f-string fixes and the existing
+custom-hook contract remain aligned with the project's maintenance direction.
