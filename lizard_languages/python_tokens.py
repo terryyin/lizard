@@ -41,7 +41,12 @@ _CASED_STRING_PREFIXES = frozenset(
 # Match at the start of a word token, before the common pattern reads \w+.
 _INTERPOLATED_START = r"""|(?P<interpolated>(?i:fr|rf|bf|fb|f|tr|rt|t))(?=['"])"""
 _CRLF_JOIN = r"|(?P<crlf_join>\\\r\n)"
-_PY_ADDITION = r"|\#[^\n]*|//=?" + _PY_TRIPLE_QUOTE
+_PY_LITERALS = r"|//=?" + _PY_TRIPLE_QUOTE
+_PY_ADDITION = r"|\#[^\n]*" + _PY_LITERALS
+_FIELD_ADDITION = (
+    r"|\#[^\r\n]*|(?P<field_newline>\r\n?)|[^\S\r\n]+"
+    + _PY_LITERALS + _INTERPOLATED_START + _CRLF_JOIN
+)
 _CLOSERS = {'(': ')', '[': ']', '{': '}'}
 
 
@@ -70,7 +75,7 @@ def _source_tokens(source, pattern):
             prefix = token.lower()
             if prefix in _INTERPOLATED_PREFIXES:
                 if field_pattern is None:
-                    field_pattern = compiled_token_pattern(_PY_ADDITION + _INTERPOLATED_START + _CRLF_JOIN)
+                    field_pattern = compiled_token_pattern(_FIELD_ADDITION)
                 string = _read_string(source, quote_start, prefix, field_pattern)
                 if string is not None:
                     start, parts = string
@@ -157,7 +162,11 @@ def _read_field(source, pos, quote, raw, pattern):
         elif token in (')', ']', '}'):
             if not closers or token != closers.pop():
                 return None
-        parts.append('\\\n' if kind == 'crlf_join' else token)
+        if kind == 'field_newline':
+            token = '\n'
+        elif kind == 'crlf_join':
+            token = '\\\n'
+        parts.append(token)
     return None
 
 

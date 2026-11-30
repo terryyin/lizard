@@ -132,7 +132,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                 yield token
             elif token.isspace():
                 yield token
-            elif at_line_start and token in ('case', 'match'):
+            elif (at_line_start and token in ('case', 'match')
+                  and not isinstance(token, FStringExpressionToken)):
                 # Buffer this token; peek at next non-whitespace.
                 lookahead = []
                 next_real = None
