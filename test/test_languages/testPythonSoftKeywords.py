@@ -241,6 +241,50 @@ def classify(case, value):
         functions = self._get_funcs(code, Modified())
         self.assertEqual(3, functions[0].cyclomatic_complexity)
 
+    def test_interpolated_case_guard_keeps_one_arm(self):
+        for guard in ('f"{record["mode"]}:{case}"',
+                      'f"{# }\n            case}"',
+                      'f"{# }\r            case}"'):
+            with self.subTest(guard=guard):
+                code = f'''def select(subject, record, case):
+    match subject:
+        case (0, _) if {guard} == "enabled":
+            return 1
+    return 0
+
+def next_step():
+    return 1
+'''
+
+                functions = self._get_funcs(code)
+
+                self.assertEqual(
+                    [('select', 3), ('next_step', 1)],
+                    [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_interpolated_match_subject_counts_only_the_statement(self):
+        from lizard_ext.lizardmodified import LizardExtension as Modified
+        for newline in ('\n', '\r'):
+            with self.subTest(newline=newline):
+                code = f'''def select(match):
+    match (
+        f"{{# }}{newline}            match}}"
+    ):
+        case "enabled":
+            return True
+    return False
+
+def next_step():
+    return 1
+'''
+
+                functions = self._get_funcs(code, Modified())
+
+                self.assertEqual(
+                    [('select', 2, 1, 8), ('next_step', 1, 10, 11)],
+                    [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line)
+                     for f in functions])
+
     def test_case_variable_not_penalised_by_modified_extension(self):
         """'case = 5' must not drive complexity negative under lizardmodified."""
         from lizard_ext.lizardnd import LizardExtension as NestDepth
