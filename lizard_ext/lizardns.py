@@ -80,8 +80,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self.structure_piles = [0]
-        languages = getattr(reader, 'language_names', ())
-        self._reuse_if_for_else = bool(languages and languages[0] in ('kotlin', 'scala'))
+        self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._open_if = False
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
