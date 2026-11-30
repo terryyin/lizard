@@ -10,6 +10,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Backlog list
 
+- [Forgive directives do not leak past the remaining bodyless shapes](seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes) — SEED-082#forgive-remaining-bodyless-shapes
 - [Python f-string format fields, lean tokenizer (PR #771)](seeds/SEED-082-deferred-pr-corrections.md#python-fstring-format-fields) — SEED-082#python-fstring-format-fields
 - [Quoted-key arrow parameters via existing key owner (PR #784)](seeds/SEED-082-deferred-pr-corrections.md#quoted-key-arrow-parameters) — SEED-082#quoted-key-arrow-parameters
 - [Nested ternary cognitive nesting in brace languages](seeds/SEED-082-deferred-pr-corrections.md#nested-ternary-cognitive-brace-languages) — SEED-082#nested-ternary-cognitive-brace-languages
