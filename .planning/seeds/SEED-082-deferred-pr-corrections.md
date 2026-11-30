@@ -18,19 +18,53 @@ reproducer: master `26fca478`.
 ### ND re-opens else-if bodies in every brace language (PR #754)
 
 **Identity:** SEED-082#nd-else-if-all-languages
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/050-nd-else-if-all-languages/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"459af76d6de17c602c1f2b7f813a01c0507ecc7d7fac69d7f44cbcb28f80ec60","plan":"6cb0f83fde0200f575fd3fecc0013e870f532f031aefbd8ec3c7ff1b79be20bf"}}
+```
 
 **Source:** [PR #754](https://github.com/terryyin/lizard/pull/754) head `6da684ca`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/754#issuecomment-7279585160) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
 
-**Expected:** `fun f(){ if(a){x()} else if(b){ if(a){y()} } }` (Kotlin) reports
-ND 2, as C++ does with the PR. The fix keys off reader knowledge, not the
-hard-coded `_EXPLICIT_BRANCH_ENDS` language list in `lizard_ext/lizardnd.py`.
+**Goal:** users who read or gate on ND (`-END`, `-N`) see the body of an
+`else if` counted at the same depth as the body of its `if`, in every language
+that writes `else if` with braces, so a nested `if` inside an `else if` body is
+no longer under-reported. PR #754 then merges with that complete fix.
 
-**Actual with PR:** only cpp/java/go/rust/swift/php/csharp/dart/objectivec/solidity
-are fixed; Kotlin, JS/TS, Scala, Groovy keep ND 1.
+**Scope:**
 
-**Prerequisite inside the correction:** removing the list exposes a JS ND level
-leak: `function f(r){ if (r.p) { run(x => { return 1; }); } else if (r.q) { b(); } }`
-gives ND 2, expected 1. Estimate 1–2 h.
+- An `else if` whose previous branch body has closed opens its level again, so
+  structures inside its body nest one deeper. A chain `if … else if … else if`
+  still adds no depth of its own.
+- One ND rule for every reader. `lizard_ext/lizardnd.py` names no language; the
+  PR's `_EXPLICIT_BRANCH_ENDS` list goes. "`else` directly before `if`" holds
+  across whitespace and line breaks in every reader, including R, whose token
+  count includes whitespace.
+- Prerequisite: in JS, TS and TSX, a block-bodied arrow function inside a body
+  no longer leaves that body's level open. This leak exists on master without
+  any `else if`; the arrow's `{` is booked on the enclosing function, so the
+  enclosing body's `}` releases the arrow's entry instead of its own.
+- Excluded: `elif`, `elsif` and `elseif` languages, and `else if` in Fortran,
+  Lua and Ruby, whose ND is already 2 for the nested case; CCN, NS and
+  cognitive complexity; the braceless-body leak the PR body mentions when
+  several pending levels close together.
+- Delivery: commits on the contributor branch (maintainer edits allowed),
+  keeping the contributor's commit, then the PR merges under
+  `lizard-process-pr` qualification. Execution starts only if the PR has no
+  update by 2026-12-14; an update first goes through PR review.
+
+**Key examples** (ND, via the ND extension):
+
+| Code | Master / PR | Expected |
+| --- | --- | --- |
+| Kotlin `fun f(){ if(a){x()} else if(b){ if(a){y()} } }` | 1 / 1 | 2 |
+| The same shape in JS, TS, Scala, Groovy | 1 / 1 | 2 |
+| The PR's C++ `allowed(...)` example | 1 / 2 | 2 |
+| R, multi-line: `} else if (b) {` then a nested `if` in the body | 1 / 1 | 2 |
+| C++ `int fun(){if(a){}else if(b){}else if(c){}}` (#418 chain) | 1 / 1 | 1 |
+| C++ `int fun(){if(a)b;else if (c) d;}` | 1 / 1 | 1 |
+| JS `function f(r){ if (r.p) { run(x => { return 1; }); } if (r.q) { if (c) { b(); } } }` | 3 / 3 | 2 |
+| JS `function f(r){ if (r.p) { run(x => { return 1; }); } else if (r.q) { b(); } }` | 1 / 1, 2 without the list | 1 |
+
+**Plan:** [050-nd-else-if-all-languages](../slice-plans/050-nd-else-if-all-languages/PLAN.md)
 
 <a id="ns-plain-else-kotlin-scala"></a>
 
