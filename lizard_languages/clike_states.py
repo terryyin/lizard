@@ -174,7 +174,7 @@ class CLikeStates(CodeStateMachine):
         if token in (';', '=') and all(
                 part in ('override', 'final') for part in self._saved_tokens):
             self._saved_tokens = []
-            self._state_dec_to_imp(token)
+            self._finish_virtual_specifiers(token)
             return
         self._saved_tokens.append(token)
         if token == ';':
@@ -192,6 +192,9 @@ class CLikeStates(CodeStateMachine):
             self._state = self._state_global
             for tkn in self._saved_tokens:
                 self._state(tkn)
+
+    def _finish_virtual_specifiers(self, token):
+        self._state_dec_to_imp(token)
 
     def _state_initialization_list(self, token):
         self._state = self._state_one_initialization
@@ -367,6 +370,17 @@ class CppStates(CLikeStates):
         self._virtual = False
         super()._state_entering_imp(token)
 
+    def _finish_virtual_specifiers(self, token):
+        self._definite_declaration = True
+        super()._finish_virtual_specifiers(token)
+
+    @CodeStateMachine.read_until_then(';{')
+    def _state_trailing_return(self, token, _):
+        # Reparsed function-pointer names also have a trailing return type.
+        if token == ';' and '(' not in self.context.current_function.name:
+            self._definite_declaration = True
+        self.next(self._state_dec_to_imp, token)
+
     def _is_function_declaration(self):
         return (self.context.current_nesting_level not in self._typedef_scopes
                 and super()._is_function_declaration())
@@ -374,5 +388,5 @@ class CppStates(CLikeStates):
     def _has_initializer_arguments(self, function):
         if self._cpp_parameters:
             # Keep the directive pending when the parameter prefix leaves the declaration unclear.
-            return not (self._definite_declaration or self.last_token in ('override', 'final'))
+            return not self._definite_declaration
         return super()._has_initializer_arguments(function)
