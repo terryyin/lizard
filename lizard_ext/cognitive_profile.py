@@ -31,7 +31,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  nullable_types=False, rvalue_refs=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
                  nested_functions=False, reserved_structures=False,
-                 optional_chaining=False):
+                 optional_chaining=False, tagged_colons=False):
         # Structures the reader does not list; completed in ``for_reader``.
         self.ifs = frozenset(ifs)
         self.else_ifs = frozenset(else_ifs)
@@ -66,6 +66,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         # `catch (e)` in a JavaScript method named `catch`.
         self.reserved_structures = reserved_structures
         self.optional_chaining = optional_chaining
+        self.tagged_colons = tagged_colons    # reader marks ternary ``:``
 
     def for_reader(self, reader):
         """A copy with the roles of the reader's control-flow keywords added."""
@@ -88,7 +89,8 @@ _FLAT = {'nesting': False, 'ternary': False, 'jumps': ()}
 # names like catch are not control-flow structures.
 _JS_LIKE = {'switches': ('switch',), 'do_likes': ('do',),
             'newline_ends_statement': True, 'nested_functions': True,
-            'reserved_structures': True, 'optional_chaining': True}
+            'reserved_structures': True, 'optional_chaining': True,
+            'tagged_colons': True}
 
 _PROFILES = {
     'cpp': _Profile(loops=('foreach',),         # Qt

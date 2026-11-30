@@ -52,7 +52,7 @@ source, function identity and cognitive score assertions, and no substitutes.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a ternary's true arm contains a completed conditional and
 its false arm starts another, score both nested conditionals at one level
@@ -66,6 +66,19 @@ keep the outer nesting in a chain of false arms.
 | Other metrics and function results. | On the changed examples, compare function names, CCN, NLOC, and token counts before and after the change. Run the full pytest suite required by [AGENTS.md](../../../AGENTS.md) because this counter is shared. |
 
 Proof: Run `nix develop -c python -m pytest -q test/test_extensions/testCognitiveTernaryArms.py test/test_extensions/testCognitiveComplexity.py test/test_extensions/testCognitiveControlHeaders.py test/test_extensions/testCognitivePeerCommaEndsTernary.py test/testJavaScriptImpliedSemicolons.py`, then `nix develop -c python -m pytest` and `nix develop -c make`.
+
+## Accepted proof
+
+Slice 1 at `7428345e` plus the change. The new
+`test_ternary_arms_cognitive_complexity` cases in
+`test/test_extensions/testCognitiveTernaryArms.py` gave 8 failures and 4
+passes on the baseline, then 12 passes. The focused proof command gave
+219 passes, `nix develop -c python -m pytest` gave 4,264 passes and 6
+skips, and `nix develop -c make` exited 0. For all 12 sources, function
+names, CCN, NLOC, and token counts were identical before and after.
+Replacing the `state.prev != '?'` guard failed only the GNU omitted-middle
+case. The refactor pass made no edits. The counter and profile are 249 and
+171 lines.
 
 ## Plan review
 

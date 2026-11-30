@@ -49,7 +49,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if frames and frames[-1].closing:
             if self._resolve_closing(token):
                 return
-        if token == ':' and getattr(token, 'is_conditional_colon', False):
+        if token == ':' and (  # ``?:`` is GNU C's omitted middle operand
+                getattr(token, 'is_conditional_colon', False) or
+                not self.profile.tagged_colons and state.prev != '?'):
             self._conditional_alternate()
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
