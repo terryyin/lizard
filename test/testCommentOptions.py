@@ -211,7 +211,7 @@ int live() { return 2; }
 ''', ['live'], id='cpp-parenthesized-initializer'),
     pytest.param('cache.cpp', '''
 // #lizard forgives
-int read(decltype(sizeof(int)) bytes);
+void read(decltype(sizeof(int)) bytes);
 int live() { return 2; }
 ''', ['live'], id='cpp-decltype-parameter'),
     pytest.param('cache.cpp', '''
@@ -280,20 +280,20 @@ int live() { return 2; }
 ''', ['refresh', 'live'], id='cpp-direct-linkage'),
     pytest.param('cache.cpp', '''
 // #lizard forgives
-int read(decltype(64u) size, int scale = int(2));
+void read(decltype(64u) size, int scale = int(2));
 int refresh() { return 1; }
 int live() { return 2; }
 ''', ['refresh', 'live'], id='cpp-expression-in-parameter-declaration'),
     pytest.param('cache.cpp', '''
 // #lizard forgives
-int read(int(int));
+void read(int(int));
 int refresh() { return 1; }
 int live() { return 2; }
 ''', ['refresh', 'live'], id='cpp-function-type-parameter'),
     pytest.param('cache.cpp', '''
 #include <array>
 // #lizard forgives
-int read(std::array<int, 42> sizes);
+void read(std::array<int, 42> sizes);
 int refresh() { return 1; }
 int live() { return 2; }
 ''', ['refresh', 'live'], id='cpp-non-type-template-argument-in-parameter'),
@@ -474,38 +474,63 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
     pytest.param('Unit<int> capacity(Unit<int>{64});', ['live'], id='template-braced-cast'),
     pytest.param('const int* capacity(&blocks);', ['live'], id='address-of'),
     pytest.param('int capacity(blocks < 64);', ['live'], id='comparison'),
+    pytest.param('bool capacity(blocks < std::numeric_limits<int>::max());',
+                 ['live'], id='comparison-with-template-call'),
+    pytest.param('unsigned capacity(mask << shift<int>);',
+                 ['live'], id='shift-with-template-value'),
     pytest.param('int capacity(blocks * sizeof(int));', ['live'], id='sizeof-expression'),
     pytest.param('int capacity(roundUp((int) blocks));', ['live'], id='nested-cast'),
     pytest.param('int capacity(config->size);', ['live'], id='pointer-member'),
     pytest.param('int capacity(config->load());', ['live'], id='pointer-call'),
+    pytest.param('int capacity(getConfig()->size);', ['live'], id='pointer-member-after-call'),
+    pytest.param('int (*callback)(int) = nullptr;', ['live'], id='function-pointer-variable'),
     pytest.param('int capacity(~blocks);', ['live'], id='unary-complement'),
     pytest.param('int capacity(not blocks);', ['live'], id='alternative-not'),
     pytest.param('void read(Unit<char, 1 << 10> const& bytes);',
                  ['muted', 'live'], id='template-shift'),
     pytest.param('void read(Unit<char, sizeof(int) < 8> const& bytes);',
                  ['muted', 'live'], id='template-comparison'),
+    pytest.param('void read(Unit<char, sizeof(int) < 8> bytes, int size = 1 > 0 ? 7 : 3);',
+                 ['muted', 'live'], id='template-comparison-before-default'),
+    pytest.param('void read(Unit<char, blocks < 64> bytes);',
+                 ['muted', 'live'], id='template-named-constant-comparison'),
+    pytest.param('int read(Unit<char, blocks < 64> bytes);',
+                 ['live'], id='prototype-outside-confirmed-declaration-forms'),
+    pytest.param('void read(Handler<&Formatter::operator()<int>> handle);',
+                 ['muted', 'live'], id='template-call-operator'),
+    pytest.param('void read(Handler<&operator< <int>> handle);',
+                 ['muted', 'live'], id='template-less-than-operator'),
     pytest.param('void read(void (*callback)(decltype(0) value));',
                  ['muted', 'live'], id='nested-type-query'),
     pytest.param('int read(int bytes[blocks * 64]);',
                  ['muted', 'live'], id='array-bound'),
-    pytest.param('int read(Unit<int, blocks + 1> size);',
+    pytest.param('void read(Unit<int, blocks + 1> size);',
                  ['muted', 'live'], id='non-type-template-expression'),
-    pytest.param('int read(decltype(roundUp(blocks * 64)) size);',
+    pytest.param('void read(decltype(roundUp(blocks * 64)) size);',
                  ['muted', 'live'], id='type-query'),
     pytest.param('int read(int size = roundUp(blocks * 64));',
                  ['muted', 'live'], id='default-argument'),
-    pytest.param('int read([[deprecated("use count")]] int size);',
+    pytest.param('void read([[deprecated("use count")]] int size);',
                  ['muted', 'live'], id='parameter-attribute'),
-    pytest.param('int read(int (&callback)(int) noexcept(false));',
+    pytest.param('void read(int (&callback)(int) noexcept(false));',
                  ['muted', 'live'], id='function-reference'),
+    pytest.param('void read(auto (*callback)() -> int);',
+                 ['muted', 'live'], id='function-pointer-trailing-return'),
 ))
 def test_cpp_forgiveness_uses_parameter_declaration_boundaries(declaration, expected):
     code = f"""
+#include <limits>
 constexpr int blocks = 8;
+constexpr unsigned mask = 1;
 int roundUp(int size);
 template<class T, int N = 0> struct Unit {{ T size; }};
+template<class T> constexpr int shift = sizeof(T);
+template<auto Fn> struct Handler {{}};
+struct Formatter {{ template<class T> int operator()() const; }};
+template<class Key> bool operator<(Formatter, Key);
 struct Config {{ int size; int load() const; }};
 Config* config;
+Config* getConfig();
 // #lizard forgives
 {declaration}
 int muted() {{ return 1; }}

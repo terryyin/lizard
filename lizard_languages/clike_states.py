@@ -299,32 +299,18 @@ class CLikeStates(CodeStateMachine):
 
 
 class CppStates(CLikeStates):
-    _EXPRESSION_STARTS = CLikeStates._EXPRESSION_STARTS | {
-        'const_cast', 'dynamic_cast', 'reinterpret_cast', 'static_cast',
+    _PARAMETER_TYPES = {
+        'auto', 'bool', 'char', 'double', 'float', 'int', 'long', 'short',
+        'signed', 'unsigned', 'void', 'wchar_t',
     }
-    _EXPRESSION_TOKENS = {
-        '{', '+', '-', '/', '%', '|', '^', '!', '?', '.', '=', '==', '!=',
-        '<=', '>', '>=', '||', '++', '--', '+=', '-=', '*=', '/=', '&=', '^=',
-        '|=', '<<=', '>>=', 'compl', 'not', 'sizeof', 'alignof', 'typeid',
-    }
-    _PARAMETER_GROUP_PREFIXES = {
-        'decltype', 'noexcept', 'typeof', '__typeof', '__typeof__',
-        '__attribute', '__attribute__', '__declspec',
-    }
-    _DECLARATOR_SUFFIXES = _PARAMETER_GROUP_PREFIXES | {
-        'const', 'volatile', 'restrict', '__restrict', '__restrict__',
-        'throw', 'requires', '__asm', '__asm__', 'asm',
-    }
-    _GROUP_END = {'(': ')', '[': ']', '{': '}', '<': '>'}
+    _TYPED_PARAMETER_FOLLOWERS = {'*', '**', '&', '&&', '[', ',', ')', '...', '='}
 
     def __init__(self, context):
         super().__init__(context)
         self._typedef_scopes = set()
-        self._has_expression_argument = False
-        self._parameter_groups = []
-        self._parameter_group_end = False
-        self._parameter_angle_closed = False
-        self._parameter_default = False
+        self._read_parameter_prefix = False
+        self._definite_declaration = False
+        self._leading_parameter_type = False
         self._cpp_parameters = context is not None and not context.fileinfo.filename.lower().endswith('.c')
 
     def _state_global(self, token):
@@ -334,69 +320,23 @@ class CppStates(CLikeStates):
             self._typedef_scopes.discard(self.context.current_nesting_level)
         super()._state_global(token)
 
-    def _state_function(self, token):
-        if token == '(':
-            self._has_expression_argument = False
-            self._parameter_groups.clear()
-            self._parameter_group_end = False
-            self._parameter_default = False
-        super()._state_function(token)
+    def try_new_function(self, name):
+        # A candidate named from an earlier signature can be a pointer variable.
+        self._read_parameter_prefix = self._cpp_parameters and '(' not in name
+        self._definite_declaration = self._read_parameter_prefix and self.last_token == 'void'
+        self._leading_parameter_type = False
+        super().try_new_function(name)
 
     def _state_dec(self, token):
-        if self._cpp_parameters and self.br_count and not self._has_expression_argument:
-            self._read_parameter_token(token)
+        if self._read_parameter_prefix and self.br_count == 1 and not self._definite_declaration:
+            if self.last_token == '(':
+                self._definite_declaration = token == ')'
+                self._leading_parameter_type = token in self._PARAMETER_TYPES
+            elif self._leading_parameter_type:
+                # A type followed by a grouped argument can be a cast.
+                self._definite_declaration = token.isidentifier() or token in self._TYPED_PARAMETER_FOLLOWERS
+                self._leading_parameter_type = False
         super()._state_dec(token)
-
-    def _read_parameter_token(self, token):
-        """Find expression tokens outside groups that can contain them in declarations."""
-        follows_type_group = self._parameter_group_end
-        self._parameter_group_end = False
-        if self._parameter_groups:
-            self._skip_parameter_group(token)
-            return
-        previous = self.last_token
-        if token in ('<', '[') or token == '(' and previous in self._PARAMETER_GROUP_PREFIXES:
-            self._parameter_groups.append(self._GROUP_END[token])
-            self._parameter_angle_closed = False
-        elif self._parameter_default:
-            if token in ('(', '{'):
-                self._parameter_groups.append(self._GROUP_END[token])
-            elif token == ',':
-                self._parameter_default = False
-        elif token == '=' and self.br_count == 1:
-            self._parameter_default = True
-        elif (token in self._EXPRESSION_TOKENS or token[0].isdigit()
-              or token[0] == '~' or token[-1] in "\"'"):
-            self._has_expression_argument = True
-        elif (token == '->' and previous.isidentifier()
-              and previous not in self._DECLARATOR_SUFFIXES):
-            self._has_expression_argument = True
-        elif (self.br_count > 1 and previous == ')' and not follows_type_group
-              and token.isidentifier() and token not in self._DECLARATOR_SUFFIXES):
-            self._has_expression_argument = True  # A cast followed by its operand.
-        elif previous in ('(', ','):
-            # A parameter needs a type before any grouped declarator or pointer.
-            self._has_expression_argument = (
-                self._starts_expression(token) or
-                self.br_count == 1 and token in ('(', '*', '**', '&', '&&'))
-
-    def _skip_parameter_group(self, token):
-        # Template arguments, array bounds, attributes and type queries can
-        # contain expressions without making the surrounding slot an initializer.
-        groups = self._parameter_groups
-        if token == groups[-1]:
-            groups.pop()
-            self._parameter_group_end = not groups and token == ')'
-            self._parameter_angle_closed |= token == '>'
-        elif token in ('(', '[', '{') or token == '<' and groups[-1] == '>':
-            groups.append(self._GROUP_END[token])
-        elif token == ')' and groups[-1] == '>':
-            # An apparent template argument list cannot cross a closing parenthesis.
-            groups.clear()
-            # A template argument can contain a shift or comparison. A
-            # closing angle in the group leaves that interpretation open.
-            self._has_expression_argument = not (
-                self._parameter_default or self._parameter_angle_closed)
 
     def _is_function_declaration(self):
         return (self.context.current_nesting_level not in self._typedef_scopes
@@ -404,5 +344,6 @@ class CppStates(CLikeStates):
 
     def _has_initializer_arguments(self, function):
         if self._cpp_parameters:
-            return self._has_expression_argument
+            # Keep the directive pending when the parameter prefix leaves the declaration unclear.
+            return not self._definite_declaration
         return super()._has_initializer_arguments(function)
