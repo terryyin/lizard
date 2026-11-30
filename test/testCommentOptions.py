@@ -89,6 +89,21 @@ def test_forgiveness_after_scala_signature_applies_to_the_next_method():
 def same(x: AnyRef): x.type = { x }
 def live(): Int = { 2 }
 ''', ['same', 'live'], id='scala-singleton-return-type'),
+    pytest.param('cache.scala', '''
+object Cache {
+    type `type` = Int
+    def read(): `type` = { 1 }
+    def live(): Int = { 2 }
+}
+''', ['read', 'live'], id='scala-quoted-return-type'),
+    pytest.param('cache.scala', '''
+class inline
+object Cache {
+    def read():
+        inline = { new inline }
+    def live(): Int = { 2 }
+}
+''', ['read', 'live'], id='scala-multiline-return-type'),
     pytest.param('cache.java', '''
 class Cache {
     // #lizard forgives
@@ -122,6 +137,23 @@ int n = read();
 int muted() { return 1; }
 int live() { return 2; }
 ''', ['live'], id='cpp-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int size(42);
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-direct-numeric-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+const char *label("cache");
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-direct-string-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int read(int size = 42);
+int live() { return 2; }
+''', ['live'], id='cpp-default-argument-declaration'),
     pytest.param('cache.cpp', '''
 // #lizard forgives
 static_assert(true);
