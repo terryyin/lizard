@@ -130,7 +130,7 @@ scope here): `rust.py` sets `context.forgive = False` directly and could call
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Proof: `test/test_languages/testSwift*.py` and `test/test_languages/testKotlin*.py`
 (Kotlin uses `SwiftReplaceLabel`) stay green with no test edits. `swift.py`
@@ -139,6 +139,12 @@ and `swift_states.py` are each at most 250 lines.
 Internal change: move `SwiftStates` and `_PropertyHeader` into
 `lizard_languages/swift_states.py`, with no change to tokens or results.
 Enables slice 3.
+
+Accepted proof: line-preserving move (sorted-line diff differs only in
+imports and a module docstring); `swift.py` 177 lines, `swift_states.py` 232.
+Swift and Kotlin tests: 198 passed; full suite 4213 passed, 6 skipped; no test
+edits. Refactor renamed the shared helper `_is_local_name` to `is_identifier`
+in `swift_states.py` (imported by `swift.py`, avoiding a cycle).
 
 ### 3. Swift protocol requirements spend the directive
 
