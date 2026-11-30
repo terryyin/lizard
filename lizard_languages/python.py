@@ -221,7 +221,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
     def preprocess(self, tokens):
         indents = PythonIndents(self.context)
         current_leading_spaces = 0
-        reading_leading_space = True
+        reading_leading_space = self.is_statement_line = True
         for token in self._soft_keyword_lookahead(tokens):
             if token != '\n':
                 if reading_leading_space:
@@ -236,7 +236,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                         reading_leading_space = False
             else:
                 # Indentation on the next line still belongs to the string.
-                reading_leading_space = not isinstance(token, FStringExpressionToken)
+                reading_leading_space = self.is_statement_line = not isinstance(token, FStringExpressionToken)
                 current_leading_spaces = 0
             if not token.isspace() or token == '\n':
                 yield token

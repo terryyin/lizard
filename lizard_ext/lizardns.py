@@ -121,7 +121,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         for token in tokens:
             line = self.context.current_line
             if line != last_line and brackets == 0:
-                statement_start = not getattr(token, 'is_interpolation_expression', False)
+                statement_start = getattr(reader, 'is_statement_line', True)
             last_line = line
             if not hasattr(self.context.current_function,
                            "max_nested_structures"):
