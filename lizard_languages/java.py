@@ -48,6 +48,10 @@ def _unicode_matches(source, addition):
             match = next(matches, None)
         if match is not None and match.start() < start:
             continue
+        if match is not None and match.span() == (start, end):
+            yield match
+            match = next(matches, None)
+            continue
         yield whole_span.match(source, start, end)
         matches = pattern.finditer(source, end)
         match = next(matches, None)
