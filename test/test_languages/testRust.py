@@ -340,6 +340,115 @@ class TestRust(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
+    def test_attributed_array_element_keeps_the_const_bound_and_sibling(self):
+        result = get_rust_function_list('''#![allow(dead_code)]
+        trait Header<const N: usize> {}
+        fn encode<T: Header<{
+            const FIELDS: &[&str] = &["id", #[cfg(feature = "checksum")] "checksum"];
+            if FIELDS.len() > 1 { 2 } else { 1 }
+        }>>(value: &T) -> usize {
+            if std::mem::size_of_val(value) > 0 { 1 } else { 0 }
+        }
+        fn next() {}
+        ''')
+        self.assertEqual(
+            [('encode', 3, 8, 3), ('next', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_attributed_callback_keeps_closure_complexity(self):
+        result = get_rust_function_list('''fn fallback() -> u8 { 2 }
+
+        fn callbacks() -> &'static [fn() -> u8] {
+            &[
+                #[cfg(debug_assertions)] || 1,
+                fallback,
+            ]
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('fallback', 1, 1, 1), ('callbacks', 3, 8, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_multiline_attribute_does_not_change_array_parameter(self):
+        result = get_rust_function_list('''fn wrapper() {
+            fn choose(candidate: [bool; {
+                #[doc = stringify!(
+                    fast_mode || recovery_mode
+                )]
+                const CHANNELS: usize = 1;
+                CHANNELS
+            }]) -> bool {
+                candidate[0]
+            }
+            choose([false]);
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(['choose', 'wrapper', 'after'], [f.name for f in result])
+        self.assertEqual(
+            ['candidate : [ bool ; { const CHANNELS : usize = 1 ; CHANNELS } ]'],
+            result[0].full_parameters)
+
+    def test_multiline_attribute_keeps_the_braced_return_type(self):
+        for doc in ('"part one\n        part two with ] and }"',
+                    'r##"part one "#\n        part two with ] and }"##'):
+            with self.subTest(doc=doc):
+                result = get_rust_function_list('''#![allow(dead_code, unused_doc_comments)]
+                struct Tag<const N: usize>;
+                fn header(present: bool) -> Tag<{
+                    #[cfg_attr(
+                        all(),
+                        doc = %s
+                    )]
+                    { 1 }
+                }> {
+                    if present { Tag } else { Tag }
+                }
+                fn next() {}
+                ''' % doc)
+                self.assertEqual(
+                    [('header', 3, 12, 2), ('next', 13, 13, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_quote_interpolation_keeps_macro_and_sibling_ranges(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { () };
+        }
+        fn emit() {
+            quote! {
+                fn visit<T>() -> Option<T>
+                where T: Decode<#tag>,
+                {
+                    None
+                }
+            }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('visit', 6, 10), ('emit', 4, 12), ('after', 13, 13)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_standalone_attribute_keeps_metrics(self):
+        result = get_rust_function_list('''fn describe(verbose: bool) -> usize {
+            #[allow(
+                // Keep this binding available for a debugger.
+                unused_variables
+            )]
+            let status = "ready";
+            if verbose { 1 } else { 0 }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('describe', 1, 8, 2, 7, 29), ('after', 9, 9, 1, 1, 6)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.nloc, f.token_count) for f in result])
+
     def test_nested_functions(self):
         result = get_rust_function_list('''
         fn main() {

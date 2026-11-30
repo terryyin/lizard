@@ -6,12 +6,12 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
+- [ND re-opens else-if bodies in every brace language (PR #754)](seeds/SEED-082-deferred-pr-corrections.md#nd-else-if-all-languages) — SEED-082#nd-else-if-all-languages ([plan](slice-plans/050-nd-else-if-all-languages/PLAN.md))
+- [NS plain else in Kotlin/Scala without monkey-patching (PR #793)](seeds/SEED-082-deferred-pr-corrections.md#ns-plain-else-kotlin-scala) — SEED-082#ns-plain-else-kotlin-scala ([plan](slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md))
+
 ## Backlog list
 
-- [Resume Kotlin tokenization after each complete block comment](seeds/SEED-075-reader-corrections.md#kotlin-adjacent-nested-comments) — SEED-075#kotlin-adjacent-nested-comments
-- [Keep valid R raw-string delimiter forms opaque](seeds/SEED-075-reader-corrections.md#r-raw-literal-delimiters) — SEED-075#r-raw-literal-delimiters
-- [Keep national-character PL/SQL alternative literals opaque](seeds/SEED-075-reader-corrections.md#plsql-national-literals) — SEED-075#plsql-national-literals
-- [Count R variadic and quoted formals with nested defaults](seeds/SEED-075-reader-corrections.md#r-formal-parameter-boundaries) — SEED-075#r-formal-parameter-boundaries
-- [Preserve quoted PL/SQL formals and their declarations](seeds/SEED-075-reader-corrections.md#plsql-formal-parameter-boundaries) — SEED-075#plsql-formal-parameter-boundaries
-- [Keep PL/SQL Boolean operator casing equivalent in nonstrict mode](seeds/SEED-075-reader-corrections.md#plsql-nonstrict-case) — SEED-075#plsql-nonstrict-case
-- [Split the Ruby reader tests by topic](seeds/SEED-076-ruby-reader-test-topics.md#ruby-reader-test-topics) — SEED-076#ruby-reader-test-topics
+- [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations
+- [Python f-string format fields, lean tokenizer (PR #771)](seeds/SEED-082-deferred-pr-corrections.md#python-fstring-format-fields) — SEED-082#python-fstring-format-fields
+- [Quoted-key arrow parameters via existing key owner (PR #784)](seeds/SEED-082-deferred-pr-corrections.md#quoted-key-arrow-parameters) — SEED-082#quoted-key-arrow-parameters
+- [Nested ternary cognitive nesting in brace languages](seeds/SEED-082-deferred-pr-corrections.md#nested-ternary-cognitive-brace-languages) — SEED-082#nested-ternary-cognitive-brace-languages

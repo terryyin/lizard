@@ -7,17 +7,26 @@ import re
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
+from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
 _NON_ASCII_IDENTIFIER_CHAR = r'[^\x00-\x7f\s\u200e\u200f]'
 _RAW_STRING_TOKEN = (
-    # Reject prefixes within names and suffixes, including raw C suffixes.
-    r'''|(?=[br])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
-    r'b?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
+    # Raw text, byte and C strings. Reject prefixes within names and suffixes.
+    r'''|(?=[bcr])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
+    r'[bc]?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
     r'(?:"(?!(?P=rust_raw_hashes))[^"]*)*"(?P=rust_raw_hashes)'
     r'(?:(?:[A-Za-z_]|' + _NON_ASCII_IDENTIFIER_CHAR +
     r')(?:[A-Za-z_0-9]|' + _NON_ASCII_IDENTIFIER_CHAR + r')*)?'
+)
+
+
+# Rust permits whitespace and comments between the tokens of an opener.
+_ATTRIBUTE_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
+_ATTRIBUTE_OPEN = (
+    r'|(?P<rust_attribute_hash>\#)(?=' + _ATTRIBUTE_TRIVIA +
+    r'(?:!' + _ATTRIBUTE_TRIVIA + r')?\[)'
 )
 
 
@@ -45,15 +54,29 @@ class RustReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         addition = (
+            r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
-        if 'r"' in source_code or 'r#' in source_code:
+        raw_strings = 'r"' in source_code or 'r#' in source_code
+        if raw_strings:
             addition += _RAW_STRING_TOKEN
-            if token_class is None:
+        source_code = _flatten_nested_comments(source_code)
+        if token_class is None:
+            if '#' in source_code:
+                pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+                tokens = tokens_in_span(
+                    pattern, source_code, 0, len(source_code), _rust_token_text,
+                    macros=False)
+                return _group_rust_hashes(tokens)
+            if raw_strings:
                 token_class = _rust_token_text
-        return CodeReader.generate_tokens(
-            _flatten_nested_comments(source_code), addition, token_class)
+        return CodeReader.generate_tokens(source_code, addition, token_class)
+
+    def __call__(self, tokens, reader):
+        # The metric processors keep the existing attribute tokens.
+        syntax_tokens = (t for t in tokens if not isinstance(t, _AttributePart))
+        return super().__call__(syntax_tokens, reader)
 
     def preprocess(self, tokens):
         """Normalize an empty closure's `||` to one non-logical pipe token."""
@@ -63,6 +86,9 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token.isspace():
                 if token == '\n':
                     yield token
+                continue
+            if isinstance(token, _AttributePart):
+                yield token
                 continue
             if token == '||' and last in openers:
                 yield '|'
@@ -77,15 +103,74 @@ def _rust_token_text(match):
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
+    if match.lastgroup == 'rust_attribute_hash':
+        return _AttributePart(token)
     return token
+
+
+class _AttributePart(str):
+    """An attribute token for metrics that the parser does not read."""
+
+
+def _group_rust_hashes(tokens):
+    token = next(tokens, None)
+    while token is not None:
+        if token != '#':
+            yield token
+            token = next(tokens, None)
+        elif isinstance(token, _AttributePart):
+            token = yield from _read_attribute(tokens)
+        else:
+            grouped, token = _read_hash_line(tokens)
+            yield grouped
+
+
+def _read_hash_line(tokens):
+    # Use the shared lexer's existing line boundaries for hash tokens.
+    parts = ['#']
+    for token in tokens:
+        if '\n' in token and '\\\n' not in token:
+            return ''.join(parts), token
+        parts.append(token)
+    return ''.join(parts), None
+
+
+def _read_attribute(tokens):
+    parts = []
+    depth = 0
+    token_type = _AttributePart
+    for token in tokens:
+        parts.append(token)
+        if token == '[':
+            depth += 1
+        elif token == ']':
+            depth -= 1
+            if not depth:
+                break
+    else:
+        # Keep the analyzer's recovery for an unfinished attribute.
+        token_type = str
+
+    tail = None
+    for token in tokens:
+        if '\n' in token or not (token.isspace() or token.startswith(('//', '/*'))):
+            tail = token
+            break
+        parts.append(token)
+
+    # Keep the original metric tokens across line breaks.
+    remaining = iter(parts)
+    first, following = _read_hash_line(remaining)
+    yield token_type(first)
+    if following is not None:
+        yield token_type(following)
+        yield from map(token_type, remaining)
+    return tail
 
 
 class RustStates(GoLikeStates):  # pylint: disable=R0903
     FUNC_KEYWORD = 'fn'
     _SIGNATURE_CLOSERS = {'(': ')', '[': ']', '{': '}', '<': '>'}
-    # A cooked string can contain delimiters without closing the attribute.
-    _COMPLETE_ATTRIBUTE = re.compile(
-        r"""#\s*!?\s*\[(?:[^\[\]{}'"#/\\\n]|(?<!r)"(?:[^"\\\n]|\\.)*")*\]\s*(?://[^\n]*)?""")
 
     def __init__(self, context, in_match_arms=False):
         super().__init__(context)
@@ -123,11 +208,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             super()._function_name(token)
 
     def _skip_type_parameters(self, token):
-        if token == '{':
-            # Comparisons in a const argument do not close type parameters.
-            self._open_signature_group(token, in_type_parameters=True)
-        else:
-            super()._skip_type_parameters(token)
+        self._open_signature_group(token, in_type_parameters=True)
 
     def _expect_function_impl(self, token):
         if token == '{':
@@ -141,8 +222,6 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             if not self._forgive_enclosing:
                 self.context.forgive = False
             self.next(self._state_global)
-        else:
-            self._fall_back_on_hidden_delimiters(token)
 
     def _after_type_macro_bang(self, token):
         if token == '{':
@@ -151,8 +230,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             self.next(self._expect_function_impl, token)
 
     def _open_signature_group(self, token, in_type_parameters=False):
+        after_group = (self._expect_function_dec if in_type_parameters
+                       else self._expect_function_impl)
         ends = [self._SIGNATURE_CLOSERS[token]]
-        after_group = self._skip_type_parameters if in_type_parameters else self._expect_function_impl
 
         def read_group(token):
             expected = ends[-1]
@@ -161,23 +241,13 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                 if not ends:
                     self.next(after_group)
             elif token in ('[', '(', '{') or (token == '<' and expected == '>'):
-                # Angle tokens can be operators inside a const block or macro.
+                # Angles can be operators inside a const block or macro.
                 ends.append(self._SIGNATURE_CLOSERS[token])
-            elif not in_type_parameters:
-                self._fall_back_on_hidden_delimiters(token)
+            elif token[0] == '#' and expected in token and not in_type_parameters:
+                # Quote interpolation can still hide a closing delimiter.
+                self.next(after_group)
 
         self.next(read_group)
-
-    def _fall_back_on_hidden_delimiters(self, token):
-        if token[0] == '#':
-            hidden_delimiters = self._COMPLETE_ATTRIBUTE.fullmatch(token) is None
-        else:
-            # In an un-hashed raw string the first quote ends the literal.
-            hidden_delimiters = (token[0] == '"' and self.last_token in ('r', 'br', 'cr')
-                                 and token.find('"', 1) != len(token) - 1)
-        if hidden_delimiters:
-            # Keep looking for the body if the tokenizer hid part of the signature.
-            self.next(super()._expect_function_impl)
 
     def _fold_signature(self):
         self.fold_into_enclosing_function()
@@ -241,7 +311,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
-_RAW_STRING = re.compile(r'b?r(#*)"')
+_RAW_STRING = re.compile(r'[bc]?r(#*)"')
 
 
 def _flatten_nested_comments(source):
@@ -277,7 +347,7 @@ def _flatten_nested_comments(source):
             i = j
             continue
         elif source[i] == '"' or (
-                source[i] in 'br' and (i == 0 or not (
+                source[i] in 'bcr' and (i == 0 or not (
                     source[i - 1].isalnum() or source[i - 1] == '_'))
                 and _RAW_STRING.match(source, i)):
             raw = _RAW_STRING.match(source, i) if source[i] != '"' else None
