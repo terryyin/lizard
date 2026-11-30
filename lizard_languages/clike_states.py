@@ -305,11 +305,15 @@ class CppStates(CLikeStates):
     _EXPRESSION_TOKENS = {
         '{', '+', '-', '/', '%', '|', '^', '!', '?', '.', '=', '==', '!=',
         '<=', '>', '>=', '||', '++', '--', '+=', '-=', '*=', '/=', '&=', '^=',
-        '|=', '<<=', '>>=',
+        '|=', '<<=', '>>=', 'sizeof', 'alignof', 'typeid',
     }
     _PARAMETER_GROUP_PREFIXES = {
         'decltype', 'noexcept', 'typeof', '__typeof', '__typeof__',
         '__attribute', '__attribute__', '__declspec',
+    }
+    _DECLARATOR_SUFFIXES = _PARAMETER_GROUP_PREFIXES | {
+        'const', 'volatile', 'restrict', '__restrict', '__restrict__',
+        'throw', 'requires', '__asm', '__asm__', 'asm',
     }
     _GROUP_END = {'(': ')', '[': ']', '{': '}', '<': '>'}
 
@@ -357,6 +361,9 @@ class CppStates(CLikeStates):
             self._parameter_default = True
         elif token in self._EXPRESSION_TOKENS or token[0].isdigit() or token[-1] in "\"'":
             self._has_expression_argument = True
+        elif (self.br_count > 1 and previous == ')' and token.isidentifier()
+              and token not in self._DECLARATOR_SUFFIXES):
+            self._has_expression_argument = True  # A cast followed by its operand.
         elif previous in ('(', ','):
             # A parameter needs a type before any grouped declarator or pointer.
             self._has_expression_argument = (
@@ -374,6 +381,7 @@ class CppStates(CLikeStates):
         elif token == ')' and groups[-1] == '>':
             # An apparent template argument list cannot cross a closing parenthesis.
             groups.clear()
+            self._has_expression_argument = not self._parameter_default
 
     def _is_function_declaration(self):
         return (self.context.current_nesting_level not in self._typedef_scopes
