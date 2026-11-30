@@ -20,6 +20,46 @@ class Test_JavaScript_members(unittest.TestCase):
         functions = get_js_function_list("var obj = {set prop(val) {}}")
         self.assertEqual('set prop', functions[0].name)
 
+    def test_keyword_method_in_division_operand(self):
+        functions = get_js_function_list("""
+function ratio() {
+    return 1 / { valueOf() { return 1; }, catch(error) { return error; } };
+}
+function next(ready) {
+    "" + /a/
+    { if (ready) { run(); } }
+}
+""")
+        self.assertEqual(
+            [('valueOf', 1, []), ('catch', 1, ['error']),
+             ('ratio', 1, []), ('next', 2, ['ready'])],
+            [(f.name, f.cyclomatic_complexity, f.parameters) for f in functions])
+
+    def test_keyword_method_in_division_operand_on_next_line(self):
+        functions = get_js_function_list("""
+function newlineDivision() {
+    return 4 /
+        { valueOf() { return 2; }, catch() {} };
+}
+function portion(total, scale, enabled) {
+    return total / scale /
+        { valueOf() { return enabled ? 2 : 1; }, catch() {} };
+}
+function afterRegex(ready) {
+    "" + /1/
+    { if (ready) run(); }
+}
+function afterHead(ready) {
+    if (ready) /1/
+    { if (ready) run(); }
+}
+""")
+        self.assertEqual(
+            [('valueOf', 1), ('catch', 1), ('newlineDivision', 1),
+             ('valueOf', 2), ('catch', 1), ('portion', 1),
+             ('afterRegex', 2), ('afterHead', 3)],
+            [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_class_method_decorators(self):
         code = '''
             class Example {
@@ -59,6 +99,46 @@ class Test_JavaScript_members(unittest.TestCase):
         expected_methods = ['constructor', 'getValue']
         self.assertEqual(sorted(expected_methods), sorted(found_methods))
 
+    def test_keyword_methods_in_await_operands(self):
+        cases = [
+            ("async function load() { return await\n{ catch() {} }; }", "load"),
+            ("const load = async () => { return await\n{ catch() {} }; };", "load"),
+            ("const load = async item => (await\n{ catch() {} });", "load"),
+            ("const service = { async load() { return await\n{ catch() {} }; } };",
+             "load"),
+        ]
+        for code, name in cases:
+            with self.subTest(code=code):
+                functions = get_js_function_list(code)
+                self.assertEqual([('catch', 1), (name, 1)], [
+                    (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_blocks_after_a_value_named_await_keep_conditions(self):
+        functions = get_js_function_list("""
+async function load(service) {
+    function inner(await) {
+        return await
+        { if (await) { run(); } }
+    }
+    service.await
+    { if (service) { inner(false); } }
+}
+const next = async => {
+    const await = async;
+    return await
+    { if (await) { run(); } }
+};
+class Service {
+    async
+    start(await) {
+        return await
+        { if (await) { run(); } }
+    }
+}
+""")
+        self.assertEqual([('inner', 2), ('load', 2), ('next', 2), ('start', 2)], [
+            (f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_class_with_complex_constructor_and_methods(self):
         # This reproduces the failing pattern from the original issue
         code = '''
@@ -93,6 +173,19 @@ class Test_JavaScript_members(unittest.TestCase):
         # Check each expected method individually to see which ones are missing
         for method in expected_methods:
             self.assertIn(method, found_methods, f"Method '{method}' should be detected. Found: {found_methods}")
+
+    def test_method_in_grouped_object_keeps_its_own_function(self):
+        functions = get_js_function_list('''function run() {
+  const result = ({ run(ready) { if (ready) return startTask(); } });
+  return result;
+}
+const active = ({ ready = true }) => ready;
+''')
+        self.assertEqual(
+            [('run', 2, 2, ['ready']), ('run', 1, 1, []),
+             ('active', 5, 2, ['ready'])],
+            [(f.name, f.start_line, f.cyclomatic_complexity, f.parameters)
+             for f in functions])
 
     def test_class_with_template_literal_bug(self):
         # Template literals with ${} interpolation seem to break class method detection
