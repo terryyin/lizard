@@ -476,6 +476,16 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
     pytest.param('int capacity(blocks < 64);', ['live'], id='comparison'),
     pytest.param('int capacity(blocks * sizeof(int));', ['live'], id='sizeof-expression'),
     pytest.param('int capacity(roundUp((int) blocks));', ['live'], id='nested-cast'),
+    pytest.param('int capacity(config->size);', ['live'], id='pointer-member'),
+    pytest.param('int capacity(config->load());', ['live'], id='pointer-call'),
+    pytest.param('int capacity(~blocks);', ['live'], id='unary-complement'),
+    pytest.param('int capacity(not blocks);', ['live'], id='alternative-not'),
+    pytest.param('void read(Unit<char, 1 << 10> const& bytes);',
+                 ['muted', 'live'], id='template-shift'),
+    pytest.param('void read(Unit<char, sizeof(int) < 8> const& bytes);',
+                 ['muted', 'live'], id='template-comparison'),
+    pytest.param('void read(void (*callback)(decltype(0) value));',
+                 ['muted', 'live'], id='nested-type-query'),
     pytest.param('int read(int bytes[blocks * 64]);',
                  ['muted', 'live'], id='array-bound'),
     pytest.param('int read(Unit<int, blocks + 1> size);',
@@ -494,6 +504,8 @@ def test_cpp_forgiveness_uses_parameter_declaration_boundaries(declaration, expe
 constexpr int blocks = 8;
 int roundUp(int size);
 template<class T, int N = 0> struct Unit {{ T size; }};
+struct Config {{ int size; int load() const; }};
+Config* config;
 // #lizard forgives
 {declaration}
 int muted() {{ return 1; }}
