@@ -75,6 +75,32 @@ user never asked to hide. Estimate 1–3 h.
 - Boundary: `// #lizard forgives`, `Foo x(a);`, `int f(){…}` reports `f`
   (today: hidden).
 
+<a id="forgive-remaining-bodyless-shapes"></a>
+
+### Forgive directives do not leak past the remaining bodyless shapes
+
+**Identity:** SEED-082#forgive-remaining-bodyless-shapes
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c8308fc918ba30b72b9bbc80f5aab8c2a0ab38cc459a5dc32d36f2f9b9601902","plan":"f3bece73452cd81564a406af5019ed87ccf1d8119c641ea44bea19b3b78ee942"}}
+```
+
+**Source:** retrospective correction of
+[SEED-082#forgive-bodyless-declarations](#forgive-bodyless-declarations)
+(plan 054, commits `e309575b`..`72455e6a` on `4d49f0aa`). Plan:
+[055-forgive-remaining-bodyless-shapes](../slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md).
+
+**Goal:** a Lizard user who writes `// #lizard forgives` before a C++ method
+declared with a trailing `override` or `final`, a TypeScript interface or
+object-type method signature, a TypeScript `declare function`, or a
+parameterless Scala `def` sees the next real function still reported, as the
+original story promised for bodyless declarations. Each shape leaked already
+before plan 054 and still leaks.
+
+**Scope:** the C-like, TypeScript and Scala readers report these bodyless
+points through the existing `abandon_declaration()`; no new core rule. The
+original story's boundary assumption, exclusions and preserved examples stand.
+C++ `override final` together (two trailing words) is excluded.
+
 <a id="python-fstring-format-fields"></a>
 
 ### Python f-string format fields and reused quotes, lean tokenizer (PR #771)

@@ -194,6 +194,22 @@ it still hides the next function. A further refactor candidate: the
 fold-and-un-count step without spending also appears in Scala's parameterless
 path, Swift `_computed_property_body` and Rust `_fold_signature`.
 
+## Execution complete
+
+Product advice: the story's key examples are delivered in all eight readers.
+A retrospective probe found pre-existing leaks the key examples did not cover
+(C++ trailing `override`/`final`, TypeScript interface/object-type method
+signatures and `declare function`, Scala parameterless `def size: Int`).
+Correction [SEED-082#forgive-remaining-bodyless-shapes](../../seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes)
+with [plan 055](../055-forgive-remaining-bodyless-shapes/PLAN.md) closes them
+through the existing `abandon_declaration()`. Its slice 3 needs a maintainer
+choice first: after the fix, a directive before a Scala `def handler = { def
+inner() = … }` no longer hides `inner`. That follows this story's boundary
+rule. PR #769 still needs its disposition: either replace it with this branch
+or publish onto the contributor branch, crediting the contributor. Follow-up
+refactor candidate: the fold-and-un-count step still repeats in Scala's
+parameterless path, Swift `_computed_property_body` and Rust `_fold_signature`.
+
 ## Concern evidence
 
 Refinement was not needed. There are four slices, each one outcome with its
