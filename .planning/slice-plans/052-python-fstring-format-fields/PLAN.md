@@ -58,11 +58,17 @@ source strings and the files from [CPython v3.14.0](https://github.com/python/cp
 
 ## Ordered slices
 
+Execution uses `codex/python-f-string-format-fields-lean-tokenizer-pr` in
+Story Branch Mode with `origin/master` as the integration target. The published
+Take is `aadf2102`. GitHub Actions observes the execution branch through
+`python-app.yml` with coordinator `codex-27e988e9` and mailbox
+`/tmp/dough-ci-501/watch-af2oaL`.
+
 ### 1. Read Python replacement fields in their lexical context
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Analyze Python f-strings that reuse quotes or contain nested format
 fields. The expression scanner delivers the reviewed decisions to CCN and the
@@ -87,6 +93,21 @@ provide two focused groups. Move existing multiline continuation cases with
 their assertions intact into the suite/statement group used by slice 2.
 Keep each changed file within the post-change size check and verify collected
 test IDs after the moves.
+
+Execution proof: PR #771 advanced to `88554ed8` by merging `master`. Relative
+to `bbc7797b`, the change to the NS extension came from trunk. The tokenizer,
+Python reader, GDScript reader and f-string tests retained their reviewed
+contents. The clean integration at `2c72831d` preserves contributor history.
+The source-aware scanner and legacy match scanner share token types and the
+applicable lexical rules. The 54 focused tests passed, and collection
+confirmed all 42 f-string methods and their original bodies survived the moves.
+Against `aadf2102`, dynamic width and reused quotes each increased CCN from 1
+to 2, and the plain hex-format control kept CCN 1 with quoted format text.
+`dataclasses.add_fn` moved from CCN 5 to 6, and
+`test_format_specifier_expressions` from 1 to 2. Function boundaries in the
+reused-quote example stayed fixed. Pattern and factory tokens, callback spans,
+source buffers, scan bounds, named captures, order and behavior at the first
+`next()` matched trunk. GDScript still emitted the whole quoted token.
 
 ### 2. Preserve Python suite boundaries across replacement fields
 

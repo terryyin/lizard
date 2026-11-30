@@ -1,51 +1,29 @@
-"""Python tokens and f-string interpolation expressions."""
+"""Default Python tokenizer and dispatch for explicit tokenizer hooks."""
 
-from .code_reader import CodeReader
+from .python_legacy_tokens import generate_legacy_tokens
+from .python_token_syntax import (
+    INTERPOLATED_PREFIXES, PYTHON_LITERAL_ADDITION, PYTHON_TOKEN_ADDITION, STRING_PREFIXES,
+    FStringExpressionToken, FStringLiteralToken, PrefixedStringToken,
+)
 from .token_pattern import compiled_token_pattern
 
 
-class FStringExpressionToken(str):
-    '''An f-string token whose delimiters belong to the interpolation.'''
-
-
-class PrefixedStringToken(str):
-    '''A string written directly after its prefix token (f, r, b, ...).'''
-
-
-class FStringLiteralToken(str):
-    '''A literal chunk of an f-string split by its interpolations: part of
-    the f-string expression, never a standalone string.'''
-
-
-# Triple-quoted string patterns for the common tokenizer, so a whole
-# triple-quoted string is matched as a single token.
-_PY_TRIPLE_QUOTE = (
-    r"|(?:\"\"\"(?:\\.|[^\"]|\"(?!\"\")|\"\"(?!\"))*\"\"\")"
-    r"|(?:\'\'\'(?:\\.|[^\']|\'(?!\'\')|\'\'(?!\'))*\'\'\')"
-)
-
-
-# str/bytes f-string prefixes (any case). Excludes bare b/rb (not f-strings).
-_FSTRING_PREFIXES = frozenset(('f', 'rf', 'fr', 'bf', 'fb'))
-# All string prefixes (any case), which the tokenizer emits apart from the string.
-_INTERPOLATED_PREFIXES = _FSTRING_PREFIXES | frozenset(('t', 'tr', 'rt'))
-_STRING_PREFIXES = _INTERPOLATED_PREFIXES | frozenset(('r', 'u', 'b', 'br', 'rb'))
 # String prefixes have one or two ASCII letters.
 _CASED_STRING_PREFIXES = frozenset(
     spelling
-    for prefix in _STRING_PREFIXES
+    for prefix in STRING_PREFIXES
     for spelling in (prefix, prefix.upper(), prefix.capitalize(), prefix[0] + prefix[1:].upper())
 )
 
 
 # Match at the start of a word token, before the common pattern reads \w+.
-_INTERPOLATED_START = r"""|(?P<interpolated>(?i:fr|rf|bf|fb|f|tr|rt|t))(?=['"])"""
+_INTERPOLATED_START = (
+    rf"""|(?P<interpolated>(?i:{'|'.join(sorted(INTERPOLATED_PREFIXES))}))(?=['"])"""
+)
 _CRLF_JOIN = r"|(?P<crlf_join>\\\r\n)"
-_PY_LITERALS = r"|//=?" + _PY_TRIPLE_QUOTE
-_PY_ADDITION = r"|\#[^\n]*" + _PY_LITERALS
 _FIELD_ADDITION = (
     r"|\#[^\r\n]*|(?P<field_newline>\r\n?)|[^\S\r\n]+"
-    + _PY_LITERALS + _INTERPOLATED_START + _CRLF_JOIN
+    + PYTHON_LITERAL_ADDITION + _INTERPOLATED_START + _CRLF_JOIN
 )
 _CLOSERS = {'(': ')', '[': ']', '{': '}'}
 
@@ -53,8 +31,8 @@ _CLOSERS = {'(': ')', '[': ']', '{': '}'}
 def generate_tokens(source_code, addition='', token_class=None, *, interpolate=True):
     # Custom patterns and factories use the legacy regex match boundaries.
     if not interpolate or addition or token_class is not None:
-        return _legacy_tokens(source_code, addition, token_class, interpolate)
-    pattern = compiled_token_pattern(_PY_ADDITION + _CRLF_JOIN)
+        return generate_legacy_tokens(source_code, addition, token_class, interpolate)
+    pattern = compiled_token_pattern(PYTHON_TOKEN_ADDITION + _CRLF_JOIN)
     return _source_tokens(source_code, pattern)
 
 
@@ -73,7 +51,7 @@ def _source_tokens(source, pattern):
                 yield token
                 continue
             prefix = token.lower()
-            if prefix in _INTERPOLATED_PREFIXES:
+            if prefix in INTERPOLATED_PREFIXES:
                 if field_pattern is None:
                     field_pattern = compiled_token_pattern(_FIELD_ADDITION)
                 string = _read_string(source, quote_start, prefix, field_pattern)
@@ -206,114 +184,3 @@ def _after_escape(source, pos, raw):
         return pos + 2
     # A backslash does not escape a replacement field's opening brace.
     return pos + 1
-
-
-def _legacy_tokens(source, addition, token_class, interpolate=True):
-    tokens = CodeReader.generate_tokens(source, _PY_ADDITION + addition, token_class)
-    prefix = None
-    for token in tokens:
-        if prefix is not None:
-            held, prefix = prefix, None
-            if isinstance(token, str) and token[:1] in ('"', "'"):
-                yield held
-                string = PrefixedStringToken(token)
-                if interpolate and held.lower() in _FSTRING_PREFIXES:
-                    yield from _legacy_fstring_body(string, token_class)
-                else:
-                    yield string
-                continue
-            yield held
-        if isinstance(token, str) and token.lower() in _STRING_PREFIXES:
-            prefix = token
-        else:
-            yield token
-    if prefix is not None:
-        yield prefix
-
-
-def _legacy_fstring_body(token, token_class):
-    """Split an f-string body into literal chunks (kept as string tokens)
-    and interpolation expressions (re-tokenized so inner keywords count).
-
-    '{{' and '}}' are literal braces, not interpolations. Brace matching
-    inside an interpolation skips string literals so a '}' nested in quotes
-    does not end the expression early. If the body has no interpolation,
-    the original token is yielded unchanged.
-    """
-    quote = token[:3] if token[:3] in ('"""', "'''") else token[:1]
-    body = token[len(quote):len(token) - len(quote)]
-    literal = []
-    produced = []
-    i, n = 0, len(body)
-    while i < n:
-        if body[i:i + 2] in ('{{', '}}'):
-            literal.append(body[i])
-            i += 2
-            continue
-        if body[i] == '{':
-            j = _find_interpolation_end(body, i)
-            if literal:
-                produced.append(FStringLiteralToken(quote + ''.join(literal) + quote))
-                literal = []
-            # The interpolation is Python code: tokenize it as such, which
-            # also expands any nested f-string (recursion terminates on the
-            # ever-shorter interpolation body).
-            produced.extend(
-                FStringExpressionToken(tok)
-                for tok in _legacy_tokens(body[i + 1:j - 1], '', token_class))
-            i = j
-            continue
-        literal.append(body[i])
-        i += 1
-    if not produced:
-        yield token
-        return
-    if literal:
-        produced.append(FStringLiteralToken(quote + ''.join(literal) + quote))
-    for tok in produced:
-        yield tok
-
-
-def _find_interpolation_end(body, start):
-    """Return index after the closing '}' of an interpolation opened at start."""
-    depth = 1
-    j = start + 1
-    n = len(body)
-    while j < n and depth:
-        if body[j] in '"\'':
-            j = _skip_quoted_literal(body, j)
-            continue
-        if body[j] == '{':
-            depth += 1
-        elif body[j] == '}':
-            depth -= 1
-        j += 1
-    return j
-
-
-def _skip_quoted_literal(body, pos):
-    """Advance past a Python string literal in body; return new position."""
-    n = len(body)
-    if pos + 2 < n and body[pos:pos + 3] in ('"""', "'''"):
-        quote = body[pos:pos + 3]
-        pos += 3
-        while pos < n:
-            if body[pos:pos + 3] == quote:
-                return pos + 3
-            if body[pos] == '\\':
-                pos += 2
-                continue
-            pos += 1
-        return n
-    if pos < n and body[pos] in '"\'':
-        quote = body[pos]
-        pos += 1
-        while pos < n:
-            if body[pos] == '\\':
-                pos += 2
-                continue
-            if body[pos] == quote:
-                return pos + 1
-            pos += 1
-        return n
-    return pos
