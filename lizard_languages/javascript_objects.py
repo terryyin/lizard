@@ -2,6 +2,7 @@
 
 from .javascript_expression import active_js_state, ends_expression
 from .javascript_statements import opens_object
+from .typescript_signatures import ArrowParameterOpen
 
 
 _CLASS_EXPRESSION_PREFIXES = frozenset((
@@ -40,6 +41,21 @@ class JavaScriptObjectsMixin:
         return (state.holds_members and state._state == state._state_global
                 and not state._in_prop_value and not state._default_value
                 and (state.as_class or state.last_token in _MEMBER_STARTS))
+
+    def pending_property_arrow(self):
+        """Find the property reader waiting for an arrow or grouped value."""
+        state = active_js_state(self)
+        if (not state.as_object or not state._in_prop_value
+                or state._state != state._state_global):
+            return None
+        at_property_start = state.function_name and state.last_tokens == state.function_name
+        if self.last_token == 'async':
+            if (not state.as_class and state._prev_token == 'async'
+                    and (at_property_start or state._open_groups)):
+                return state
+        elif at_property_start:
+            return state
+        return None
 
     def _end_field_before_modifier(self):
         """A modifier at a line start begins the next class member, so a
@@ -104,9 +120,10 @@ class JavaScriptObjectsMixin:
             self._consume_type_annotation()
             return True
         if token == ':':
-            # Only set function_name for valid identifiers
             name = self.last_tokens
-            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
+            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')
+                         or name == self.last_token and name[0] in ('"', "'")
+                         and name[-1] == name[0]):
                 self.function_name = name
             self._in_prop_value = True
             return True
@@ -118,18 +135,18 @@ class JavaScriptObjectsMixin:
                 self._consume_generic_type_params()
             return True
         elif token == '(':
-            # Check if this is a method call (previous token was . or new)
-            if self._prev_token == '.' or self._prev_token == 'new':
-                # Method call inside object — use its group reader so
-                # the matching ')' doesn't escape the object reader.
+            if self._prev_token in ('.', 'new') or self.last_token == ')':
+                # Calls, including calls through a grouped value, own
+                # their arguments and closing parenthesis.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # In property value (after ':'), identifier( is a function call
-            # unless it's the prop name itself: prop: (...) => {} is arrow fn
-            if self._in_prop_value and self.last_tokens != '=' and (
-                    not self.function_name
-                    or self.last_tokens != self.function_name):
+            # unless it can still open the parameters of an arrow.
+            confirmed_arrow = isinstance(token, ArrowParameterOpen)
+            if (self._in_prop_value and not confirmed_arrow and self.last_tokens != '='
+                    and (not self.function_name
+                         or self.last_tokens != self.function_name)):
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
@@ -140,7 +157,7 @@ class JavaScriptObjectsMixin:
                     self._async_named_prefix or self._in_prop_value
                     and self.last_token == 'async' and not self.context.newline))
             self._signature = self.last_token not in ('=', ':')
-            self._arrow_only_signature = not self._signature or (
+            self._arrow_only_signature = confirmed_arrow or not self._signature or (
                 self.last_token == 'async' and self.last_tokens == '='
                 and not self.holds_members)
             if not self.started_function:

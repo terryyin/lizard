@@ -1,5 +1,6 @@
-"""Confirm ambiguous return annotations before analysis consumes their tokens."""
+"""Distinguish possible signatures and return annotations from expressions."""
 
+from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -7,6 +8,103 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 
 class ReturnTypeColon(str):
     """A colon confirmed to belong to an arrow's return annotation."""
+
+
+class ArrowParameterOpen(str):
+    """The opening parenthesis of a confirmed arrow signature."""
+
+
+class ArrowTypeParameter(MemberName):
+    """Type parameter tokens cannot act as runtime keywords."""
+
+
+def is_grouped_property_value(tokens):
+    """Distinguish a grouped expression from the formals of a property arrow."""
+    code = _signature_tokens(tokens)
+    first = next(code, None)
+    if first in ('(', 'async', 'function'):
+        # The signature reader already recognizes these groups and keeps
+        # the property name for a function created directly inside one.
+        return False
+    return _parenthesis_follower(first, code) not in (None, '=>', ':')
+
+
+def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
+    """Check the token after a possible arrow's parameters."""
+    code = _signature_tokens(tokens)
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '=>' or (
+        follower == ':' and has_annotations
+        and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
+
+
+def arrow_type_parameter_bounds(tokens, ternary_depth):
+    """Find the type close and formal open of a confirmed generic arrow."""
+    has_comma = False
+
+    def type_tokens():
+        nonlocal has_comma
+        for offset, token in enumerate(tokens):
+            if getattr(token, 'is_jsx_markup', False):
+                return
+            if not token.isspace() and not token.startswith(('//', '/*')):
+                has_comma |= token == ','
+                yield offset, token
+
+    code = type_tokens()
+    for offset, token in code:
+        if token == '>':  # The closing bracket can follow a trailing comma.
+            break
+        if token == 'const':
+            _, token = next(code, (0, ''))
+        if not token.replace('$', '_').isidentifier():
+            return None
+        offset, token = next(code, (0, ''))
+        if token == 'extends':
+            offset, token = _type_parameter_annotation_end(code)
+        if token == '=':
+            offset, token = _type_parameter_annotation_end(code)
+        if token == '>':
+            break
+        if token != ',':
+            return None
+    else:
+        return None
+    formal_open, opening = next(code, (0, ''))
+    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+        return offset, formal_open
+    return None
+
+
+def _type_parameter_annotation_end(code):
+    annotation = TypeScriptTypeAnnotationStates(None)
+    for offset, token in code:
+        if annotation(token):
+            if annotation._conditional_questions:
+                # An unfinished branch cannot end at a type parameter separator.
+                break
+            return offset, token
+    return 0, ''
+
+
+def _signature_tokens(tokens):
+    return (token for token in tokens
+            if not (token.isspace() or token.startswith(('//', '/*'))
+                    or getattr(token, 'is_jsx_markup', False)))
+
+
+def _parenthesis_follower(first, code):
+    if first == ')':
+        return next(code, None)
+    depth = 1 + (first == '(')
+    for token in code:
+        if token == '(':
+            depth += 1
+        elif token == ')':
+            depth -= 1
+            if not depth:
+                return next(code, None)
+    return None
 
 
 def return_type_colon(tokens, depth):
