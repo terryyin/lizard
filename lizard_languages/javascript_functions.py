@@ -227,8 +227,13 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
-            self._parameter_bindings = JavaScriptBindings(
-                ')', self.context.current_function)
+            if (self._in_abstract_context and self.as_namespace_class
+                    and getattr(self.function_name, 'is_member_name', False)):
+                # This signature did not open its own function record.
+                self._parameter_bindings = JavaScriptBindings(')', parameters=[])
+            else:
+                self._parameter_bindings = JavaScriptBindings(
+                    ')', self.context.current_function)
             self._decorated_parameters = False
             self._state = self._dec
             self.context.add_to_long_function_name(" " + token)
@@ -311,6 +316,10 @@ class JavaScriptFunctionsMixin:
                 and (name[0].isalpha() or name[0] in ('_', '$')))
 
     def _expecting_func_opening_bracket(self, token):
+        if (token == ':' and self.as_namespace_class
+                and getattr(self.function_name, 'is_member_name', False)):
+            self._consume_type_annotation()
+            return
         # Do not reset started_function for arrow functions (=>)
         if token == ':':
             self.next(self._state_global)
