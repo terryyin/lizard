@@ -338,7 +338,10 @@ class CppStates(CLikeStates):
     def try_new_function(self, name):
         # A candidate named from an earlier signature can be a pointer variable.
         self._read_parameter_prefix = self._cpp_parameters and '(' not in name
-        self._has_trailing_return_prefix = self._read_parameter_prefix and self.last_token == 'auto'
+        previous = self.last_token
+        # Specifiers and calling-convention macros can separate auto from the name.
+        self._has_trailing_return_prefix = self._read_parameter_prefix and (
+            previous == 'auto' or self._has_trailing_return_prefix and previous.isidentifier())
         self._definite_declaration = self._virtual or (
             self._read_parameter_prefix and self.last_token == 'void')
         self._leading_parameter_type = None
