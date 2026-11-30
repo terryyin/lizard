@@ -47,11 +47,10 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
 
     def after_operand(next_can_regex=False, next_expect_property=False):
         nonlocal can_regex, expect_property, pending_async
-        nonlocal pending_control
+        nonlocal pending_control, pending_for
         can_regex = next_can_regex
         expect_property = next_expect_property
-        pending_async = False
-        pending_control = False
+        pending_async = pending_for = pending_control = False
 
     def skip_string(quote):
         nonlocal i
@@ -125,8 +124,11 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
                 async_nesting += 1
             after_operand()
         elif word == 'for' and js_family:
-            pending_for = True
             after_operand()
+            pending_for = True
+        elif pending_for and word == 'await':
+            # `for await` keeps the header role across both keywords.
+            return
         elif (word == 'of' and js_family and for_headers
               and paren_depth == for_headers[-1]):
             for_headers.pop()
@@ -162,7 +164,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         return None
 
     def advance():
-        nonlocal i, can_regex, expect_property, pending_async, pending_for
+        nonlocal i, can_regex, expect_property, pending_async
         nonlocal paren_depth, async_nesting, operand_close
         ch = source[i]
 
@@ -239,7 +241,6 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
                 control_headers.append(pending_for or pending_control)
             if pending_for:
                 for_headers.append(paren_depth + 1)
-                pending_for = False
             if pending_async:
                 async_nesting += 1
                 pending_async = False

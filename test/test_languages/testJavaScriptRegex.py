@@ -196,6 +196,19 @@ function stable() { return 1; }
                     source, [('measure', start, start + 5, 2)], extensions=self.script_extensions)
                 self.assert_regex_token(source, '/[ ?]/', count=2)
 
+    def test_for_property_leaves_later_call_as_dividend(self):
+        source = (
+            'function requestsPerSecond(read, rule) {\n'
+            '  const { for: minutes } = rule;\n'
+            '  return read() / (minutes || 1) / 60;\n'
+            '}\n'
+            'function hasSpace(label) { return / /g.test(label); }\n'
+        )
+        self.assert_functions(
+            source, [('requestsPerSecond', 1, 4, 2), ('hasSpace', 5, 5, 1)],
+            extensions=self.script_extensions)
+        self.assert_regex_token(source, '/', count=2)
+
     def assert_regex_token(self, source, token, count=1):
         for reader in (JavaScriptReader, TypeScriptReader):
             with self.subTest(reader=reader.__name__):
