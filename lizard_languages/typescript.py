@@ -339,9 +339,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()
                                           if previous != '=' else None)
-                        initializer = (previous == '='
-                                       and state.starts_parameter_initializer())
-                        if property_state is not None or initializer:
+                        if property_state is not None or (
+                                previous != ':' and state.starts_parameter_initializer()):
                             tokens, lookahead = tee(tokens)
                             if previous == ':':
                                 if is_grouped_property_value(lookahead):

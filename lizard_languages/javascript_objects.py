@@ -48,10 +48,12 @@ class JavaScriptObjectsMixin:
         if (not state.as_object or not state._in_prop_value
                 or state._state != state._state_global):
             return None
+        at_property_start = state.function_name and state.last_tokens == state.function_name
         if self.last_token == 'async':
-            if not state.as_class and state._open_groups and state._prev_token == 'async':
+            if (not state.as_class and state._prev_token == 'async'
+                    and (at_property_start or state._open_groups)):
                 return state
-        elif state.function_name and state.last_tokens == state.function_name:
+        elif at_property_start:
             return state
         return None
 

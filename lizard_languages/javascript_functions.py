@@ -76,7 +76,10 @@ class JavaScriptFunctionsMixin:
     def starts_parameter_initializer(self):
         state = active_js_state(self)
         initializer = state._initializer_reader
-        return initializer is not None and initializer.last_token is None
+        # The first token can be an async modifier before the formals.
+        return initializer is not None and (
+            initializer.last_token is None
+            or initializer._prev_token == 'async' and not initializer.last_tokens)
 
     def _push_function_to_stack(self):
         if self._in_abstract_context:
