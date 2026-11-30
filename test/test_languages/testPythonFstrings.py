@@ -125,6 +125,41 @@ class Test_Python_fstring_complexity(unittest.TestCase):
             [('render', 1, 1, 3), ('next_step', 1, 4, 5)],
             [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in functions])
 
+    def test_unindented_field_does_not_end_a_case_guard_function(self):
+        source = '''def render(subject, case):
+    match subject:
+        case (0, _) if f"{# }
+case}" == "enabled":
+            if case:
+                return 1
+    return 0
+
+def next_step():
+    return 1
+'''
+
+        functions = get_python_function_list(source)
+
+        self.assertEqual(
+            [('render', 4, 1, 7), ('next_step', 1, 9, 10)],
+            [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in functions])
+
+    def test_field_closer_does_not_start_a_new_statement(self):
+        source = '''def render(value):
+    result = f"{value  # }
+}" + ("yes" if value else "no")
+    return result
+
+def next_step():
+    return 1
+'''
+
+        functions = get_python_function_list(source)
+
+        self.assertEqual(
+            [('render', 2, 1, 4), ('next_step', 1, 6, 7)],
+            [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in functions])
+
     def test_comment_ends_at_each_python_newline_in_a_field(self):
         for newline in ('\n', '\r\n', '\r'):
             with self.subTest(newline=newline):
