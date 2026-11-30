@@ -111,6 +111,38 @@ class Test_Python_fstring_complexity(unittest.TestCase):
             '    }x}"""\n')
         self.assertEqual(2, functions[0].cyclomatic_complexity)
 
+    def test_case_in_a_multiline_field_is_a_variable(self):
+        source = (
+            'def render(case):\n'
+            '    return f"{# a comment can contain }\n'
+            '        case}"\n'
+            'def next_step():\n'
+            '    return 1\n')
+
+        functions = get_python_function_list(source)
+
+        self.assertEqual(
+            [('render', 1, 1, 3), ('next_step', 1, 4, 5)],
+            [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in functions])
+
+    def test_comment_ends_at_each_python_newline_in_a_field(self):
+        for newline in ('\n', '\r\n', '\r'):
+            with self.subTest(newline=newline):
+                source = (
+                    'def render(padded):\n'
+                    '    return f"{(1 if padded else 2) # a comment can contain }'
+                    + newline
+                    + '        + 0}"\n'
+                    'def next_step():\n'
+                    '    return 1\n')
+
+                functions = get_python_function_list(source)
+
+                self.assertEqual(
+                    [('render', 2, 1, 3), ('next_step', 1, 4, 5)],
+                    [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line)
+                     for f in functions])
+
     def test_quote_fill_before_dynamic_width_keeps_decision(self):
         functions = get_python_function_list(
             'def render(value, padded):\n'
