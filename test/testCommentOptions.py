@@ -537,6 +537,11 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
                  ['muted', 'live'], id='function-reference'),
     pytest.param('void read(auto (*callback)() -> int);',
                  ['muted', 'live'], id='function-pointer-trailing-return'),
+    pytest.param('auto inline read(int value) -> int;',
+                 ['muted', 'live'], id='inline-trailing-return'),
+    pytest.param('#if defined(_WIN32)\n#define CACHE_CALL __stdcall\n#else\n#define CACHE_CALL\n#endif\n'
+                 'auto CACHE_CALL read(int value) -> int;',
+                 ['muted', 'live'], id='calling-convention-trailing-return'),
 ))
 def test_cpp_forgiveness_uses_parameter_declaration_boundaries(declaration, expected):
     code = f"""
