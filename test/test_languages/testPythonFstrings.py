@@ -160,13 +160,17 @@ def next_step():
             [('render', 2, 1, 4), ('next_step', 1, 6, 7)],
             [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in functions])
 
-    def test_field_ternary_does_not_open_a_nested_suite(self):
+    def test_fstring_continuations_do_not_open_nested_suites(self):
         from lizard import FileAnalyzer, get_extensions
 
-        source = '''def render(value, flag):
+        for expression in (
+                'f"{value\n    if flag else 0}"',
+                'f"{value # Closing brace }\n    }" if flag else ""',
+                'f"{value["name"]\n    }" if flag else ""'):
+            with self.subTest(expression=expression):
+                source = f'''def render(value, flag):
     if value:
-        return f"{value
-    if flag else 0}"
+        return {expression}
     return ""
 
 def next_step(value, flag):
@@ -175,13 +179,13 @@ def next_step(value, flag):
             return 1
     return 0
 '''
-        analyzer = FileAnalyzer(get_extensions(['ns']))
+                analyzer = FileAnalyzer(get_extensions(['ns']))
 
-        functions = analyzer.analyze_source_code('render.py', source).function_list
+                functions = analyzer.analyze_source_code('render.py', source).function_list
 
-        self.assertEqual(
-            [('render', 3, 1), ('next_step', 3, 2)],
-            [(f.name, f.cyclomatic_complexity, f.max_nested_structures) for f in functions])
+                self.assertEqual(
+                    [('render', 3, 1), ('next_step', 3, 2)],
+                    [(f.name, f.cyclomatic_complexity, f.max_nested_structures) for f in functions])
 
     def test_comment_ends_at_each_python_newline_in_a_field(self):
         for newline in ('\n', '\r\n', '\r'):
