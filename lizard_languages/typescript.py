@@ -12,7 +12,7 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import ReturnTypeColon, return_type_colon
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import awaiting_function_body, end_before_line_token
+from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
 
 # One token, so each ? in ?? is not its own ternary decision.
@@ -152,6 +152,20 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
+    def grouped_logical_object_owner(self):
+        """Return the enclosing function when this brace ends a provisional signature."""
+        context = self.context
+        if not getattr(context.current_function, 'optimistic', False):
+            return None
+        states = self.parallel_states
+        if not states or not isinstance(states[0], TypeScriptStates):
+            return None
+        state = active_js_state(states[0])
+        if (context.stacked_functions and state._state == state._dec
+                and state._expression_operand('{')):
+            return context.stacked_functions[-1]
+        return None
+
     def script_tokens(self, code):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
@@ -232,6 +246,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         state.statemachine_before_return()
         self.eof()
 
+    def _type_member_name(self, state, keyword):
+        if self.context.class_field_annotations and state.type_literal_context():
+            return _MemberName(keyword)
+        return keyword
+
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
         innermost open expression arrow (or optimistic signature) before
@@ -263,25 +282,40 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
                         if token in _NAME_FOLLOWERS or (
                                 token[0] in _PARAMETER_STARTS
-                                and state.member_name_context()):
+                                and state.member_name_context(token)):
                             keyword = _MemberName(keyword)
-                        yield keyword
+                        yield self._type_member_name(state, keyword)
                         keyword = None
                     if line_start and not token.startswith(_COMMENT_STARTS):
                         line_start = False
                         end_before_line_token(state, arrows, token)
                     if signatures and not token.startswith(('//', '/*')):
+                        if token == '?' and self.context.class_field_annotations:
+                            signature = state.pending_async_parameter()
+                            if signature is not None:
+                                signatures.pop()
+                                member_access = False
+                                tokens, lookahead = tee(tokens)
+                                follower = next((item for item in lookahead if not (
+                                    item.isspace() or item.startswith(_COMMENT_STARTS))), None)
+                                del lookahead
+                                if follower in (':', ',', ')'):
+                                    token = _OPTIONAL_MEMBER_QUESTION
+                                else:
+                                    signature._begin_grouped_async_expression()
+                                yield token
+                                break
                         signatures.pop().end_signature_before(token)
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
                     elif token in marked_punctuation:
+                        if token == ':':
+                            token = state.conditional_colon(token)
                         # `1..catch`: the number and each dot are tokens.
                         member_access = token in member_access_tokens
-                        if token == '?':
-
-                            if (self.context.class_field_annotations
-                                    and state.optional_member_context()):
+                        if token == '?' and self.context.class_field_annotations:
+                            if state.optional_member_context():
                                 token = _OPTIONAL_MEMBER_QUESTION
                         elif token == ':' and state.last_token == ')':
                             annotation = state.return_annotation_context()
@@ -309,7 +343,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     yield token
                 elif token == '\n':
                     if keyword is not None:
-                        yield keyword
+                        yield self._type_member_name(state, keyword)
                         keyword = None
                     if member_access and _ends_a_number(before_dot):
                         # `1.` before a line break ends a number. On one
@@ -320,7 +354,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     yield token
             else:
                 if keyword is not None:
-                    yield keyword
+                    yield self._type_member_name(state, keyword)
                 return
 
     @staticmethod
