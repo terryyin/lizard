@@ -1,10 +1,13 @@
 '''
 Language parser for Scala
 '''
+import re
+
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .golike import GoLikeStates
+from .token_pattern import compiled_token_pattern
 __author__ = 'David Baum'
 
 # A line break inside a body does not end it before a token that cannot
@@ -19,11 +22,128 @@ _CONTINUES_AT_LINE_END = frozenset((
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 
 
+_STRING_OPENERS = frozenset(('"', '"""'))
+_STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
+_SCALA_QUOTES = r"|'[^\W\d][\w$]*(?![\w$'])|'(?=[{\[][^'])"
+_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
+_RAW_END = re.compile(r'"""+')
+_RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
+_INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
+
+
+class _InterpolationBrace(str):
+    is_scala_interpolation = True
+
+
+class _MultilineStringPart(str):
+    is_scala_string_part = True
+
+
+_INTERPOLATION_OPEN = _InterpolationBrace('{')
+_INTERPOLATION_CLOSE = _InterpolationBrace('}')
+
+
+def _string_part(text):
+    return _MultilineStringPart(text) if '\n' in text else text
+
+
+def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
+    """Read code until the end of the file or the matching interpolation brace."""
+    depth = 0
+    end = len(source)
+    pattern = patterns[in_interpolation]
+    delimiter_starts = ('"', '/*', '{', '}') if in_interpolation else ('"', '/*', '#')
+    while pos < end:
+        matches = pattern.finditer(source, pos, end)
+        for match in matches:
+            token = match[0]
+            if not token.startswith(delimiter_starts):
+                yield token
+                continue
+            if token == '#':
+                macro, match = _read_macro(matches)
+                yield macro
+                if match is None:
+                    return end
+                token = match[0]
+            if token in _STRING_OPENERS:
+                pos = yield from _string_tokens(patterns, source, token, match.start())
+                break
+            if token.startswith('/*') and token.find('/*', 2) != -1:
+                start = match.start()
+                pos = _nested_comment_end(source, start)
+                yield source[start:pos]
+                break
+            if in_interpolation:
+                if token == '{':
+                    depth += 1
+                elif token == '}':
+                    if not depth:
+                        return match.end()
+                    depth -= 1
+            yield token
+        else:
+            return end
+    return end
+
+
+def _read_macro(matches):
+    """Join a top-level macro and keep the first match on the next line."""
+    macro = '#'
+    for match in matches:
+        token = match[0]
+        if '\\\n' not in token and '\n' in token:
+            return macro, match
+        macro += token
+    return macro, None
+
+
+def _nested_comment_end(source, start):
+    depth = 1
+    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
+        depth += 1 if marker.group() == '/*' else -1
+        if not depth:
+            return marker.end()
+    return len(source)
+
+
+def _string_tokens(patterns, source, opener, start):
+    """Yield literal text and read each interpolation as a block of Scala code."""
+    pos = start + len(opener)
+    interpolated = start > 0 and (
+        source[start - 1].isalnum() or source[start - 1] in '_$`')
+    if opener == '"""':
+        special = _RAW_INTERPOLATION if interpolated else _RAW_END
+    else:
+        special = _INTERPOLATION
+    segment = start
+    while True:
+        match = special.search(source, pos)
+        if match is None:
+            end = len(source)
+            yield _string_part('"' + source[segment:end] + '"')
+            return end
+        marker = match.group()
+        pos = match.end()
+        if marker == '${':
+            prefix = '' if segment == start else '"'
+            yield _string_part(prefix + source[segment:match.start()] + '$')
+            yield _INTERPOLATION_OPEN
+            pos = segment = yield from _scala_tokens(patterns, source, pos, True)
+            yield _INTERPOLATION_CLOSE
+        elif marker[0] == '"' or marker == '\n':
+            end = match.start() if marker == '\n' else pos
+            prefix = '' if segment == start else '"'
+            yield _string_part(prefix + source[segment:end])
+            return end
+
+
 class ScalaReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
     ext = ['scala']
     language_names = ['scala']
+    has_scala_interpolation = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
@@ -39,8 +159,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return CodeReader.generate_tokens(
-            source_code, r'|""".*?"""(?!")' + addition, token_class)
+        if token_class is not None:
+            return CodeReader.generate_tokens(source_code, r'|""".*?"""(?!")' + addition, token_class)
+        if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
+            return CodeReader.generate_tokens(source_code, addition, token_class)
+        addition = _STRING_DELIMITERS + addition
+        patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
+        return _scala_tokens(patterns, source_code)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
