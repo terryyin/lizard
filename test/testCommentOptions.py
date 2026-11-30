@@ -75,6 +75,21 @@ FUNCTION_DIRECTIVES = [
     ("Swift computed property accessor", "a.swift",
      "// #lizard forgives\nvar x: Int { get { if a { return 1 }; return 2 } }\n"
      "func f() -> Int { if a { return 1 }; return 2 }", ["f"]),
+    ("Kotlin directive after a bodyless declaration", "a.kt",
+     "abstract class A {\nabstract fun read(): Int\n// #lizard forgives\n"
+     "fun f(): Int { if (a) return 1; return 2 }\nfun g(): Int { return 2 }\n}",
+     ["g"]),
+    ("Scala directive after a bodyless declaration", "a.scala",
+     "trait A {\ndef read(): Int\n// #lizard forgives\n"
+     "def f(): Int = { if (a) 1 else 2 }\ndef g(): Int = 2\n}", ["g"]),
+    ("Java local bodyless declaration", "A.java",
+     "class B {\n// #lizard forgives\nint s() {\nabstract class P {\n"
+     "abstract int read();\n}\nreturn 1;\n}\nint g()" + F_BODY + "}",
+     ["B::g"]),
+    ("TypeScript local bodyless declaration", "a.ts",
+     "// #lizard forgives\nfunction s() {\nabstract class P {\n"
+     "abstract read(): number;\n}\nreturn 1;\n}\n"
+     "function g() { return 2; }", ["g"]),
 ]
 
 

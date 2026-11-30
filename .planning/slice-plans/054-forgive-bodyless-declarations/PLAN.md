@@ -194,10 +194,58 @@ it still hides the next function. A further refactor candidate: the
 fold-and-un-count step without spending also appears in Scala's parameterless
 path, Swift `_computed_property_body` and Rust `_fold_signature`.
 
+### 5. A directive is spent only when it was waiting for the bodyless declaration
+
+Type: Behavior
+
+Status: done
+
+Source: wrap-up regression check on `fdb9aefe` against base `4d49f0aa`, and the
+PR #769 contributor's `testKotlinForgiveness.py`. The developer chose to repair on
+this branch and keep the small design (2026-12-01).
+
+Regressions to undo (each was forgiven on base and is reported on `fdb9aefe`):
+- A directive placed after a bodyless declaration and before a function is
+  spent when the next `fun`/`def` ends the bodyless one (Kotlin, Scala).
+- A forgiven function whose body declares a local bodyless declaration loses
+  its forgiveness (Kotlin, Java, TypeScript; C++ already keeps it).
+- Kotlin `private set /* #lizard forgives */ get() = field` reports `get`,
+  breaking the story's same-line promise.
+
+Rule: `abandon_declaration()` spends the directive only if it was already
+waiting when the bodyless declaration began, and no enclosing real function
+owns it. This is the rule Rust's local `_forgive_enclosing` applies. Rust
+stays unchanged.
+
+Proof: add each regression as a row in `FUNCTION_DIRECTIVES` (the directive
+still forgives its function). Every row is red on `fdb9aefe` and green after.
+All slice 1–4 rows stay green. The contributor's
+`test_forgiven_abstract_method_does_not_forgive_the_next_function`,
+`test_forgiveness_after_an_abstract_method_applies_to_the_next_method`,
+`test_abstract_method_preserves_enclosing_function_forgiveness` and
+`test_directive_between_accessors_forgives_the_following_getter` should pass.
+`test_forgiveness_on_a_local_abstract_method_keeps_the_outer_warning` needs
+positional ownership, which this story excludes, so it is not adopted.
+
+Accepted proof: the core `abandon_declaration(begun=True)` spends only a
+directive that was waiting when the declaration began (`_forgive_waiting`,
+recorded in `try_new_function`) and that no enclosing real function owns.
+TypeScript calls it at `abstract` with `begun=False`; golike abandons before
+folding. Red before: 9 failed (`s5-red`). After the refactor: the 4 adopted
+contributor tests in `testKotlinForgiveness.py` pass, plus 4 new
+`FUNCTION_DIRECTIVES` rows (2 Kotlin rows dropped as duplicates of the
+contributor's). Full suite 4226 passed, 6 skipped; `make` exit 0 (pylint
+9.07). The regression probe matches base. A directive between two consecutive
+bodyless members is spent at the second (TS, Java, Kotlin, Scala probe).
+
 ## Execution complete
 
 Product advice: the story's key examples are delivered in all eight readers.
-A retrospective probe found pre-existing leaks the key examples did not cover
+Wrap-up found that slices 1–4 had regressed three cases that worked on base
+(a directive after a bodyless declaration, a forgiven function enclosing a
+local bodyless declaration, Kotlin same-line accessor directive). The
+developer chose to repair here, so slice 5 restores them. A retrospective
+probe also found pre-existing leaks the key examples did not cover
 (C++ trailing `override`/`final`, TypeScript interface/object-type method
 signatures and `declare function`, Scala parameterless `def size: Int`).
 Correction [SEED-082#forgive-remaining-bodyless-shapes](../../seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes)
