@@ -300,17 +300,24 @@ class CLikeStates(CodeStateMachine):
 
 class CppStates(CLikeStates):
     _PARAMETER_TYPES = {
-        'auto', 'bool', 'char', 'double', 'float', 'int', 'long', 'short',
+        'auto', 'bool', 'char', 'char8_t', 'char16_t', 'char32_t',
+        'double', 'float', 'int', 'long', 'short',
         'signed', 'unsigned', 'void', 'wchar_t',
     }
     _TYPED_PARAMETER_FOLLOWERS = {'*', '**', '&', '&&', '[', ',', ')', '...', '='}
+    _DECLARATION_PREFIXES = {')', '...', 'const', 'volatile', 'class', 'struct', 'union', 'enum'}
+    _EXPRESSION_WORDS = CLikeStates._EXPRESSION_STARTS | {
+        'and', 'and_eq', 'bitand', 'bitor', 'compl', 'not', 'not_eq', 'or', 'or_eq',
+        'xor', 'xor_eq', 'throw', 'operator', 'co_await', 'co_yield',
+    }
 
     def __init__(self, context):
         super().__init__(context)
         self._typedef_scopes = set()
         self._read_parameter_prefix = False
         self._definite_declaration = False
-        self._leading_parameter_type = False
+        self._leading_parameter_type = None
+        self._virtual = False
         self._cpp_parameters = context is not None and not context.fileinfo.filename.lower().endswith('.c')
 
     def _state_global(self, token):
@@ -318,25 +325,47 @@ class CppStates(CLikeStates):
             self._typedef_scopes.add(self.context.current_nesting_level)
         elif token == ';' and self._typedef_scopes:
             self._typedef_scopes.discard(self.context.current_nesting_level)
+        if token == 'virtual':
+            self._virtual = True
+        elif token in (';', '{', '}'):
+            self._virtual = False
         super()._state_global(token)
 
     def try_new_function(self, name):
         # A candidate named from an earlier signature can be a pointer variable.
         self._read_parameter_prefix = self._cpp_parameters and '(' not in name
-        self._definite_declaration = self._read_parameter_prefix and self.last_token == 'void'
-        self._leading_parameter_type = False
+        self._definite_declaration = self._read_parameter_prefix and (
+            self._virtual or self.last_token == 'void')
+        self._leading_parameter_type = None
         super().try_new_function(name)
 
     def _state_dec(self, token):
         if self._read_parameter_prefix and self.br_count == 1 and not self._definite_declaration:
-            if self.last_token == '(':
-                self._definite_declaration = token == ')'
-                self._leading_parameter_type = token in self._PARAMETER_TYPES
-            elif self._leading_parameter_type:
-                # A type followed by a grouped argument can be a cast.
-                self._definite_declaration = token.isidentifier() or token in self._TYPED_PARAMETER_FOLLOWERS
-                self._leading_parameter_type = False
+            self._read_declaration_prefix(token)
         super()._state_dec(token)
+
+    def _read_declaration_prefix(self, token):
+        previous = self.last_token
+        if previous == '(':
+            self._definite_declaration = token in self._DECLARATION_PREFIXES
+            self._leading_parameter_type = token if token in self._PARAMETER_TYPES else None
+            return
+        if self._leading_parameter_type and token == '(' and previous != ')':
+            # A type followed by a grouped argument can be a cast.
+            return
+        if self._leading_parameter_type and previous == ')':
+            self._definite_declaration = token == '(' and self._leading_parameter_type != 'auto'
+        elif self._leading_parameter_type and token in self._TYPED_PARAMETER_FOLLOWERS:
+            self._definite_declaration = True
+        else:
+            self._definite_declaration = (previous.isidentifier() and token.isidentifier()
+                                          and previous not in self._EXPRESSION_WORDS
+                                          and token not in self._EXPRESSION_WORDS)
+        self._read_parameter_prefix = False
+
+    def _state_entering_imp(self, token):
+        self._virtual = False
+        super()._state_entering_imp(token)
 
     def _is_function_declaration(self):
         return (self.context.current_nesting_level not in self._typedef_scopes
