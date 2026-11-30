@@ -19,6 +19,20 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         """).function_list
         self.assertEqual(1, result[0].max_nesting_depth)
 
+    def test_sibling_if_after_a_braceless_function_declaration(self):
+        for separator in ('\n', ' ', ';\n'):
+            with self.subTest(separator=separator):
+                code = f"""
+                function configure(useDefault, ready, jobs) {{
+                  if (useDefault) function run() {{}}{separator}if (ready) jobs.run()
+                }}
+                """
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                items = analyzer.analyze_source_code("scheduler.cjs", code).function_list
+
+                depth = next(item.max_nesting_depth for item in items if item.name == 'configure')
+                self.assertEqual(1, depth)
+
     def test_keyword_after_a_dot_names_a_member(self):
         code = """
         function on(event, callback) {
