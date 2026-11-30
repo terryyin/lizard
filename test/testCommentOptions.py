@@ -104,6 +104,21 @@ object Cache {
     def live(): Int = { 2 }
 }
 ''', ['read', 'live'], id='scala-multiline-return-type'),
+    pytest.param('cache.scala', '''
+object Cache {
+    def read(): (Int
+        @unchecked) = { 1 }
+    def live(): Int = { 2 }
+}
+''', ['read', 'live'], id='scala-annotated-return-type'),
+    pytest.param('cache.scala', '''
+trait Scope { type inline = Int }
+object Cache {
+    def read(): Scope#
+        inline = { 1 }
+    def live(): Int = { 2 }
+}
+''', ['read', 'live'], id='scala-projected-return-type'),
     pytest.param('cache.java', '''
 class Cache {
     // #lizard forgives
@@ -149,6 +164,23 @@ const char *label("cache");
 int muted() { return 1; }
 int live() { return 2; }
 ''', ['live'], id='cpp-direct-string-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+constexpr unsigned wordSize(sizeof(int));
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-sizeof-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int capacity((42));
+int muted() { return 1; }
+int live() { return 2; }
+''', ['live'], id='cpp-parenthesized-initializer'),
+    pytest.param('cache.cpp', '''
+// #lizard forgives
+int read(decltype(sizeof(int)) bytes);
+int live() { return 2; }
+''', ['live'], id='cpp-decltype-parameter'),
     pytest.param('cache.cpp', '''
 // #lizard forgives
 int read(int size = 42);
