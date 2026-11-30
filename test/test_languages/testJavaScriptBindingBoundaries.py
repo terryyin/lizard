@@ -319,22 +319,27 @@ function after() {}
     ]
 
 
-@pytest.mark.parametrize(('suffix', 'callback'), (
-    ('js', '(value = primary || backup)'),
-    ('ts', '(value = primary || backup)'),
-    ('js', 'async (value = primary || backup)'),
-    ('ts', 'async (value = primary || backup)'),
-    ('ts', 'async (value = primary || backup): Promise<number>'),
+@pytest.mark.parametrize(('suffix', 'initializer', 'body'), (
+    ('js', 'CALLBACK', 'inner()'),
+    ('ts', 'CALLBACK', 'inner()'),
+    ('js', 'async CALLBACK', 'inner()'),
+    ('ts', 'async CALLBACK', 'inner()'),
+    ('ts', 'async (value = primary || backup): Promise<number> => value ? 1 : 0', 'inner()'),
+    ('js', '(async CALLBACK)', 'inner()'),
+    ('ts', '(async CALLBACK)', 'inner()'),
+    ('js', '{ read: async CALLBACK }', 'inner.read()'),
+    ('ts', '{ read: async CALLBACK }', 'inner.read()'),
 ))
-def test_callback_in_property_arrow_default_owns_its_logical_default(suffix, callback):
-    source = """function makeConfig(primary, backup) {
-  return {
-    'cache:run': (inner = CALLBACK => value ? 1 : 0) => inner(),
-    run: (inner = CALLBACK => value ? 1 : 0) => inner()
-  };
-}
-function after() {}
-""".replace('CALLBACK', callback)
+def test_callback_in_property_arrow_default_owns_its_logical_default(suffix, initializer, body):
+    initializer = initializer.replace('CALLBACK', '(value = primary || backup) => value ? 1 : 0')
+    source = f"""function makeConfig(primary, backup) {{
+  return {{
+    'cache:run': (inner = {initializer}) => {body},
+    run: (inner = {initializer}) => {body}
+  }};
+}}
+function after() {{}}
+"""
 
     result = functions(source, suffix, 'cognitive')
 
@@ -345,6 +350,25 @@ function after() {}
         ('run', 2, 0, 4, 4, ['inner']),
         ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
         ('after', 1, 0, 7, 7, []),
+    ]
+
+
+def test_generic_async_arrow_in_property_default_keeps_formals():
+    source = """const hooks = {
+  'cache:run': (inner = async <T>(value: T): Promise<T> => value ? value : value) => inner(1),
+  run: (inner = async <T>(value: T): Promise<T> => value ? value : value) => inner(1),
+};
+function after() {}
+"""
+
+    result = functions(source, 'ts', 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 2, 1, 2, 2, ['value']),
+        ('(anonymous)', 2, 0, 2, 2, ['inner']),
+        ('(anonymous)', 2, 1, 3, 3, ['value']),
+        ('run', 2, 0, 3, 3, ['inner']),
+        ('after', 1, 0, 5, 5, []),
     ]
 
 
