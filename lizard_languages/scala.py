@@ -126,6 +126,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _expect_function_impl(self, token):
         if token == "=":
             self._state = self._expect_function_body
+        elif token in ('def', '}'):
+            # `def read(): Int` has no body.
+            self._abandon_bodyless_declaration(token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
 

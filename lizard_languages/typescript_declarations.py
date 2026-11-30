@@ -148,6 +148,7 @@ class TypeScriptDeclarationsMixin:
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
             self._in_abstract_context = True
+            self.context.abandon_declaration(begun=False)
             return True
         if token == 'class' and self._class_body_pending:
             self._remember_class_role()

@@ -47,6 +47,7 @@ Coordinator base/candidate probes found gaps that green parser tests missed. Kee
 - `SEED-014#multiline-arrow-boundaries` (2026-10-27, time unknown, Claude Code Opus 5.5, 0.3.71 via `01afe9c`): generic comma continuations and one-line object members prompted two return rounds and discriminating tests before `822bd05` (`3cdc283`, plan 010 slice 2; `testJavaScriptArrowBoundaries.py`).
 - `SEED-024#resolve-issue524-label-types` (2026-11-02 UTC, time unknown, Codex, 0.3.80 at `a10a744`, 0.3.81 after `0e352b7`): contextual calls, operator handoff and export-default callbacks became regressions before merge (`61e23de`, plan 016 G14–G17; `7fac94f:test/test_languages/testTypeScriptAssertionRoles.py`). Final 490 cases preserved 200 earlier cases, with old timing retained only for its own bytes.
 - `SEED-029#fsharp-support` (2026-11-04, time unknown, Claude Code Opus 5.5, 0.3.82 via `210ae36`): same-line attributes and `type A … and B` false function/missing member needed two discriminating test rounds before `65c552a`/`a20ab79`. Story clauses at `b0c42aa` covered the latter even without a literal example.
+- `SEED-082#forgive-bodyless-declarations` (2026-12-01+08:00, Claude Code Opus 5.5, 0.3.117; plan 054, first implementation commit `e309575b`): all key-example rows were green, but a retrospective probe of goal-level shapes still found the directive leaking past C++ `int read() override;`, a TypeScript interface method, TypeScript `declare function read(): number;` and Scala `def size: Int`, all pre-existing at base `4d49f0aa`. The plan's design premise was checked against the key-example rows only, although the Goal names "interface method". Correction story `SEED-082#forgive-remaining-bodyless-shapes`, plan 055.
 - `SEED-029#ocaml-support` (2026-11-04, time unknown, same tool/release as F#): depth-zero `then`/`else`/`->` and literal one-line module examples corrected proof at `e8ecf8a`/`59ddc71` without product edits. The original depth-nested test also satisfied the bracket rule.
 
 ## DD-012 — Absolute CLI corpus paths bind historical output hashes
@@ -228,8 +229,22 @@ Concrete defect. The seed made the takeover conditional: "take the correction ov
 ### Occurrences
 - Execution: SEED-082#ns-plain-else-kotlin-scala. Plan recovery: `9dc55406e727f4082b7d0c2efcaf43e553bc3521:.planning/slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md`.
 
+## DD-500 — Fresh refactor passes on hook-sized slices cost more than they found
+
+Other. Execute-plan's delivery step 1 lets the coordinator skip the fresh refactor pass only for planning records, an accepted refactor return's paths or subject specs. Any product edit therefore gets a fresh agent, even a 2-line call to an existing method or a plan-designated, line-verified move. In this execution, two of four passes were for such slices. Slice 4's pass, by contrast, merged a real Scala/Kotlin duplicate and surfaced a goal gap.
+
+### Occurrences
+- Execution: SEED-082#forgive-bodyless-declarations
+  - Timestamp: 2026-12-01 (+08:00, time unknown)
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.117
+  - Evidence: plan 054; slice 3 pass (`a47a6d0b`, 2-line `_protocol` hook) changed nothing, about 36k subagent tokens; slice 2 pass (`8047c8be`, move verified line-preserving by a sorted-line diff) made one helper rename, about 50k tokens; slice 4 pass (`72455e6a`) added `GoLikeStates._abandon_bodyless_declaration`.
+  - Observed effect: about 86k tokens and two subagent round trips across the two small slices, for one rename.
+  - Inference: a skip disposition for "reuses an existing concept, no new representation found by the coordinator's product search" might have saved most of that cost. Uncertain: the slice 2 rename had some value.
+
 ## Retention
 
-- Highest allocated local number: 499
+- Highest allocated local number: 500
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.
