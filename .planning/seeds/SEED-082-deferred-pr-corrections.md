@@ -119,23 +119,6 @@ the old replacement-field behavior, and full Python grammar support is deferred.
   iterator steps as on trunk. A custom quote pattern retains precedence, and
   a combined pattern and factory can still read named capture groups.
 
-<a id="quoted-key-arrow-parameters"></a>
-
-### Quoted-key arrow parameters through the existing key owner (PR #784)
-
-**Identity:** SEED-082#quoted-key-arrow-parameters
-
-**Source:** [PR #784](https://github.com/terryyin/lizard/pull/784) head `377c6102`. Revision requested in a [review comment](https://github.com/terryyin/lizard/pull/784#issuecomment-7279588338) on 2026-11-30; take the correction over if the PR has no update by 2026-12-14.
-
-**Expected:** quoted property keys (`'q': <T>(a, b) => …`) reuse the
-identifier-key/binding path; CogC for `'q1': (a = x || y, b) => …` equals the
-unquoted key's (1).
-
-**Actual with PR:** behavior otherwise correct (18 red/green tests), but it
-splits `TypeScriptStates` into private `_Builtin*` subclasses with a `__call__`
-swap and a parallel `_property_formals` tracker; quoted-key CogC is 0.
-Estimate 1–2 h.
-
 <a id="nested-ternary-cognitive-brace-languages"></a>
 
 ### Nested ternary false-arm cognitive nesting in C, Java and other brace languages
