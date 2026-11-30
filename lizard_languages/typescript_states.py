@@ -51,6 +51,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         # Token before the last '<': a generic arrow `x = <T>(...)` follows
         # '=' or 'async'; a generic call `x = f<T>(...)` follows a callee.
         self._generic_prefix = ''
+        self._generic_async_parameters = False
         self._in_prop_value = False  # Track if inside property value (after ':')
         self._in_abstract_context = False  # Track abstract method declarations
         self._condition_kind = None
@@ -181,6 +182,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             if self.last_token != ')':
                 self._async_signature = self._async_seen and self._async_named_prefix
             self._arrow_line = self.context.current_line
+            # The opening parenthesis remains the runtime prefix through a
+            # return annotation. A later bare parameter replaces that prefix.
+            if self._prev_token != '(':
+                self._generic_async_parameters = False
             if not self._pending_bindings:
                 name = (self.last_token if self._async_seen and self.last_token == 'async'
                         else self.last_tokens)
@@ -200,6 +205,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self.last_token == 'async' and self._prev_token == 'async'
                 and not self.context.newline)
             self._parenthesis_prefix = self._prev_token
+            self._generic_async_parameters = (
+                self._parenthesis_prefix == '>' and self._generic_prefix == 'async')
             if (self._prev_token in ('.', 'new')
                     or self._binding_candidate
                     and self._binding_candidate.in_expression):
