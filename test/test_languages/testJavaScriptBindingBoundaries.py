@@ -353,15 +353,20 @@ function after() {{}}
     ]
 
 
-def test_generic_async_arrow_in_property_default_keeps_formals():
+@pytest.mark.parametrize(('suffix', 'type_parameters'), (
+    ('ts', '<T>'),
+    ('ts', '<T,>'),
+    ('tsx', '<T,>'),
+))
+def test_generic_async_arrow_in_property_default_keeps_formals(suffix, type_parameters):
     source = """const hooks = {
-  'cache:run': (inner = async <T>(value: T): Promise<T> => value ? value : value) => inner(1),
-  run: (inner = async <T>(value: T): Promise<T> => value ? value : value) => inner(1),
+  'cache:run': (inner = async GENERIC(value: T): Promise<T> => value ? value : value) => inner(1),
+  run: (inner = async GENERIC(value: T): Promise<T> => value ? value : value) => inner(1),
 };
 function after() {}
-"""
+""".replace('GENERIC', type_parameters)
 
-    result = functions(source, 'ts', 'cognitive')
+    result = functions(source, suffix, 'cognitive')
 
     assert cognitive_summaries(result) == [
         ('(anonymous)', 2, 1, 2, 2, ['value']),
