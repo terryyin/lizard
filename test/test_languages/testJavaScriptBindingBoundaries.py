@@ -377,6 +377,23 @@ function after() {}
     ]
 
 
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_generic_async_constraint_members_do_not_count_as_conditions(suffix):
+    source = """function run(read = (async <T extends { if: number; case: number },>(value: T) => value.if)) {
+  return read;
+}
+function after(flag: boolean) { return flag ? 1 : 0; }
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 1, 0, 1, 1, ['value']),
+        ('run', 2, 0, 1, 3, ['read']),
+        ('after', 2, 1, 4, 4, ['flag']),
+    ]
+
+
 def test_property_arrow_conditional_return_type_has_no_runtime_decision():
     source = """type Result = number;
 const hooks = {
