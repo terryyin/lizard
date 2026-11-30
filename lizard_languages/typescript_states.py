@@ -257,6 +257,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             if token == '}' and self.function_operand_body:
                 self.context.last_closed_function_operand = self.context.current_function
             self.statemachine_return()
+        elif self.as_class and self._in_prop_value and token in ('+', '-'):
+            # These operators can continue the field after a line break.
+            pass
         elif token == ';' or (
                 # A binding/object/call reader owns an arrow's enclosing comma.
                 # Global expression arrows retain commas in generic calls.
