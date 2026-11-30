@@ -143,6 +143,15 @@ trait Counter {
     def live(): Int = 2
 }
 ''', ['live'], id='scala-infix-next-method'),
+    pytest.param('cache.scala', '''
+object Types { type infix = Int }
+trait Cache {
+    def read(): Types.
+        // #lizard forgives
+        infix
+    def live(): Int = 2
+}
+''', ['live'], id='scala-qualified-infix-type'),
     pytest.param('cache.java', '''
 class Cache {
     // #lizard forgives
