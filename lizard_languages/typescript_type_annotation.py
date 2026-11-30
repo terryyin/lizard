@@ -8,14 +8,20 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
+
+    @property
+    def in_type_literal(self):
+        return '}' in self._brackets
+
     BRACKETS = {'(': ')', '[': ']', '{': '}', '<': '>', '${': '}'}
     END_TOKENS = frozenset(('=', ';', ')', ']', '}', ',', '=>',
                             '||', '&&', '??', '?', ':', '+', '-', '*', '/',
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
-    def __init__(self, context):
+    def __init__(self, context, chained_assertions=False):
         super().__init__(context)
+        self._chained_assertions = chained_assertions
         self.saved_token = None
         self._brackets = []
         self._expect_type = True
@@ -71,6 +77,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                                             and not self._reference_parenthesis
                                             and self._parenthesis_first != '(')
             return
+        if (self._qualified_type and self._chained_assertions
+                and token.replace('$', '_').isidentifier()):
+            # A property name after a dot can be a type keyword.
+            self._qualified_type = False
+            return
         if (newline and not self._expect_type
                 and token not in ('extends', 'is', 'in', 'as')
                 and starts_statement(token)):
@@ -91,6 +102,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
         elif token == '-' and self._expect_type:
             return
+        elif (token == 'satisfies' and self._chained_assertions
+              and not self._expect_type):
+            self._expect_type = True
+            self._function_arrow = False
         elif (token in self.END_TOKENS
               or token == '{' and not self._expect_type
               or token == '<' and self._closed_type and not self._expect_type):
