@@ -1,6 +1,8 @@
 import unittest
 
 from lizard import FileAnalyzer, analyze_file, get_extensions
+from lizard_languages.javascript import JavaScriptReader
+from lizard_languages.typescript import TypeScriptReader
 
 
 class TestJavaScriptRegex(unittest.TestCase):
@@ -129,6 +131,75 @@ function stable() { return 1; }
                 self.assertEqual([('(anonymous)', 2), ('stable', 1)], [
                     (function.name, function.cyclomatic_complexity)
                     for function in info.function_list])
+
+    def test_control_header_keeps_its_role_across_trivia(self):
+        for trivia in (' // Allow a missing label.\n    ', ' /* optional */ ', '\u00a0', '\ufeff'):
+            for prefix in ('', '// Check for a missing label.\n'):
+                with self.subTest(trivia=trivia, prefix=prefix):
+                    source = prefix + (
+                        'function checkLabel(label, allowed, report) {\n'
+                        f'  if{trivia}(allowed) / /g.test(label ? label : "/") && report();\n'
+                        '}\n'
+                        'function stable() { return 1; }\n'
+                    )
+                    start = 2 if prefix else 1
+                    end = start + 2 + trivia.count('\n')
+                    self.assert_functions(
+                        source, [('checkLabel', start, end, 4), ('stable', end + 1, end + 1, 1)],
+                        extensions=self.script_extensions)
+                    self.assert_regex_token(source, '/ /g')
+
+    def test_jump_line_break_starts_a_regex_statement(self):
+        jumps = (
+            ('outer', 'continue\n'),
+            ('outer', 'continue outer\n'),
+            ('outer', 'break /* stop\n    */ '),
+            ('outer', 'break /* exit */ outer // no more labels\n'),
+            ('cafe\u0301', 'continue cafe\u0301\n'),
+            ('label\u309b', 'continue label\u309b\n'),
+            (r'\u{6f}uter', 'continue ' + r'\u{6f}uter' + '\n'),
+        )
+        for label, jump in jumps:
+            for prefix in ('', '// Look for the next label.\n'):
+                with self.subTest(jump=jump, prefix=prefix):
+                    source = prefix + (
+                        'function checkLabels(labels, report) {\n'
+                        '  let index = 0;\n'
+                        f'  {label}: while (index < labels.length) {{\n'
+                        '    const label = labels[index++];\n'
+                        f'    if (!label) {jump}'
+                        '    / /g.test(label.startsWith("/") ? label.slice(1) : label) && report(label);\n'
+                        '  }\n'
+                        '}\n'
+                        'function stable() { return 1; }\n'
+                    )
+                    start = 2 if prefix else 1
+                    end = start + 7
+                    self.assert_functions(
+                        source, [('checkLabels', start, end, 5), ('stable', end + 1, end + 1, 1)],
+                        extensions=self.script_extensions)
+                    self.assert_regex_token(source, '/ /g')
+
+    def test_member_names_keep_their_regex_divisors(self):
+        for prefix in ('', '// Check for wide labels.\n'):
+            with self.subTest(prefix=prefix):
+                source = prefix + (
+                    'function measure(store, label) {\n'
+                    '  const a = store?.if /* cached */ (label) / /[ ?]/.source.length;\n'
+                    '  const b = store.continue\n'
+                    '    / /[ ?]/.source.length;\n'
+                    '  return a || b;\n'
+                    '}\n'
+                )
+                start = 2 if prefix else 1
+                self.assert_functions(
+                    source, [('measure', start, start + 5, 2)], extensions=self.script_extensions)
+                self.assert_regex_token(source, '/[ ?]/', count=2)
+
+    def assert_regex_token(self, source, token, count=1):
+        for reader in (JavaScriptReader, TypeScriptReader):
+            with self.subTest(reader=reader.__name__):
+                self.assertEqual(count, list(reader.generate_tokens(source)).count(token))
 
     def test_yield_operand_and_comparison_regex_in_the_forward_scan(self):
         source = '''

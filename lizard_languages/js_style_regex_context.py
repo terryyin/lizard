@@ -54,6 +54,10 @@ _MAYBE_KEYWORD_OPEN = re.compile(
     + r')\b|=>')
 _LINE_TERMINATORS = '\r\n\u2028\u2029'
 _LINE_ENDS = frozenset(_LINE_TERMINATORS)
+_LINE_BREAK = re.compile(rf'[{_LINE_TERMINATORS}]')
+_CONTROL_HEADERS = frozenset(('if', 'while', 'for', 'with'))
+_JUMP_KEYWORDS = frozenset(('break', 'continue'))
+_UNICODE_ESCAPE = re.compile(r'\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]+\})')
 # Keep a divisor's trivia in the lexical span where it belongs.
 _OPERATOR_TRIVIA = rf'(?:[\s\ufeff]|/\*(?:[^*]|\*(?!/))*\*/|//[^{_LINE_TERMINATORS}]*[{_LINE_TERMINATORS}])'
 _DIVISOR_LEAD = '/' + _OPERATOR_TRIVIA + '+'
@@ -133,6 +137,30 @@ def _is_js_dividend(source, prev, word):
     return operand.isalnum() or operand in '_$]"`\''
 
 
+def _after_jump_statement(source, slash, end, comments):
+    if end < 0 or _LINE_BREAK.search(source, end + 1, slash) is None:
+        return False
+    word, before = _word_before(source, end)
+    if word not in _JUMP_KEYWORDS:
+        # A jump may take one label before the line break.
+        if before == end and source[end].isascii() and source[end] != '}':
+            return False
+        while before >= 0 and source[before] not in _JS_WHITESPACE and source[before] != '/':
+            before -= 1
+        keyword_end, _ = _before_comments(source, _skip_ws_back(source, before), comments)
+        if keyword_end == before or _LINE_BREAK.search(source, keyword_end + 1, before + 1):
+            return False
+        word, prefix_end = _word_before(source, keyword_end)
+        if word not in _JUMP_KEYWORDS:
+            return False
+        label = _UNICODE_ESCAPE.sub('a', source[before + 1:end + 1])
+        if any(character.isascii() and character not in _WORD_CONT for character in label):
+            return False
+        before = prefix_end
+    receiver, _ = _before_comments(source, _skip_ws_back(source, before), comments)
+    return receiver < 0 or source[receiver] not in '.#'
+
+
 def _follows_type_arguments(source, close, comments):
     """Recognize a possible TypeScript angle group before a slash."""
     angles = 1
@@ -209,15 +237,6 @@ def _yield_after_operator(source, start):
         if word == 'yield':
             return False
     return True
-
-
-def _opens_control_header(source, start):
-    prev = _skip_ws_and_comments_back(source, start - 1)
-    word, before = _word_before(source, prev)
-    if word not in ('if', 'while', 'for', 'with'):
-        return False
-    prefix = _skip_ws_and_comments_back(source, before)
-    return prefix < 0 or source[prefix] not in '.#'
 
 
 def _skip_ws_back(source, i):

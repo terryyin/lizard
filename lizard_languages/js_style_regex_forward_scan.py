@@ -4,14 +4,14 @@ import re
 
 from .js_style_regex_context import (
     _BASIC_WHITESPACE,
+    _CONTROL_HEADERS,
     _JS_WHITESPACE,
     _EXPRESSION_KEYWORDS,
     _LINE_ENDS,
+    _after_jump_statement,
     _before_comments,
     _follows_type_arguments,
     _is_js_dividend,
-    _opens_control_header,
-    _skip_ws_and_comments_back,
     _skip_ws_back,
     _yield_after_operator,
     _REGEX_DIVISOR,
@@ -37,18 +37,21 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     async_nesting = 0
     pending_async = False
     pending_for = False
+    pending_control = False
     marks = []
     match_literal = _REGEX_LITERAL_RE.match
-    type_comments = {} if operator_language == 'typescript' else None
+    comments = {} if operator_language else None
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS
     whitespace = _JS_WHITESPACE if js_family and not jsx else _BASIC_WHITESPACE
     line_ends = _LINE_ENDS
 
     def after_operand(next_can_regex=False, next_expect_property=False):
         nonlocal can_regex, expect_property, pending_async
+        nonlocal pending_control
         can_regex = next_can_regex
         expect_property = next_expect_property
         pending_async = False
+        pending_control = False
 
     def skip_string(quote):
         nonlocal i
@@ -111,17 +114,16 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         return source[start:i]
 
     def after_word(word):
-        nonlocal can_regex, pending_async, pending_for, async_nesting
+        nonlocal pending_async, pending_for, async_nesting, pending_control
         if expect_property:
             after_operand()
         elif word == 'async' and js_family:
+            after_operand()
             pending_async = True
-            can_regex = False
         elif word == 'function':
             if pending_async:
                 async_nesting += 1
-                pending_async = False
-            can_regex = False
+            after_operand()
         elif word == 'for' and js_family:
             pending_for = True
             after_operand()
@@ -138,19 +140,21 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             after_operand(next_can_regex=True)
         else:
             after_operand()
+            if operator_language and word in _CONTROL_HEADERS:
+                pending_control = _word_before(source, i - 1)[0] == word
 
     def operand_regex_span():
         divisor = _REGEX_DIVISOR.match(source, i)
-        if type_comments is not None:
-            prev, _ = _before_comments(source, _skip_ws_back(source, i - 1), type_comments)
-            if prev >= 0 and source[prev] == '>':
-                literal = match_literal(source, i)
-                if literal or divisor:
-                    if _follows_type_arguments(source, prev, type_comments):
-                        return divisor.span(1) if divisor else None
-                    return literal.span() if literal else None
-        elif divisor is not None:
-            prev = _skip_ws_and_comments_back(source, i - 1)
+        prev, _ = _before_comments(source, _skip_ws_back(source, i - 1), comments)
+        if _after_jump_statement(source, i, prev, comments):
+            literal = match_literal(source, i)
+            return literal.span() if literal else None
+        if operator_language == 'typescript' and prev >= 0 and source[prev] == '>':
+            literal = match_literal(source, i)
+            if literal or divisor:
+                if _follows_type_arguments(source, prev, comments):
+                    return divisor.span(1) if divisor else None
+                return literal.span() if literal else None
         if divisor is not None:
             word, _ = _word_before(source, prev)
             if prev == operand_close or _is_js_dividend(source, prev, word):
@@ -170,8 +174,8 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             i += 2
             while i < n and source[i] not in line_ends:
                 i += 1
-            if type_comments is not None:
-                type_comments[_skip_ws_back(source, i - 1)] = start
+            if comments is not None:
+                comments[_skip_ws_back(source, i - 1)] = start
             return
         if js_family and ch == '/' and i + 1 < n and source[i + 1] == '*':
             start = i
@@ -179,8 +183,8 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             while i + 1 < n and not (source[i] == '*' and source[i + 1] == '/'):
                 i += 1
             i = min(i + 2, n)
-            if type_comments is not None:
-                type_comments[_skip_ws_back(source, i - 1)] = start
+            if comments is not None:
+                comments[_skip_ws_back(source, i - 1)] = start
             return
         if not js_family and ch == '#':
             i += 1
@@ -232,7 +236,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             return
         if ch == '(':
             if operator_language:
-                control_headers.append(pending_for or _opens_control_header(source, i))
+                control_headers.append(pending_for or pending_control)
             if pending_for:
                 for_headers.append(paren_depth + 1)
                 pending_for = False
@@ -241,19 +245,19 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
                 pending_async = False
             paren_depth += 1
             i += 1
-            can_regex = True
-            expect_property = False
+            after_operand(next_can_regex=True)
             return
         if ch == ')':
-            if control_headers and not control_headers.pop():
+            control = control_headers.pop() if control_headers else False
+            if operator_language and not control:
                 operand_close = i
             paren_depth = max(0, paren_depth - 1)
             while for_headers and for_headers[-1] > paren_depth:
                 for_headers.pop()
             i += 1
-            after_operand()
+            after_operand(next_can_regex=control)
             return
-        if ch == '.':
+        if ch == '.' or operator_language and ch == '#':
             i += 1
             after_operand(next_expect_property=True)
             return

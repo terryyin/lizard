@@ -3,13 +3,16 @@
 import re
 
 from .js_style_regex_context import (
+    _CONTROL_HEADERS,
     _EXPRESSION_KEYWORDS,
     _EXPRESSION_PUNCTUATION,
+    _LINE_BREAK,
     _LINE_TERMINATORS,
     _OPERAND_OPERATOR,
     _REGEX_DIVISOR,
     _REGEX_LITERAL_RE,
     _STRING_LINE_ENDS,
+    _after_jump_statement,
     _apply_marks,
     _before_comments,
     _follows_type_arguments,
@@ -21,7 +24,6 @@ from .js_style_regex_context import (
 )
 
 _COMMENT = re.compile(rf'//[^{_LINE_TERMINATORS}]*|/\*.*?(?:\*/|\Z)', re.S)
-_LINE_BREAK = re.compile(rf'[{_LINE_TERMINATORS}]')
 # The scope scan only runs for ambiguous yield spellings.
 _SCOPE_TRIVIA = rf'(?:[\s\ufeff]|/\*(?:[^*]|\*(?!/))*\*/|//[^{_LINE_TERMINATORS}]*[{_LINE_TERMINATORS}])*'
 _FUNCTION_HEAD = (
@@ -37,7 +39,6 @@ _AMBIGUOUS_YIELD = re.compile(rf'(?:\byield\s*\*\s*|>\s*[{_LINE_TERMINATORS}]\s*
 
 _AFTER_PAREN = re.compile(r'\)\s*(?:(?:' + _COMMENT.pattern + r')\s*)*/(?![/*])', re.S)
 _PAREN_EVENTS = re.compile(r"""[/()`"']""")
-_CONTROL_HEADERS = frozenset(('if', 'while', 'for', 'with'))
 
 
 class _FunctionScopes:
@@ -249,6 +250,10 @@ def _consider_slash(source, i, marks, comments, literal_ends, closing=None, *,
         literal_ends.add(matched.end() - 1)
         return matched.end()
     word, before_word = _word_before(source, prev)
+    if operator_language and matched is not None and _after_jump_statement(source, i, prev, comments):
+        marks.append(i)
+        literal_ends.add(matched.end() - 1)
+        return matched.end()
     if matched is not None and word in _EXPRESSION_KEYWORDS:
         prefix, _ = _before_comments(source, _skip_ws_back(source, before_word), comments)
         member = prefix >= 0 and (source[prefix] == '#'
