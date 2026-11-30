@@ -52,6 +52,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                       'do', 'try', 'catch', 'switch', 'finally',
                       'except', 'with'])
     matching_structures = set(['else', 'elif', 'catch', 'finally'])
+    _branch_ends = frozenset(('{', '}', ';'))
 
     @staticmethod
     def set_args(parser):
@@ -79,6 +80,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self.structure_piles = [0]
+        self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
+        self._open_if = False
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
@@ -192,8 +195,10 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         if not hasattr(self.context.current_function, "max_nested_structures"):
             self.context.current_function.max_nested_structures = 0
         if token == '{':
+            self._open_if = False
             self._push_scope()
         elif token in ';}':
+            self._open_if = False
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
@@ -203,7 +208,12 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             elif token == 'else':
                 self._state = self._after_else
             else:
-                self._state = self._in_structure_head
+                self._open_if = (self._reuse_if_for_else and token == 'if'
+                                 and not self.structure_piles[-1])
+                if self._open_if:
+                    self._state = self._in_if_expression_head
+                else:
+                    self._state = self._in_structure_head
         elif token in ('.', '?.'):
             self._state = self._member_name
 
@@ -214,10 +224,23 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             self._state(token)
 
     def _after_else(self, token):
-        """An `else if` continues its chain as one structure."""
+        """Continue an `else if` chain or reuse an open `if` for plain `else`."""
+        if self._open_if:
+            self._open_if = False
+            if token not in ('if', '(', '->') and token not in self._branch_ends:
+                self._state = self._state_global
+                self._state(token)
+                return
         self._state = self._in_structure_head
         if token != 'if':
             self._state(token)
+
+    def _in_if_expression_head(self, token):
+        # A decision inside the condition needs its own depth.
+        if token in self._branch_ends or (self.br_count and token in self._structure_keywords):
+            self._open_if = False
+            self._state = self._in_structure_head
+        self._in_structure_head(token)
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
