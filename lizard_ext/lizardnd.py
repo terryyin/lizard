@@ -6,12 +6,6 @@ from lizard import FileInfoBuilder, FunctionInfo
 
 DEFAULT_ND_THRESHOLD = 7
 
-# These readers have braced bodies or explicit statement terminators.
-_EXPLICIT_BRANCH_ENDS = frozenset((
-    'cpp', 'java', 'go', 'rust', 'swift', 'php', 'csharp', 'dart',
-    'objectivec', 'solidity',
-))
-
 
 class LizardExtension(object):  # pylint: disable=R0903
 
@@ -72,11 +66,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
-                # Don't add nesting for "if" when it immediately follows "else" (else if)
-                # Syntactically else if is equivalent to else {if} but should not increase depth
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
-                elif token == 'if' and token in loops and context.reuse_if_level(reader):
+                elif token == 'if' and token in loops and context.reuse_if_level():
                     pass
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
@@ -102,10 +94,18 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
-                        context.open_block()
-                    else:
+                    if owner is not None:
                         _open_expression_brace(owner)
+                    elif token == '{':
+                        # A reader can start a function on its opening brace.
+                        function = context.current_function
+                        yield token
+                        if context.stacked_functions and context.stacked_functions[-1] is function:
+                            function = context.current_function
+                        context.open_block(function)
+                        continue
+                    else:
+                        context.open_block()
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -153,9 +153,10 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
-    def open_block(self):
+    def open_block(self, function=None):
         """The block takes over the levels awaiting their body."""
-        function = self.current_function
+        if function is None:
+            function = self.current_function
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 
@@ -206,7 +207,7 @@ class NDFileInfoAddition(FileInfoBuilder):
         function = self.current_function
         function.prev_was_else = function.token_count if value else False
 
-    def reuse_if_level(self, reader):
+    def reuse_if_level(self):
         function = self.current_function
         else_position = function.prev_was_else
         if else_position is False:
@@ -214,8 +215,7 @@ class NDFileInfoAddition(FileInfoBuilder):
         function.prev_was_else = False
         # An adjacent else-if needs a new level if the prior body closed it.
         return (function.levels_awaiting_body > 0
-                or function.token_count != else_position + 1
-                or _EXPLICIT_BRANCH_ENDS.isdisjoint(getattr(reader, 'language_names', ())))
+                or function.token_count != else_position + 1)
 
     def clear_prev_was_else(self):
         self.current_function.prev_was_else = False

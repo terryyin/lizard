@@ -74,6 +74,39 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         self.assertEqual([('load', 1), ('pick', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_callback_does_not_change_depth_of_next_branch(self):
+        for branch in ("else if", "if"):
+            with self.subTest(branch=branch):
+                code = f"""function f(r) {{
+                    if (r.p) {{ run(x => {{ return 1; }}); }}
+                    {branch} (r.q) {{ b(); }}
+                }}"""
+
+                self.assertEqual(1, self.nesting_depth(code, "f"))
+
+    def test_callback_brace_does_not_take_over_braceless_if_body(self):
+        code = """function f(r) {
+            if (r.p) run((x) => { return 1; });
+            if (r.q) { b(); }
+        }"""
+
+        self.assertEqual(1, self.nesting_depth(code, "f"))
+
+    def test_callback_keeps_nested_and_enclosing_depths(self):
+        code = """function f(r) {
+            if (r.p) {
+                run(x => { if (x) { if (x.ready) return 1; } });
+                if (r.q) { b(); }
+            }
+            else if (r.s) { b(); }
+        }"""
+        analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+        functions = analyzer.analyze_source_code("a.js", code).function_list
+
+        self.assertEqual([("(anonymous)", 2), ("f", 2)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_braceless_ifs_after_a_nested_function(self):
         self.assertEqual(1, self.nesting_depth("""
         function render(items, empty) {
