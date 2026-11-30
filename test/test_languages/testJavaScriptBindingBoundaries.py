@@ -251,6 +251,16 @@ def test_property_arrow_defaults_keep_logical_cognitive_complexity(suffix):
     ]
 
 
+@pytest.mark.parametrize('key', ("'cache:render'", 'render'))
+def test_call_through_grouped_property_value_keeps_callback(key):
+    source = ("const handlers = { KEY: (createRenderer)(item => item || fallback) };\n"
+              "function after() {}\n").replace('KEY', key)
+
+    assert summaries(functions(source, 'ts')) == [
+        ('(anonymous)', 2, 1, 1, ['item']), ('after', 1, 2, 2, []),
+    ]
+
+
 @pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))
 def test_quoted_property_group_keeps_arrow_in_an_assignment(suffix):
     source = '''let cached: (text: string) => string | null;
