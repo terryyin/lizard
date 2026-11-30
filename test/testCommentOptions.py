@@ -467,6 +467,42 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
     assert [function.name for function in functions] == names
 
 
+@pytest.mark.parametrize('declaration, expected', (
+    pytest.param('int capacity(blocks * 64);', ['live'], id='binary-expression'),
+    pytest.param('int capacity(roundUp(blocks * 64));', ['live'], id='nested-expression'),
+    pytest.param('int capacity(int{64});', ['live'], id='braced-cast'),
+    pytest.param('Unit<int> capacity(Unit<int>{64});', ['live'], id='template-braced-cast'),
+    pytest.param('const int* capacity(&blocks);', ['live'], id='address-of'),
+    pytest.param('int read(int bytes[blocks * 64]);',
+                 ['muted', 'live'], id='array-bound'),
+    pytest.param('int read(Unit<int, blocks + 1> size);',
+                 ['muted', 'live'], id='non-type-template-expression'),
+    pytest.param('int read(decltype(roundUp(blocks * 64)) size);',
+                 ['muted', 'live'], id='type-query'),
+    pytest.param('int read(int size = roundUp(blocks * 64));',
+                 ['muted', 'live'], id='default-argument'),
+    pytest.param('int read([[deprecated("use count")]] int size);',
+                 ['muted', 'live'], id='parameter-attribute'),
+    pytest.param('int read(int (&callback)(int) noexcept(false));',
+                 ['muted', 'live'], id='function-reference'),
+))
+def test_cpp_forgiveness_uses_parameter_declaration_boundaries(declaration, expected):
+    code = f"""
+constexpr int blocks = 8;
+int roundUp(int size);
+template<class T, int N = 0> struct Unit {{ T size; }};
+// #lizard forgives
+{declaration}
+int muted() {{ return 1; }}
+int live() {{ return 2; }}
+"""
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code('cache.cpp', code).function_list
+
+    assert [function.name for function in functions] == expected
+
+
 @pytest.mark.parametrize('filename, code, name', (
     pytest.param('cache.cpp', '''
 struct Base { virtual int read(); };
