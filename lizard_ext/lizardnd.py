@@ -98,11 +98,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                         _open_expression_brace(owner)
                     elif token == '{':
                         # A reader can start a function on its opening brace.
-                        function = context.current_function
                         yield token
-                        if context.stacked_functions and context.stacked_functions[-1] is function:
-                            function = context.current_function
-                        context.open_block(function)
+                        context.open_block()
                         continue
                     else:
                         context.open_block()
@@ -153,10 +150,9 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
-    def open_block(self, function=None):
+    def open_block(self):
         """The block takes over the levels awaiting their body."""
-        if function is None:
-            function = self.current_function
+        function = self.current_function
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 
