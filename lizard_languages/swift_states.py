@@ -229,4 +229,6 @@ class SwiftStates(GoLikeStates):  # pylint: disable=R0903
     @CodeStateMachine.read_inside_brackets_then("{}")
     def _protocol(self, end_token):
         if end_token == "}":
+            # Protocol requirements are bodyless declarations.
+            self.context.abandon_declaration()
             self._state = self._state_global

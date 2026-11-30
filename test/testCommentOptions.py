@@ -56,6 +56,9 @@ BODYLESS_DIRECTIVES = [
     ("Kotlin", "a.kt", "abstract class A {\n// #lizard forgives\n"
      "abstract fun read(): Int\n}\nfun f(): Int { if (a) return 1; return 2 }",
      ["f"]),
+    ("Swift", "a.swift", "protocol P {\n// #lizard forgives\n"
+     "func read() -> Int\n}\nfunc f() -> Int { if a { return 1 }; return 2 }",
+     ["f"]),
     ("abandoned non-function", "a.cpp",
      "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
 ]
@@ -64,6 +67,9 @@ FUNCTION_DIRECTIVES = [
      "// #lizard forgives\nint f()" + F_BODY + "int g()" + F_BODY, ["g"]),
     ("@Override method", "A.java", "class A {\n// #lizard forgives\n"
      "@Override\npublic int f()" + F_BODY + "}", []),
+    ("Swift computed property accessor", "a.swift",
+     "// #lizard forgives\nvar x: Int { get { if a { return 1 }; return 2 } }\n"
+     "func f() -> Int { if a { return 1 }; return 2 }", ["f"]),
 ]
 
 

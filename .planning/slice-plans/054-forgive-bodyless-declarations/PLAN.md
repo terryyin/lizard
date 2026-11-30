@@ -150,7 +150,7 @@ in `swift_states.py` (imported by `swift.py`, avoiding a cycle).
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: the Swift row (a directive in `protocol P { func read() -> Int }`, then
 `func f()`) is red after slice 2 and green after this slice. It reports `f`.
@@ -158,6 +158,12 @@ Run `test/testCommentOptions.py` and `test/test_languages/testSwift*.py`.
 
 Behavior: `// #lizard forgives` inside a protocol body → the file is analyzed
 → the function after the protocol is reported.
+
+Accepted proof: `BODYLESS_DIRECTIVES[Swift]` red before the `_protocol`
+hook, green after. Guard row `FUNCTION_DIRECTIVES[Swift computed property
+accessor]` green before and after (premise 4 holds). Focused CommentOptions,
+Swift and Kotlin: 194 passed; full suite 4215 passed, 6 skipped. The directive
+is spent at the protocol's closing `}`, wherever it sits inside the body.
 
 ### 4. A bodyless Scala `def` ends at the next definition and spends the directive
 
