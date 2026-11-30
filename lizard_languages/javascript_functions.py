@@ -7,6 +7,7 @@ from .javascript_expression import (
     parameter_group, starts_statement)
 
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_signatures import ArrowTypeParameter
 
 # Public API kept stable for external callers.
 __all__ = (
@@ -275,6 +276,9 @@ class JavaScriptFunctionsMixin:
             self.context.add_to_long_function_name(" " + token)
 
     def _dec(self, token):
+        if isinstance(token, ArrowTypeParameter):
+            self.context.add_to_long_function_name(" " + token)
+            return
         if (token in ('as', 'satisfies') and not self._signature
                 and self._grouped_object_member and self.last_token == '}'
                 and self._parameter_bindings.at_root

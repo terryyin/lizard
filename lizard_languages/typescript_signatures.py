@@ -13,6 +13,10 @@ class ArrowParameterOpen(str):
     """The opening parenthesis of a confirmed arrow signature."""
 
 
+class ArrowTypeParameter(str):
+    """A token inside the type parameters of a confirmed arrow signature."""
+
+
 def is_grouped_property_value(tokens):
     """Distinguish a grouped expression from the formals of a property arrow."""
     code = _signature_tokens(tokens)
@@ -31,6 +35,55 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
     return follower == '=>' or (
         follower == ':' and has_annotations
         and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
+
+
+def arrow_type_parameter_bounds(tokens, ternary_depth):
+    """Find the type close and formal open of a confirmed generic arrow."""
+    has_comma = False
+
+    def type_tokens():
+        nonlocal has_comma
+        for offset, token in enumerate(tokens):
+            if getattr(token, 'is_jsx_markup', False):
+                return
+            if not token.isspace() and not token.startswith(('//', '/*')):
+                has_comma |= token == ','
+                yield offset, token
+
+    code = type_tokens()
+    for offset, token in code:
+        if token == '>':  # The closing bracket can follow a trailing comma.
+            break
+        if token == 'const':
+            _, token = next(code, (0, ''))
+        if not token.replace('$', '_').isidentifier():
+            return None
+        offset, token = next(code, (0, ''))
+        if token == 'extends':
+            offset, token = _type_parameter_annotation_end(code)
+        if token == '=':
+            offset, token = _type_parameter_annotation_end(code)
+        if token == '>':
+            break
+        if token != ',':
+            return None
+    else:
+        return None
+    formal_open, opening = next(code, (0, ''))
+    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+        return offset, formal_open
+    return None
+
+
+def _type_parameter_annotation_end(code):
+    annotation = TypeScriptTypeAnnotationStates(None)
+    for offset, token in code:
+        if annotation(token):
+            if annotation._conditional_questions:
+                # An unfinished branch cannot end at a type parameter separator.
+                break
+            return offset, token
+    return 0, ''
 
 
 def _signature_tokens(tokens):

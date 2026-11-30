@@ -2,7 +2,7 @@
 Language parser for TypeScript
 '''
 
-from itertools import tee
+from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
@@ -11,7 +11,8 @@ from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
-    ArrowParameterOpen, ReturnTypeColon, is_arrow_parameter_group,
+    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
+    arrow_type_parameter_bounds, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
@@ -335,6 +336,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and state.last_token == 'async'
+                          and self.context.class_field_annotations):
+                        arrow_state = state.parameter_initializer_arrow('async')
+                        if arrow_state is not None:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, arrow_state._ternary_depth)
+                            del lookahead
+                            yield token
+                            if bounds is not None:
+                                type_close, formal_open = bounds
+                                for index, item in enumerate(islice(tokens, formal_open)):
+                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
+                                        yield item
+                                    elif not item.isspace():
+                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                yield ArrowParameterOpen(next(tokens))
+                            break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()
