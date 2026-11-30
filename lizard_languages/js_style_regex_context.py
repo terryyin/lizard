@@ -59,10 +59,13 @@ _CONTROL_HEADERS = frozenset(('if', 'while', 'for', 'with'))
 _JUMP_KEYWORDS = frozenset(('break', 'continue'))
 _UNICODE_ESCAPE = re.compile(r'\\u(?:[\da-fA-F]{4}|\{[\da-fA-F]+\})')
 # Keep a divisor's trivia in the lexical span where it belongs.
-_OPERATOR_TRIVIA = rf'(?:[\s\ufeff]|/\*(?:[^*]|\*(?!/))*\*/|//[^{_LINE_TERMINATORS}]*[{_LINE_TERMINATORS}])'
+# Read block comments in runs that cannot cross the first closing */.
+_OPERATOR_TRIVIA = rf'(?:[\s\ufeff]|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^{_LINE_TERMINATORS}]*[{_LINE_TERMINATORS}])'
 _DIVISOR_LEAD = '/' + _OPERATOR_TRIVIA + '+'
 _REGEX_DIVISOR = re.compile(_DIVISOR_LEAD + '(' + REGEX_LITERAL + ')')
-_OPERATOR_SLASH = re.compile(r'(?:[+<>]' + _OPERATOR_TRIVIA + '*|' + _DIVISOR_LEAD + r')/(?![/*])')
+# A leading character set lets the regex engine skip other positions.
+# A slash used as the leading operator must be followed by trivia.
+_OPERATOR_SLASH = re.compile(r'[+<>/](?:' + _OPERATOR_TRIVIA + r'+|(?<!/))/(?![/*])')
 _JS_SPACES = (' \t\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005'
               '\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000\ufeff')
 _JS_WHITESPACE = _LINE_ENDS | frozenset(_JS_SPACES)

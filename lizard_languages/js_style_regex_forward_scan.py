@@ -215,15 +215,15 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             scan_template()
             pending_async = False
             return
-        if source.startswith('=>', i):
+        if ch == '=' and source.startswith('=>', i):
             i += 2
             after_operand(next_can_regex=True)
             return
-        if source.startswith('?.', i):
+        if ch == '?' and source.startswith('?.', i):
             i += 2
             after_operand(next_expect_property=True)
             return
-        if source.startswith('++', i) or source.startswith('--', i):
+        if ch in '+-' and i + 1 < n and source[i + 1] == ch:
             i += 2
             after_operand()
             return
