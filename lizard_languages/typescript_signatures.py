@@ -1,5 +1,6 @@
 """Distinguish possible signatures and return annotations from expressions."""
 
+from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -13,8 +14,8 @@ class ArrowParameterOpen(str):
     """The opening parenthesis of a confirmed arrow signature."""
 
 
-class ArrowTypeParameter(str):
-    """A token inside the type parameters of a confirmed arrow signature."""
+class ArrowTypeParameter(MemberName):
+    """Type parameter tokens cannot act as runtime keywords."""
 
 
 def is_grouped_property_value(tokens):
