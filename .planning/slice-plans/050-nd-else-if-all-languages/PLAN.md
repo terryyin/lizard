@@ -116,3 +116,19 @@ Behavior: an `if` whose braced body has closed, then `else if` with a nested
 Refinement was not needed: two Behavior slices, each one outcome with its own
 red/green loop, and slice 1 is the evidenced prerequisite of slice 2's JS
 example. This review found no remaining slice-specific concern.
+
+## Dropped
+
+Dropped on 2026-12-01 by the developer, with no slice executed. The start
+condition failed: the contributor updated PR #754 to `70927cbe` on 2026-11-30.
+A `lizard-process-pr` review of that head, merged onto master, found no
+`_EXPLICIT_BRANCH_ENDS` list and no arrow-brace leak. Every seed key example
+gave the expected ND, as did 30 further edge cases. Across 13,919 corpus
+functions, boundaries and CCN were unchanged, and all 17 ND changes were
+correct. The full suite and `make` passed. A paired API benchmark with ND
+enabled was inconclusive on a loaded host (−1.3%, 95% CI −9.0% to +7.0%).
+The review comment
+(https://github.com/terryyin/lizard/pull/754#issuecomment-7293801021) asked
+for a braceless-chain test (Kotlin, Scala and R) and for dropping the
+unexercised `stacked_functions[-1] is function` guard. PR #754 continues as
+an ordinary PR, and merging awaits that update and a quiet-host benchmark.
