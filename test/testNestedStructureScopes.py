@@ -3,6 +3,7 @@ import unittest
 import pytest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.kotlin import KotlinReader
 from lizard_ext.lizardns import LizardExtension
 
 from .testNestedStructures import process_cpp
@@ -213,6 +214,16 @@ def test_conditional_expression_else(suffix, expression, depth):
     assert [(function.name, function.max_nested_structures) for function in functions] == [
         ('shippingTier', depth),
     ]
+
+
+def test_an_alias_keeps_the_readers_plain_else_semantics(monkeypatch):
+    monkeypatch.setattr(KotlinReader, 'language_names', ['kotlin_alias', 'kotlin'])
+    source = 'fun shippingTier(rush: Boolean): Int = if (rush) 10 else 0'
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+
+    functions = analyzer.analyze_source_code('shipping.kt', source).function_list
+
+    assert [(f.name, f.max_nested_structures) for f in functions] == [('shippingTier', 1)]
 
 
 def test_kotlin_uses_the_supplied_structure_keywords():
