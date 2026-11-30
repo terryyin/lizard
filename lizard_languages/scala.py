@@ -145,7 +145,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     and self.last_token not in self._CONTINUES_RETURN_TYPE))):
             next_token = None if token in (';', '}') else self.context.fileinfo.token_count
             self._abandon_signature(token, next_token)
-        elif token in self._SOFT_DEFINITION_MODIFIERS and self.context.newline:
+        elif (token in self._SOFT_DEFINITION_MODIFIERS and self.context.newline
+                and self.last_token not in self._CONTINUES_RETURN_TYPE):
             self._modifier_start = self.context.fileinfo.token_count
             self._state = self._after_soft_modifier
         else:
