@@ -490,6 +490,10 @@ def test_analysis_respects_declaration_boundaries(filename, code, names):
     pytest.param('int capacity(config->load());', ['live'], id='pointer-call'),
     pytest.param('int capacity(getConfig()->size);', ['live'], id='pointer-member-after-call'),
     pytest.param('int (*callback)(int) = nullptr;', ['live'], id='function-pointer-variable'),
+    pytest.param('auto (*callback)(int) -> int = digest::final;',
+                 ['live'], id='pointer-initializer-ending-in-final'),
+    pytest.param('auto (*callback)(int) -> final;',
+                 ['live'], id='pointer-return-type-named-final'),
     pytest.param('int capacity(~blocks);', ['live'], id='unary-complement'),
     pytest.param('int capacity(not blocks);', ['live'], id='alternative-not'),
     pytest.param('void read(Unit<char, 1 << 10> const& bytes);',
@@ -546,6 +550,8 @@ template<class Key> bool operator<(Formatter, Key);
 struct Config {{ int size; int load() const; }};
 Config* config;
 Config* getConfig();
+namespace digest {{ int final(int); }}
+using final = int;
 // #lizard forgives
 {declaration}
 int muted() {{ return 1; }}
@@ -568,6 +574,15 @@ struct Cache : Base {
     int live() { return 2; }
 };
 ''', 'Cache::live', id='cpp-pure-override'),
+    pytest.param('cache.cpp', '''
+#include <array>
+struct Base { virtual int read(std::array<int, 4>) = 0; };
+struct Cache : Base {
+    // #lizard forgives
+    auto read(std::array<int, 4>) -> int override = 0;
+    int live() { return 2; }
+};
+''', 'Cache::live', id='cpp-pure-override-trailing-return'),
     pytest.param('cache.cpp', '''
 struct Cache {
     // #lizard forgives
