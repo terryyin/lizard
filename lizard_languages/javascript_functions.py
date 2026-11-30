@@ -73,13 +73,19 @@ class JavaScriptFunctionsMixin:
         return (isinstance(annotation, TypeScriptTypeAnnotationStates)
                 and annotation.owns_return_type_question)
 
-    def starts_parameter_initializer(self):
-        state = active_js_state(self)
-        initializer = state._initializer_reader
-        # The first token can be an async modifier before the formals.
-        return initializer is not None and (
-            initializer.last_token is None
-            or initializer._prev_token == 'async' and not initializer.last_tokens)
+    def parameter_initializer_arrow(self, previous):
+        """Find the initializer state that can open an arrow signature."""
+        initializer = active_js_state(self)._initializer_reader
+        if initializer is None:
+            return None
+        if previous == '=':
+            return initializer if initializer.last_token is None else None
+        state = active_js_state(initializer)
+        if (state._state == state._state_global and state._prev_token == previous
+                and (previous == 'async' or previous == '>'
+                     and self.context.class_field_annotations and state._generic_prefix == 'async')):
+            return state
+        return None
 
     def _push_function_to_stack(self):
         if self._in_abstract_context:

@@ -24,11 +24,13 @@ def is_grouped_property_value(tokens):
     return _parenthesis_follower(first, code) not in (None, '=>', ':')
 
 
-def is_arrow_parameter_group(tokens, has_annotations):
+def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
     """Check the token after a possible arrow's parameters."""
     code = _signature_tokens(tokens)
     follower = _parenthesis_follower(next(code, None), code)
-    return follower == '=>' or (follower == ':' and has_annotations)
+    return follower == '=>' or (
+        follower == ':' and has_annotations
+        and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
 
 
 def _signature_tokens(tokens):

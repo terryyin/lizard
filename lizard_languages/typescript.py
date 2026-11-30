@@ -335,18 +335,21 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
-                    elif token == '(' and state.last_token in (':', '=', 'async'):
+                    elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()
-                                          if previous != '=' else None)
-                        if property_state is not None or (
-                                previous != ':' and state.starts_parameter_initializer()):
+                                          if previous in (':', 'async') else None)
+                        arrow_state = property_state
+                        if arrow_state is None and previous != ':':
+                            arrow_state = state.parameter_initializer_arrow(previous)
+                        if arrow_state is not None:
                             tokens, lookahead = tee(tokens)
                             if previous == ':':
                                 if is_grouped_property_value(lookahead):
                                     property_state.function_name = ''
                             elif is_arrow_parameter_group(
-                                    lookahead, self.context.class_field_annotations):
+                                    lookahead, self.context.class_field_annotations,
+                                    arrow_state._ternary_depth):
                                 token = ArrowParameterOpen(token)
                             elif property_state is not None:
                                 # Here async names the callee, not a modifier.
