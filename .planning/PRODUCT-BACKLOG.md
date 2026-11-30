@@ -6,8 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [ND re-opens else-if bodies in every brace language (PR #754)](seeds/SEED-082-deferred-pr-corrections.md#nd-else-if-all-languages) — SEED-082#nd-else-if-all-languages ([plan](slice-plans/050-nd-else-if-all-languages/PLAN.md))
-
 ## Backlog list
 
 - [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations
