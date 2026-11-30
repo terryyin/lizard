@@ -7,6 +7,8 @@ from .token_pattern import compiled_token_pattern
 class FStringExpressionToken(str):
     '''An f-string token whose delimiters belong to the interpolation.'''
 
+    is_interpolation_expression = True
+
 
 class PrefixedStringToken(str):
     '''A string written directly after its prefix token (f, r, b, ...).'''
