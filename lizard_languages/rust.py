@@ -2,12 +2,13 @@
 Language parser for Rust lang
 '''
 
+from itertools import filterfalse
 import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
-from .token_pattern import compiled_token_pattern, tokens_in_span
+from .token_pattern import compiled_token_pattern
 
 
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
@@ -65,17 +66,14 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if token_class is None:
             if '#' in source_code:
                 pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
-                tokens = tokens_in_span(
-                    pattern, source_code, 0, len(source_code), _rust_token_text,
-                    macros=False)
-                return _group_rust_hashes(tokens)
+                return _group_rust_hashes(pattern.finditer(source_code))
             if raw_strings:
                 token_class = _rust_token_text
         return CodeReader.generate_tokens(source_code, addition, token_class)
 
     def __call__(self, tokens, reader):
         # The metric processors keep the existing attribute tokens.
-        syntax_tokens = (t for t in tokens if not isinstance(t, _AttributePart))
+        syntax_tokens = filterfalse(_AttributePart.__instancecheck__, tokens)
         return super().__call__(syntax_tokens, reader)
 
     def preprocess(self, tokens):
@@ -112,17 +110,22 @@ class _AttributePart(str):
     """An attribute token for metrics that the parser does not read."""
 
 
-def _group_rust_hashes(tokens):
-    token = next(tokens, None)
-    while token is not None:
+def _group_rust_hashes(matches):
+    # The hash handlers consume from the same iterator as the ordinary path.
+    tokens = map(_rust_token_text, matches)
+    for match in matches:
+        token = match.group(0) if match.lastindex is None else _rust_token_text(match)
         if token != '#':
             yield token
-            token = next(tokens, None)
-        elif isinstance(token, _AttributePart):
-            token = yield from _read_attribute(tokens)
-        else:
-            grouped, token = _read_hash_line(tokens)
-            yield grouped
+            continue
+        while token == '#':
+            if isinstance(token, _AttributePart):
+                token = yield from _read_attribute(tokens)
+            else:
+                grouped, token = _read_hash_line(tokens)
+                yield grouped
+        if token is not None:
+            yield token
 
 
 def _read_hash_line(tokens):
