@@ -21,6 +21,23 @@ class TestBraceNestingDepth(unittest.TestCase):
 
                 self.assertEqual([("configure", 2)], [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_braceless_else_if_chain_stays_flat(self):
+        branch = (
+            "if (ready) return(1) else if (cached) return(2) "
+            "else if (valid) return(3) else return(0)"
+        )
+        for filename, signature in (
+                ("a.kt", "fun resolve(ready: Boolean, cached: Boolean, valid: Boolean): Int"),
+                ("a.scala", "def resolve(ready: Boolean, cached: Boolean, valid: Boolean): Int ="),
+                ("a.R", "resolve <- function(ready, cached, valid)")):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                source = f"{signature} {{ {branch} }}"
+
+                functions = analyzer.analyze_source_code(filename, source).function_list
+
+                self.assertEqual([("resolve", 1)], [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_else_if_body_has_the_same_depth_as_the_if_body(self):
         functions = get_cpp_with_nestdepth("""
         bool allowed(bool blocked, bool cached, bool enabled) {
