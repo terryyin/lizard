@@ -146,6 +146,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                     if on_header_line and ('\n' in t or '\r' in t):
                         on_header_line = False
                 wrapped_header = False
+                field_in_header = False
                 if next_real in self._SOFT_KW_VARIABLE_NEXT:
                     is_keyword = False
                 elif next_real in ('(', '['):
@@ -162,6 +163,10 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                     depth = 1  # the opening bracket is already in lookahead
                     for t in tokens_iter:
                         lookahead.append(t)
+                        if isinstance(t, (FStringExpressionToken, FStringLiteralToken)):
+                            # A string's fields do not delimit the statement.
+                            field_in_header = True
+                            continue
                         if t in ('(', '[', '{'):
                             depth += 1
                         elif t in (')', ']', '}'):
@@ -173,10 +178,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                             break
                         elif t == '\n' and depth == 0:
                             break  # end of statement — no pattern colon found
-                        # Interpolated strings can expose delimiters from their text.
                         # A comment can hide a line break on a bare CR.
                         if wrapped_header and (
-                                isinstance(t, (FStringExpressionToken, FStringLiteralToken)) or
                                 (isinstance(t, PrefixedStringToken) and
                                  lookahead[-2].lower() in ('f', 'fr', 'rf', 't', 'tr', 'rt')) or
                                 ((depth == 0 and t.isspace() or t.startswith('#')) and '\r' in t)):
@@ -189,7 +192,11 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                     self._keyword_match = is_keyword
                 at_line_start = False
                 yield token
-                if python_keywords and is_keyword and self._keyword_match:
+                if is_keyword and field_in_header:
+                    # The verified header contains no soft-keyword statements.
+                    self._keyword_case = self._keyword_match = False
+                    yield from lookahead
+                elif python_keywords and is_keyword and self._keyword_match:
                     # A buffered name in the header cannot start another match.
                     self._keyword_match = False
                     if wrapped_header:
