@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Nana-chan",
+  "email": "nana-chan@example.org",
+  "identity": "SEED-082#python-fstring-format-fields",
+  "mode": "story-branch",
+  "branch": "codex/python-f-string-format-fields-lean-tokenizer-pr",
+  "host": "codex",
+  "model": "gpt-6.2-sol"
+}
