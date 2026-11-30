@@ -334,8 +334,8 @@ class CppStates(CLikeStates):
     def try_new_function(self, name):
         # A candidate named from an earlier signature can be a pointer variable.
         self._read_parameter_prefix = self._cpp_parameters and '(' not in name
-        self._definite_declaration = self._read_parameter_prefix and (
-            self._virtual or self.last_token == 'void')
+        self._definite_declaration = self._virtual or (
+            self._read_parameter_prefix and self.last_token == 'void')
         self._leading_parameter_type = None
         super().try_new_function(name)
 
@@ -374,5 +374,5 @@ class CppStates(CLikeStates):
     def _has_initializer_arguments(self, function):
         if self._cpp_parameters:
             # Keep the directive pending when the parameter prefix leaves the declaration unclear.
-            return not self._definite_declaration
+            return not (self._definite_declaration or self.last_token in ('override', 'final'))
         return super()._has_initializer_arguments(function)
