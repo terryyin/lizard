@@ -121,3 +121,9 @@ push workflow on the execution branch through `/tmp/dough-ci-501/watch-Lsuu7v`.
 
 Refinement was not needed: one slice, one reader, a five-line product change
 settled by premise 2. This review found no remaining slice-specific concern.
+
+## Execution complete
+
+Product advice: No backlog changes. The analyzer reports the next function
+in all three regression cases. The shared declaration helper preserves the
+existing directive and metric behavior covered by the Scala suites.
