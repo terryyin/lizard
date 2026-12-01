@@ -46,6 +46,11 @@ BODYLESS_DIRECTIVES = [
      "abstract int read();\nint f()" + F_BODY + "}", ["A::f"]),
     ("C++", "a.cpp", "class A {\n// #lizard forgives\n"
      "virtual int read() = 0;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "int read() override;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ pure trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "virtual int read() const override = 0;\nint f()" + F_BODY + "};",
+     ["A::f"]),
     ("C", "a.h", "// #lizard forgives\nint read(void);\nint f()" + F_BODY,
      ["f"]),
     ("C#", "A.cs", "abstract class A {\n// #lizard forgives\n"
@@ -53,6 +58,14 @@ BODYLESS_DIRECTIVES = [
     ("TypeScript", "a.ts", "abstract class A {\n// #lizard forgives\n"
      "abstract read(): number;\nf() { if (a) return 1; return 2; }\n}",
      ["f"]),
+    ("TypeScript interface", "a.ts", "interface A {\n// #lizard forgives\n"
+     "read(): number;\nread2: () => number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript object type alias", "a.ts", "type A = {\n"
+     "// #lizard forgives\nread(): number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript declare function", "a.ts", "// #lizard forgives\n"
+     "declare function read(): number;\nfunction f()" + F_BODY, ["f"]),
     ("Kotlin", "a.kt", "abstract class A {\n// #lizard forgives\n"
      "abstract fun read(): Int\n}\nfun f(): Int { if (a) return 1; return 2 }",
      ["f"]),
@@ -64,12 +77,24 @@ BODYLESS_DIRECTIVES = [
     ("Scala bodyless def before closing brace", "a.scala",
      "trait A {\n// #lizard forgives\ndef read(): Int\n}\n"
      "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless bodyless def", "a.scala", "trait A {\n"
+     "// #lizard forgives\ndef size: Int\ndef f(): Int = { if (a) 1 else 2 }\n}",
+     ["f"]),
+    ("Scala parameterless def before closing brace", "a.scala",
+     "trait A {\n// #lizard forgives\ndef size: Int\n}\n"
+     "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless def with a nested function", "a.scala",
+     "object A {\n// #lizard forgives\n"
+     "def handler = { def inner(): Int = { if (a) 1 else 2 } }\n}", ["inner"]),
     ("abandoned non-function", "a.cpp",
      "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
 ]
 FUNCTION_DIRECTIVES = [
     ("directive before a function", "a.cpp",
      "// #lizard forgives\nint f()" + F_BODY + "int g()" + F_BODY, ["g"]),
+    ("C++ trailing specifier before a body", "a.cpp",
+     "class A {\n// #lizard forgives\nint f() override " + F_BODY +
+     "int g()" + F_BODY + "};", ["A::g"]),
     ("@Override method", "A.java", "class A {\n// #lizard forgives\n"
      "@Override\npublic int f()" + F_BODY + "}", []),
     ("Swift computed property accessor", "a.swift",
@@ -82,6 +107,9 @@ FUNCTION_DIRECTIVES = [
     ("Scala directive after a bodyless declaration", "a.scala",
      "trait A {\ndef read(): Int\n// #lizard forgives\n"
      "def f(): Int = { if (a) 1 else 2 }\ndef g(): Int = 2\n}", ["g"]),
+    ("Scala local parameterless def", "a.scala",
+     "// #lizard forgives\ndef s(): Int = {\ndef size: Int = 1\nsize\n}\n"
+     "def g(): Int = 2", ["g"]),
     ("Java local bodyless declaration", "A.java",
      "class B {\n// #lizard forgives\nint s() {\nabstract class P {\n"
      "abstract int read();\n}\nreturn 1;\n}\nint g()" + F_BODY + "}",
@@ -89,6 +117,10 @@ FUNCTION_DIRECTIVES = [
     ("TypeScript local bodyless declaration", "a.ts",
      "// #lizard forgives\nfunction s() {\nabstract class P {\n"
      "abstract read(): number;\n}\nreturn 1;\n}\n"
+     "function g() { return 2; }", ["g"]),
+    ("TypeScript local interface and type alias", "a.ts",
+     "// #lizard forgives\nfunction s() {\ninterface P {\nread(): number;\n}\n"
+     "type Q = {\nread(): number;\n}\nreturn 1;\n}\n"
      "function g() { return 2; }", ["g"]),
 ]
 

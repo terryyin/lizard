@@ -118,6 +118,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self.fold_into_enclosing_function()
+            self.context.abandon_declaration(begun=False)
             # The enclosing function already counted the `def` and its line.
             self.context.current_function.nloc -= 1
             self.context.current_function.token_count -= 1

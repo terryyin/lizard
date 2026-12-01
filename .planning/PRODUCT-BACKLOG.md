@@ -6,7 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Forgive directives do not leak past the remaining bodyless shapes](seeds/SEED-082-deferred-pr-corrections.md#forgive-remaining-bodyless-shapes) — SEED-082#forgive-remaining-bodyless-shapes ([plan](slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md))
-
 ## Backlog list
 
+- [A typeless abstract Scala def does not hide the next function](seeds/SEED-082-deferred-pr-corrections.md#scala-typeless-abstract-def) — SEED-082#scala-typeless-abstract-def
