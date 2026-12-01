@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-082_python-fstring-format-fields.json",
+      "identity": "SEED-082#python-fstring-format-fields",
+      "completedAt": "2026-11-30T23:52:57.150Z",
+      "blob": "867081285496a6a3db354c436c6e88d42e194e04"
+    },
+    {
       "fileName": "SEED-082_forgive-bodyless-declarations.json",
       "identity": "SEED-082#forgive-bodyless-declarations",
       "completedAt": "2026-11-30T23:52:35.161Z",
