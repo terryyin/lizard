@@ -39,6 +39,33 @@ points through the existing `abandon_declaration()`; no new core rule. The
 original story's boundary assumption, exclusions and preserved examples stand.
 C++ `override final` together (two trailing words) is excluded.
 
+<a id="scala-typeless-abstract-def"></a>
+
+### A typeless abstract Scala def does not hide the next function
+
+**Identity:** SEED-082#scala-typeless-abstract-def
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/056-scala-typeless-abstract-def/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"38023854afd4ee37bdb09cf93d70ddc7d1f60c705df8c5d16680565de68506c7","plan":"eca9ae079d868f5afa1efa3a07a22cc91d2f033eaf04881c7c921183b23b4e84"}}
+```
+
+**Source:** retrospective correction of
+SEED-082#forgive-remaining-bodyless-shapes (plan 055; commits `14d58e02`,
+`8e1cebfc`, `82b33ecc` on `776b10a0`). The slice 3 refactor pass found it.
+It is pre-existing: the same shapes report `[]` at `e78b73f9`. Plan:
+[056-scala-typeless-abstract-def](../slice-plans/056-scala-typeless-abstract-def/PLAN.md).
+
+**Goal:** a Lizard user analyzing a Scala trait with a parameterless abstract
+`def` that has no result type (`def size`) sees the next function reported,
+with or without a forgive directive. Today
+`trait A {\ndef size\ndef f(): Int = {…}\n}` and `trait A { def size }`
+followed by `def f()…` report `[]`.
+
+**Scope:** the Scala reader's parameterless branch reads its next token in
+the enclosing scope, as Go-like bodyless declarations already do. Every other
+parameterless shape (`def size: Int`, `def size = 1`, `def run {…}`), the
+directive rules of plan 055 and the enclosing function's metrics keep their
+current results.
+
 <a id="python-fstring-format-fields"></a>
 
 ### Python f-string format fields and reused quotes, lean tokenizer (PR #771)

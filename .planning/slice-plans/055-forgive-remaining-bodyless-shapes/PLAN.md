@@ -232,6 +232,15 @@ correction: the Scala parameterless branch drops its next token, unlike
 followed by `def f()…` report `[]` with no directive. Reusing the shared
 helper reports `f`; it needs its own bug correction with a Scala test.
 
+## Execution complete
+
+Product advice: the three leak shapes are closed with no core rule change;
+keep the remaining backlog order. The retrospective planned one correction,
+[SEED-082#scala-typeless-abstract-def](../056-scala-typeless-abstract-def/PLAN.md)
+(ready): a typeless abstract Scala `def` hides the next function even without
+a directive, pre-existing at `e78b73f9`. Process findings: DD-010 and DD-500
+recurrences, new DD-501.
+
 ## Concern evidence
 
 Refinement was not needed. There are three slices, each one reader's
