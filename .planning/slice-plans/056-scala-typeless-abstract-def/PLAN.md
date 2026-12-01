@@ -85,7 +85,7 @@ Observed on 2026-12-01 at `82b33ecc` and in a temporary detached worktree at
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: new rows, red at `82b33ecc`: `trait A {\ndef size\ndef f(): Int = G\n}`
 → `["f"]`; `trait A { def size }\ndef f(): Int = G` → `["f"]`; and a
@@ -96,6 +96,26 @@ then the full suite.
 Behavior: a Scala trait declares `def size` with no type or body, followed by
 another `def` or the closing brace → the file is analyzed → the next function
 is reported, and a directive before `def size` is spent there.
+
+## Accepted proof
+
+- The two cases in `testScalaDeclarations.py` and the typeless abstract
+  case in `testCommentOptions.py` reported `[]` on `527587cc` before the
+  parser edit and `['f']` after it.
+- The focused Scala and comment directive suites passed (89 tests),
+  including the enclosing-function metric and directive cases and the
+  nested-function directive case.
+- `nix develop -c python -m pytest` passed (4,329 passed, 6 skipped).
+  `nix develop -c make` passed its coverage and style checks.
+- The independent refactor review found no changes needed.
+
+## Execution context
+
+Story Branch Mode uses `origin/master` for source freshness and
+`origin/codex/a-typeless-abstract-scala-def-does-not-hide-the` for slice
+publication. The published Take is `527587ccc2ac992e5413c0983b1edbb0ac807a8d`.
+The Codex coordinator `koharu-59d8570c` observes the `python-app.yml`
+push workflow on the execution branch through `/tmp/dough-ci-501/watch-Lsuu7v`.
 
 ## Concern evidence
 

@@ -80,6 +80,9 @@ BODYLESS_DIRECTIVES = [
     ("Scala parameterless bodyless def", "a.scala", "trait A {\n"
      "// #lizard forgives\ndef size: Int\ndef f(): Int = { if (a) 1 else 2 }\n}",
      ["f"]),
+    ("Scala typeless abstract def", "a.scala", "trait A {\n"
+     "// #lizard forgives\ndef size\ndef f(): Int = { if (a) 1 else 2 }\n}",
+     ["f"]),
     ("Scala parameterless def before closing brace", "a.scala",
      "trait A {\n// #lizard forgives\ndef size: Int\n}\n"
      "def f(): Int = { if (a) 1 else 2 }", ["f"]),
