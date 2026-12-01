@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-082_scala-typeless-abstract-def.json",
+      "identity": "SEED-082#scala-typeless-abstract-def",
+      "completedAt": "2026-12-01T05:31:14.876Z",
+      "blob": "da09483fbe4f2859d14be0cff434482799a055c1"
+    },
+    {
       "fileName": "SEED-082_forgive-remaining-bodyless-shapes.json",
       "identity": "SEED-082#forgive-remaining-bodyless-shapes",
       "completedAt": "2026-12-01T00:29:59.427Z",
