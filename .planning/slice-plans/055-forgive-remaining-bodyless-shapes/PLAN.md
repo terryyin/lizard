@@ -176,7 +176,7 @@ skipped. `clike_states.py` is 245 lines. Refactor pass: no edits.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: new `BODYLESS_DIRECTIVES` rows → `["f"]`, all red at `72455e6a`:
 `interface A {` directive `read(): number;` `}` `function f()F`; the same in
@@ -188,6 +188,15 @@ Proof: new `BODYLESS_DIRECTIVES` rows → `["f"]`, all red at `72455e6a`:
 Behavior: `// #lizard forgives` precedes or sits inside an interface or
 object type alias, or precedes a `declare function` → the file is analyzed →
 the next function is reported.
+
+Accepted proof: rows `TypeScript interface` (also `read2: () => number;`),
+`TypeScript object type alias`, `TypeScript declare function` (3 red at
+`14d58e02`), and guard `TypeScript local interface and type alias` → `["g"]`,
+red with `begun=True`. Learning: all three hooks use
+`abandon_declaration(begun=False)`; these skip states never begin a
+declaration, so the enclosing function must still own the directive. Focused
+716 passed, 1 skipped; full suite 4292 passed, 6 skipped.
+`typescript_declarations.py` is 249 lines. Refactor pass: no edits.
 
 ### 3. A parameterless Scala `def` spends the directive
 

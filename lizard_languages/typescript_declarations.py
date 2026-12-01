@@ -42,7 +42,7 @@ class TypeScriptDeclarationsMixin:
         if token == 'function' and getattr(self, '_ts_declare', False):
             # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
+            self.context.abandon_declaration(begun=False)
 
             def skip_declared_function(t):
                 if t == ';' or self.context.newline:
@@ -117,6 +117,7 @@ class TypeScriptDeclarationsMixin:
                     elif t == '}':
                         brace_count[0] -= 1
                         if brace_count[0] == 0:
+                            self.context.abandon_declaration(begun=False)
                             self.next(self._state_global)
                             return True
                 return False
@@ -138,6 +139,7 @@ class TypeScriptDeclarationsMixin:
                 elif t == '}' and brace_count:
                     brace_count -= 1
                     if brace_count == 0 and interface_started:
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
                         return True
                 return False

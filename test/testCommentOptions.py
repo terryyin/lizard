@@ -58,6 +58,14 @@ BODYLESS_DIRECTIVES = [
     ("TypeScript", "a.ts", "abstract class A {\n// #lizard forgives\n"
      "abstract read(): number;\nf() { if (a) return 1; return 2; }\n}",
      ["f"]),
+    ("TypeScript interface", "a.ts", "interface A {\n// #lizard forgives\n"
+     "read(): number;\nread2: () => number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript object type alias", "a.ts", "type A = {\n"
+     "// #lizard forgives\nread(): number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript declare function", "a.ts", "// #lizard forgives\n"
+     "declare function read(): number;\nfunction f()" + F_BODY, ["f"]),
     ("Kotlin", "a.kt", "abstract class A {\n// #lizard forgives\n"
      "abstract fun read(): Int\n}\nfun f(): Int { if (a) return 1; return 2 }",
      ["f"]),
@@ -97,6 +105,10 @@ FUNCTION_DIRECTIVES = [
     ("TypeScript local bodyless declaration", "a.ts",
      "// #lizard forgives\nfunction s() {\nabstract class P {\n"
      "abstract read(): number;\n}\nreturn 1;\n}\n"
+     "function g() { return 2; }", ["g"]),
+    ("TypeScript local interface and type alias", "a.ts",
+     "// #lizard forgives\nfunction s() {\ninterface P {\nread(): number;\n}\n"
+     "type Q = {\nread(): number;\n}\nreturn 1;\n}\n"
      "function g() { return 2; }", ["g"]),
 ]
 
