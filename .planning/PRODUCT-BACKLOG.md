@@ -11,3 +11,4 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Backlog list
 
+- [A typeless abstract Scala def does not hide the next function](seeds/SEED-082-deferred-pr-corrections.md#scala-typeless-abstract-def) — SEED-082#scala-typeless-abstract-def
