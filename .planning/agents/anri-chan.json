@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Anri-chan",
-  "email": "anri-chan@example.org",
-  "identity": "SEED-082#forgive-remaining-bodyless-shapes",
-  "mode": "story-branch",
-  "branch": "claude/forgive-directives-do-not-leak-past-the-remainin",
-  "host": "claude"
-}

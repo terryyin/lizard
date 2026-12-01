@@ -4,7 +4,9 @@
 
 **Source:** [A typeless abstract Scala def does not hide the next function](../../seeds/SEED-082-deferred-pr-corrections.md#scala-typeless-abstract-def),
 a retrospective correction of SEED-082#forgive-remaining-bodyless-shapes
-(plan 055, commits `14d58e02`, `8e1cebfc` and `82b33ecc` on `776b10a0`).
+(plan 055 at
+`ec686de95fc69c557e988fd6035f62e318f2b0ce:.planning/slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md`,
+commits `14d58e02`, `8e1cebfc` and `82b33ecc` on `776b10a0`).
 The defect is pre-existing, not a regression from plan 055.
 
 ## Goal and scope

@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-082_forgive-remaining-bodyless-shapes.json",
+      "identity": "SEED-082#forgive-remaining-bodyless-shapes",
+      "completedAt": "2026-12-01T00:29:59.427Z",
+      "blob": "e74fb8d3ee86c8cde9ed5d933bf01f535317864d"
+    },
+    {
       "fileName": "SEED-082_forgive-bodyless-declarations.json",
       "identity": "SEED-082#forgive-bodyless-declarations",
       "completedAt": "2026-11-30T23:52:35.161Z",

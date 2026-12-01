@@ -13,44 +13,20 @@ replacement. Beneficiary: Lizard users who read the affected metric. Each
 correction exceeded SEED-081's 15-minute correction bound. Baseline for every
 reproducer: master `26fca478`.
 
-<a id="forgive-remaining-bodyless-shapes"></a>
-
-### Forgive directives do not leak past the remaining bodyless shapes
-
-**Identity:** SEED-082#forgive-remaining-bodyless-shapes
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c8308fc918ba30b72b9bbc80f5aab8c2a0ab38cc459a5dc32d36f2f9b9601902","plan":"f3bece73452cd81564a406af5019ed87ccf1d8119c641ea44bea19b3b78ee942"}}
-```
-
-**Source:** retrospective correction of
-SEED-082#forgive-bodyless-declarations (recover the story and plan 054 at
-`6097e831fa79825e76cc4c9902c54a4c417c601e`; commits `e309575b`..`403cffef` on `4d49f0aa`). Plan:
-[055-forgive-remaining-bodyless-shapes](../slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md).
-
-**Goal:** a Lizard user who writes `// #lizard forgives` before a C++ method
-declared with a trailing `override` or `final`, a TypeScript interface or
-object-type method signature, a TypeScript `declare function`, or a
-parameterless Scala `def` sees the next real function still reported, as the
-original story promised for bodyless declarations. Each shape leaked already
-before plan 054 and still leaks.
-
-**Scope:** the C-like, TypeScript and Scala readers report these bodyless
-points through the existing `abandon_declaration()`; no new core rule. The
-original story's boundary assumption, exclusions and preserved examples stand.
-C++ `override final` together (two trailing words) is excluded.
-
 <a id="scala-typeless-abstract-def"></a>
 
 ### A typeless abstract Scala def does not hide the next function
 
 **Identity:** SEED-082#scala-typeless-abstract-def
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/056-scala-typeless-abstract-def/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"38023854afd4ee37bdb09cf93d70ddc7d1f60c705df8c5d16680565de68506c7","plan":"eca9ae079d868f5afa1efa3a07a22cc91d2f033eaf04881c7c921183b23b4e84"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/056-scala-typeless-abstract-def/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"aa4e9560d17fdf0fe480e2426446d91df8f712d7f9b04f1ad9a8663fabff0bcc","plan":"bfe485a478d71960e89869984a9e694fe73aff6a32f37b9a6bb7473d7b664e01"}}
 ```
 
 **Source:** retrospective correction of
-SEED-082#forgive-remaining-bodyless-shapes (plan 055; commits `14d58e02`,
-`8e1cebfc`, `82b33ecc` on `776b10a0`). The slice 3 refactor pass found it.
+SEED-082#forgive-remaining-bodyless-shapes (story and plan 055 at
+`ec686de95fc69c557e988fd6035f62e318f2b0ce:.planning/seeds/SEED-082-deferred-pr-corrections.md`
+and `ec686de95fc69c557e988fd6035f62e318f2b0ce:.planning/slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md`;
+commits `14d58e02`, `8e1cebfc`, `82b33ecc` on `776b10a0`). The slice 3 refactor pass found it.
 It is pre-existing: the same shapes report `[]` at `e78b73f9`. Plan:
 [056-scala-typeless-abstract-def](../slice-plans/056-scala-typeless-abstract-def/PLAN.md).
 
