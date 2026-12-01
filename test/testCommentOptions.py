@@ -77,6 +77,15 @@ BODYLESS_DIRECTIVES = [
     ("Scala bodyless def before closing brace", "a.scala",
      "trait A {\n// #lizard forgives\ndef read(): Int\n}\n"
      "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless bodyless def", "a.scala", "trait A {\n"
+     "// #lizard forgives\ndef size: Int\ndef f(): Int = { if (a) 1 else 2 }\n}",
+     ["f"]),
+    ("Scala parameterless def before closing brace", "a.scala",
+     "trait A {\n// #lizard forgives\ndef size: Int\n}\n"
+     "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless def with a nested function", "a.scala",
+     "object A {\n// #lizard forgives\n"
+     "def handler = { def inner(): Int = { if (a) 1 else 2 } }\n}", ["inner"]),
     ("abandoned non-function", "a.cpp",
      "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
 ]
@@ -98,6 +107,9 @@ FUNCTION_DIRECTIVES = [
     ("Scala directive after a bodyless declaration", "a.scala",
      "trait A {\ndef read(): Int\n// #lizard forgives\n"
      "def f(): Int = { if (a) 1 else 2 }\ndef g(): Int = 2\n}", ["g"]),
+    ("Scala local parameterless def", "a.scala",
+     "// #lizard forgives\ndef s(): Int = {\ndef size: Int = 1\nsize\n}\n"
+     "def g(): Int = 2", ["g"]),
     ("Java local bodyless declaration", "A.java",
      "class B {\n// #lizard forgives\nint s() {\nabstract class P {\n"
      "abstract int read();\n}\nreturn 1;\n}\nint g()" + F_BODY + "}",

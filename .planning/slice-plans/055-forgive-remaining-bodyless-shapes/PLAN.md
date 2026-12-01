@@ -202,7 +202,7 @@ declaration, so the enclosing function must still own the directive. Focused
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: new `BODYLESS_DIRECTIVES` rows, red at `72455e6a`:
 `trait A {` directive `def size: Int` `def f(): Int = {…}` `}` → `["f"]`; the
@@ -214,6 +214,23 @@ boundary `object A {` directive `def handler = { def inner(): Int = {…} }`
 Behavior: `// #lizard forgives` precedes a Scala `def` without parameters,
 with or without a body → the file is analyzed → the directive is spent at that
 `def`, and the next function, including one nested in its body, is reported.
+
+Accepted proof: rows `Scala parameterless bodyless def`,
+`Scala parameterless def before closing brace` and the boundary
+`Scala parameterless def with a nested function` → `["inner"]` (3 red at
+`8e1cebfc`), and guard `Scala local parameterless def` → `["g"]`. Focused 86
+passed; full suite 4297 passed, 6 skipped. `scala.py` is 233 lines.
+Correction to the Scala hook decision: the call is
+`abandon_declaration(begun=False)`. After the fold, `current_function` is the
+enclosing function, which `begun=True` ignores; the default form reports
+`['s', 'g']` for the guard row.
+
+Refactor pass: no edits. Named follow-up, pre-existing and outside this
+correction: the Scala parameterless branch drops its next token, unlike
+`GoLikeStates._abandon_bodyless_declaration`, which replays it. So
+`trait A {\ndef size\ndef f(): Int = {…}\n}` and `trait A { def size }`
+followed by `def f()…` report `[]` with no directive. Reusing the shared
+helper reports `f`; it needs its own bug correction with a Scala test.
 
 ## Concern evidence
 
