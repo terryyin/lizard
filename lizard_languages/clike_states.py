@@ -130,18 +130,13 @@ class CLikeStates(CodeStateMachine):
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
-        if token == ';':
+        if len(self._saved_tokens) == 2 and token in (';', '=', '{'):
+            self._saved_tokens = []  # one trailing specifier, e.g. override
+            self._state_dec_to_imp(token)
+        elif token == ';':
             self._saved_tokens = []
             self._state = self._state_dec_to_imp
-        elif token == '{':
-            if len(self._saved_tokens) == 2:
-                self._saved_tokens = []
-                self._state_dec_to_imp(token)
-                return
-            self._state = self._state_global
-            for tkn in self._saved_tokens:
-                self._state(tkn)
-        elif token == '(':
+        elif token in ('{', '('):
             self._state = self._state_global
             for tkn in self._saved_tokens:
                 self._state(tkn)

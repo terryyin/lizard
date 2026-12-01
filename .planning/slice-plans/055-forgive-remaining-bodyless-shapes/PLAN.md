@@ -151,7 +151,7 @@ The scratch edits were reverted with `git apply -R`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Proof: new `BODYLESS_DIRECTIVES` rows, each `class A {` directive … `int f()F };`
 → `["A::f"]`, for `int read() override;` and
@@ -165,6 +165,12 @@ Behavior: `// #lizard forgives` precedes a C++ member declaration that ends in
 one trailing word (`override`, `final`, a macro) then `;` or `= 0` → the file
 is analyzed → the next function is reported, and a directive before
 `int f() override {…}` still forgives `f`.
+
+Accepted proof: rows `C++ trailing specifier`, `C++ pure trailing specifier`
+(red at `776b10a0`, 2 failed) and `C++ trailing specifier before a body`;
+focused `testCommentOptions.py`, `testCAndCPP.py`,
+`testCppOperatorDeclarations.py` 180 passed; full suite 4289 passed, 6
+skipped. `clike_states.py` is 245 lines. Refactor pass: no edits.
 
 ### 2. TypeScript bodyless signatures spend the directive
 

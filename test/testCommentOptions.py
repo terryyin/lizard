@@ -46,6 +46,11 @@ BODYLESS_DIRECTIVES = [
      "abstract int read();\nint f()" + F_BODY + "}", ["A::f"]),
     ("C++", "a.cpp", "class A {\n// #lizard forgives\n"
      "virtual int read() = 0;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "int read() override;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ pure trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "virtual int read() const override = 0;\nint f()" + F_BODY + "};",
+     ["A::f"]),
     ("C", "a.h", "// #lizard forgives\nint read(void);\nint f()" + F_BODY,
      ["f"]),
     ("C#", "A.cs", "abstract class A {\n// #lizard forgives\n"
@@ -70,6 +75,9 @@ BODYLESS_DIRECTIVES = [
 FUNCTION_DIRECTIVES = [
     ("directive before a function", "a.cpp",
      "// #lizard forgives\nint f()" + F_BODY + "int g()" + F_BODY, ["g"]),
+    ("C++ trailing specifier before a body", "a.cpp",
+     "class A {\n// #lizard forgives\nint f() override " + F_BODY +
+     "int g()" + F_BODY + "};", ["A::g"]),
     ("@Override method", "A.java", "class A {\n// #lizard forgives\n"
      "@Override\npublic int f()" + F_BODY + "}", []),
     ("Swift computed property accessor", "a.swift",
