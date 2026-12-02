@@ -55,6 +55,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     ext = ['kt', 'kts']
     language_names = ['kotlin']
+    reuse_if_for_plain_else = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}

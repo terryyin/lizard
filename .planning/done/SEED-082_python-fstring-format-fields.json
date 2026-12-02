@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-082#python-fstring-format-fields",
+  "title": "Python f-string format fields, lean tokenizer (PR #771)",
+  "completedAt": "2026-11-30T23:52:57.150Z",
+  "developer": "Terry Yin",
+  "agent": "Nana-chan",
+  "host": "codex",
+  "model": "gpt-6.2-sol",
+  "intentCoverage": {
+    "report": "**Verdict. Caught.** The relocated test caught a fault that prematurely ended the enclosing function after an unindented continuation inside an f-string replacement field.\n\n**Story and revision.** `SEED-082#python-fstring-format-fields` at `8d1d8224a8cd1edc0a1268988c740d50c4770754`. The observed case was an unindented replacement-field continuation in a `case` guard, with a nested suite and a following function.\n\n**Fault and observation.** In a clean detached scratch worktree, one line in `PythonReader.preprocess` in `lizard_languages/python.py` treated every newline as the start of a new statement by assigning `True` to `reading_leading_space` and `self.is_statement_line`. The fixture and assertion were unchanged. An independent call to `analyze_file.analyze_source_code` on the same fixture observed `render` change from CCN 4 and lines 1–7 to CCN 3 and lines 1–3. `next_step` retained CCN 1 and lines 9–10.\n\n**Maintained check.** Each phase ran `python -m pytest -q test/test_languages/testPythonFstringStatements.py::Test_Python_fstring_statements::test_unindented_field_does_not_end_a_case_guard_function` inside the same `nix develop -c bash` session. The baseline passed. The faulted run exited 1 at the expected metric and boundary assertion on line 36. After restoration, the check passed again and the analyzer witness reproduced the baseline. A byte comparison and Git status verified restoration before the scratch worktree was removed.\n\n**Next proof action.** Keep the existing test for this observed guard and continuation path. The probe calls for no additional test work. It confirms the protection expected from the planned assertion relocation.\n\n- **Test runtime.** 0.42 seconds (measured), summed from pytest's reported 0.19 seconds baseline, 0.13 seconds faulted, and 0.10 seconds restored.\n- **Human effort.** Unavailable. No independent human effort measurement was captured.\n- **Agent effort.** Unavailable. The host exposed elapsed time and pytest timing without separately measuring agent effort.\n\n\n- **Invocation-to-report elapsed.** 70512 ms (measured), from 1796082300000 to 1796082370512 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n\nWrap-up disposition. Revision 8d1d8224a8cd1edc0a1268988c740d50c4770754 caught the boundary regression. No follow-up.\n"
+  }
+}

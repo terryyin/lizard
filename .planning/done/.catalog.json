@@ -2,6 +2,42 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-083_ad-hoc-work.json",
+      "identity": "SEED-083#ad-hoc-work",
+      "completedAt": "2026-12-02T00:43:49.886Z",
+      "blob": "5312bad80878d8e86314e35a77d8072248d68707"
+    },
+    {
+      "fileName": "SEED-082_scala-typeless-abstract-def.json",
+      "identity": "SEED-082#scala-typeless-abstract-def",
+      "completedAt": "2026-12-01T05:31:14.876Z",
+      "blob": "da09483fbe4f2859d14be0cff434482799a055c1"
+    },
+    {
+      "fileName": "SEED-082_forgive-remaining-bodyless-shapes.json",
+      "identity": "SEED-082#forgive-remaining-bodyless-shapes",
+      "completedAt": "2026-12-01T00:29:59.427Z",
+      "blob": "e74fb8d3ee86c8cde9ed5d933bf01f535317864d"
+    },
+    {
+      "fileName": "SEED-082_python-fstring-format-fields.json",
+      "identity": "SEED-082#python-fstring-format-fields",
+      "completedAt": "2026-11-30T23:52:57.150Z",
+      "blob": "867081285496a6a3db354c436c6e88d42e194e04"
+    },
+    {
+      "fileName": "SEED-082_forgive-bodyless-declarations.json",
+      "identity": "SEED-082#forgive-bodyless-declarations",
+      "completedAt": "2026-11-30T23:52:35.161Z",
+      "blob": "0df2e098c497f0e13a264835b3bc837b6f713832"
+    },
+    {
+      "fileName": "SEED-082_nested-ternary-cognitive-brace-languages.json",
+      "identity": "SEED-082#nested-ternary-cognitive-brace-languages",
+      "completedAt": "2026-11-30T23:47:11.393Z",
+      "blob": "d2df5205979b26ea4247e9bf110689d3e1c0a8c3"
+    },
+    {
       "fileName": "SEED-082_java-ternary-field-initializers.json",
       "identity": "SEED-082#java-ternary-field-initializers",
       "completedAt": "2026-11-30T14:17:08.916Z",
@@ -456,24 +492,6 @@
       "identity": "SEED-024#resolve-issue524-label-types",
       "completedAt": "2026-11-02T05:16:46.132Z",
       "blob": "0fc32b43603bba995ed6a1b00960aa877de35845"
-    },
-    {
-      "fileName": "SEED-025_cucumber-scenario-proof.json",
-      "identity": "SEED-025#cucumber-scenario-proof",
-      "completedAt": "2026-11-02T00:23:54.635Z",
-      "blob": "c2f887a748b1827a5b1cdf0c38e3c1afb2095fdd"
-    },
-    {
-      "fileName": "SEED-023_correct-pr525-binding-boundaries.json",
-      "identity": "SEED-023#correct-pr525-binding-boundaries",
-      "completedAt": "2026-11-01T17:17:43.441Z",
-      "blob": "8120f766d8679d43a7ce04c0695da9469b3857ba"
-    },
-    {
-      "fileName": "SEED-022_review-pr525-issue524.json",
-      "identity": "SEED-022#review-pr525-issue524",
-      "completedAt": "2026-11-01T08:16:07.759Z",
-      "blob": "1efb3f8a118e59fc16ec2ed11e17b2189622ad67"
     }
   ],
   "unreadable": []

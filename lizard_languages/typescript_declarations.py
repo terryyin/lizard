@@ -42,7 +42,7 @@ class TypeScriptDeclarationsMixin:
         if token == 'function' and getattr(self, '_ts_declare', False):
             # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
+            self.context.abandon_declaration(begun=False)
 
             def skip_declared_function(t):
                 if t == ';' or self.context.newline:
@@ -117,6 +117,7 @@ class TypeScriptDeclarationsMixin:
                     elif t == '}':
                         brace_count[0] -= 1
                         if brace_count[0] == 0:
+                            self.context.abandon_declaration(begun=False)
                             self.next(self._state_global)
                             return True
                 return False
@@ -138,6 +139,7 @@ class TypeScriptDeclarationsMixin:
                 elif t == '}' and brace_count:
                     brace_count -= 1
                     if brace_count == 0 and interface_started:
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
                         return True
                 return False
@@ -148,6 +150,7 @@ class TypeScriptDeclarationsMixin:
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
             self._in_abstract_context = True
+            self.context.abandon_declaration(begun=False)
             return True
         if token == 'class' and self._class_body_pending:
             self._remember_class_role()
@@ -190,9 +193,11 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self, chained_assertions=False):
+    def _consume_type_annotation(self, chained_assertions=False,
+                                 property_arrow_return=False):
         typeStates = TypeScriptTypeAnnotationStates(
-            self.context, chained_assertions=chained_assertions)
+            self.context, chained_assertions=chained_assertions,
+            property_arrow_return=property_arrow_return)
 
         def callback():
             if typeStates.saved_token:

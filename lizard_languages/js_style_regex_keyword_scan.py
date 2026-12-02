@@ -125,6 +125,7 @@ def mark_keyword_slashes(source, *, jsx=False, operator_language=None):
     # The JSX tokenizer identifies element text after this scan has run.
     comments = None if jsx else {}
     literal_ends = None if jsx else set()
+    template_starts = {} if operator_language == 'typescript' else None
     scan_generators = not jsx and _AMBIGUOUS_YIELD.search(source) is not None
     scan_parens = not jsx and _AFTER_PAREN.search(source) is not None
     events = _GENERATOR_EVENT if scan_generators else _PAREN_EVENTS if scan_parens else None
@@ -187,7 +188,7 @@ def mark_keyword_slashes(source, *, jsx=False, operator_language=None):
                 i += 1
             continue
         if ch == '`':
-            i = _skip_template(source, i, n, marks, comments, literal_ends)
+            i = _skip_template(source, i, n, marks, comments, literal_ends, template_starts)
             continue
         if i + 1 < n and source[i + 1] in '/*':
             i = _read_comment(source, i, comments)
@@ -195,7 +196,8 @@ def mark_keyword_slashes(source, *, jsx=False, operator_language=None):
         in_generator = scopes is not None and scopes.in_generator()
         i = _consider_slash(
             source, i, marks, comments, literal_ends, closing,
-            in_generator=in_generator, operator_language=operator_language)
+            in_generator=in_generator, operator_language=operator_language,
+            template_starts=template_starts)
     return _apply_marks(source, marks)
 
 
@@ -207,7 +209,7 @@ def _read_comment(source, i, comments):
 
 
 def _consider_slash(source, i, marks, comments, literal_ends, closing=None, *,
-                    in_generator=False, operator_language=None):
+                    in_generator=False, operator_language=None, template_starts=None):
     matched = _REGEX_LITERAL_RE.match(source, i)
     divisor = _REGEX_DIVISOR.match(source, i) if operator_language else None
     if matched is None and divisor is None:
@@ -243,7 +245,7 @@ def _consider_slash(source, i, marks, comments, literal_ends, closing=None, *,
     operand = source[prev]
     arrow = operand == '>' and prev > 0 and source[prev - 1] == '='
     type_close = (operand == '>' and not arrow and operator_language == 'typescript'
-                  and _follows_type_arguments(source, prev, comments))
+                  and _follows_type_arguments(source, prev, comments, template_starts))
     operator = operand in '<>' or operand == '+' and (prev == 0 or source[prev - 1] != '+')
     if matched is not None and (arrow or operator_language and operator and not type_close):
         marks.append(i)
@@ -309,7 +311,8 @@ def _mark_jsx_slash(source, i, marks):
             marks.append(i)
 
 
-def _skip_template(source, i, n, marks, comments, literal_ends):
+def _skip_template(source, i, n, marks, comments, literal_ends, template_starts):
+    start = i
     i += 1
     while i < n:
         c = source[i]
@@ -317,6 +320,8 @@ def _skip_template(source, i, n, marks, comments, literal_ends):
             i += 2
             continue
         if c == '`':
+            if template_starts is not None:
+                template_starts[i] = start
             return i + 1
         if c == '$' and i + 1 < n and source[i + 1] == '{':
             i += 2
@@ -339,7 +344,7 @@ def _skip_template(source, i, n, marks, comments, literal_ends):
                         i += 1
                     continue
                 if ch == '`':
-                    i = _skip_template(source, i, n, marks, comments, literal_ends)
+                    i = _skip_template(source, i, n, marks, comments, literal_ends, template_starts)
                     continue
                 if ch == '{':
                     depth += 1

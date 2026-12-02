@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Airi-chan",
-  "email": "airi-chan@example.org",
-  "identity": "SEED-082#ns-plain-else-kotlin-scala",
-  "mode": "story-branch",
-  "branch": "claude/ns-plain-else-in-kotlin-scala-without-monkey-pat",
-  "host": "claude"
-}

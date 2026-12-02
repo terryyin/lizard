@@ -41,6 +41,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     marks = []
     match_literal = _REGEX_LITERAL_RE.match
     comments = {} if operator_language else None
+    template_starts = {} if operator_language == 'typescript' else None
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS
     whitespace = _JS_WHITESPACE if js_family and not jsx else _BASIC_WHITESPACE
     line_ends = _LINE_ENDS
@@ -88,12 +89,15 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
 
     def scan_template():
         nonlocal i
+        start = i
         i += 1
         while i < n:
             ch = source[i]
             if ch == '\\':
                 i += 2
             elif ch == '`':
+                if template_starts is not None:
+                    template_starts[i] = start
                 i += 1
                 after_operand()
                 return
@@ -154,7 +158,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         if operator_language == 'typescript' and prev >= 0 and source[prev] == '>':
             literal = match_literal(source, i)
             if literal or divisor:
-                if _follows_type_arguments(source, prev, comments):
+                if _follows_type_arguments(source, prev, comments, template_starts):
                     return divisor.span(1) if divisor else None
                 return literal.span() if literal else None
         if divisor is not None:

@@ -164,38 +164,61 @@ def _after_jump_statement(source, slash, end, comments):
     return receiver < 0 or source[receiver] not in '.#'
 
 
-def _follows_type_arguments(source, close, comments):
+def _follows_type_arguments(source, close, comments, template_starts):
+    matched, used_advanced_syntax = _read_type_arguments(source, close, comments, template_starts)
+    if matched or not used_advanced_syntax:
+        return matched
+    # Keep divisions the original scan already recognized without the new syntax.
+    matched, _ = _read_type_arguments(source, close, comments, None)
+    return matched
+
+
+def _read_type_arguments(source, close, comments, template_starts):
     """Recognize a possible TypeScript angle group before a slash."""
     angles = 1
     group_depth = 0
     conditional_types = 0
+    type_parameter_depths = set()
+    requires_assertion = False
     pos = close - 1
     while pos >= 0:
         pos, _ = _before_comments(source, _skip_ws_back(source, pos), comments)
         if pos < 0:
             break
         ch = source[pos]
-        if ch in '"\'`':
+        if ch == '`':
+            quote_start = _quoted_start(source, pos)
+            pos = quote_start if template_starts is None else template_starts.get(pos, quote_start)
+            requires_assertion |= pos != quote_start
+        elif ch in '"\'':
             pos = _quoted_start(source, pos)
         elif ch in ')]}':
             group_depth += 1
         elif ch in '([{':
             if group_depth == 0:
-                return False
+                break
             group_depth -= 1
         elif group_depth == 0:
             if ch == '>' and pos > 0 and source[pos - 1] == '=':
                 pos -= 1  # A function type's arrow.
+                if template_starts is not None:
+                    type_parameter_depths.add(angles + 1)
             elif ch == '>':
                 angles += 1
             elif ch == '<':
+                type_parameter_depths.discard(angles)
                 angles -= 1
                 if angles == 0:
-                    return conditional_types == 0
+                    matched = conditional_types == 0 and (
+                        not requires_assertion or _starts_asserted_type(source, pos, comments))
+                    return matched, requires_assertion
+            elif ch == '=' and angles in type_parameter_depths:
+                # Generic function types can give their type parameters defaults.
+                requires_assertion = True
             elif ch in ';=+*/%!^~':
-                return False
+                break
             elif ch in '&|?.' and source.endswith(('&&', '||', '??', '?.'), 0, pos + 1):
-                return False
+                break
             elif ch == '?':
                 conditional_types += 1
             elif conditional_types and ch == 's' and source.endswith('extends', 0, pos + 1):
@@ -204,7 +227,29 @@ def _follows_type_arguments(source, close, comments):
                     conditional_types -= 1
                     pos = before + 1
         pos -= 1
-    return False
+    return False, requires_assertion
+
+
+def _starts_asserted_type(source, opener, comments):
+    """Require an assertion before accepting ambiguous syntax in type arguments."""
+    from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+
+    end, _ = _before_comments(source, _skip_ws_back(source, opener - 1), comments)
+    if _LINE_BREAK.search(source, end + 1, opener):
+        return False
+    while True:
+        name, before = _word_before(source, end)
+        if not name:
+            return False
+        end, _ = _before_comments(source, _skip_ws_back(source, before), comments)
+        if end < 0 or source[end] != '.':
+            break
+        end, _ = _before_comments(source, _skip_ws_back(source, end - 1), comments)
+    operator, before = _word_before(source, end)
+    receiver, _ = _before_comments(source, _skip_ws_back(source, before), comments)
+    return (operator in ('as', 'satisfies')
+            and name not in TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES
+            and (receiver < 0 or source[receiver] not in '.#'))
 
 
 def _quoted_start(source, end):
