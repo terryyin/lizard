@@ -24,6 +24,9 @@ from .js_style_regex_context import (
 from .ruby_documentation import match_opaque_span, may_have_documentation
 
 
+_WORD = re.compile(r'[\w$]+')
+
+
 def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     """Full forward context when of/await/for/async structure matters."""
     n = len(source)
@@ -40,6 +43,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     pending_control = False
     marks = []
     match_literal = _REGEX_LITERAL_RE.match
+    match_word = _WORD.match
     comments = {} if operator_language else None
     template_starts = {} if operator_language == 'typescript' else None
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS
@@ -107,14 +111,6 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             else:
                 i += 1
         after_operand()
-
-    def read_word():
-        nonlocal i
-        start = i
-        i += 1
-        while i < n and (source[i].isalnum() or source[i] in '_$'):
-            i += 1
-        return source[start:i]
 
     def after_word(word):
         nonlocal pending_async, pending_for, async_nesting, pending_control
@@ -232,7 +228,9 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             after_operand()
             return
         if ch.isalpha() or ch in '_$':
-            after_word(read_word())
+            word = match_word(source, i)
+            i = word.end()
+            after_word(word[0])
             return
         if ch.isdigit():
             i += 1
