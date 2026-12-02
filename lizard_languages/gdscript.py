@@ -97,6 +97,7 @@ class GDScriptReader(PythonReader):
                     self._keyword_match = is_keyword
                 at_line_start = False
                 yield token
+                yield from lookahead
             else:
                 # Not a soft keyword at line start — clear stale flags.
                 if token == 'case':
