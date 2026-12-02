@@ -108,7 +108,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
             if token in _MARKER_TOKENS:
                 if isinstance(token, ReturnTypeColon):
-                    self._consume_type_annotation()
+                    self._consume_type_annotation(return_annotation=True)
                     return
                 if token == 'static':
                     # Hot path: most `static`/`async` tokens are not inside an

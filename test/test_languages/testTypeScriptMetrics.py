@@ -141,3 +141,51 @@ function display(options: { compact?: boolean }) {
     assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
              f.max_nesting_depth, f.max_nested_structures, f.cognitive_complexity) for f in functions] == [
                  ('copyOptions', 1, 5, 1, 0, 0, 0), ('display', 6, 8, 2, 1, 0, 1)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('modifier', ['?', '+?', '-?'])
+def test_mapped_type_assertion_preserves_cyclomatic_complexity(suffix, modifier):
+    source = """function flags(value: unknown) {
+  return value as { [Key in "enabled"]%s: boolean };
+}
+function after(ok: boolean) { return ok ? 1 : 0; }
+""" % modifier
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    functions = analyzer.analyze_source_code('flags.' + suffix, source).function_list
+
+    assert [(function.name, function.cyclomatic_complexity) for function in functions] == [
+        ('flags', 1), ('after', 2)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('modifier', ['?', '+?', '-?'])
+def test_mapped_conditional_return_type_keeps_runtime_decision(suffix, modifier):
+    source = """function flags(ok: boolean):
+  true extends boolean ? { [Key in "enabled"]%s: boolean } : never {
+  return ok ? { enabled: true } : { enabled: false };
+}
+""" % modifier
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    function, = analyzer.analyze_source_code('flags.' + suffix, source).function_list
+
+    assert function.cyclomatic_complexity == 2
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('assertion', ['as', 'satisfies'])
+def test_array_assignment_after_type_assertion_keeps_runtime_decision(suffix, assertion):
+    source = f"""function pick(values: number[], ok: boolean) {{
+  const target = [0, 0]
+  const source = values {assertion} number[]
+  [target[ok ? 0 : 1]] = source
+  return target
+}}
+"""
+    analyzer = FileAnalyzer(get_extensions([]))
+
+    function, = analyzer.analyze_source_code('pick.' + suffix, source).function_list
+
+    assert function.cyclomatic_complexity == 2
