@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sessionId": "81e8ab04-33da-4c90-ab61-237584d1cafb",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-01T00:36:03.229Z",
+  "story": "SEED-082#forgive-remaining-bodyless-shapes",
+  "ranges": [
+    {
+      "base": "776b10a0115613143cc764eed52d1dc76c8d4505",
+      "candidate": "14d58e02297ff8b40ec217492bac6660bd56d28f"
+    },
+    {
+      "base": "14d58e02297ff8b40ec217492bac6660bd56d28f",
+      "candidate": "8e1cebfc7e2fc10d1c166f79bb1580ca6ae2b2ac"
+    },
+    {
+      "base": "8e1cebfc7e2fc10d1c166f79bb1580ca6ae2b2ac",
+      "candidate": "82b33eccd6f19ae0a137aa5bd5deefbe09281ea9"
+    },
+    {
+      "base": "82b33eccd6f19ae0a137aa5bd5deefbe09281ea9",
+      "candidate": "ace330627926a9d2a571348e904de0cf99f4e394"
+    },
+    {
+      "base": "ec686de95fc69c557e988fd6035f62e318f2b0ce",
+      "candidate": "21bd247ccb72b99f002283baad3b15af58f8d1b3"
+    }
+  ]
+}
