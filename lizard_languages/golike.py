@@ -93,6 +93,16 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
         if token == '{' and self.last_token != 'interface':
             self.next(self._function_impl, token)
 
+    def _abandon_bodyless_declaration(self, token):
+        '''The pending function has no body: it spends a pending forgive
+        directive, and `token` is read in the enclosing scope.'''
+        self.context.abandon_declaration()
+        self.fold_into_enclosing_function()
+        # The enclosing scope already counted the first line and token.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.next(self._state_global, token)
+
     def _function_impl(self, _):
         def callback():
             self._state = self._state_global

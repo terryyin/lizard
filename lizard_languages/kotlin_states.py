@@ -136,7 +136,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         elif token == '{':
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
-            self._discard_pending_declaration(token)
+            # `abstract fun f(): Int` or `private set` has no body.
+            self._abandon_bodyless_declaration(token)
 
     def _discard_pending_declaration(self, token):
         # The first line and token already count in the enclosing scope.

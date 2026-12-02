@@ -29,6 +29,48 @@ class TestImpliedSemicolonsOfOneFile(unittest.TestCase):
         self.assertEqual(ends, first.ends)
         self.assertEqual(ends, second.ends)
 
+    def test_class_expression_can_end_a_braceless_body(self):
+        source = """\
+function setup(config, install, start) {
+  if (install) config.factory = () => class Session {}
+  if (start) config.run()
+}
+function choose(config, install, start) {
+  if (install) config.Entry = class Session {}
+  if (start) config.run()
+}
+function declaration(config) {
+  class Session {}
+  if (config.open) config.open()
+}
+function continueExpression(config) {
+  if (config.install) config.Entry = class Session {}
+    .prototype
+  if (config.open) config.open()
+}
+"""
+        for filename in ('session.js', 'session.ts'):
+            with self.subTest(filename=filename):
+                boundary = StatementEnds()
+                analyzer = FileAnalyzer(get_extensions([boundary, 'nd']))
+                functions = analyzer.analyze_source_code(filename, source).function_list
+                self.assertEqual([3, 7, 16],
+                                 [line for token, line in boundary.ends if token == 'if'])
+                self.assertEqual(1, next(f.max_nesting_depth for f in functions
+                                         if f.name == 'setup'))
+
+    def test_base_class_brace_does_not_end_the_derived_class_expression(self):
+        source = """\
+function setup(config, install, start) {
+  if (install) config.factory = () => class Session extends class Parent {}
+  {}
+  if (start) config.run()
+}
+"""
+        boundary = StatementEnds()
+        FileAnalyzer(get_extensions([boundary])).analyze_source_code('session.js', source)
+        self.assertNotIn(('{', 3), boundary.ends)
+
     def test_nesting_depth_and_nested_structures_together(self):
         for extensions in (['nd', 'ns'], ['ns', 'nd']):
             functions = FileAnalyzer(get_extensions(extensions)) \
@@ -142,7 +184,7 @@ class TestImpliedSemicolonsOfOneFile(unittest.TestCase):
                 extension = StatementEnds()
                 FileAnalyzer(get_extensions([extension])).analyze_source_code(
                     filename, code)
-                self.assertNotIn(('if', 4), extension.ends)
+                self.assertIn(('if', 4), extension.ends)
 
     def test_each_file_gets_its_own_finder(self):
         extension = StatementEnds()
@@ -170,3 +212,103 @@ class StatementEnds:
             if self.finder.before_token:
                 self.ends.append((token, context.current_line))
             yield token
+
+
+class TestAssertedFunctionExpressionBoundaries(unittest.TestCase):
+    def test_asserted_function_can_end_a_braceless_if_body(self):
+        code = """\
+function configure(ready: boolean, debug: boolean) {
+  let resolve: () => boolean = () => false
+  if (ready)
+    resolve = function () { return true }!
+  if (debug) resolve()
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+
+        functions = analyzer.analyze_source_code('configure.ts', code).function_list
+
+        configure = functions[-1]
+        self.assertEqual(('configure', 1, 1),
+                         (configure.name, configure.max_nesting_depth,
+                          configure.max_nested_structures))
+
+    def test_following_identifier_starts_a_sibling_statement(self):
+        for signature in ('function ()', 'function fallback()', 'async function ()'):
+            for assertion in ('!', '!!'):
+                with self.subTest(signature=signature, assertion=assertion):
+                    code = """\
+function configure(options: { resolve?: () => boolean; debug: boolean }) {
+  const resolve = options.resolve || %s { return true }%s
+  options.debug && resolve()
+}
+""" % (signature, assertion)
+                    boundaries = StatementEnds()
+                    analyzer = FileAnalyzer(get_extensions(['nd', 'ns', boundaries]))
+                    functions = analyzer.analyze_source_code('options.ts', code).function_list
+                    configure = functions[-1]
+                    self.assertIn(('options', 3), boundaries.ends)
+                    self.assertEqual(('configure', 0, 0),
+                                     (configure.name, configure.max_nesting_depth,
+                                      configure.max_nested_structures))
+
+    def test_function_declaration_followed_by_prefix_negation(self):
+        code = """\
+function configure() {
+  function ready() { return true }!
+    ready()
+}
+"""
+        for filename in ('options.ts', 'options.js'):
+            with self.subTest(filename=filename):
+                extension = StatementEnds()
+                analyzer = FileAnalyzer(get_extensions([extension]))
+                analyzer.analyze_source_code(filename, code)
+                self.assertNotIn(('ready', 3), extension.ends)
+
+    def test_negation_on_a_new_line_after_a_function_expression(self):
+        code = """\
+function configure() {
+  const ready = function () { return true }
+  !
+    ready()
+}
+"""
+        for filename in ('options.ts', 'options.js'):
+            with self.subTest(filename=filename):
+                extension = StatementEnds()
+                analyzer = FileAnalyzer(get_extensions([extension]))
+                analyzer.analyze_source_code(filename, code)
+                self.assertNotIn(('ready', 4), extension.ends)
+
+    def test_following_identifier_after_the_alternate_of_a_conditional(self):
+        code = """\
+function configure(options: { resolve?: () => boolean; debug: boolean }) {
+  const resolve = options.resolve ? options.resolve : function () { return true }!
+  options.debug ? resolve() : false
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+        for source in (code, code.replace('}!\n', '}!;\n')):
+            with self.subTest(semicolon='!;' in source):
+                functions = analyzer.analyze_source_code('options.ts', source).function_list
+                configure = functions[-1]
+                self.assertEqual(('configure', 1, 0),
+                                 (configure.name, configure.max_nesting_depth,
+                                  configure.max_nested_structures))
+
+    def test_case_colon_is_not_a_conditional_alternate(self):
+        code = """\
+function configure(useDefault) {
+  switch (0) {
+    case useDefault ? 0 : 1: function ready() { return true }!
+      ready()
+  }
+}
+"""
+        for filename in ('options.ts', 'options.js'):
+            with self.subTest(filename=filename):
+                extension = StatementEnds()
+                analyzer = FileAnalyzer(get_extensions([extension]))
+                analyzer.analyze_source_code(filename, code)
+                self.assertNotIn(('ready', 4), extension.ends)

@@ -625,3 +625,10 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("first", 4, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity)
                           for f in result])
+
+    def test_bodyless_def_owns_no_body(self):
+        result = get_scala_function_list(
+            "trait A {\ndef read(): Int\ndef f(): Int = { if (a) 1 else 2 }\n}")
+        self.assertEqual([("f", 3, 2)],
+                         [(f.name, f.start_line, f.cyclomatic_complexity)
+                          for f in result])
