@@ -3,7 +3,7 @@
 from .code_reader import CodeReader
 from .script_language import ScriptLanguageMixIn
 from .python_structure import PythonIndents, PythonStates, count_spaces
-from .python_tokens import FStringLiteralToken, PrefixedStringToken, \
+from .python_tokens import FStringExpressionToken, FStringLiteralToken, PrefixedStringToken, \
     generate_tokens as generate_python_tokens
 
 
@@ -75,7 +75,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
             self.context.add_condition()
 
         # --- Triple-quoted string comment suppression ---
-        if (token.startswith('"""') or token.startswith("'''")) and len(token) >= 6:
+        if (token.startswith('"""') or token.startswith("'''")) and len(token) >= 6 \
+                and not isinstance(token, FStringExpressionToken):
             # Check if this is likely a standalone comment (not a docstring)
             # Docstrings are handled separately in _state_first_line
             current_state = self.parallel_states[0]._state
@@ -122,6 +123,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
           (function call or subscript).
         - Any other following token → keyword.
         """
+        python_keywords = 'python' in self.language_names
         at_line_start = True
         tokens_iter = iter(tokens)
         for token in tokens_iter:
@@ -130,15 +132,21 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                 yield token
             elif token.isspace():
                 yield token
-            elif at_line_start and token in ('case', 'match'):
+            elif (at_line_start and token in ('case', 'match')
+                  and not isinstance(token, FStringExpressionToken)):
                 # Buffer this token; peek at next non-whitespace.
                 lookahead = []
                 next_real = None
+                on_header_line = python_keywords
                 for t in tokens_iter:
                     lookahead.append(t)
                     if t != '\n' and not t.isspace():
                         next_real = t
                         break
+                    if on_header_line and ('\n' in t or '\r' in t):
+                        on_header_line = False
+                wrapped_header = False
+                field_in_header = False
                 if next_real in self._SOFT_KW_VARIABLE_NEXT:
                     is_keyword = False
                 elif next_real in ('(', '['):
@@ -151,18 +159,31 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                     # ('case (x, y) if cond:') are handled naturally because
                     # the scan continues until it finds the ':'.
                     is_keyword = False
+                    wrapped_header = on_header_line
                     depth = 1  # the opening bracket is already in lookahead
                     for t in tokens_iter:
                         lookahead.append(t)
+                        if isinstance(t, (FStringExpressionToken, FStringLiteralToken)):
+                            # A string's fields do not delimit the statement.
+                            field_in_header = True
+                            continue
                         if t in ('(', '[', '{'):
                             depth += 1
                         elif t in (')', ']', '}'):
                             depth -= 1
+                            if depth < 0:
+                                wrapped_header = False
                         elif t == ':' and depth == 0:
                             is_keyword = True
                             break
                         elif t == '\n' and depth == 0:
                             break  # end of statement — no pattern colon found
+                        # A comment can hide a line break on a bare CR.
+                        if wrapped_header and (
+                                (isinstance(t, PrefixedStringToken) and
+                                 lookahead[-2].lower() in ('f', 'fr', 'rf', 't', 'tr', 'rt')) or
+                                ((depth == 0 and t.isspace() or t.startswith('#')) and '\r' in t)):
+                            wrapped_header = False
                 else:
                     is_keyword = True
                 if token == 'case':
@@ -171,8 +192,23 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                     self._keyword_match = is_keyword
                 at_line_start = False
                 yield token
-                for t in lookahead:
-                    yield t
+                if is_keyword and field_in_header:
+                    # The verified header contains no soft-keyword statements.
+                    self._keyword_case = self._keyword_match = False
+                    yield from lookahead
+                elif python_keywords and is_keyword and self._keyword_match:
+                    # A buffered name in the header cannot start another match.
+                    self._keyword_match = False
+                    if wrapped_header:
+                        yield from lookahead
+                    else:
+                        for t in lookahead:
+                            if t == '\n' or (t.isspace() and '\r' in t):
+                                self._keyword_match = True
+                            yield t
+                    self._keyword_match = True
+                else:
+                    yield from lookahead
             else:
                 # Not a soft keyword at line start — clear stale flags.
                 if token == 'case':
@@ -185,7 +221,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
     def preprocess(self, tokens):
         indents = PythonIndents(self.context)
         current_leading_spaces = 0
-        reading_leading_space = True
+        reading_leading_space = self.is_statement_line = True
         for token in self._soft_keyword_lookahead(tokens):
             if token != '\n':
                 if reading_leading_space:
@@ -199,7 +235,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                                 indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
             else:
-                reading_leading_space = True
+                # Indentation on the next line still belongs to the string.
+                reading_leading_space = self.is_statement_line = not isinstance(token, FStringExpressionToken)
                 current_leading_spaces = 0
             if not token.isspace() or token == '\n':
                 yield token
