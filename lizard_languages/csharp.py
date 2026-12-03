@@ -90,7 +90,8 @@ class CSharpStates(CLikeStates):
     def _state_constraints(self, token):
         tokens = self._constraint_tokens
         tokens.append(token)
-        size = len(tokens)
+        # The tokenizer splits @T but keeps verbatim keywords such as @if whole.
+        size = len(tokens) - (tokens[1] == '@')
         if (size == 2 and not _name(token).isidentifier()
                 or size == 3 and token != ':' or token in ('{', '=>', '}')):
             # Keep the existing parse for queries and declarations with bodies.
