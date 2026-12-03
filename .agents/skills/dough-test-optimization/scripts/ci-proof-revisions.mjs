@@ -7,16 +7,9 @@ import { git } from "../../dough-execute-plan/scripts/publication-git.mjs";
 const output = async (root, ...args) =>
   (await git(root, ...args)).stdout.trim();
 
-/** @param {string} directory */
 export const checkoutRoot = (directory) =>
   output(directory, "rev-parse", "--show-toplevel");
 
-/**
- * SPEC's full commit name in ROOT, lower case; rejected when Git cannot
- * name a commit for it.
- * @param {string} root
- * @param {string} spec
- */
 export async function resolvedRevision(root, spec) {
   const revision = await output(
     root,
@@ -31,14 +24,8 @@ export async function resolvedRevision(root, spec) {
   return revision;
 }
 
-/**
- * How a revision relates to REQUESTED in ROOT: "requested", an "ancestor",
- * "other", or "unknown" when local Git does not have it. Each revision is
- * asked of Git once.
- * @param {string} root
- * @param {string} requested
- * @returns {(revision: string) => Promise<"requested" | "ancestor" | "other" | "unknown">}
- */
+// "requested", "ancestor", "other", or "unknown" when local Git lacks it;
+// each revision is asked of Git once.
 export function ancestryOf(root, requested) {
   const known = new Map();
   const judged = async (revision) => {
@@ -56,27 +43,13 @@ export function ancestryOf(root, requested) {
   };
 }
 
-/**
- * How many commits REQUESTED has that ANCESTOR does not.
- * @param {string} root
- * @param {string} ancestor
- * @param {string} requested
- */
 export async function commitsBetween(root, ancestor, requested) {
   return Number(
     await output(root, "rev-list", "--count", `${ancestor}..${requested}`),
   );
 }
 
-/**
- * The paths under PATHS that differ between FROM and TO, with Git's status
- * letter each, renames as a deletion and an addition.
- * @param {string} root
- * @param {string} from
- * @param {string} to
- * @param {readonly string[]} paths
- * @returns {Promise<{ status: string; path: string }[]>}
- */
+// Renames count as a deletion and an addition.
 export async function changedPaths(root, from, to, paths) {
   const { stdout } = await git(
     root,
@@ -96,11 +69,6 @@ export async function changedPaths(root, from, to, paths) {
   return changed;
 }
 
-/**
- * The `OWNER/REPO` the `origin` remote's URL names, when it is a hosted
- * URL; undefined otherwise.
- * @param {string} root
- */
 export async function originRepository(root) {
   const url = await output(root, "remote", "get-url", "origin").catch(() => "");
   const hosted =
@@ -111,11 +79,6 @@ export async function originRepository(root) {
   return parts.length >= 2 ? parts.slice(-2).join("/") : undefined;
 }
 
-/**
- * The branch `origin`'s HEAD names, else the checkout's current branch;
- * undefined when neither is known.
- * @param {string} root
- */
 export async function defaultBranch(root) {
   const remote = await output(
     root,

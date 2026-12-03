@@ -54,7 +54,7 @@ Without publication authority, select local-only and retain its receipt.
    [dough-post-change-refactor](../../dough-post-change-refactor/SKILL.md),
    naming any candidate.
    Supply source, checkout/branch, slice/plan, project context, owned changed paths
-   and boundaries, accepted proof/consumer trace and inspected setup/observations,
+   and boundaries, the accepted report's location,
    plus dispositions since the last pass and the expensive-proof decision with
    same-machine competing owned work and the [failure policy](failure-policy.md).
    State what the change touched as facts, including the count of tests edited
@@ -77,16 +77,21 @@ Without publication authority, select local-only and retain its receipt.
    invalidate preparation. Stop for semantic or design judgment.
 5. For planned execution, record learnings, reusable proof and revised slices
    under [plan refinement](../../dough-story-refinement/references/planning.md#refine-the-active-plan).
-   Guarded fresh marks the slice `done`; use [`progress: true`](fresh-increment.md#observe-progress-proof)
-   when proof needs the published revision. Repeat and inspect
+   Guarded fresh marks the slice `done` on ordinary completion. Use
+   [`progress: true`](fresh-increment.md#observe-progress-proof) when proof needs
+   the published revision. Repeat and inspect
    [Story Branch freshness settlement](#settle-freshness-before-dependent-work) here.
-   Before the done mark or commit, run the installed [story-obligations script](../scripts/story-obligations.mjs):
-   `node '<installed-execute-plan>/scripts/story-obligations.mjs' check --plan '<PLAN.md>' --slice N`
+   Before ordinary completion, run the installed [story-obligations script](../scripts/story-obligations.mjs)
+   using `node '<installed-execute-plan>/scripts/story-obligations.mjs' check --plan '<PLAN.md>' --slice N`
    with [resolved inputs](story-obligations.md#use-the-record-at-execution-boundaries).
-   A refusal blocks both transitions even with `planned` status. Publish plan
-   evidence [without renewing readiness](../../dough-product-backlog/references/record-preparation.md#plan-evidence-during-delivery).
-   Record CI repairs with the interrupted slice's existing status; guarded
-   delivery names the already `done` slice repaired. Quick execution keeps its
+   A refusal blocks the done mark and commit even with `planned` status.
+   With `progress: true`, guarded fresh checks obligations using the slice's
+   existing status. Publish plan evidence
+   [without renewing readiness](../../dough-product-backlog/references/record-preparation.md#plan-evidence-during-delivery).
+   For an [owned CI repair](fresh-increment.md#publish-an-owned-ci-repair),
+   name the repaired slice in the planned `progress: true` request and preserve
+   slice status. Include the plan in staging only for edits owned by the repair.
+   Quick execution keeps its
    learnings, decisions, delivery progress and proof in conversation, creating no
    plan, completion note, summary or substitute record. An admitted story keeps
    only its scope.
