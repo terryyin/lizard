@@ -166,7 +166,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
 
     def preprocess(self, tokens):
         states = self.parallel_states[0]
-        indents = states.indents = PythonIndents(self.context)
+        indents = PythonIndents(self.context)
         current_leading_spaces = 0
         reading_leading_space = self.is_statement_line = True
         for token in self._soft_keyword_lookahead(tokens):
@@ -178,16 +178,20 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                         if not token.startswith('#'):
                             current_function = self.context.current_function
                             if (current_function.name == '*global*' or
-                                    current_function.long_name.endswith(')')):
-                                if states.reading_return_annotation:
-                                    indents.defer_function_indent(current_leading_spaces)
-                                else:
-                                    indents.set_nesting(current_leading_spaces, token)
+                                    (current_function.long_name.endswith(')') and
+                                     not states.reading_return_annotation)):
+                                indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
             else:
                 # Indentation on the next line still belongs to the string.
-                reading_leading_space = self.is_statement_line = not isinstance(token, FStringExpressionToken)
+                self.is_statement_line = not isinstance(token, FStringExpressionToken)
+                reading_leading_space = self.is_statement_line
+                if states.inline_suite and self.is_statement_line:
+                    states.end_inline_line()
+                    reading_leading_space = not states.inline_suite
                 current_leading_spaces = 0
             if not token.isspace() or token == '\n':
                 yield token
+        if states.inline_suite:
+            states.end_inline_line()
         indents.reset()
