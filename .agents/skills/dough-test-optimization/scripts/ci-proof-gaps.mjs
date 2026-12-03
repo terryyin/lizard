@@ -1,10 +1,8 @@
-// The gaps a lead reading (./ci-proof-leads.mjs) states in its evidence and
-// how to close them: a summary the project retains elsewhere, read from a
-// file and checked (./ci-proof-check.mjs); why CI could not answer, and how
-// to rank anyway;
-// why a read gave no usable summary; how the attempt's revision relates to
-// the requested one by local Git (./ci-proof-revisions.mjs); and the gaps of
-// the attempt chosen (./ci-proof-attempts.mjs).
+// The gaps a lead reading (./ci-proof-leads.mjs) states in its evidence: a
+// summary the project retains elsewhere, read from a file and checked
+// (./ci-proof-check.mjs); why CI could not answer; why a read gave no usable
+// summary; and how the attempt's revision relates to the requested one by
+// local Git (./ci-proof-revisions.mjs).
 import { readFileSync, statSync } from "node:fs";
 import { defaultAdapterTimeoutMs } from "../../dough-execute-plan/scripts/ci-command-run.mjs";
 import {
@@ -13,20 +11,9 @@ import {
 } from "../../dough-execute-plan/scripts/ci-github-actions.mjs";
 import { askedOf, identityOf } from "./ci-proof-attempts.mjs";
 import { checkedRetainedSummary, checkedSummary } from "./ci-proof-check.mjs";
-import {
-  SUMMARY_READ_LIMIT_BYTES,
-  summaryArtifactName,
-} from "./ci-proof-contract.mjs";
+import { SUMMARY_READ_LIMIT_BYTES } from "./ci-proof-contract.mjs";
 import { changedPaths, commitsBetween } from "./ci-proof-revisions.mjs";
 
-/**
- * The summary in FILE, within the summary read limit, checked as ATTEMPT's
- * in REPOSITORY, or by REPOSITORY alone when CI named no attempt; otherwise
- * why it cannot be used.
- * @param {string} file
- * @param {string} repository
- * @param {import("./ci-proof-attempts.mjs").ListedAttempt} [attempt]
- */
 export function fileSummary(file, repository, attempt) {
   let text;
   try {
@@ -47,11 +34,6 @@ export function fileSummary(file, repository, attempt) {
     : checkedRetainedSummary(value, repository);
 }
 
-/**
- * The attempt SUMMARY names, unconfirmed by CI.
- * @param {Record<string, any>} summary
- * @returns {import("./ci-proof-attempts.mjs").ListedAttempt}
- */
 export const namedBy = (summary) => ({
   runId: summary.runId ?? summary.attemptId,
   ...(summary.attemptId === undefined
@@ -62,11 +44,6 @@ export const namedBy = (summary) => ({
   conclusion: null,
 });
 
-/**
- * Why READ, of ATTEMPT when one was named, gave no usable summary.
- * @param {Record<string, any>} read
- * @param {import("./ci-proof-attempts.mjs").ListedAttempt} [attempt]
- */
 export function refusalText(read, attempt) {
   const asked = attempt
     ? `${identityOf(attempt)} at ${attempt.revision}`
@@ -93,15 +70,6 @@ export function refusalText(read, attempt) {
   return reasons[read.why]();
 }
 
-/**
- * How REVISION, the attempt's, relates to REQUESTED as ANCESTRY judges it,
- * and the paths under PATHS that changed between them when Git has both.
- * @param {string} root
- * @param {string} revision
- * @param {string} requested
- * @param {(revision: string) => Promise<string>} ancestry
- * @param {readonly string[]} paths
- */
 export async function compatibilityOf(
   root,
   revision,
@@ -131,42 +99,6 @@ export async function compatibilityOf(
   };
 }
 
-/**
- * The gaps of a choice (./ci-proof-attempts.mjs): the attempt read did not
- * succeed, the requested revision's own attempts were passed over, or
- * completed attempts that could be read instead name revisions local Git
- * does not have.
- * @param {{
- *   chosen?: import("./ci-proof-attempts.mjs").ListedAttempt;
- *   passedOver: readonly import("./ci-proof-attempts.mjs").ListedAttempt[];
- *   unknown: number;
- * }} choice
- */
-export function choiceGaps({ chosen, passedOver, unknown }) {
-  const gaps = [];
-  if (chosen && chosen.conclusion !== "success")
-    gaps.push(
-      `the attempt read ended ${chosen.conclusion}: its proof may be partial; its failed, missing and untimed results are listed here`,
-    );
-  for (const attempt of passedOver.slice(0, 3))
-    gaps.push(
-      attempt.status === "completed"
-        ? `the requested revision's ${identityOf(attempt)} ended ${attempt.conclusion}; its proof is not read`
-        : `the requested revision's ${identityOf(attempt)} has not completed (${attempt.status})`,
-    );
-  const one = unknown === 1;
-  if (unknown > 0)
-    gaps.push(
-      `${unknown} completed attempt${one ? "" : "s"} that could be read instead name${one ? "s a revision" : " revisions"} local Git does not have; fetch and rerun to consider ${one ? "it" : "them"}`,
-    );
-  return gaps;
-}
-
-/**
- * Why CI could not answer, from what a list or read threw: GitHub's own
- * refusal, failure or directed wait, or how the CI adapter ended.
- * @param {unknown} error
- */
 export function failureText(error) {
   if (
     error instanceof GitHubAcquisitionFailed ||
@@ -184,21 +116,4 @@ export function failureText(error) {
     .filter((text) => text !== "")
     .at(-1);
   return `it exited with status ${code}${line === undefined ? "" : ` (${line})`}`;
-}
-
-/**
- * How to rank anyway when CI cannot give ATTEMPT's summary, or any when
- * ATTEMPT is undefined: a summary this project retains elsewhere, passed
- * with --summary.
- * @param {import("./ci-proof-attempts.mjs").ProjectCi} ci
- * @param {import("./ci-proof-attempts.mjs").ListedAttempt} [attempt]
- */
-export function summaryRemedy(ci, attempt) {
-  if (ci.adapter !== undefined)
-    return `save this project's retained full summary ${attempt ? `for ${identityOf(attempt)}` : "of an attempt at or before the requested revision"} to a file and rerun with --summary <file>`;
-  const page = `https://github.com/${ci.repository}/actions/runs/${attempt ? String(attempt.runId) : "<run-id>"}`;
-  const artifact = attempt
-    ? summaryArtifactName(attempt.runAttempt)
-    : "ci-proof-summary-attempt-<n>";
-  return `${attempt ? "" : `choose a successful push run of ${ci.workflow} at or before the requested revision, then `}download its ${artifact} artifact another way, such as from ${page}, and rerun with --summary <its ci-proof-summary.json>`;
 }
