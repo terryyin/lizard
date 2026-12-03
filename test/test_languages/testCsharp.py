@@ -12,6 +12,30 @@ def get_csharp_function_list(source_code):
 
 class TestCsharp(unittest.TestCase):
 
+    def test_query_where_does_not_confirm_the_range_call(self):
+        for predicate, projection in (
+                ('n > 3', 'new { Number = n }'),
+                ('Enumerable.Range(1, 3).Any(m => n == m)', 'n')):
+            with self.subTest(predicate=predicate):
+                functions = get_csharp_function_list(f'''using System.Linq;
+                    class Cache {{
+                        static readonly object Values =
+                            from n in Enumerable.Range(1, 10)
+                            where {predicate}
+                            select {projection};
+                        static int Live() {{ return 2; }}
+                    }}''')
+                self.assertEqual(['Cache::Live'], [f.name for f in functions])
+
+    def test_constraint_does_not_turn_the_following_setter_into_a_function(self):
+        functions = get_csharp_function_list('''class Cache {
+            static T Read<T>(T a) where T : class => a;
+            static int Default { get; set; }
+            static int Live() { return 2; }
+        }''')
+        self.assertIn('Cache::Live', [f.name for f in functions])
+        self.assertNotIn('Cache::set', [f.name for f in functions])
+
     def test_function_with_one(self):
         result = get_csharp_function_list('''
             public void Method()
