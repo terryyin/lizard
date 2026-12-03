@@ -58,6 +58,9 @@ BODYLESS_DIRECTIVES = [
     ("C# constrained generic method", "Cache.cs", "abstract class Cache {\n"
      "// #lizard forgives\npublic abstract int Read<T>() where T : class;\n"
      "public int Live() { return 2; }\n}", ["Cache::Live"]),
+    ("C# verbatim type parameter", "Cache.cs", "abstract class Cache {\n"
+     "// #lizard forgives\npublic abstract int Read<T>() where @T : class;\n"
+     "public int Live() { return 2; }\n}", ["Cache::Live"]),
     ("TypeScript", "a.ts", "abstract class A {\n// #lizard forgives\n"
      "abstract read(): number;\nf() { if (a) return 1; return 2; }\n}",
      ["f"]),
