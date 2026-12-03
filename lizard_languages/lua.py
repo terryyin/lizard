@@ -150,8 +150,10 @@ class LuaStateMachine(RubylikeStateMachine):
             path = self.probable_function_name
             self.probable_function_name = path + "." + token if path is not None else token
             context = self.context
+            function = context.current_function
             if (not self._member_root_unresolved
-                    and self.probable_function_name == context.current_function.name):
+                    and self.probable_function_name == function.name
+                    and not getattr(function, 'lua_member_root_unresolved', False)):
                 # The cognitive counter checks the path at the next token.
                 context.recursive_member_token = context.fileinfo.token_count
             self.next(after)
@@ -178,6 +180,8 @@ class LuaStateMachine(RubylikeStateMachine):
             self.next(self._def, token)
             return
         self.context.push_new_function(self.probable_function_name)
+        if self._member_root_unresolved:
+            self.context.current_function.lua_member_root_unresolved = True
         self.next(self._def_parameters)
 
 
