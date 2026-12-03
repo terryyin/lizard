@@ -156,7 +156,8 @@ class LuaStateMachine(RubylikeStateMachine):
             function = context.current_function
             if (not self._member_root_unresolved
                     and self.probable_function_name == function.name
-                    and not getattr(function, 'lua_member_root_unresolved', False)):
+                    and not getattr(function, 'lua_member_root_unresolved', False)
+                    and function.name.partition('.')[0] not in function.parameters):
                 # The cognitive counter checks the path at the next token.
                 context.recursive_member_token = context.fileinfo.token_count
             self.next(after)
