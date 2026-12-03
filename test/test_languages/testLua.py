@@ -375,6 +375,25 @@ end
                     [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
                      for f in functions])
 
+    def test_parameter_that_shadows_the_method_table_does_not_add_recursion(self):
+        for declaration in (
+                'function cache.get(cache, key)',
+                'cache.get = function(cache, key)'):
+            with self.subTest(declaration=declaration):
+                source = f'''
+local cache = {{}}
+{declaration}
+  return cache.get(key)
+end
+'''
+                analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+                functions = analyzer.analyze_source_code('cache.lua', source).function_list
+
+                self.assertEqual(
+                    [('cache.get', 0)],
+                    [(f.name, f.cognitive_complexity) for f in functions])
+
     def test_method_on_an_unresolved_table_does_not_count_another_table_call(self):
         source = '''
 local function install(cache, reload)
