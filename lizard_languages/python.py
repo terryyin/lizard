@@ -165,7 +165,8 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
         return False, header
 
     def preprocess(self, tokens):
-        indents = PythonIndents(self.context)
+        states = self.parallel_states[0]
+        indents = states.indents = PythonIndents(self.context)
         current_leading_spaces = 0
         reading_leading_space = self.is_statement_line = True
         for token in self._soft_keyword_lookahead(tokens):
@@ -178,7 +179,10 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                             current_function = self.context.current_function
                             if (current_function.name == '*global*' or
                                     current_function.long_name.endswith(')')):
-                                indents.set_nesting(current_leading_spaces, token)
+                                if states.reading_return_annotation:
+                                    indents.defer_function_indent(current_leading_spaces)
+                                else:
+                                    indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
             else:
                 # Indentation on the next line still belongs to the string.
