@@ -370,6 +370,51 @@ end
                     [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
                      for f in functions])
 
+    def test_assigned_method_counts_recursion_in_loop_headers(self):
+        for header in ('while cache.count(n - 1) > 0 do',
+                       'for _ = 1, cache.count(n - 1) do'):
+            with self.subTest(header=header):
+                source = f'''
+local function install(cache)
+  cache.count = function(n)
+    if n == 0 then return 0 end
+    {header}
+      return 2
+    end
+    return 1
+  end
+end
+local function following() return true end
+'''
+                analyzer = FileAnalyzer(get_extensions(['nd', 'ns', 'cognitive']))
+
+                functions = analyzer.analyze_source_code('cache.lua', source).function_list
+
+                self.assertEqual(
+                    [('cache.count', 3, 9, 1, 1, 3), ('install', 2, 10, 0, 0, 0),
+                     ('following', 11, 11, 0, 0, 0)],
+                    [(f.name, f.start_line, f.end_line, f.max_nesting_depth,
+                      f.max_nested_structures, f.cognitive_complexity) for f in functions])
+
+    def test_assigned_method_counts_colon_calls_through_its_table_path(self):
+        for receiver, expected in (('cache.stats', 2), ('fallback.stats', 1)):
+            with self.subTest(receiver=receiver):
+                source = f'''
+local function install(cache, fallback)
+  cache.stats.count = function(_, n)
+    if n == 0 then return 0 end
+    return 1 + {receiver}:count(n - 1)
+  end
+end
+'''
+                analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+                functions = analyzer.analyze_source_code('cache.lua', source).function_list
+
+                self.assertEqual(
+                    [('cache.stats.count', expected), ('install', 0)],
+                    [(f.name, f.cognitive_complexity) for f in functions])
+
     def test_callback_call_to_an_outer_parameter_does_not_count_as_recursion(self):
         analyzer = FileAnalyzer(get_extensions(['cognitive']))
         result = analyzer.analyze_source_code('routes.lua', '''
