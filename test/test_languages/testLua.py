@@ -372,6 +372,23 @@ end
                     [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
                      for f in functions])
 
+    def test_method_on_an_unresolved_table_does_not_count_another_table_call(self):
+        source = '''
+local function install(cache, reload)
+  reload().cache.count = function(n)
+    return cache.count(n)
+  end
+end
+'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('cache.lua', source).function_list
+
+        self.assertEqual(
+            [('cache.count', 3, 5, 0), ('install', 2, 6, 0)],
+            [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
+             for f in functions])
+
     def test_assigned_method_counts_recursion_in_loop_headers(self):
         for header, expected in (
                 ('while cache.count(n - 1) > 0 do', 3),
