@@ -77,7 +77,8 @@ class CSharpStates(CLikeStates):
                 self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_dec_to_imp(self, token):
-        if token == 'where':
+        if token == 'where' and '<' in self.context.current_function.name:
+            self._constraint_tokens = [token]
             self._state = self._state_constraints
         elif token == '=>':
             # Expression-bodied member: confirm function and enter expression body
@@ -87,7 +88,18 @@ class CSharpStates(CLikeStates):
             super(CSharpStates, self)._state_dec_to_imp(token)
 
     def _state_constraints(self, token):
-        if token in (';', '{', '=>', '}'):
+        tokens = self._constraint_tokens
+        tokens.append(token)
+        size = len(tokens)
+        if (size == 2 and not _name(token).isidentifier()
+                or size == 3 and token != ':' or token in ('{', '=>', '}')):
+            # Keep the existing parse for queries and declarations with bodies.
+            self._constraint_tokens = []
+            super(CSharpStates, self)._state_dec_to_imp('where')
+            for previous in tokens[1:]:
+                self._state(previous)
+        elif size > 3 and token == ';':
+            self._constraint_tokens = []
             self.next(self._state_dec_to_imp, token)
 
     def _state_expression_body(self, token):
