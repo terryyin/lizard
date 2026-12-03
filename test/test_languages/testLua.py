@@ -353,7 +353,10 @@ end
                 ('cache.count', 'fallback.cache.count', 1),
                 ('cache.count', 'reload().count', 1),
                 ('cache.count', 'reload().cache.count', 1),
-                ('cache.count', 'fallback[1].cache.count', 1)):
+                ('cache.count', 'fallback[1].cache.count', 1),
+                ('cache.count', 'reload "alternate".cache.count', 1),
+                ('cache.count', 'reload [=[alternate]=].cache.count', 1),
+                ('cache.count', 'reload {}.cache.count', 1)):
             with self.subTest(target=target, call=call):
                 source = f'''
 local function install(cache, fallback, reload)
