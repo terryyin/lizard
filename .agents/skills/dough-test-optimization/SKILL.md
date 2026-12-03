@@ -173,7 +173,7 @@ experiment slice:
    authority, explicitly retained independently valuable work, or a stop for the
    developer when continuing would change the target, outcome, or scope. Update
    the same plan and keep the obligation mapped to its owning slice under [own
-   executable proof](../dough-story-refinement/references/planning.md#own-executable-proof),
+   executable proof](../dough-story-refinement/references/executable-proof.md),
    so [execution
    decisions](../dough-execute-plan/references/execution-decisions.md#reassess-before-extending-work)
    must honor it before selecting another dependent experiment slice.

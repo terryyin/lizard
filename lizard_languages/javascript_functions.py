@@ -6,13 +6,34 @@ from .javascript_expression import (
     JSXChildBrace, JSXMarkup, OPERAND_WORDS, active_js_state, ends_expression,
     parameter_group, starts_statement)
 
+from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_signatures import ArrowTypeParameter
+
 # Public API kept stable for external callers.
 __all__ = (
     'OPERAND_WORDS', 'JSXChildBrace', 'JSXMarkup', 'ends_expression',
     'starts_statement', 'parameter_group', 'JavaScriptFunctionsMixin')
 
 
+class _ConditionalColon(str):
+    """The separator between a conditional expression's two arms."""
+
+    is_conditional_colon = True
+
+
+class _ArrowEndingColon(_ConditionalColon):
+    """A conditional separator that also ends the preceding arrow body."""
+
+    ends_arrow_body = True
+
+
+_CONDITIONAL_COLON = _ConditionalColon(':')
+_ARROW_ENDING_COLON = _ArrowEndingColon(':')
+
+
 class JavaScriptFunctionsMixin:
+    _arrow_only_signature = False
+
     def _read_parenthesis_group(self):
         """Only possible signatures need provisional binding frames."""
         if parameter_group(self._prev_token):
@@ -21,6 +42,16 @@ class JavaScriptFunctionsMixin:
         group._call_group = True
         self.sub_state(group)
         return group
+
+    def type_literal_context(self):
+        """Whether this token is in the braces of an open annotation."""
+        active = active_js_state(self)
+        if active is not self:
+            return active.type_literal_context()
+        if isinstance(self._state, TypeScriptTypeAnnotationStates):
+            return self._state.in_type_literal
+        return (getattr(self._state, '__func__', None) is self._dec.__func__
+                and self._parameter_bindings.in_type_literal)
 
     def return_annotation_context(self):
         """Return ternary depth and whether the completed group proves a signature."""
@@ -32,6 +63,31 @@ class JavaScriptFunctionsMixin:
                     group._empty_parenthesis or getattr(group, '_typed_parameters', False))
         return None
 
+    def pending_async_parameter(self):
+        state = active_js_state(self)
+        if state._state == state._after_possible_async_parameter:
+            return state
+        return None
+
+    def return_type_question(self):
+        annotation = active_js_state(self)._state
+        return (isinstance(annotation, TypeScriptTypeAnnotationStates)
+                and annotation.owns_return_type_question)
+
+    def parameter_initializer_arrow(self, previous):
+        """Find the initializer state that can open an arrow signature."""
+        initializer = active_js_state(self)._initializer_reader
+        if initializer is None:
+            return None
+        if previous == '=':
+            return initializer if initializer.last_token is None else None
+        state = active_js_state(initializer)
+        if (state._state == state._state_global and state._prev_token == previous
+                and (previous == 'async' or previous == '>'
+                     and self.context.class_field_annotations and state._generic_prefix == 'async')):
+            return state
+        return None
+
     def _push_function_to_stack(self):
         if self._in_abstract_context:
             return
@@ -40,11 +96,19 @@ class JavaScriptFunctionsMixin:
 
     def _pop_function_from_stack(self):
         if self.started_function:
-            self.context.end_of_function()
+            context = self.context
+            function = context.current_function
+            context.end_of_function()
+            if function.defined_in_function:
+                # A callback can own the final line of the enclosing arrow.
+                enclosing = context.current_function
+                enclosing.end_line = max(enclosing.end_line, function.end_line)
         if self._expression_body:
             self._close_expression_body()
         self.started_function = None
         self._in_prop_value = False
+
+    _pending_type_alias = False
 
     def end_expression_before(self, token):
         """Called by the reader with a line's first token before it is
@@ -61,15 +125,37 @@ class JavaScriptFunctionsMixin:
                 and ends_expression(self.last_token)
                 and starts_statement(token)):
             self._end_statement()
+        elif (self._pending_type_alias and ends_expression(self.last_token)
+              and starts_statement(token)):
+            # The type keyword at the end of this arrow was an identifier.
+            self._pending_type_alias = False
+            self.next(self._state_global)
+            self._end_statement()
 
     def end_signature_before(self, token):
         """Called by the reader with the token after a signature's ")"
         before it is counted.  A token that cannot start the body shows that
         the signature was an expression, `x = (a)` + `if (b)`: the function
         is discarded now, so the token counts for the function around it."""
-        if token in ('{', '=>', ':') or (
+        if token == '{':
+            # An initializer such as `x = (value)` needs an arrow.
+            # Its following brace belongs to a separate block.
+            # pylint: disable-next=comparison-with-callable
+            if self._arrow_only_signature and self._state == self._expecting_func_opening_bracket:
+                self._discard_signature()
+                if not self._class_body_pending:
+                    self._end_statement()
+                    self.next(self._expecting_statement_or_block)
+            return
+        if token in ('=>', ':') or (
                 token == ';' and self.as_object and self._in_abstract_context):
             return      # for _expecting_func_opening_bracket
+        if self._state == self._after_possible_async_parameter:
+            if token == '?' and self.context.class_field_annotations:
+                return  # Preprocessing distinguishes a spaced optional marker.
+            if not self._follows_async_parameter(token):
+                self._begin_grouped_async_expression()
+            return
         self._discard_signature()
 
     def _discard_signature(self):
@@ -123,6 +209,8 @@ class JavaScriptFunctionsMixin:
                 and self.context.current_function):
             # The body may start on the next line: `(e) =>\n  f(e)`.
             self.context.current_function.start_line = arrow_line
+        if self.started_function and token != '{':
+            self.context.current_function.javascript_async_body = self._async_signature
         if token == '{':
             # A block body closes any expression body (`a => b => {}`).
             if self._expression_body:
@@ -175,32 +263,53 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
-            self._parameter_bindings = JavaScriptBindings(
-                ')', self.context.current_function)
+            if (self._in_abstract_context and self.as_namespace_class
+                    and getattr(self.function_name, 'is_member_name', False)):
+                # This signature did not open its own function record.
+                self._parameter_bindings = JavaScriptBindings(')', parameters=[])
+            else:
+                self._parameter_bindings = JavaScriptBindings(
+                    ')', self.context.current_function)
             self._decorated_parameters = False
+            self._grouped_object_member = None
             self._state = self._dec
             self.context.add_to_long_function_name(" " + token)
 
     def _dec(self, token):
+        if isinstance(token, ArrowTypeParameter):
+            self.context.add_to_long_function_name(" " + token)
+            return
+        if (token in ('as', 'satisfies') and not self._signature
+                and self._grouped_object_member and self.last_token == '}'
+                and self._parameter_bindings.at_root
+                and self.context.class_field_annotations
+                and self._assertion_operand()):
+            self._consume_type_annotation(chained_assertions=True)
+            return
+        if not self._signature and self._parameter_bindings.in_object_pattern:
+            if token == '(' and self._grouped_object_member:
+                self._read_grouped_object_method(token)
+                return
+            self._grouped_object_member = (
+                token if self.last_token in ('{', ',')
+                and token.replace('$', '_').isidentifier() else None)
         if token == '(' and self._parameter_bindings.at_start:
             # Grouped expression, such as an arrow IIFE, rather than parameters.
             self._abandon_optimistic_parameter_group()
             self.next(self._state_global)
             self._read_binding_candidate(')')
             return
-        if (token == 'async' and self._parameter_bindings.at_start
+        if (token == 'async' and not self._signature
+                and self._parameter_bindings.at_start
                 and self.last_token == '('):
-            # A grouped async arrow, `x = (async () => f())`, rather than
-            # parameters; keep the open "(" as for an arrow IIFE.
-            self._abandon_optimistic_parameter_group()
-            self.next(self._state_global, token)
+            self.next(self._after_possible_async_parameter)
+            self.context.ended_signatures.append(self)
             return
         if token == '@':
             self._decorated_parameters = True  # constructor(@Inject(T) x)
         elif self._expression_operand(token):
-            # `x = (items.map(f))`, `x = (g(y))`: a call or member access at
-            # the root of the group, so an expression; read it as one so the
-            # arrows in it are found. Re-read the name before this token.
+            # A call, member access or logical object operand at the group
+            # root makes this an expression. Replay the preceding token.
             name = self.last_token
             self._abandon_optimistic_parameter_group()
             self.next(self._state_global, name)
@@ -226,20 +335,63 @@ class JavaScriptFunctionsMixin:
             return
         self.context.add_to_long_function_name(" " + token)
 
+    def _after_possible_async_parameter(self, token):
+        if self._follows_async_parameter(token):
+            if getattr(token, 'is_optional', False):
+                # The default condition counter charged the spaced '?'.
+                self.context.add_condition(-1)
+            self._read_parameter_binding('async')
+            self.next(self._dec, token)
+        else:
+            self._begin_grouped_async_expression()
+            self._replay_token(token)
+
+    @staticmethod
+    def _follows_async_parameter(token):
+        return token in (')', ',', ':', '=') or getattr(token, 'is_optional', False)
+
+    def _begin_grouped_async_expression(self):
+        # An expression such as `(async () => f())` uses the outer group.
+        self._abandon_optimistic_parameter_group()
+        self.next(self._state_global, 'async')
+
     def _expression_operand(self, token):
+        if token not in ('.', '?.', '(', '{'):
+            return False
         bindings = self._parameter_bindings
         name = self.last_token
-        return (token in ('.', '?.', '(') and not self._decorated_parameters
-                and bindings.at_root and not bindings.in_expression
-                and not bindings._in_parameter_type
-                and name == bindings.previous and name not in ('this', 'new')
+        if (self._decorated_parameters or not bindings.at_root
+                or bindings.in_expression or bindings._in_parameter_type
+                or name != bindings.previous):
+            return False
+        if token == '{':
+            return name in ('&&', '||') and not self._expression_body
+        return (name not in ('this', 'new')
                 and (name[0].isalpha() or name[0] in ('_', '$')))
 
+    def _read_grouped_object_method(self, token):
+        """A method signature proves that this brace holds an object."""
+        def complete(_):
+            self._parameter_bindings.read_token('}', report=False)
+
+        reader = self._read_binding_candidate(
+            '}', complete, as_object=True, track_complexity=False)
+        reader.holds_members = True
+        reader.last_tokens = reader.last_token = self._grouped_object_member
+        reader(token)
+
     def _expecting_func_opening_bracket(self, token):
+        if (token == ':' and self.as_namespace_class
+                and getattr(self.function_name, 'is_member_name', False)):
+            self._consume_type_annotation(return_annotation=True)
+            return
         # Do not reset started_function for arrow functions (=>)
         if token == ':':
             self.next(self._state_global)
-            self._consume_type_annotation()
+            self._consume_type_annotation(
+                return_annotation=True,
+                property_arrow_return=self._in_prop_value and not self.as_class
+                and self._arrow_only_signature)
             return
         elif token == ';' and self.as_object and self._in_abstract_context:
             # Abstract method declaration ends with ';' — no body
@@ -250,6 +402,17 @@ class JavaScriptFunctionsMixin:
         elif token != '{' and token != '=>':
             self._discard_signature()
         self.next(self._state_global, token)
+
+    def conditional_colon(self, token):
+        """Mark the runtime colon and whether it ends an expression arrow."""
+        state = active_js_state(self)
+        if (state._state == state._state_global
+                and state._ternary_depth and state.last_tokens != 'default'):
+            if (state._expression_body and
+                    state._ternary_depth == state._expression_ternary_depth):
+                return _ARROW_ENDING_COLON
+            return _CONDITIONAL_COLON
+        return token
 
     def _field(self, token):
         if token in ('(', '['):

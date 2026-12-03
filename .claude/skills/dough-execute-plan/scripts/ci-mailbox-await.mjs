@@ -4,7 +4,6 @@ import { setTimeout as pause } from "node:timers/promises";
 import { monitorUnavailableObservation } from "./ci-mailbox-completion-state.mjs";
 import { readMailbox, receiptPrefix } from "./ci-mailbox-location.mjs";
 import {
-  effectiveRevisionState,
   freshPendingRevision,
   readRevisionCoverage,
   revisionVerdicts,
@@ -31,7 +30,7 @@ function effectiveCoverage(coverage, now) {
       outcome: { unresolvedReason: "missing_registration" },
     };
   const { integrated, ...revision } = coverage;
-  // A validated descendant completes B while B retains its exact state or basis.
+  // A validated descendant completes B while B retains its own exact state.
   if (integrated?.state === "success")
     return {
       evidence: {
@@ -44,16 +43,8 @@ function effectiveCoverage(coverage, now) {
       outcome: { verdict: "success" },
     };
   const judged = integrated ? { integrated } : {};
-  const evidence =
-    coverage.state === "not_required"
-      ? {
-          source: "not_required_basis",
-          revision: { sha: coverage.sha, state: coverage.state },
-          ...(coverage.basis ? { basis: coverage.basis } : {}),
-          ...judged,
-        }
-      : { source: "exact", revision, ...judged };
-  const outcome = effectiveRevisionState(coverage);
+  const evidence = { source: "exact", revision, ...judged };
+  const outcome = coverage.state;
   if (revisionVerdicts.has(outcome))
     return { evidence, outcome: { verdict: outcome } };
   // A cancelled attempt ends the wait unless fresh queue progress explains

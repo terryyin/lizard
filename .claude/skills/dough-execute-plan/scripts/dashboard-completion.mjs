@@ -84,6 +84,7 @@ export async function reportCompletion(argv) {
     "session",
     "outcome",
     "message-file",
+    "next-story",
     "retry",
   ]);
   for (let index = 0; index < argv.length; index += 2) {
@@ -109,9 +110,9 @@ export async function reportCompletion(argv) {
   let pending;
   let submission;
   if (values.retry) {
-    if (values.outcome || values["message-file"])
+    if (values.outcome || values["message-file"] || values["next-story"])
       throw new Error(
-        "Retry uses the retained outcome and message; do not supply replacements.",
+        "Retry uses the retained outcome, message and next story; do not supply replacements.",
       );
     pending = path.resolve(values.retry);
     submission = JSON.parse(await readFile(pending, "utf8"));
@@ -127,6 +128,9 @@ export async function reportCompletion(argv) {
         : "",
     };
     delete submission["message-file"];
+    delete submission["next-story"];
+    if (values["next-story"] !== undefined)
+      submission.nextStory = values["next-story"];
   }
   for (const name of [
     "origin",
@@ -140,6 +144,8 @@ export async function reportCompletion(argv) {
       throw new Error(`Missing --${name}.`);
   if (!["completed", "unfinished"].includes(submission.outcome))
     throw new Error("The outcome must be completed or unfinished.");
+  if (submission.nextStory !== undefined && submission.outcome !== "completed")
+    throw new Error("Only a completed report names a next story.");
   if (
     !["claude", "codex", "cursor"].includes(submission.host) ||
     typeof submission.message !== "string" ||
@@ -173,6 +179,7 @@ export async function reportCompletion(argv) {
       receipt.reference === submission.reference &&
       receipt.outcome === submission.outcome &&
       receipt.message === submission.message &&
+      receipt.nextStory === submission.nextStory &&
       ["recorded", "pending-native-session"].includes(receipt.state),
   );
 }

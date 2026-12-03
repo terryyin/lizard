@@ -263,6 +263,23 @@ end
         self.assertEqual(2, len(result))
         self.assertEqual(3, result[0].cyclomatic_complexity)
 
+    def test_ruby_condition_words_are_lua_identifiers(self):
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+        result = analyzer.analyze_source_code('deadline.lua', '''
+local function deadline(policy, when)
+  if when < policy.start then
+    return policy.rescue(when)
+  elseif when > policy.finish then
+    return policy.ensure(when)
+  end
+  return when
+end
+''')
+        self.assertEqual(
+            [(3, 2)],
+            [(f.cyclomatic_complexity, f.cognitive_complexity)
+             for f in result.function_list])
+
     def test_class_method(self):
         result = get_function_list('''
         function V.f(n)
@@ -360,6 +377,33 @@ end
         self.assertEqual(
             [('f', 3, 6), ('g', 7, 9)],
             [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_parenthesized_call_starts_the_body_after_parameters(self):
+        result = get_function_list('''
+function writer.flush()
+  (writer.output or io.stdout):flush()
+end
+
+local function dispatch(callback)
+  (function() return callback() end)()
+end
+''')
+        self.assertEqual(
+            [('writer.flush', 2, 4, []),
+             ('(anonymous)', 7, 7, []),
+             ('dispatch', 6, 8, ['callback'])],
+            [(f.name, f.start_line, f.end_line, f.parameters) for f in result])
+
+    def test_parenthesized_call_uses_a_local_fallback(self):
+        result = get_function_list('''
+local module = io.stdout
+function writer.flush()
+  (writer.output or module):flush()
+end
+''')
+        self.assertEqual(
+            [('writer.flush', 3, 5, [])],
+            [(f.name, f.start_line, f.end_line, f.parameters) for f in result])
 
     def test_parameters_on_the_line_after_the_name(self):
         result = get_function_list('''

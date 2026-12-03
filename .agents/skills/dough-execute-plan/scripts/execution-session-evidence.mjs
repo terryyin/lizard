@@ -2,10 +2,6 @@
 // path `open-dough/session-record` holding the session UUID, workflow, story
 // and the ordered accepted increment pairs. A fresh native claim, admission or
 // preparation announcement starts a new UUID; a resumed start keeps the file.
-// A Dashboard launch's landing-context reference names the session, and a
-// different reference replaces an unclosed earlier session's evidence, except
-// where Story Branch integration adopts the launch reference. Only accepted
-// pairs are appended, so refused or rewritten candidates never enter.
 import { randomUUID } from "node:crypto";
 import { readGitPathJson, replaceGitPathJson } from "./git-path-json-store.mjs";
 import { executionSessionWorkflow } from "./session-record.mjs";
@@ -38,25 +34,37 @@ export function beginNativeSession(workspace, { story, workflow } = {}) {
   );
 }
 
+// Adopt already verified ranges from a borrowed native checkout.
+export function retainAdmittedSession(workspace, { sessionId, story, ranges }) {
+  return writeSessionEvidence(workspace, {
+    ...freshSession(sessionId, story),
+    ranges,
+  });
+}
+
 /**
  * Appends one accepted increment's exact pair. `reference` is the Dashboard
  * launch's landing-context reference when this publication carried one.
  * @param {string} workspace
- * @param {{ base: string, candidate: string, reference?: string }} accepted
+ * @param {{ base: string, candidate: string, reference?: string, story?: string, uncertainty?: string }} accepted
  */
 export function recordAcceptedIncrement(
   workspace,
-  { base, candidate, reference },
+  { base, candidate, reference, story, uncertainty },
 ) {
+  const range = { base, candidate, ...(uncertainty && { uncertainty }) };
   const kept = readSessionEvidence(workspace);
   const evidence =
     reference && kept?.sessionId !== reference
-      ? freshSession(reference, kept?.story)
+      ? freshSession(reference, story ?? kept?.story)
       : (kept ?? freshSession(randomUUID()));
-  const last = evidence.ranges.at(-1);
-  if (last?.base !== base || last?.candidate !== candidate)
-    evidence.ranges.push({ base, candidate });
+  if (!sameAcceptedPair(evidence.ranges.at(-1), range))
+    evidence.ranges.push(range);
   return writeSessionEvidence(workspace, evidence);
+}
+
+function sameAcceptedPair(prior, range) {
+  return prior?.base === range.base && prior?.candidate === range.candidate;
 }
 
 // Closes the native session `sessionId` at the close time its sealed record

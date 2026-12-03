@@ -12,7 +12,8 @@ Without an explicit drop instruction, validate the follow-up against the
 correction-input contract in
 [planning scope and lifecycle](../../dough-story-refinement/references/planning.md#choose-the-planning-level),
 then put its one canonical active home first in the queue. No further approval is needed. Do not
-execute it during wrap-up. Do not refine or replan it except for the Intent Coverage
+execute it during wrap-up; it may start next as the closing report's
+[named next story](../../dough-land/references/completion-attention.md#name-the-next-story). Do not refine or replan it except for the Intent Coverage
 amendment authorized below. Preserve the plan contents needed for later execution.
 
 Resolve one canonical active home under [dough-product-backlog](../../dough-product-backlog/SKILL.md#canonical-active-homes):

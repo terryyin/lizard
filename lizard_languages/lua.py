@@ -15,6 +15,8 @@ class LuaReader(RubylikeReader):
     language_names = ['lua']
     loops = frozenset(('if', 'for', 'while'))
 
+    _control_flow_keywords = {'if', 'elseif', 'until', 'for', 'while'}
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         lua_patterns = r"|--(?:\[\[.*?\]\]|[^\n]+)|\[\[.*?\]\]"
@@ -131,6 +133,13 @@ class LuaStateMachine(RubylikeStateMachine):
         # The caller records this token after the state runs.
         self._state = self._state_global
         self._state(token)
+
+    def _def_parameters(self, token):
+        if token != ")":
+            self.context.parameter(token)
+            return
+        self.context.add_to_long_function_name(" " + token)
+        self.next(self._def_body)
 
     def _anonymous_def(self, token):
         if token != '(':
