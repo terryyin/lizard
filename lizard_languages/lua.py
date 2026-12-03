@@ -135,10 +135,13 @@ class LuaStateMachine(RubylikeStateMachine):
 
     def _start_member_name(self):
         previous = self.last_token
-        if previous in (')', ']'):
+        if previous is None:
+            return False
+        # A call can take a string or table argument without parentheses.
+        if previous in (')', ']', '}') or previous.startswith(('"', "'", '[[', '[=')):
             self.probable_function_name = None
             self._member_root_unresolved = True
-        elif previous is None or not previous.isidentifier():
+        elif not previous.isidentifier():
             return False
         self._after_member_name = self._state
         self.next(self._member_name)
