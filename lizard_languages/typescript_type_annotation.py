@@ -19,10 +19,12 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
-    def __init__(self, context, chained_assertions=False, property_arrow_return=False):
+    def __init__(self, context, chained_assertions=False, property_arrow_return=False,
+                 return_annotation=False):
         super().__init__(context)
         self._chained_assertions = chained_assertions
         self._property_arrow_return = property_arrow_return
+        self._return_annotation = return_annotation
         self.saved_token = None
         self._brackets = []
         self._expect_type = True
@@ -47,8 +49,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         newline = self._line_break or self.context is not None and self.context.newline
         self._line_break = False
         brackets = self._brackets
-        if token == '?' and getattr(token, 'is_optional', False):
-            # The default condition counter already charged this punctuation.
+        if (token == '?' and self.context is not None
+                and (getattr(token, 'is_optional', False)
+                     or self._return_annotation and (brackets or self._conditional_type))
+                and not getattr(token, 'is_member_name', False)):
+            # Undo the charge only for type punctuation counted by condition_counter.
             self.context.add_condition(-1)
         if brackets:
             if len(brackets) == 1:

@@ -383,12 +383,13 @@ class JavaScriptFunctionsMixin:
     def _expecting_func_opening_bracket(self, token):
         if (token == ':' and self.as_namespace_class
                 and getattr(self.function_name, 'is_member_name', False)):
-            self._consume_type_annotation()
+            self._consume_type_annotation(return_annotation=True)
             return
         # Do not reset started_function for arrow functions (=>)
         if token == ':':
             self.next(self._state_global)
             self._consume_type_annotation(
+                return_annotation=True,
                 property_arrow_return=self._in_prop_value and not self.as_class
                 and self._arrow_only_signature)
             return

@@ -85,7 +85,14 @@ class _NonRuntimeQuestion(str):
     is_optional = True
 
 
+class _MappedTypeQuestion(_NonRuntimeQuestion):
+    """A mapped type modifier that also stays out of the CCN counter."""
+
+    is_member_name = True
+
+
 _NON_RUNTIME_QUESTION = _NonRuntimeQuestion('?')
+_MAPPED_TYPE_QUESTION = _MappedTypeQuestion('?')
 _ANNOTATION_PUNCTUATION = frozenset(('?', ':'))
 
 
@@ -320,6 +327,13 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token == '?' and self.context.class_field_annotations:
                             if state.optional_member_context() or state.return_type_question():
                                 token = _NON_RUNTIME_QUESTION
+                            elif state.last_token in (']', '+', '-'):
+                                tokens, lookahead = tee(tokens)
+                                if _mapped_type_modifier(lookahead):
+                                    token = _MAPPED_TYPE_QUESTION
+                                del lookahead
+                                yield token
+                                break
                         elif token == ':' and state.last_token == ')':
                             annotation = state.return_annotation_context()
                             if annotation is not None:
@@ -414,3 +428,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
         yield from template_tokens(source_code, addition, token_class)
+
+
+def _mapped_type_modifier(tokens):
+    # A ternary must have an operand before its colon or closing delimiter.
+    for token in tokens:
+        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+            return token in (':', ';', '}')
+    return False
