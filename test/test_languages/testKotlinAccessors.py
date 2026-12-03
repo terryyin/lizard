@@ -161,12 +161,13 @@ class Routes {
 fun routes(configure: Routes.() -> Unit) { Routes().configure() }
 val diagnostics = routes {
     get("/health") { "ready" }
+    get(route) { "ready" }
 }
 val status: String
     get() { return "ready" }
         ''')
         self.assertEqual(
-            [("get", 2, 2), ("routes", 4, 4), ("get", 9, 9)],
+            [("get", 2, 2), ("routes", 4, 4), ("get", 10, 10)],
             [(f.name, f.start_line, f.end_line) for f in result],
         )
 

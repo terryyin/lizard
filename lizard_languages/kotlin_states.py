@@ -122,12 +122,12 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self.next(self._expect_function_impl, token)
 
     def _after_getter_opening(self, token):
-        # A getter has no parameters. A quoted route such as `get("/")`
-        # calls a function.
-        if token[0] in '"\'':
-            self._discard_pending_declaration(token)
-        else:
+        # A getter has no parameters. An argument such as `get("/")` or
+        # `get(route)` calls a function.
+        if token == ')':
             self.next(self._expect_function_impl, token)
+        else:
+            self._discard_pending_declaration(token)
 
     def _expect_function_impl(self, token):
         if token == '=':
