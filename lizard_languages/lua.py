@@ -45,6 +45,11 @@ class LuaReader(RubylikeReader):
     def use_reader_nesting(self, metric):
         self.parallel_states[0].nesting_metrics += (metric,)
 
+    def is_recursive_member_call(self):
+        context = self.context
+        return (getattr(context, 'recursive_member_token', None)
+                == context.fileinfo.token_count - 1)
+
 
 class LuaStateMachine(RubylikeStateMachine):
     FUNC_KEYWORD = 'function'
@@ -122,6 +127,10 @@ class LuaStateMachine(RubylikeStateMachine):
     def _member_name(self, token):
         if token.isidentifier() and self.probable_function_name is not None:
             self.probable_function_name += "." + token
+            context = self.context
+            if self.probable_function_name == context.current_function.name:
+                # The cognitive counter checks the path at the next token.
+                context.recursive_member_token = context.fileinfo.token_count
             self.next(self._state_global)
         else:
             self.next(self._state_global, token)

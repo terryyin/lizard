@@ -11,6 +11,7 @@ _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
 _EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
+_QUALIFIED_CALL = object()
 
 
 class _GroupedObjectDelimiter(str):
@@ -72,6 +73,7 @@ class _Counter(_FunctionCandidates):
         self.context = reader.context
         self.profile = profile
         self.gated = gated
+        self.is_recursive_member_call = getattr(reader, 'is_recursive_member_call', None)
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.line = None
@@ -240,6 +242,10 @@ class _Counter(_FunctionCandidates):
             if calls:
                 state.pending_call = True
                 state.pending += 1
+        elif (self.is_recursive_member_call is not None
+                and state.prev == '.' and function.name.endswith('.' + token)):
+            state.pending_call = _QUALIFIED_CALL
+            state.pending += 1
         if token in self.profile.jumps and \
                 not getattr(token, 'is_member_name', False):
             state.pending_jump_line = self.line
@@ -253,9 +259,11 @@ class _Counter(_FunctionCandidates):
     def _resolve_pending(self, token):
         state = self.state
         if state.pending_call:
+            call = state.pending_call
             state.pending_call = False
             state.pending -= 1
-            if token == '(' and not state.recursed:
+            if (token == '(' and not state.recursed
+                    and (call is not _QUALIFIED_CALL or self.is_recursive_member_call())):
                 state.recursed = True
                 self._fundamental()
         if state.pending_jump_line is not None:
