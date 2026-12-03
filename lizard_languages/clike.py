@@ -4,13 +4,14 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CLikeStates
 
-# Tokenizer fragment for C++ empty-delimiter raw strings R"(...)" (optional u8/u/U/L
-# prefix). Stops at the first ')"'. Custom delimiters use the normal string rule.
-# See #451, #478; subgroup-free per CodeReader.generate_tokens.
-_CPP_RAW_STRING_TOKEN = r"|(?:u8|u|U|L)?R\"\((?:[^)]|\)(?!\"))*\)\""
+# Raw strings end only at the opening delimiter, which has at most 16 d-chars.
+_CPP_RAW_STRING_TOKEN = (
+    r'|(?:u8|u|U|L)?R"(?P<cpp_raw_delimiter>[^\s()\\]{0,16})'
+    r'\(.*?\)(?P=cpp_raw_delimiter)"')
 # In C and C++, a backslash at the end of a line continues a // comment on the next line.
 _C_LINE_COMMENT = r"|\/\/(?:\\\n|[^\n])*"
 
@@ -25,11 +26,15 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
 
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
+    return tokens_in_span(clike_token_pattern(addition), source_code, 0, len(source_code), token_class)
+
+
+def clike_token_pattern(addition=''):
     addition = _CPP_RAW_STRING_TOKEN + \
         r"|(?:\d*\.\d+(?:[eE][-+]?\d+)?)" + \
         r"|(?:\d+\.(?:\d+)?(?:[eE][-+]?\d+)?)" + \
         addition
-    return CodeReader.generate_tokens(source_code, addition, token_class)
+    return compiled_token_pattern(addition)
 
 
 # pylint: disable=R0903
@@ -87,12 +92,17 @@ class CppRValueRefStates(CodeStateMachine):
     _LAMBDA_GROUP_TOKENS = set("[](){}<>;=")
     _LAMBDA_IDLE_TOKENS = _LAMBDA_GROUP_TOKENS | _IDLE_TOKENS
     _LAMBDA_SCAN_TOKENS = _LAMBDA_GROUP_TOKENS | _REFERENCE_SCAN_TOKENS
+    _LABEL_ADDRESS_PREFIX = {"(", "==", "!=", "not_eq", "!", "not", "sizeof", "__extension__"}
+    _PARAMETER_TYPE_KEYWORDS = _REFERENCE_TYPE_KEYWORDS | {"bool", "wchar_t", "char8_t", "char16_t", "char32_t"}
+    _NON_LOGICAL_AND = "operator or label"
+    _GROUPED_OPERAND = "grouped operand"
+    _GROUPED_SUBSCRIPT = "grouped subscript"
 
     def __init__(self, context, conditions):
         super().__init__(context)
         self._conditions = conditions
         self._recognize_references = context is not None and not context.fileinfo.filename.lower().endswith(".c")
-        # None until a counted &&, then True until a deduction in this scan.
+        # Track whether a counted && can still be deducted at an initializer.
         self._initializer_deduction = None
         self._type_before_paren = False
         self._lambda = None
@@ -125,15 +135,19 @@ class CppRValueRefStates(CodeStateMachine):
         self._set_state(self._r_value_ref, self._REFERENCE_SCAN_TOKENS)
         if not self._counts_and(token):
             return
+        previous = self.last_token
         if self._initializer_deduction is None:
             self._initializer_deduction = True
+        if (self._initializer_deduction is not False and
+                (previous in self._LABEL_ADDRESS_PREFIX or (previous == "operator" and self._recognize_references))):
+            self._initializer_deduction = self._NON_LOGICAL_AND
         # A stand-alone && can be a macro argument. An operator name is also separate.
-        if not self._recognize_references or self.last_token in ("operator", ","):
+        if not self._recognize_references or previous in ("operator", ","):
             return
-        if self.last_token == "(":
+        if previous == "(":
             if self._type_before_paren:
                 self._set_state(self._read_unnamed_reference_end)
-        elif self.last_token in self._REFERENCE_TYPE_KEYWORDS:
+        elif previous in self._REFERENCE_TYPE_KEYWORDS:
             self.context.add_condition(-1)
             self._initializer_deduction = False
         else:
@@ -165,11 +179,44 @@ class CppRValueRefStates(CodeStateMachine):
             self._read_reference(token)
             return
         if token in ("[", "("):
+            if token == "(":
+                if self.last_token == "&&" and self._initializer_deduction is True:
+                    self._initializer_deduction = self._GROUPED_OPERAND
+                elif (self._initializer_deduction == self._GROUPED_OPERAND and
+                      self._recognize_references and self.last_token not in ("&&", "(")):
+                    self._set_state(self._read_grouped_argument)
+            elif self._initializer_deduction == self._GROUPED_OPERAND and self._recognize_references:
+                self._initializer_deduction = self._GROUPED_SUBSCRIPT
             self._state_global(token)
             return
         if token == "=" and self._initializer_deduction:
+            if self._initializer_deduction is not True and self._has_grouped_assignment():
+                self._set_state(self._read_grouped_assignment_rhs)
+                return
             self.context.add_condition(-1)
         self._set_state(self._state_global, self._IDLE_TOKENS)
+
+    def _read_grouped_argument(self, token):
+        # A default argument includes a parameter declaration before '='.
+        if self.last_token == "(" and token.isidentifier() and token not in self._PARAMETER_TYPE_KEYWORDS:
+            return
+        if token != "=":
+            self._initializer_deduction = True
+        self._continue_reference(token)
+
+    def _has_grouped_assignment(self):
+        if self._initializer_deduction == self._GROUPED_SUBSCRIPT:
+            return self.last_token == "]"
+        return self._initializer_deduction == self._GROUPED_OPERAND and self.last_token != "operator"
+
+    def _read_grouped_assignment_rhs(self, token):
+        self._set_state(self._state_global, self._IDLE_TOKENS)
+        if token == "&&":
+            # GNU C and C++ use unary && to take a label's address.
+            if self._counts_and(token):
+                self.context.add_condition(-1)
+        else:
+            self._state_global(token)
 
     def _lambda_head(self, token):
         # Keep the reference scan active in captures and parameter types.
@@ -260,13 +307,15 @@ class _LambdaHeader:
         if self.in_capture_prefix:
             if token == "=":
                 self._capture_has_initializer = True
-            elif token in ("@", "[") or (
-                    token.isidentifier() and (previous.isidentifier() or previous in (")", "}"))):
-                # Objective-C receivers can contain literals or subscripts.
+            elif token == "@" or (
+                    token.isidentifier() and (previous.isidentifier() or previous in (")", "]", "}"))):
+                # Reject Objective-C literal receivers and adjacent selectors.
                 return 0
         if token in (")", "]", "}") or (section == "(" and token == "="):
             return 0
         if at_outer_group and token == ";" and groups[-1] != "}":
+            return 0
+        if section == "[" and token == "[" and previous == "[" and at_outer_group:
             return 0
         if token in self._GROUPS:
             if token != "<" or groups[-1] == ">" or (section == "(" and at_outer_group):

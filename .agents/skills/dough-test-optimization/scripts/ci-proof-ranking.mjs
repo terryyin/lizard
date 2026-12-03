@@ -1,27 +1,21 @@
 // Leads from the in-scope items of one attempt's CI proof summary
 // (./ci-proof-scope.mjs), ranked within each unit by summed CI time, since
-// time, counts and shares never cross units: test cases, then test files,
-// then legacy test results by the label their unit was spelled with. Each
-// ranked unit has its leads, then the folders holding the most of its rest,
-// then its remaining tail; every timed second of a ranked unit is in exactly
-// one of those. Up to RANKED_UNITS units with timed items are ranked and
-// share LEAD_LIMIT leads and FOLDER_LIMIT folders; every unit has its
-// totals. Items that recorded no duration count in the totals only.
-import { UNITS, unitOf } from "./ci-proof-contract.mjs";
+// time, counts and shares never cross units. Test cases precede test files. Each
+// ranked unit has its leads, then the folders holding the most of its rest.
+// The units with timed items share LEAD_LIMIT leads and
+// FOLDER_LIMIT folders. Items that recorded no duration count in the totals only.
+import { DECLARED_UNITS } from "./ci-proof-contract.mjs";
 
 export const LEAD_LIMIT = 20;
-export const RANKED_UNITS = 3;
 const FOLDER_LIMIT = 10;
 
 /** @typedef {import("./ci-proof-scope.mjs").ScopeItem} ScopeItem */
-/** @typedef {import("./ci-proof-scope.mjs").ScopeUnit} ScopeUnit */
 
 /**
- * Summed figures of some items of one unit: how many items, how many of
- * them are test file paths of a breakdown, their results, how many results
- * recorded a duration and the time they took, and how many recorded none.
+ * Summed figures of some items of one unit: how many of them are test file
+ * paths of a breakdown, their results, how many results recorded a duration
+ * and the time they took, and how many recorded none.
  * @typedef {{
- *   readonly items: number;
  *   readonly paths: number;
  *   readonly results: number;
  *   readonly timedResults: number;
@@ -32,24 +26,21 @@ const FOLDER_LIMIT = 10;
 
 /**
  * One unit's ranking: the summed time of its timed items, its leads, the
- * folders shown beyond them of `folderCount`, and its tail, absent when
- * nothing remains.
- * @typedef {ScopeUnit & {
+ * folders shown beyond them of `folderCount`.
+ * @typedef {Pick<ScopeItem, "unit"> & {
  *   readonly totalMs: number;
  *   readonly timedItems: number;
  *   readonly leads: readonly ScopeItem[];
  *   readonly folders: readonly (Totals & { folder: string })[];
  *   readonly folderCount: number;
- *   readonly tail?: Totals;
  * }} UnitRanking
  */
 
 /**
  * Every unit's totals, with how many entries hold its results, and the
- * rankings of the first RANKED_UNITS of them with timed items, in the same
- * order.
+ * rankings of the units with timed items, in the same order.
  * @typedef {{
- *   readonly units: readonly (ScopeUnit & Totals & { entries: number })[];
+ *   readonly units: readonly (Pick<ScopeItem, "unit"> & Totals & { entries: number })[];
  *   readonly rankings: readonly UnitRanking[];
  * }} Ranking
  */
@@ -59,11 +50,6 @@ const byPath = (one, other) => (one < other ? -1 : one > other ? 1 : 0);
 // Larger summed time first; equal times by name, so a ranking is stable.
 const byTime = (name) => (one, other) =>
   other.durationMs - one.durationMs || byPath(name(one), name(other));
-
-// UNIT's place in the order units are listed: test cases, test files, then
-// legacy test results by label.
-const unitPlace = ({ unit, label }) =>
-  [UNITS.indexOf(unit), label ?? ""].join("\u0000");
 
 /**
  * @param {readonly ScopeItem[]} items
@@ -79,7 +65,6 @@ function totalsOf(items) {
     }
   const sum = (field) => items.reduce((total, item) => total + item[field], 0);
   return {
-    items: items.length,
     paths: items.filter((item) => item.kind === "file").length,
     results: sum("results"),
     timedResults,
@@ -118,17 +103,13 @@ function unitRanking(items, leadLimit, folderLimit) {
   )
     .map((group) => ({ folder: group[0].folder, ...totalsOf(group) }))
     .sort(byTime((folder) => folder.folder));
-  const shown = folders.slice(0, folderLimit);
-  const shownFolders = new Set(shown.map((at) => at.folder));
-  const tail = rest.filter((item) => !shownFolders.has(item.folder));
   return {
-    ...unitOf(items[0]),
+    unit: items[0].unit,
     totalMs: totalsOf(timed).durationMs,
     timedItems: timed.length,
     leads,
-    folders: shown,
+    folders: folders.slice(0, folderLimit),
     folderCount: folders.length,
-    ...(tail.length > 0 ? { tail: totalsOf(tail) } : {}),
   };
 }
 
@@ -138,17 +119,17 @@ function unitRanking(items, leadLimit, folderLimit) {
  * @returns {Ranking}
  */
 export function rankedLeads(items) {
-  const groups = grouped(items, unitPlace).sort((one, other) =>
-    byPath(unitPlace(one[0]), unitPlace(other[0])),
-  );
+  const groups = DECLARED_UNITS.map((unit) =>
+    items.filter((item) => item.unit === unit),
+  ).filter((group) => group.length > 0);
   const units = groups.map((group) => ({
-    ...unitOf(group[0]),
+    unit: group[0].unit,
     entries: new Set(group.map((item) => item.entry)).size,
     ...totalsOf(group),
   }));
-  const ranked = groups
-    .filter((group) => group.some((item) => item.durationMs !== undefined))
-    .slice(0, RANKED_UNITS);
+  const ranked = groups.filter((group) =>
+    group.some((item) => item.durationMs !== undefined),
+  );
   const leadLimit = Math.ceil(LEAD_LIMIT / Math.max(1, ranked.length));
   const folderLimit = Math.ceil(FOLDER_LIMIT / Math.max(1, ranked.length));
   return {

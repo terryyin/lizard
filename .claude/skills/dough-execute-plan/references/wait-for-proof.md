@@ -30,19 +30,24 @@ output, exit status, and any workflow receipt as soon as it finishes.
   independent work or end the turn without a handback. The completion
   notification resumes the agent.
 - **Codex:** use the [foreground wait](#codex-foreground-waits).
-- **Cursor:** no notification arrives. Run the command in the foreground when
-  it fits the terminal tool's time limit. Otherwise start it in the background
-  and wait in one blocking command that ends at the exit file or the deadline;
-  repeat that wait only when the tool ends the call first. Set
-  `DEADLINE_SECONDS` to the time left before each call:
+- **Cursor:** run the command in the foreground when it fits the Shell tool's
+  time limit, and use that call's exit status. Otherwise start it once in the
+  background and wait with AwaitShell, bounded by the time left before the
+  deadline. When AwaitShell returns while the command still runs, wait again
+  until the deadline. Once the command ends, read the exit file for the
+  recorded result. A still-running observation at the deadline is deadline
+  expiry.
 
-  ```sh
-  end=$(( $(date +%s) + DEADLINE_SECONDS ))
-  until [ -f "$EXIT_FILE" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 15; done
-  cat "$EXIT_FILE" 2>/dev/null || echo "deadline reached"
-  ```
+Use the blocking wait on any host whose own facility is unavailable. Start the
+command in the background and wait in one blocking command that ends at the
+exit file or the deadline; repeat that wait only when the tool ends the call
+first. Set `DEADLINE_SECONDS` to the time left before each call:
 
-Use the blocking wait on any host whose own facility is unavailable.
+```sh
+end=$(( $(date +%s) + DEADLINE_SECONDS ))
+until [ -f "$EXIT_FILE" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 15; done
+cat "$EXIT_FILE" 2>/dev/null || echo "deadline reached"
+```
 
 ### Codex foreground waits
 
@@ -72,9 +77,44 @@ node '<installed-execute-plan>/scripts/wait-for-publication.mjs' --remote '<auth
 ```
 
 Name the supplier's branch only when the remote holds one, and add
-`--duration-minutes` when the developer named how long to watch. The command
-prints nothing until it ends itself with one result, which carries its
-deadline:
+`--duration-minutes` when the developer named how long to watch.
+
+In Codex, submit this `functions.exec` call with the supplier command above
+filled in:
+
+```javascript
+// @exec: {"yield_time_ms": 300000}
+let result = await tools.exec_command({
+  cmd: "<supplier-watch-command>",
+  yield_time_ms: 1000,
+});
+let output = result.output;
+while (result.session_id != null) {
+  result = await tools.write_stdin({
+    session_id: result.session_id,
+    chars: "",
+    yield_time_ms: 300000,
+  });
+  output += result.output;
+}
+text({ output, exit_code: result.exit_code });
+```
+
+Every time the outer call returns a live cell, pass that ID to
+`functions.wait`:
+
+```json
+{"cell_id": "<live-cell-id>", "yield_time_ms": 300000}
+```
+
+Keep the 300,000 ms values from the first call onward. Shorten a wait only
+when less time remains before the known absolute deadline or the host refuses
+the requested duration. Resume the existing handle when a wait returns early.
+Wait on the cell without status checks or progress updates until the command
+exits and returns its receipt.
+
+The command prints nothing until it ends itself with one result, which carries
+its deadline:
 
 - `publication`: judge the supplier against the exact agreement, as at any
   hold. When the hold lifts, continue the execution. When it stays, keep the

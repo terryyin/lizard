@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-082#scala-typeless-abstract-def",
+  "title": "A typeless abstract Scala def does not hide the next function",
+  "completedAt": "2026-12-01T05:31:14.876Z",
+  "developer": "Terry Yin",
+  "agent": "Koharu-chan",
+  "host": "codex",
+  "model": "gpt-6.2-sol"
+}
