@@ -6,7 +6,5 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Do the Lizard process issue and process …](seeds/SEED-084-ad-hoc-work.md#ad-hoc-work) — SEED-084#ad-hoc-work
-
 ## Backlog list
 

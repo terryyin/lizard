@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-084_ad-hoc-work.json",
+      "identity": "SEED-084#ad-hoc-work",
+      "completedAt": "2026-12-03T02:04:33.738Z",
+      "blob": "b60a78a00d0b9af55b966c7b8d8d009fb6cc9e0d"
+    },
+    {
       "fileName": "SEED-083_ad-hoc-work.json",
       "identity": "SEED-083#ad-hoc-work",
       "completedAt": "2026-12-02T00:43:49.886Z",
@@ -468,30 +474,6 @@
       "identity": "SEED-030#compact-callback-report",
       "completedAt": "2026-11-04T04:15:21.598Z",
       "blob": "6f71fcf34cc74f9f8f2598531d3e8b76b80d77b3"
-    },
-    {
-      "fileName": "SEED-028_deliberate-cucumber-proof.json",
-      "identity": "SEED-028#deliberate-cucumber-proof",
-      "completedAt": "2026-11-02T10:47:42.043Z",
-      "blob": "207036ca8390c1a67be7c2c7406b583b300646f5"
-    },
-    {
-      "fileName": "SEED-027_release125.json",
-      "identity": "SEED-027#release125",
-      "completedAt": "2026-11-02T08:14:32.810Z",
-      "blob": "2937470759ffb430619d1d794b434c4abebb70fc"
-    },
-    {
-      "fileName": "SEED-026_close-superseded-issue524-prs.json",
-      "identity": "SEED-026#close-superseded-issue524-prs",
-      "completedAt": "2026-11-02T06:54:57.282Z",
-      "blob": "373ae1f10f98bbca08ec28f1112714b9345b832a"
-    },
-    {
-      "fileName": "SEED-024_resolve-issue524-label-types.json",
-      "identity": "SEED-024#resolve-issue524-label-types",
-      "completedAt": "2026-11-02T05:16:46.132Z",
-      "blob": "0fc32b43603bba995ed6a1b00960aa877de35845"
     }
   ],
   "unreadable": []
