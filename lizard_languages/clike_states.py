@@ -136,6 +136,9 @@ class CLikeStates(CodeStateMachine):
         elif token == ';':
             self._saved_tokens = []
             self._state = self._state_dec_to_imp
+        elif token == '(' and len(self._saved_tokens) == 2 and self._saved_tokens[0] == 'requires':
+            self._saved_tokens = []
+            self.next(self._state_throw, token)
         elif token in ('{', '('):
             self._state = self._state_global
             for tkn in self._saved_tokens:
