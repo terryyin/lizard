@@ -19,6 +19,20 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         """).function_list
         self.assertEqual(1, result[0].max_nesting_depth)
 
+    def test_sibling_if_after_a_braceless_function_declaration(self):
+        for separator in ('\n', ' ', ';\n'):
+            with self.subTest(separator=separator):
+                code = f"""
+                function configure(useDefault, ready, jobs) {{
+                  if (useDefault) function run() {{}}{separator}if (ready) jobs.run()
+                }}
+                """
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                items = analyzer.analyze_source_code("scheduler.cjs", code).function_list
+
+                depth = next(item.max_nesting_depth for item in items if item.name == 'configure')
+                self.assertEqual(1, depth)
+
     def test_keyword_after_a_dot_names_a_member(self):
         code = """
         function on(event, callback) {
@@ -110,6 +124,65 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         }
         """, "rows"))
 
+    def test_grouped_object_operand_keeps_enclosing_if_open(self):
+        code = '''function selectNested(enabled, value, fallback) {
+          if (enabled) {
+            const selected = (value || {value: fallback});
+            if (selected) return selected;
+          }
+          return null;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code('select.' + extension, code).function_list
+
+                self.assertEqual([('selectNested', 2)], [
+                    (f.name, f.max_nesting_depth) for f in functions
+                ])
+
+    def test_grouped_object_operand_stays_in_unbraced_if_body(self):
+        code = '''function chooseStatus(enabled, cached, fallback) {
+          let label = "disabled";
+          if (enabled)
+            label = (cached || { host: fallback }.host) ? "ready" : "unavailable";
+          return label;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'chooseStatus')
+
+    def test_grouped_object_with_template_fallback_keeps_enclosing_if_open(self):
+        code = '''function selectEndpoint(enabled, cached, fallback, port) {
+          if (enabled) {
+            const endpoint = (cached || { host: fallback }.host || `localhost:${port}`);
+            if (endpoint) return endpoint;
+          }
+          return null;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'selectEndpoint')
+
+    def test_grouped_object_ends_its_ternary_before_a_sibling_decision(self):
+        code = '''function endpointWithPort(enabled = true, cached = '', secure = true, port = 443) {
+          let endpoint = '';
+          if (enabled)
+            endpoint = (cached || { host: secure ? 'https' : 'http' }.host)
+              + (port ? ':' + port : '');
+          return endpoint;
+        }'''
+        control = '''function endpointWithPort(enabled = true, cached = '', secure = true, port = 443) {
+          let endpoint = '';
+          if (enabled) {
+            const protocol = cached || (secure ? 'https' : 'http');
+            const suffix = port ? ':' + port : '';
+            endpoint = protocol + suffix;
+          }
+          return endpoint;
+        }'''
+
+        self.assert_grouped_assignment_depth(code, 'endpointWithPort', control)
+
     def test_logical_operators_in_parentheses_after_a_member(self):
         self.assertEqual(0, self.nesting_depth("""
         function ready(config, user, flag) {
@@ -128,6 +201,21 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         """).function_list
         self.assertEqual([('set', 1), ('bind', 0)],
                          [(f.name, f.max_nesting_depth) for f in result])
+
+    def assert_grouped_assignment_depth(self, code, name, scalar_control=None):
+        if scalar_control is None:
+            scalar_control = code.replace('{ host: fallback }.host', 'fallback')
+        for extension in ('js', 'ts'):
+            for extensions in (['ND'], ['cognitive', 'ND', 'NS'], ['NS', 'ND', 'cognitive']):
+                with self.subTest(extension=extension, extensions=extensions):
+                    analyzer = FileAnalyzer(get_extensions(extensions))
+
+                    functions = analyzer.analyze_source_code(name + '.' + extension, code).function_list
+                    control = analyzer.analyze_source_code(
+                        name + '.' + extension, scalar_control).function_list
+
+                    self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in control])
+                    self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in functions])
 
     def nesting_depth(self, code, name):
         result = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(

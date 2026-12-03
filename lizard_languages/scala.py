@@ -24,6 +24,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
+    reuse_if_for_plain_else = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
@@ -116,15 +117,14 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
-            self.fold_into_enclosing_function()
-            # The enclosing function already counted the `def` and its line.
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
-            self._state = self._state_global
+            self._abandon_bodyless_declaration(token)
 
     def _expect_function_impl(self, token):
         if token == "=":
             self._state = self._expect_function_body
+        elif token in ('def', '}'):
+            # `def read(): Int` has no body.
+            self._abandon_bodyless_declaration(token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
 

@@ -12,6 +12,7 @@ import {
 } from "../../dough-product-backlog/scripts/product-backlog-document.mjs";
 import { occupiedAssignments } from "./agent-assignments.mjs";
 import { selectedPreparation, show } from "./execution-source.mjs";
+import { preparationStatus } from "./execution-start-refusal.mjs";
 import { requireResolvedStoryDependencies } from "../../dough-product-backlog/scripts/product-backlog-story-dependencies.mjs";
 import {
   backlogPath as trunkBacklogPath,
@@ -83,7 +84,7 @@ export async function requireOneShotStart(cwd, rev, identity, backlogPath) {
   const reasons = await notReadyReasons(cwd, rev, holding.entry);
   if (reasons)
     throw new Error(
-      `selected identity's recorded preparation is not-ready: ${reasons.join("; ")}`,
+      `selected identity's recorded preparation is ${preparationStatus("not-ready", reasons)}`,
     );
 }
 

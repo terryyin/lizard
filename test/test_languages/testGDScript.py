@@ -6,6 +6,19 @@ def get_gdscript_function_list(source_code):
         "a.gd", source_code).function_list
 
 class TestGDScript(unittest.TestCase):
+    def test_match_preserves_subject_token(self):
+        source = """func classify(value):
+    match value:
+        1:
+            return 1
+        _:
+            return 0
+"""
+
+        function, = get_gdscript_function_list(source)
+
+        self.assertEqual(16, function.token_count)
+
     def test_empty(self):
         functions = get_gdscript_function_list("")
         self.assertEqual(0, len(functions))
