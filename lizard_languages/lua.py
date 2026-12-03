@@ -8,12 +8,16 @@ from .rubylike import RubylikeReader, RubylikeStateMachine
 from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
+_MEMBER_SEPARATORS = frozenset(('.', ':'))
+
+
 class LuaReader(RubylikeReader):
     # pylint: disable=R0903
 
     ext = ['lua']
     language_names = ['lua']
     loops = frozenset(('if', 'for', 'while'))
+    recursive_member_separators = _MEMBER_SEPARATORS
 
     _control_flow_keywords = {'if', 'elseif', 'until', 'for', 'while'}
 
@@ -67,6 +71,7 @@ class LuaStateMachine(RubylikeStateMachine):
         self.probable_function_name = None
         self.nesting_metrics = nesting_metrics
         self.nd_depth = self.ns_depth = 0
+        self._after_member_name = None
 
     def statemachine_clone(self):
         clone = LuaStateMachine(self.context, self.nesting_metrics)
@@ -77,8 +82,7 @@ class LuaStateMachine(RubylikeStateMachine):
         if token == "=":
             self.next(self._assigning)
             return
-        if token == "." and self.last_token is not None and self.last_token.isidentifier():
-            self.next(self._member_name)
+        if token in _MEMBER_SEPARATORS and self._start_member_name():
             return
         self.probable_function_name = token
         if token in self._STATE_TOKENS:
@@ -106,6 +110,8 @@ class LuaStateMachine(RubylikeStateMachine):
                 self.context, name, self.nesting_metrics))
         elif token == "=":
             self.probable_function_name = self.last_token
+        elif token not in _MEMBER_SEPARATORS or not self._start_member_name():
+            self.probable_function_name = token
 
     def _open_control_body(self, counts_for_nd=True, ends_at_until=False):
         # A standalone do scopes statements but adds only a structure.
@@ -124,16 +130,24 @@ class LuaStateMachine(RubylikeStateMachine):
         body = LuaStateMachine(self.context, self.nesting_metrics)
         self.sub_state(body, self._end_def, token)
 
+    def _start_member_name(self):
+        if self.last_token is None or not self.last_token.isidentifier():
+            return False
+        self._after_member_name = self._state
+        self.next(self._member_name)
+        return True
+
     def _member_name(self, token):
+        after = self._after_member_name
         if token.isidentifier() and self.probable_function_name is not None:
             self.probable_function_name += "." + token
             context = self.context
             if self.probable_function_name == context.current_function.name:
                 # The cognitive counter checks the path at the next token.
                 context.recursive_member_token = context.fileinfo.token_count
-            self.next(self._state_global)
+            self.next(after)
         else:
-            self.next(self._state_global, token)
+            self.next(after, token)
 
     def _assigning(self, token):
         if token == self.FUNC_KEYWORD:

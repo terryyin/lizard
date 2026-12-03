@@ -74,6 +74,7 @@ class _Counter(_FunctionCandidates):
         self.profile = profile
         self.gated = gated
         self.is_recursive_member_call = getattr(reader, 'is_recursive_member_call', None)
+        self.recursive_member_separators = getattr(reader, 'recursive_member_separators', ())
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.line = None
@@ -243,7 +244,8 @@ class _Counter(_FunctionCandidates):
                 state.pending_call = True
                 state.pending += 1
         elif (self.is_recursive_member_call is not None
-                and state.prev == '.' and function.name.endswith('.' + token)):
+                and state.prev in self.recursive_member_separators
+                and function.name.endswith('.' + token)):
             state.pending_call = _QUALIFIED_CALL
             state.pending += 1
         if token in self.profile.jumps and \
