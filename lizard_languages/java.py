@@ -2,12 +2,102 @@
 Language parser for Java
 '''
 
+import re
+from bisect import bisect_right
+
 from lizard_core.function_info import FunctionInfo, Namespace
 from lizard_languages.code_reader import CodeStateMachine
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens, clike_token_pattern
+from .token_pattern import tokens_from_matches
 
 # A backslash escapes the next character. An unescaped triple quote ends the block.
 _JAVA_TEXT_BLOCK = r'|"""[ \t\f]*(?:\r\n?|\n)[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*"""'
+_JAVA_LEXICAL_BOUNDARIES = re.compile(
+    r'/\*.*?\*/|//[^\r\n]*' + _JAVA_TEXT_BLOCK +
+    r'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[ \t\f\r\n]''', re.S)
+_JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
+_JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
+_JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
+
+
+class _UnicodeSpace(str):
+    def isspace(self):
+        return True
+
+
+def _unicode_token(match):
+    token = match.group()
+    if token.startswith(r'\u') and _JAVA_ESCAPED_SPACE.fullmatch(token):
+        return _UnicodeSpace(token)
+    return token
+
+
+def _unicode_matches(source, addition):
+    pattern = clike_token_pattern(_JAVA_TEXT_BLOCK + addition)
+    baseline = clike_token_pattern(_JAVA_TEXT_BLOCK) if addition else pattern
+    # Match corrected spans on the original string with the caller's capture groups.
+    whole_span = clike_token_pattern(r'|.+' + addition)
+    matches = pattern.finditer(source)
+    match = next(matches, None)
+    for start, end in _unicode_spans(source):
+        # Keep ordinary C-like matches and custom patterns where Java agrees on the span.
+        if baseline.match(source, start).end() == end:
+            continue
+        while match is not None and match.end() <= start:
+            yield match
+            match = next(matches, None)
+        if match is not None and match.start() < start:
+            continue
+        if match is not None and match.span() == (start, end):
+            yield match
+            match = next(matches, None)
+            continue
+        yield whole_span.match(source, start, end)
+        matches = pattern.finditer(source, end)
+        match = next(matches, None)
+    if match is not None:
+        yield match
+    yield from matches
+
+
+def _unicode_spans(source):
+    view, escape_ends, offsets = _unicode_view(source)
+    for match in _JAVA_LEXICAL_BOUNDARIES.finditer(view):
+        start, end = match.span()
+        raw_start = start + offsets[bisect_right(escape_ends, start)]
+        raw_end = end + offsets[bisect_right(escape_ends, end)]
+        # Leave physical whitespace to the shared tokenizer and line counter.
+        if end - start > 1 or raw_end - raw_start > 1:
+            yield raw_start, raw_end
+
+
+def _unicode_view(source):
+    # Java translates eligible escapes before recognizing comments or literals.
+    # Keep the raw source for tokens and record only the offsets changed by escapes.
+    chunks, escape_ends, offsets = [], [], [0]
+    pos = backslashes = 0
+    previous_escape = False
+    for match in _JAVA_BACKSLASH.finditer(source):
+        start, end = match.span()
+        if pos < start:
+            chunks.append(source[pos:start])
+            backslashes = 0
+            previous_escape = False
+        raw = match.group()
+        # JLS 3.3 uses the translated backslash run unless the last character was escaped.
+        previous_escape = len(raw) > 1 and (previous_escape or backslashes % 2 == 0)
+        if previous_escape:
+            char = chr(int(raw[-4:], 16))
+            offsets.append(offsets[-1] + len(raw) - 1)
+            escape_ends.append(end - offsets[-1])
+        else:
+            char = raw
+        chunks.append(char)
+        backslashes = backslashes + 1 if char == '\\' else 0
+        pos = end
+    chunks.append(source[pos:])
+    return ''.join(chunks), escape_ends, offsets
+
 
 # "record" is a keyword for type declarations, but a valid method/field name.
 # Treat as keyword only when it cannot be the name in "Type name" (field/method/parameter).
@@ -65,9 +155,22 @@ class JavaReader(CLikeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        if '"""' in source_code:
+        has_raw_delimiter = '"""' in source_code
+        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
+            if token_class is None:
+                token_class = _unicode_token
+            return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
+        if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
         return clike_tokens(source_code, addition, token_class)
+
+    @staticmethod
+    def get_comment_from_token(token):
+        if token.startswith(('/', r'\u')):
+            start = _JAVA_COMMENT_START.match(token)
+            if start:
+                return token[start.end():]
+        return None
 
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903

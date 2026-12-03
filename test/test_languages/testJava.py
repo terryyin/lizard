@@ -1,5 +1,6 @@
 import unittest
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.java import JavaReader
 from .java_helpers import get_java_function_list
 
 
@@ -59,6 +60,102 @@ class Help {
         self.assertEqual(1, result.cyclomatic_complexity)
         self.assertEqual(10, result.token_count)
         self.assertEqual(6, result.nloc)
+
+    def test_unicode_escapes_in_text_block_delimiters(self):
+        for opening, closing in (
+                (r'\u0022\u0022\u0022' + '\n', r'\u0022\u0022\u0022'),
+                (r'"""\u0020\u000a\u005c\u0022"" ', '"""')):
+            with self.subTest(opening=opening, closing=closing):
+                result = get_java_function_list(f'''class JavaExample {{
+    String render() {{
+        return {opening}" if (ready) run(); "
+            {closing};
+    }}
+    void later() {{}}
+}}
+''')
+                self.assertEqual(
+                    [('JavaExample::render', 1, 8), ('JavaExample::later', 1, 5)],
+                    [(function.name, function.cyclomatic_complexity, function.token_count)
+                     for function in result])
+
+    def test_unicode_escapes_respect_comments_and_literal_boundaries(self):
+        code = r'''class Comments {
+    \u002f\u002f \u0022\u0022\u0022
+    void later() {}
+    // \u0022\u0022\u0022
+    void after() {}
+    /\uu002a \u0022\u0022\u0022\u000a
+        void hidden() {} \u002a/
+    \u002f* void alsoHidden() {} *\u002f
+    // ignored \\u000a void stillHidden() {} \u000d\u000a void sameLine() {}
+    String render() {
+        return \uu0022"\u0022\u0009\u000C\u000D\u000A
+            if (ready) run();
+            \u0022"\u0022;
+    }
+    String quoted() {
+        return "/* \u005c" if (ready) run(); //" + \u0022/* }\u0022;
+    }
+    String slashes() {
+        return """\u000a
+            \\u0022"" if (ready) run();
+            \u005c\u005c\u0022"";
+    }
+    char quote() { return \u0027"\u0027; }
+    void last() {}
+}
+'''
+
+        functions = get_java_function_list(code)
+
+        self.assertEqual(
+            [('Comments::later', 3, 3, 1, 5, 1),
+             ('Comments::after', 5, 5, 1, 5, 1),
+             ('Comments::sameLine', 9, 9, 1, 5, 1),
+             ('Comments::render', 10, 14, 1, 8, 5),
+             ('Comments::quoted', 15, 17, 1, 10, 3),
+             ('Comments::slashes', 18, 22, 1, 8, 5),
+             ('Comments::quote', 23, 23, 1, 8, 1),
+             ('Comments::last', 24, 24, 1, 5, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.token_count, f.nloc) for f in functions])
+
+    def test_unicode_text_block_tokens_keep_custom_matches_and_raw_spans(self):
+        comment = r'/\u002f \u0022\u0022\u0022'
+        block = r'"\u0022"\u000a body \u0022"\u0022'
+        code = comment + '\nCUSTOM@@ ' + block + ' CUSTOM@@'
+        matches = []
+
+        def token_class(match):
+            matches.append(match)
+            return match.group()
+
+        tokens = list(JavaReader.generate_tokens(code, r'|(?P<custom>CUSTOM@@)', token_class))
+
+        self.assertEqual([comment, '\n', 'CUSTOM@@', ' ', block, ' ', 'CUSTOM@@'], tokens)
+        self.assertEqual([None, None, 'CUSTOM@@', None, None, None, 'CUSTOM@@'],
+                         [match.group('custom') for match in matches])
+        offset = 0
+        for match, token in zip(matches, tokens):
+            self.assertIs(code, match.string)
+            self.assertEqual((offset, offset + len(token)), match.span())
+            offset += len(token)
+
+    def test_unicode_string_keeps_an_exact_custom_capture(self):
+        literal = r'\u0022value\u0022'
+        code = 'class Config { String label = ' + literal + '; }'
+        observed = []
+
+        def token_class(match):
+            if match.group() == literal:
+                observed.append((match.group('label'), match.span()))
+            return match.group()
+
+        list(JavaReader.generate_tokens(code, r'|\\u0022(?P<label>value)\\u0022', token_class))
+
+        start = code.index(literal)
+        self.assertEqual([('value', (start, start + len(literal)))], observed)
 
     def test_function_with_throws(self):
         result = get_java_function_list("void fun() throws e1, e2{}")
