@@ -444,7 +444,7 @@ int next_job() { return 1; }
 @interface NSString
 - (Result*)result;
 @end
-
+NSString *pick(NSString *const *items);
 template<class T>
 bool check(NSString *const *items, NSString *selected) {
     return [RECEIVER result]->ready && OPERAND;
@@ -458,6 +458,8 @@ int next_job() { return 1; }
             ("items[0]", constraint, 2),
             ("*items++", constraint, 2),
             ("selected = items[0]", constraint, 2),
+            ("selected = *items", constraint, 2),
+            ("selected = pick(items)", constraint, 2),
             ("*items++", "[](Result&& value) { return value.ready; }(Result{})", 3),
         ]
         for extension in ("h", "mm"):
