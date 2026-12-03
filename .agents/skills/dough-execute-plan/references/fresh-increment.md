@@ -182,18 +182,16 @@ Failed, pending, unavailable, or mismatched evidence leaves the slice
 `planned`. Owned failures use the existing
 [repair path](ci-monitor.md#handle-a-notification); observe the accepted
 repair SHA the same way before retrying ordinary done. A green ancestor or
-newer tip cannot satisfy a promise that names this published revision.
-[Applicability and repair](ci-monitor.md) still distinguish ignored-only reuse
-from a triggering change that needs its own coverage.
+newer tip cannot satisfy a promise that names this published revision; a
+revision with no exact run stays unresolved.
 
 When the plan requires an Intent CI proof summary for that attempt, use this
 project's documented
 [Intent CI status read](../manuals/custom-ci-proof.md) for the same revision
 and attempt the mailbox names.
 
-For a later records-only done delivery, follow existing CI applicability: an
-ignored-only revision may reuse its applicable basis; a triggering change needs
-its own coverage. Do not add an extra foreground watch solely for that done
+For a later records-only done delivery, CI may run no workflow for its
+revision. Do not add an extra foreground watch solely for that done
 paperwork. Keep `complete-revision` at the existing execution/review completion
 boundary only. When hosted proof of the publication is optional or
 observational, omit `progress` and use ordinary delivery; the observer still

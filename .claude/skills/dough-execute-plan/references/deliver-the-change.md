@@ -45,12 +45,17 @@ Without publication authority, select local-only and retain its receipt.
 
 1. Classify the uncommitted change once. Skip the fresh refactor pass if it
    edits only planning, execution, finding or research records (plans, seeds,
-   backlog, source reviews, agent records, DearDough and maintainer findings),
-   or only an accepted refactor return's traced paths or the slice's subject
-   specs when your acceptance read, with a product search for existing
-   representations of what it adds, finds no [refactor-check](../../dough-post-change-refactor/references/refactor-checks.md)
-   candidate. Retain the disposition and reason at the slice or quick delivery
-   boundary. Otherwise, or when unsure, spawn a fresh agent for
+   backlog, source reviews, agent records, DearDough and maintainer findings).
+   Also skip for edits confined to an accepted refactor return's traced paths,
+   the slice's subject specs, or removal of unread private state, its writes
+   and the code that only carries it. Check for [refactor candidates](../../dough-post-change-refactor/references/refactor-checks.md)
+   in your acceptance read and search the product for existing representations
+   of additions. For state removal, confirm from the original code that
+   no code consumed the value or relied on its writes. Check that the diff
+   preserves effects, cleanup and error handling. Skip only if all checks
+   pass without a candidate.
+   Retain the disposition and reason at the slice or quick delivery boundary.
+   Otherwise, or when unsure, spawn a fresh agent for
    [dough-post-change-refactor](../../dough-post-change-refactor/SKILL.md),
    naming any candidate.
    Supply source, checkout/branch, slice/plan, project context, owned changed paths
