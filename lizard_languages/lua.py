@@ -72,6 +72,7 @@ class LuaStateMachine(RubylikeStateMachine):
         self.nesting_metrics = nesting_metrics
         self.nd_depth = self.ns_depth = 0
         self._after_member_name = None
+        self._member_root_unresolved = False
 
     def statemachine_clone(self):
         clone = LuaStateMachine(self.context, self.nesting_metrics)
@@ -85,6 +86,7 @@ class LuaStateMachine(RubylikeStateMachine):
         if token in _MEMBER_SEPARATORS and self._start_member_name():
             return
         self.probable_function_name = token
+        self._member_root_unresolved = False
         if token in self._STATE_TOKENS:
             if token == "do":
                 self._open_control_body(counts_for_nd=False)
@@ -112,6 +114,7 @@ class LuaStateMachine(RubylikeStateMachine):
             self.probable_function_name = self.last_token
         elif token not in _MEMBER_SEPARATORS or not self._start_member_name():
             self.probable_function_name = token
+            self._member_root_unresolved = False
 
     def _open_control_body(self, counts_for_nd=True, ends_at_until=False):
         # A standalone do scopes statements but adds only a structure.
@@ -131,7 +134,11 @@ class LuaStateMachine(RubylikeStateMachine):
         self.sub_state(body, self._end_def, token)
 
     def _start_member_name(self):
-        if self.last_token is None or not self.last_token.isidentifier():
+        previous = self.last_token
+        if previous in (')', ']'):
+            self.probable_function_name = None
+            self._member_root_unresolved = True
+        elif previous is None or not previous.isidentifier():
             return False
         self._after_member_name = self._state
         self.next(self._member_name)
@@ -139,10 +146,12 @@ class LuaStateMachine(RubylikeStateMachine):
 
     def _member_name(self, token):
         after = self._after_member_name
-        if token.isidentifier() and self.probable_function_name is not None:
-            self.probable_function_name += "." + token
+        if token.isidentifier():
+            path = self.probable_function_name
+            self.probable_function_name = path + "." + token if path is not None else token
             context = self.context
-            if self.probable_function_name == context.current_function.name:
+            if (not self._member_root_unresolved
+                    and self.probable_function_name == context.current_function.name):
                 # The cognitive counter checks the path at the next token.
                 context.recursive_member_token = context.fileinfo.token_count
             self.next(after)
