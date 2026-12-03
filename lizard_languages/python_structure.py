@@ -155,6 +155,9 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
         body_state = self._state_global
         if self.inline_suite:
             self.br_count = 0
+            if token in ('r', 'R', 'u', 'U'):
+                # The tokenizer emits a string prefix before its quote.
+                return
             body_state = self._state_inline_suite
         if token.startswith('"""') or token.startswith("'" * 3):
             newlines = token.count('\n')
