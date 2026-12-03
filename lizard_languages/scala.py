@@ -24,6 +24,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
+    reuse_if_for_plain_else = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
@@ -75,17 +76,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
-    _DEFINITION_STARTS = {'def', 'val', 'var', 'type', 'class', 'object', 'trait'}
-    _DEFINITION_MODIFIERS = {
-        '@', 'abstract', 'final', 'implicit', 'lazy', 'override', 'private',
-        'protected', 'sealed',
-    }
-    _SOFT_DEFINITION_MODIFIERS = {'infix', 'inline', 'transparent'}
-    _CONTINUES_RETURN_TYPE = _CONTINUES_AT_LINE_END | {'#', 'with'}
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
-        self._scope_start = context.fileinfo.token_count
         self._brackets = 0
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
@@ -122,59 +115,18 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if token in ('(', '[', '<'):
             super()._expect_function_dec(token)
         else:
-            # Parameterless definitions count in the enclosing function.
-            if token == ':':
-                self.context.abandon_declaration(scope_start=self._scope_start)
-            self._fold_definition()
-            self._state = self._state_global
+            # A definition without parameters, such as `def size = 1`, is
+            # not a function. Its tokens count in the enclosing function.
+            self._abandon_bodyless_declaration(token)
 
     def _expect_function_impl(self, token):
-        if token == '`':
-            self._state = self._quoted_return_type_name
-        elif token in ('(', '['):
-            self.br_count += 1
-        elif self.br_count:
-            if token in (')', ']'):
-                self.br_count -= 1
-        elif token == "=":
-            self.context.bind_forgiveness()
+        if token == "=":
             self._state = self._expect_function_body
-        elif token in (';', '}') or (self.last_token != '.' and (
-                token in self._DEFINITION_STARTS
-                or (self.context.newline and token in self._DEFINITION_MODIFIERS
-                    and self.last_token not in self._CONTINUES_RETURN_TYPE))):
-            next_token = None if token in (';', '}') else self.context.fileinfo.token_count
-            self._abandon_signature(token, next_token)
-        elif (token in self._SOFT_DEFINITION_MODIFIERS and self.context.newline
-                and self.last_token not in self._CONTINUES_RETURN_TYPE):
-            self._modifier_start = self.context.fileinfo.token_count
-            self._state = self._after_soft_modifier
+        elif token in ('def', '}'):
+            # `def read(): Int` has no body.
+            self._abandon_bodyless_declaration(token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
-
-    def _quoted_return_type_name(self, token):
-        if token == '`':
-            self._state = self._expect_function_impl
-
-    def _after_soft_modifier(self, token):
-        # Scala also allows these contextual words as type names.
-        if token in self._SOFT_DEFINITION_MODIFIERS:
-            return
-        if token in self._DEFINITION_STARTS or token in self._DEFINITION_MODIFIERS:
-            self._abandon_signature(token, self._modifier_start)
-        else:
-            self.next(self._expect_function_impl, token)
-
-    def _abandon_signature(self, token, next_token):
-        self.context.abandon_declaration(next_token=next_token, scope_start=self._scope_start)
-        self._fold_definition()
-        self.next(self._state_global, token)
-
-    def _fold_definition(self):
-        self.fold_into_enclosing_function()
-        # The enclosing function already counted the `def` and its line.
-        self.context.current_function.nloc -= 1
-        self.context.current_function.token_count -= 1
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
@@ -246,7 +198,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         expression continues on the new line."""
         if (self._state in (self._function_body,) and self._brackets <= 0
                 and not self._continues_on(token, after_blank_line)):
-            self._end_function_body(next_token=self.context.fileinfo.token_count + 1)
+            self._end_function_body()
 
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
@@ -266,9 +218,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The `while (cond)` of `do ... while (cond)`.
         return token == 'while' and self._open_dos > 0
 
-    def _end_function_body(self, *, next_token=None):
+    def _end_function_body(self):
         self.open_bodies.pop()
-        self.context.end_of_function(next_token=next_token)
+        self.context.end_of_function()
         self._state = self._state_global
 
     def statemachine_before_return(self):

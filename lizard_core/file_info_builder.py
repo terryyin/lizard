@@ -24,16 +24,9 @@ class NestingStack(object):
     def add_bare_nesting(self):
         self.nesting_stack.append(self._create_nesting())
 
-    def add_namespace(self, token, start_token=0):
+    def add_namespace(self, token):
         self.pending_function = None
-        self.nesting_stack.append(Namespace(token, start_token))
-
-    @property
-    def namespace_start_token(self):
-        for scope in reversed(self.nesting_stack):
-            if isinstance(scope, Namespace):
-                return scope.start_token
-        return 0
+        self.nesting_stack.append(Namespace(token))
 
     def start_new_function_nesting(self, function):
         self.pending_function = function
@@ -71,13 +64,16 @@ class FileInfoBuilder(object):
     def __init__(self, filename):
         self.fileinfo = FileInformation(filename, 0)
         self.current_line = 0
-        self._forgiveness = None
+        self.forgive = False
         self.forgive_global = False
         self.newline = True
         self.global_pseudo_function = FunctionInfo('*global*', filename, 0)
         self.current_function = self.global_pseudo_function
         self.stacked_functions = []
         self._nesting_stack = NestingStack()
+        # Whether a forgive directive was waiting when the latest
+        # declaration began; None when none began since the last one ended.
+        self._forgive_waiting = None
 
     def __getattr__(self, attr):
         # delegating to _nesting_stack
@@ -104,6 +100,7 @@ class FileInfoBuilder(object):
         self.newline = count > 0
 
     def try_new_function(self, name):
+        self._forgive_waiting = self.forgive
         self.current_function = FunctionInfo(
             self.with_namespace(name),
             self.fileinfo.filename,
@@ -140,87 +137,25 @@ class FileInfoBuilder(object):
     def add_parameter_declaration(self, name, declaration):
         self.current_function.add_parameter_declaration(name, declaration)
 
-    @property
-    def forgive(self):
-        return self._forgiveness is not None
+    def abandon_declaration(self, begun=True):
+        '''A bodyless declaration spends a forgive directive that was
+        waiting for it, unless an enclosing real function owns it.
+        Before the declaration begins, the current function encloses it.'''
+        enclosing = self.stacked_functions + [self.last_function]
+        if not begun:
+            enclosing.append(self.current_function)
+        enclosed = any(f is not None and f is not self.global_pseudo_function
+                       for f in enclosing)
+        if self._forgive_waiting is not False and not enclosed:
+            self.forgive = False
+        self._forgive_waiting = None
 
-    @forgive.setter
-    def forgive(self, value):
-        if value:
-            self.forgive_function(self.current_line)
-        else:
-            self._forgiveness = None
-
-    def forgive_function(self, line):
-        if self._forgiveness is None:
-            self._forgiveness = []
-        self._forgiveness.append((
-            self.fileinfo.token_count, self.current_function.end_line != line,
-            self.current_function,
-        ))
-
-    def bind_forgiveness(self):
-        """A confirmed body owns its directive even while nested code is read."""
-        if self._take_forgiveness():
-            self.current_function.forgiven = True
-
-    def abandon_declaration(self, *, next_token=None, scope_start=None, inline_next=False):
-        """Consume directives within the bounds of a bodyless declaration.
-
-        Readers pass the index of an opening scope token or the index of the
-        first token of the next declaration when they share either boundary.
-        """
-        self._take_forgiveness(next_token, scope_start, inline_next)
-
-    def isolate_forgiveness(self):
-        """Give a declaration scope its own pending directive."""
-        saved = self._forgiveness
-        self._forgiveness = None
-
-        def restore():
-            self._forgiveness = saved
-
-        return restore
-
-    def abandon_provisional_function(self, *, next_token=None):
-        """Drop a speculative function and keep directives for the next declaration."""
-        function = self.current_function
-        function.abandoned = True  # for the extensions
-        self._take_forgiveness(next_token, source=function)
-        self._resume_enclosing_function()
-
-    def end_of_function(self, *, next_token=None, inline_next=False):
-        forgiven = self._take_forgiveness(next_token, inline_next=inline_next)
-        if not (forgiven or self.current_function.forgiven):
+    def end_of_function(self):
+        if not self.forgive:
             if self.current_function.name != '*global*' or not self.forgive_global:
                 self.fileinfo.function_list.append(self.current_function)
-        self._resume_enclosing_function()
-
-    def _take_forgiveness(
-            self, next_token=None, scope_start=None, inline_next=False, source=None):
-        directives = self._forgiveness
-        if directives is None:
-            return False
-        if next_token is not None or scope_start is not None or source is not None:
-            remaining = [
-                directive for directive in directives
-                if self._outside_declaration(directive, next_token, scope_start, inline_next, source)
-            ]
-            self._forgiveness = remaining or None
-            return len(remaining) < len(directives)
-        self._forgiveness = None
-        return True
-
-    @staticmethod
-    def _outside_declaration(directive, next_token, scope_start, inline_next, source):
-        position, own_line, owner = directive
-        # The reader can find a boundary only upon seeing the next token.
-        return ((scope_start is not None and position < scope_start)
-                or (source is not None and owner is not source)
-                or (next_token is not None and position >= next_token - 1
-                    and (own_line or inline_next)))
-
-    def _resume_enclosing_function(self):
+        self.forgive = False
+        self._forgive_waiting = None
         if self.stacked_functions:
             self.current_function = self.stacked_functions.pop()
         else:

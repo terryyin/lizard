@@ -4,8 +4,9 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CLikeStates, CppStates
+from .clike_states import CLikeStates
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
@@ -25,11 +26,15 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
 
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
+    return tokens_in_span(clike_token_pattern(addition), source_code, 0, len(source_code), token_class)
+
+
+def clike_token_pattern(addition=''):
     addition = _CPP_RAW_STRING_TOKEN + \
         r"|(?:\d*\.\d+(?:[eE][-+]?\d+)?)" + \
         r"|(?:\d+\.(?:\d+)?(?:[eE][-+]?\d+)?)" + \
         addition
-    return CodeReader.generate_tokens(source_code, addition, token_class)
+    return compiled_token_pattern(addition)
 
 
 # pylint: disable=R0903
@@ -43,7 +48,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
         self.parallel_states = (
-                CppStates(context),
+                CLikeStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
 
@@ -381,8 +386,6 @@ class CLikeNestingStackStates(CodeStateMachine):
             self._state = self._dot
         elif token in self._TYPE_KEYWORDS:
             self._state = self._read_namespace
-        elif token == "extern":
-            self._state = self._read_linkage
         elif token == "{":
             self.context.add_bare_nesting()
         elif token == '}':
@@ -390,20 +393,6 @@ class CLikeNestingStackStates(CodeStateMachine):
 
     def _dot(self, _):
         self._state = self._state_global
-
-    def _read_linkage(self, token):
-        if token.startswith('"'):
-            self._state = self._read_linkage_group
-        else:
-            self.next(self._state_global, token)
-
-    def _read_linkage_group(self, token):
-        self._state = self._state_global
-        if token == "{":
-            # A linkage group bounds its declarations without qualifying their names.
-            self.context.add_namespace('', self.context.fileinfo.token_count)
-        else:
-            self._state_global(token)
 
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""
@@ -418,9 +407,8 @@ class CLikeNestingStackStates(CodeStateMachine):
         """Processes namespace/class/struct names from declarations."""
         self._state = self._state_global
         if token == "{":
-            name = ''.join(itertools.takewhile(
-                lambda x: x not in self.__namespace_separators, saved))
-            self.context.add_namespace(name, self.context.fileinfo.token_count)
+            self.context.add_namespace(''.join(itertools.takewhile(
+                lambda x: x not in self.__namespace_separators, saved)))
 
     @CodeStateMachine.read_inside_brackets_then("<>", "_state_global")
     def _template_declaration(self, _):

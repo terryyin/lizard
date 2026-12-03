@@ -21,6 +21,8 @@ the final operation:
   no message file, to the supplied reporting command.
 - Completed with attention: write the exact useful native response to a surviving
   file, then append `--outcome completed --message-file <absolute file>`.
+- With either completed form, add `--next-story <identity>` for the story that
+  [completion attention](completion-attention.md#name-the-next-story) names.
 - Failed, held, or unfinished work: write the exact useful reason and next action
   to a surviving file, then append `--outcome unfinished --message-file <absolute file>`.
   Missing required context, unaccepted or superseded candidates, unpublished required

@@ -61,8 +61,6 @@ def _name(token):
 
 
 class CSharpStates(CLikeStates):
-    _assertion_names = frozenset()
-
     def __init__(self, context):
         super(CSharpStates, self).__init__(context)
         self.in_primary_constructor = False
@@ -80,19 +78,12 @@ class CSharpStates(CLikeStates):
 
     def _state_dec_to_imp(self, token):
         """Override to handle C# expression-bodied members (=>)"""
-        if token == 'where':
-            self._state = self._state_constraints
-        elif token == '=>':
+        if token == '=>':
             # Expression-bodied member: confirm function and enter expression body
             self.context.confirm_new_function()
-            self.context.bind_forgiveness()
             self._state = self._state_expression_body
         else:
             super(CSharpStates, self)._state_dec_to_imp(token)
-
-    @CLikeStates.read_until_then((';', '{', '=>'))
-    def _state_constraints(self, token, _):
-        self.next(self._state_dec_to_imp, token)
 
     def _state_expression_body(self, token):
         """Read the expression body until semicolon, processing tokens for complexity"""

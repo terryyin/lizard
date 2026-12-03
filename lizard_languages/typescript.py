@@ -2,7 +2,7 @@
 Language parser for TypeScript
 '''
 
-from itertools import tee
+from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
@@ -10,7 +10,10 @@ from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
-from .typescript_signatures import ReturnTypeColon, return_type_colon
+from .typescript_signatures import (
+    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
+    arrow_type_parameter_bounds, is_arrow_parameter_group,
+    is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
@@ -76,13 +79,20 @@ class JSTokenizer(Tokenizer):
         yield token
 
 
-class _OptionalMemberQuestion(str):
-    """A class member marker excluded by optional-aware metric consumers."""
+class _NonRuntimeQuestion(str):
+    """A type question mark excluded by optional-aware metric consumers."""
 
     is_optional = True
 
 
-_OPTIONAL_MEMBER_QUESTION = _OptionalMemberQuestion('?')
+class _MappedTypeQuestion(_NonRuntimeQuestion):
+    """A mapped type modifier that also stays out of the CCN counter."""
+
+    is_member_name = True
+
+
+_NON_RUNTIME_QUESTION = _NonRuntimeQuestion('?')
+_MAPPED_TYPE_QUESTION = _MappedTypeQuestion('?')
 _ANNOTATION_PUNCTUATION = frozenset(('?', ':'))
 
 
@@ -300,7 +310,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     item.isspace() or item.startswith(_COMMENT_STARTS))), None)
                                 del lookahead
                                 if follower in (':', ',', ')'):
-                                    token = _OPTIONAL_MEMBER_QUESTION
+                                    token = _NON_RUNTIME_QUESTION
                                 else:
                                     signature._begin_grouped_async_expression()
                                 yield token
@@ -315,8 +325,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         # `1..catch`: the number and each dot are tokens.
                         member_access = token in member_access_tokens
                         if token == '?' and self.context.class_field_annotations:
-                            if state.optional_member_context():
-                                token = _OPTIONAL_MEMBER_QUESTION
+                            if state.optional_member_context() or state.return_type_question():
+                                token = _NON_RUNTIME_QUESTION
+                            elif state.last_token in (']', '+', '-'):
+                                tokens, lookahead = tee(tokens)
+                                if _mapped_type_modifier(lookahead):
+                                    token = _MAPPED_TYPE_QUESTION
+                                del lookahead
+                                yield token
+                                break
                         elif token == ':' and state.last_token == ')':
                             annotation = state.return_annotation_context()
                             if annotation is not None:
@@ -333,6 +350,46 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and state.last_token == 'async'
+                          and self.context.class_field_annotations):
+                        arrow_state = state.parameter_initializer_arrow('async')
+                        if arrow_state is not None:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, arrow_state._ternary_depth)
+                            del lookahead
+                            yield token
+                            if bounds is not None:
+                                type_close, formal_open = bounds
+                                for index, item in enumerate(islice(tokens, formal_open)):
+                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
+                                        yield item
+                                    elif not item.isspace():
+                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                yield ArrowParameterOpen(next(tokens))
+                            break
+                    elif token == '(' and state.last_token in (':', '=', 'async', '>'):
+                        previous = state.last_token
+                        property_state = (state.pending_property_arrow()
+                                          if previous in (':', 'async') else None)
+                        arrow_state = property_state
+                        if arrow_state is None and previous != ':':
+                            arrow_state = state.parameter_initializer_arrow(previous)
+                        if arrow_state is not None:
+                            tokens, lookahead = tee(tokens)
+                            if previous == ':':
+                                if is_grouped_property_value(lookahead):
+                                    property_state.function_name = ''
+                            elif is_arrow_parameter_group(
+                                    lookahead, self.context.class_field_annotations,
+                                    arrow_state._ternary_depth):
+                                token = ArrowParameterOpen(token)
+                            elif property_state is not None:
+                                # Here async names the callee, not a modifier.
+                                property_state.function_name = ''
+                            del lookahead
+                            yield token
+                            break
                     else:
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
@@ -371,3 +428,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
         yield from template_tokens(source_code, addition, token_class)
+
+
+def _mapped_type_modifier(tokens):
+    # A ternary must have an operand before its colon or closing delimiter.
+    for token in tokens:
+        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+            return token in (':', ';', '}')
+    return False

@@ -8,7 +8,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     FUNC_KEYWORD = 'fun'
     _ACCESSORS = {'get', 'set'}
-    _BEFORE_ACCESSOR_IDENTIFIER = {'.', '::', '@', ':', '=', 'typealias'}
+    _BEFORE_ACCESSOR_IDENTIFIER = {'.', '::', '@', ':', '=', 'typealias', '(', '[', '?:'}
     _ACCESSOR_MODIFIERS = {'public', 'protected', 'internal', 'private', 'inline', 'external'}
     _EXPRESSION_BODY_ENDERS = {
         'fun', 'class', 'interface', 'val', 'var',
@@ -26,7 +26,6 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None):
         super().__init__(context)
-        self._scope_start = context.fileinfo.token_count
         self._in_when_cases = in_when_cases
         self._expr_nesting = 0
         self._accessor_name = None
@@ -42,7 +41,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._start_header()
             self._accessor_name = token
             self.context.push_new_function(token)
-            self._state = self._expect_function_impl
+            self._state = self._after_accessor_name
         elif (token in ('class', 'object') and self.last_token != '::'
               and self.context.current_function is not self.context.global_pseudo_function):
             self._state = self._local_class_header
@@ -51,8 +50,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self.context.add_condition()
             else:
                 self._state = self._function_type_result
-        elif token in ('val', 'var', ',', 'interface'):
-            self._state = self._expect_declaration_name
+        elif token in ('val', 'var', ',', 'interface', '['):
+            if token != '[':
+                self._state = self._expect_declaration_name
+            elif self.last_token in ('@', ':'):
+                self.next(self._annotation_group, token)
         elif token == 'when':
             self._start_when(self._state_global)
         else:
@@ -61,23 +63,22 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._accessor_name = None
             super(KotlinStates, self)._state_global(token)
 
+    @CodeStateMachine.read_inside_brackets_then("[]", "_state_global")
+    def _annotation_group(self, token):
+        # Names in `@get:[Trace set("count")]` cannot be accessors.
+        pass
+
     def _local_class_header(self, token):
         if token == '(':
             self.next(self._local_class_parameters, token)
         elif token == '{':
-            self._read_local_class_body()
+            # A local class can declare accessors while its enclosing function is active.
+            self.next(self._state_global)
+            self.sub_state(KotlinStates(
+                self.context, accessor_declaration_scope=self.context.current_function,
+            ))
         elif token in self._EXPRESSION_BODY_ENDERS or token in ('}', ';'):
             self.next(self._state_global, token)
-
-    def _read_local_class_body(self):
-        context = self.context
-        # The class has its own declarations while the enclosing function
-        # remains active for metrics.
-        restore_forgiveness = context.isolate_forgiveness()
-        self.next(self._state_global)
-        self.sub_state(KotlinStates(
-            context, accessor_declaration_scope=context.current_function,
-        ), restore_forgiveness)
 
     @CodeStateMachine.read_inside_brackets_then("()", "_local_class_header")
     def _local_class_parameters(self, token):
@@ -109,25 +110,41 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         else:
             self.next(self._state_global, token)
 
+    def _after_accessor_name(self, token):
+        # A custom accessor needs parentheses before its body. Without them,
+        # `get { ... }` calls a function with a trailing lambda.
+        if token == '{':
+            self._discard_pending_declaration(token)
+        elif token == '(' and self._accessor_name == 'get':
+            self._track_type(token)
+            self._state = self._after_getter_opening
+        else:
+            self.next(self._expect_function_impl, token)
+
+    def _after_getter_opening(self, token):
+        # A getter has no parameters. An argument such as `get("/")` or
+        # `get(route)` calls a function.
+        if token == ')':
+            self.next(self._expect_function_impl, token)
+        else:
+            self._discard_pending_declaration(token)
+
     def _expect_function_impl(self, token):
         if token == '=':
-            self.context.bind_forgiveness()
             self._expr_nesting = 0
             self._state = self._expression_body
         elif token == '{':
-            self.context.bind_forgiveness()
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
-            # `abstract fun f(): Int` or `private set` has no body. Its first
-            # line and token were already counted in the enclosing scope.
-            next_token = None if token in (';', '}') else self.context.fileinfo.token_count
-            self.context.abandon_declaration(
-                next_token=next_token, scope_start=self._scope_start,
-                inline_next=token in self._ACCESSORS or token in self._ACCESSOR_MODIFIERS)
-            self.fold_into_enclosing_function()
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
-            self.next(self._state_global, token)
+            # `abstract fun f(): Int` or `private set` has no body.
+            self._abandon_bodyless_declaration(token)
+
+    def _discard_pending_declaration(self, token):
+        # The first line and token already count in the enclosing scope.
+        self.fold_into_enclosing_function()
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.next(self._state_global, token)
 
     def _ends_declaration(self, token):
         # Kotlin semicolons are optional, so a declaration without a body
@@ -135,16 +152,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         # other accessor follows it: `private set public get() { }`.
         ends = token in (';', '}') or (not self._type_is_open() and (
             (self.context.newline and token in self._DECLARATION_STARTS)
-            or self._starts_accessor_after_bodyless_accessor(token)))
+            or (token in self._ACCESSORS and token != self._accessor_name
+                and (self.last_token == self._accessor_name
+                     or self.last_token in self._ACCESSOR_MODIFIERS))))
         self._track_type(token)
         return ends
-
-    def _starts_accessor_after_bodyless_accessor(self, token):
-        if self._accessor_name is None or token == self._accessor_name:
-            return False
-        if self.last_token == self._accessor_name:
-            return token in self._ACCESSORS or token in self._ACCESSOR_MODIFIERS
-        return token in self._ACCESSORS and self.last_token in self._ACCESSOR_MODIFIERS
 
     def _start_header(self):
         self._type_depth = 0
@@ -207,9 +219,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
     def _end_expression_body(self, token):
-        next_token = None if token == '}' else self.context.fileinfo.token_count
-        self.context.end_of_function(
-            next_token=next_token, inline_next=token in self._ACCESSORS)
+        self.context.end_of_function()
         self.next(self._state_global, token)
 
     def statemachine_before_return(self):
