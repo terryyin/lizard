@@ -346,6 +346,30 @@ end
             [('routes.main.handler', 0), ('install', 0)],
             [(f.name, f.cognitive_complexity) for f in result.function_list])
 
+    def test_assigned_method_counts_recursion_through_its_table_path(self):
+        for target, call, expected in (
+                ('cache.count', 'cache.count', 2),
+                ('cache.stats.count', 'cache.stats.count', 2),
+                ('cache.count', 'fallback.cache.count', 1),
+                ('cache.count', 'reload().count', 1)):
+            with self.subTest(target=target, call=call):
+                source = f'''
+local function install(cache, fallback, reload)
+  {target} = function(remaining)
+    if remaining == 0 then return 0 end
+    return 1 + {call}(remaining - 1)
+  end
+end
+'''
+                analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+                functions = analyzer.analyze_source_code('cache.lua', source).function_list
+
+                self.assertEqual(
+                    [(target, 3, 6, expected), ('install', 2, 7, 0)],
+                    [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
+                     for f in functions])
+
     def test_callback_call_to_an_outer_parameter_does_not_count_as_recursion(self):
         analyzer = FileAnalyzer(get_extensions(['cognitive']))
         result = analyzer.analyze_source_code('routes.lua', '''
