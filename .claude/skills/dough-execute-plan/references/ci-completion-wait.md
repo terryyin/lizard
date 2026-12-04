@@ -82,6 +82,13 @@ distinct from shutdown facts:
   never that the accepted revision passed. This evidence requires no routine
   success recap. Keep the accepted SHA as the publication receipt for any
   closure, rebase or merge.
+- `effectiveEvidence.source: "excluded_closure_parent"` is that success for a
+  Trunk Mode final closure whose every changed path (`exclusion`) the published
+  workflow's push trigger excludes, so CI started no run for it: the selected
+  workflow's current successful push attempt at its direct parent (`parent`:
+  SHA, run, attempt, URL) stands in, and `exact` keeps the closure's own
+  undiscovered state. Report it as "<accepted SHA> published; CI skipped it,
+  parent validated at <parent SHA>", never that the closure passed.
 - `verdict: "failure"` with `shutdown.status: "retained"` ends the wait without
   waiving the failure and keeps the observer available for diagnosis and
   authorized repair. Return to failure handling; do not claim completion or run
@@ -116,9 +123,7 @@ distinct from shutdown facts:
   repeated while the same applicable successful evidence still holds.
 - `effectiveEvidence.source: "exact"` with `revision.state: "undiscovered"` on
   an unresolved receipt means the requested SHA has no CI run of its own; it is
-  no verdict. A revision an earlier observer recorded `not_required` reads the
-  same way, and its ancestor basis supplies no success, failure or progress.
-  Report "no CI run at <SHA>" with the unresolved reason.
+  no verdict. Report "no CI run at <SHA>" with the unresolved reason.
 - Other `unresolvedReason` values are `timeout`, `observation_unavailable`,
   `wait_cancelled`, `incomplete`, `evidence_unreadable`, or
   `missing_registration`. Stale, withdrawn, unsupported, foreign or unreadable

@@ -5,7 +5,8 @@
 //   fragment  converts one job's test report into one fragment per proof
 //             entry it ran, in the report's unit (ci-proof-fragments.mjs),
 //             and with `--by-file` breaks each down by test file
-//             (ci-proof-figures.mjs, "File breakdown").
+//             (ci-proof-figures.mjs, "File breakdown"), with `--by-case`
+//             each file by case line (ci-proof-cases.mjs).
 //   summarize collects the current attempt's fragments against the
 //             declared entries, parts and units into the attempt's summary
 //             (ci-proof-collect.mjs).
@@ -49,14 +50,15 @@ export * from "./ci-proof-fragments.mjs";
 // What the command line says when given no command it knows.
 const USAGE = `usage: ci-proof-summary.mjs fragment
          (--outcomes <report> --unit case|file [--times <times>] | --playwright-record <record>)
-         [--by-file] --entry <entry>... --part <part> --of <parts>
+         [--by-file | --by-case] --entry <entry>... --part <part> --of <parts>
          (--attempt <run attempt> | --attempt-id <attempt id>) --revision <revision> --out <dir>
        ci-proof-summary.mjs summarize --fragments <dir> --expect <entry>=<parts>:case|file...
          --repository <owner/repo> (--run-id <run id> --attempt <run attempt> | --attempt-id <attempt id>)
          --revision <revision> --out <summary file>
 A Playwright record's tests are test cases. --unit file counts each outcomes line as one
 test file's aggregate outcome, however many cases the file holds; --unit case as one test
-case. Outcomes reports require --unit. Every --expect declares one entry, its part count
+case. Outcomes reports require --unit. --by-case implies --by-file and names each case by its
+line: a record test's location.line, an outcomes label's <path>:<line>. Every --expect declares one entry, its part count
 and its unit. Repeat --expect for an entry that reports both units.`;
 
 function jsonFiles(directory) {
@@ -90,9 +92,12 @@ function runFragment(argv) {
       "unit",
     ],
     multiple: ["entry"],
-    flags: ["by-file"],
+    flags: ["by-file", "by-case"],
   });
-  const byFile = { byFile: values["by-file"] === true };
+  const byFile = {
+    byFile: values["by-file"] === true,
+    byCase: values["by-case"] === true,
+  };
   const identity = {
     entries: values.entry,
     part: positive("part", values.part),
