@@ -1,16 +1,16 @@
 // Narrow, dependency-free reader for a GitHub Actions workflow's
-// `paths-ignore` triggers, and the one rule for which paths they ignore. Used
-// by `ci-path-applicability.mjs` to decide whether a registered revision's CI
-// coverage can be answered without an exact-SHA run.
+// `paths-ignore` triggers, and the one rule for which paths they ignore.
+// Callers read a published workflow with it to decide whether a change range
+// lies wholly within the paths its push trigger excludes.
 //
 // Deliberately narrow: only the literal-list `paths-ignore` form under
 // `push`/`pull_request` is supported, and only patterns of the exact shape
 // `<prefix>/**`. A push trigger may also restrict runs to all branches with
 // a literal `branches` list containing only quoted `**`. Other branch/tag
-// filters remain unsupported. Aliases, expressions, generated/templated policy, flow
-// collections, comments, or any other structure fail closed to
-// `{ supported: false }` rather than being approximated. No general YAML
-// engine is used or required.
+// filters remain unsupported. Aliases, expressions, generated/templated
+// policy, flow collections, comments, or any other structure fail closed to
+// null rather than being approximated. No general YAML engine is used or
+// required.
 
 const onKeyPattern = /^(on|"on"|'on'):\s*$/;
 const mappingKeyPattern = /^([A-Za-z0-9_-]+):\s*$/;
@@ -104,48 +104,44 @@ function parseEventPolicy(event, children) {
   return pathsIgnore === undefined ? null : { pathsIgnore };
 }
 
-// Reads the accepted narrow literal-list `paths-ignore` policy out of a
-// GitHub Actions workflow file's text. Returns
-// `{ supported: true, events: { push?, pull_request? }, workflowDispatch }`
-// when the `on:` block matches the supported narrow form, or
-// `{ supported: false }` for anything else (aliases, expressions, flow
-// collections, comments, unexpected trigger keys, or unsupported glob
-// shapes).
-export function readCiPathIgnorePolicy(workflowContent) {
-  if (typeof workflowContent !== "string") return { supported: false };
+// Reads the push trigger's `paths-ignore` patterns out of a GitHub Actions
+// workflow file's text. The whole `on:` block must match the supported narrow
+// form (`push`, `pull_request` and `workflow_dispatch` triggers); returns the
+// push patterns, `[]` without a push exclusion, or null for anything else
+// (aliases, expressions, flow collections, comments, unexpected trigger keys,
+// or unsupported glob shapes).
+export function readCiPushPathsIgnore(workflowContent) {
+  if (typeof workflowContent !== "string") return null;
   const lines = workflowContent.split(/\r\n|\r|\n/);
   const onLineIndex = lines.findIndex((line) => onKeyPattern.test(line));
-  if (onLineIndex === -1) return { supported: false };
+  if (onLineIndex === -1) return null;
 
   const blockRaw = [];
   for (let i = onLineIndex + 1; i < lines.length; i++) {
     const line = lines[i];
     if (line.trim() === "") continue;
-    if (line.includes("\t")) return { supported: false };
+    if (line.includes("\t")) return null;
     const indent = line.length - line.trimStart().length;
     if (indent === 0) break;
     blockRaw.push({ indent, text: line.trim() });
   }
-  if (blockRaw.length === 0) return { supported: false };
+  if (blockRaw.length === 0) return null;
   if (disallowedBlockPattern.test(blockRaw.map(({ text }) => text).join("\n")))
-    return { supported: false };
+    return null;
 
   const topKeys = parseMapping(blockRaw, blockRaw[0].indent);
-  if (topKeys === null) return { supported: false };
+  if (topKeys === null) return null;
 
-  const result = { supported: true, workflowDispatch: false, events: {} };
+  let pushPathsIgnore = [];
   const seenEvents = new Set();
   for (const { key, children } of topKeys) {
-    if (seenEvents.has(key)) return { supported: false };
+    if (seenEvents.has(key)) return null;
     seenEvents.add(key);
-    if (key === "workflow_dispatch") {
-      result.workflowDispatch = true;
-      continue;
-    }
-    if (key !== "push" && key !== "pull_request") return { supported: false };
+    if (key === "workflow_dispatch") continue;
+    if (key !== "push" && key !== "pull_request") return null;
     const eventPolicy = parseEventPolicy(key, children);
-    if (eventPolicy === null) return { supported: false };
-    result.events[key] = eventPolicy;
+    if (eventPolicy === null) return null;
+    if (key === "push") pushPathsIgnore = eventPolicy.pathsIgnore;
   }
-  return result;
+  return pushPathsIgnore;
 }

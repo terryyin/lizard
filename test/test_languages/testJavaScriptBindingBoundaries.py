@@ -67,6 +67,25 @@ def test_callback_keeps_decisions_and_following_formals(suffix, call):
         ('(anonymous)', 2, 1, 4, []), ('after', 2, 5, 5, ['y'])]
 
 
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_first_keyword_method_in_grouped_object_keeps_its_role(suffix):
+    source = """function makeFakePromise() {
+  const handle = ({
+    catch(error) { return error; },
+    then() { return this; },
+  });
+  return handle;
+}
+"""
+    result = functions(source, suffix, 'NS')
+
+    assert [(f.name, f.parameters, f.cyclomatic_complexity,
+             f.max_nested_structures) for f in result] == [
+        ('catch', ['error'], 1, 0), ('then', [], 1, 0),
+        ('makeFakePromise', [], 1, 0),
+    ]
+
+
 @pytest.mark.parametrize('suffix', SUFFIXES)
 def test_object_array_keeps_decisions_and_following_formals(suffix):
     source = ('function f(x) {\n return {w: [m[x ? 1 : 0]]};\n}\n'
@@ -96,6 +115,322 @@ def test_typescript_generic_arrow_property_keeps_parameters(separator):
     source = 'const obj = { f:' + separator + '<T>(x: T) => x };\n'
     line = 1 + separator.count('\n')
     assert summaries(functions(source, 'ts')) == [('f', 1, line, line, ['x'])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))
+def test_quoted_arrow_property_keeps_parameters(suffix):
+    source = '''const listeners = {
+  'onUpdate:modelValue': (value: boolean) => {
+    console.log(value)
+  },
+  "onUpdate:enabled": <T,>(enabled: T) => enabled,
+  'show:dialog': (Math.random() > 0.5),
+};
+'''
+    assert summaries(functions(source, suffix)) == [
+        ('(anonymous)', 1, 2, 4, ['value']),
+        ('(anonymous)', 1, 5, 5, ['enabled']),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('return_type', ('string', '(string | null)'))
+def test_quoted_arrow_return_type_keeps_body_and_formals(suffix, return_type):
+    source = '''const hooks = {
+  'format:label': (text: string, fallback: string): RETURN => {
+    if (!text) return fallback;
+    return text.trim();
+  },
+};
+'''.replace('RETURN', return_type)
+    assert summaries(functions(source, suffix)) == [
+        ('(anonymous)', 2, 2, 5, ['text', 'fallback']),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_quoted_arrows_keep_grouped_types_and_function_return_types(suffix):
+    source = '''type Entry = { id: string; count: number };
+const callbacks = {
+  'entry:list': (entry: Entry): (string[]) => {
+    if (entry.id) return [entry.id];
+    return [];
+  },
+  'entry:value': (entry: Entry): (Entry['id']) => entry.id,
+  'entry:key': (entry: Entry): (keyof Entry) => 'count',
+  'entry:render': (entry: Entry): (id: string | null) => string => {
+    return (id) => id || entry.id;
+  },
+  getId(entry: Entry) { return entry.id; },
+};
+'''
+    assert summaries(functions(source, suffix)) == [
+        ('(anonymous)', 2, 3, 6, ['entry']),
+        ('(anonymous)', 1, 7, 7, ['entry']),
+        ('(anonymous)', 1, 8, 8, ['entry']),
+        ('(anonymous)', 2, 10, 10, ['id']),
+        ('(anonymous)', 1, 9, 11, ['entry']),
+        ('getId', 1, 12, 12, ['entry']),
+    ]
+
+
+@pytest.mark.parametrize('literal', ("'hit'", '200', '-1', 'true'))
+def test_quoted_arrow_keeps_grouped_literal_return_type(literal):
+    source = (
+        "const responses = {\n"
+        f"  'cache:hit': (cached: boolean): ({literal}) => {{\n"
+        f"    if (cached) return {literal};\n"
+        "    throw new Error('Cache miss');\n"
+        "  },\n"
+        "};\n"
+    )
+
+    assert summaries(functions(source, 'ts')) == [
+        ('(anonymous)', 2, 2, 5, ['cached']),
+    ]
+
+
+@pytest.mark.parametrize('key,name', [("'callback:generic'", '(anonymous)'), ('plain', 'plain')])
+def test_property_arrow_keeps_a_grouped_generic_callable_return(key, name):
+    source = """export const handlers = {
+  CALLBACK: (enabled: boolean): (<T>(value: T) => T) => {
+    return <T>(value: T) => {
+      if (!enabled) throw new Error('disabled');
+      return value;
+    };
+  },
+};
+""".replace('CALLBACK', key)
+
+    assert summaries(functions(source, 'ts')) == [
+        ('(anonymous)', 2, 3, 6, ['value']),
+        (name, 1, 2, 7, ['enabled']),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_quoted_arrow_default_ccn_belongs_to_the_arrow(suffix):
+    source = '''function configure(ready) {
+  return {
+    'cache:set': (ttl = ready ? 10 : 20) => ttl,
+    set: (ttl = ready ? 10 : 20) => ttl,
+    'cache:reset': ({ttl = ready ? 10 : 20} = {}) => ttl,
+    reset: ({ttl = ready ? 10 : 20} = {}) => ttl,
+  };
+}
+function response(text) {
+  return {'length': (text || '').length};
+}
+'''
+    result = functions(source, suffix, 'ND')
+
+    assert [(f.name, f.parameters, f.cyclomatic_complexity) for f in result] == [
+        ('(anonymous)', ['ttl'], 3), ('set', ['ttl'], 3),
+        ('(anonymous)', ['ttl'], 4), ('reset', ['ttl'], 4),
+        ('configure', ['ready'], 1), ('response', ['text'], 2),
+    ]
+    assert result[-1].max_nesting_depth == 0
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_property_arrow_defaults_keep_logical_cognitive_complexity(suffix):
+    source = """function configure(primary, backup) {
+  return {
+    'cache:read': (value = primary || backup, limit) => value,
+    read: (value = primary || backup, limit) => value,
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert [(f.name, f.parameters, f.cognitive_complexity) for f in result] == [
+        ('(anonymous)', ['value', 'limit'], 1),
+        ('read', ['value', 'limit'], 1),
+        ('configure', ['primary', 'backup'], 0),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+@pytest.mark.parametrize('callee', ('(keep)', '((keep))'))
+def test_call_through_grouped_property_value_keeps_callback(suffix, callee):
+    source = """function keep(value) { return value; }
+function makeConfig() {
+  return {
+    'cache:run': CALLEE(item => item ? 1 : 0),
+    run: CALLEE(item => item ? 1 : 0),
+  };
+}
+function after() {}
+""".replace('CALLEE', callee)
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('keep', 1, 0, 1, 1, ['value']),
+        ('(anonymous)', 2, 1, 4, 4, ['item']),
+        ('(anonymous)', 2, 1, 5, 5, ['item']),
+        ('makeConfig', 1, 0, 2, 7, []),
+        ('after', 1, 0, 8, 8, []),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+def test_grouped_async_property_arrow_owns_its_logical_default(suffix):
+    source = """function makeConfig(primary, backup) {
+  return {
+    'cache:run': (async (value = primary || backup) => value ? 1 : 0),
+    run: (async (value = primary || backup) => value ? 1 : 0),
+  };
+}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 4, 2, 3, 3, ['value']),
+        ('run', 4, 2, 4, 4, ['value']),
+        ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('js', 'ts'))
+@pytest.mark.parametrize('value', ('async(item => item ? 1 : 0)',
+                                   '(async(item => item ? 1 : 0))'))
+def test_property_call_to_async_keeps_callback(suffix, value):
+    source = """function async(value) { return value; }
+function makeConfig() {
+  return {
+    'cache:run': VALUE,
+    run: VALUE,
+  };
+}
+function after() {}
+""".replace('VALUE', value)
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('async', 1, 0, 1, 1, ['value']),
+        ('(anonymous)', 2, 1, 4, 4, ['item']),
+        ('(anonymous)', 2, 1, 5, 5, ['item']),
+        ('makeConfig', 1, 0, 2, 7, []),
+        ('after', 1, 0, 8, 8, []),
+    ]
+
+
+@pytest.mark.parametrize(('suffix', 'initializer', 'body'), (
+    ('js', 'CALLBACK', 'inner()'),
+    ('ts', 'CALLBACK', 'inner()'),
+    ('js', 'async CALLBACK', 'inner()'),
+    ('ts', 'async CALLBACK', 'inner()'),
+    ('ts', 'async (value = primary || backup): Promise<number> => value ? 1 : 0', 'inner()'),
+    ('js', '(async CALLBACK)', 'inner()'),
+    ('ts', '(async CALLBACK)', 'inner()'),
+    ('js', '{ read: async CALLBACK }', 'inner.read()'),
+    ('ts', '{ read: async CALLBACK }', 'inner.read()'),
+))
+def test_callback_in_property_arrow_default_owns_its_logical_default(suffix, initializer, body):
+    initializer = initializer.replace('CALLBACK', '(value = primary || backup) => value ? 1 : 0')
+    source = f"""function makeConfig(primary, backup) {{
+  return {{
+    'cache:run': (inner = {initializer}) => {body},
+    run: (inner = {initializer}) => {body}
+  }};
+}}
+function after() {{}}
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 4, 2, 3, 3, ['value']),
+        ('(anonymous)', 2, 0, 3, 3, ['inner']),
+        ('(anonymous)', 4, 2, 4, 4, ['value']),
+        ('run', 2, 0, 4, 4, ['inner']),
+        ('makeConfig', 1, 0, 1, 6, ['primary', 'backup']),
+        ('after', 1, 0, 7, 7, []),
+    ]
+
+
+@pytest.mark.parametrize(('suffix', 'type_parameters'), (
+    ('ts', '<T>'),
+    ('ts', '<T,>'),
+    ('tsx', '<T,>'),
+))
+def test_generic_async_arrow_in_property_default_keeps_formals(suffix, type_parameters):
+    source = """const hooks = {
+  'cache:run': (inner = async GENERIC(value: T): Promise<T> => value ? value : value) => inner(1),
+  run: (inner = async GENERIC(value: T): Promise<T> => value ? value : value) => inner(1),
+};
+function after() {}
+""".replace('GENERIC', type_parameters)
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 2, 1, 2, 2, ['value']),
+        ('(anonymous)', 2, 0, 2, 2, ['inner']),
+        ('(anonymous)', 2, 1, 3, 3, ['value']),
+        ('run', 2, 0, 3, 3, ['inner']),
+        ('after', 1, 0, 5, 5, []),
+    ]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_generic_async_constraint_members_do_not_count_as_conditions(suffix):
+    source = """function run(read = (async <T extends { if: number; case: number },>(value: T) => value.if)) {
+  return read;
+}
+function after(flag: boolean) { return flag ? 1 : 0; }
+"""
+
+    result = functions(source, suffix, 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 1, 0, 1, 1, ['value']),
+        ('run', 2, 0, 1, 3, ['read']),
+        ('after', 2, 1, 4, 4, ['flag']),
+    ]
+
+
+def test_property_arrow_conditional_return_type_has_no_runtime_decision():
+    source = """type Result = number;
+const hooks = {
+  'cache:run': (enabled: number): (Result extends number ? number : string) => enabled,
+  run: (enabled: number): (Result extends number ? number : string) => enabled,
+};
+"""
+
+    result = functions(source, 'ts', 'cognitive')
+
+    assert cognitive_summaries(result) == [
+        ('(anonymous)', 1, 0, 3, 3, ['enabled']),
+        ('run', 1, 0, 4, 4, ['enabled']),
+    ]
+
+
+def cognitive_summaries(result):
+    return [(name, ccn, function.cognitive_complexity, start, end, parameters)
+            for function, (name, ccn, start, end, parameters)
+            in zip(result, summaries(result))]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))
+def test_quoted_property_group_keeps_arrow_in_an_assignment(suffix):
+    source = '''let cached: (text: string) => string | null;
+const hooks = {
+  'format:label': (cached = (text: string): (string | null) => {
+    if (!text) return null;
+    return text.trim();
+  }),
+  ready() { return true; },
+};
+'''
+    assert summaries(functions(source, suffix)) == [
+        ('cached', 2, 3, 6, ['text']),
+        ('ready', 1, 7, 7, []),
+    ]
 
 
 @pytest.mark.parametrize('suffix', SUFFIXES)

@@ -20,6 +20,12 @@
 // account for exactly those parts' counts. A path is relative,
 // `/`-separated, and never names `.` or `..`; machine-absolute paths are
 // never published.
+//
+// Case breakdown (optional; additive). A file of a breakdown may carry
+// `cases`, its figures by the case's line in that file (`{line, ...figures}`
+// in line order), which account for every count of the file. A file any of
+// whose results named no line carries no `cases`, so a partial case
+// breakdown is never published (ci-proof-cases.mjs).
 
 export const COUNT_FIELDS = ["passed", "failed", "other"];
 
@@ -44,8 +50,12 @@ export function addedFigures(total, value) {
   };
 }
 
+// BY_KEY, a map to figures, with FIGURES added under KEY.
+export const addFiguresAt = (byKey, key, figures) =>
+  byKey.set(key, addedFigures(byKey.get(key) ?? emptyFigures(), figures));
+
 // FIGURES as published: untimed only when nonzero.
-const publishedFigures = ({ untimed, ...figures }) =>
+export const publishedFigures = ({ untimed, ...figures }) =>
   untimed > 0 ? { ...figures, untimed } : figures;
 
 // BY_PATH, a map from each repository path, or undefined for the
@@ -67,16 +77,15 @@ export function breakdownOf(byPath) {
 // Records one counted result, FIELD, with its optional durationMs
 // (undefined when it recorded none), under PATH in BREAKDOWN, a map from
 // each repository path, or undefined for the unassigned, to its figures.
-export function recordResult(breakdown, path, field, durationMs) {
-  breakdown.set(
-    path,
-    addedFigures(breakdown.get(path) ?? emptyFigures(), {
-      ...zeroCounts(),
-      [field]: 1,
-      ...(durationMs === undefined ? { untimed: 1 } : { durationMs }),
-    }),
-  );
-}
+export const recordResult = (breakdown, path, field, durationMs) =>
+  addFiguresAt(breakdown, path, resultFigures(field, durationMs));
+
+// The figures of one counted result, FIELD, with its optional durationMs.
+export const resultFigures = (field, durationMs) => ({
+  ...zeroCounts(),
+  [field]: 1,
+  ...(durationMs === undefined ? { untimed: 1 } : { durationMs }),
+});
 
 // A fragment's breakdown extras from BREAKDOWN (`recordResult`): `untimed`
 // over all of it, then its files and unassigned (`breakdownOf`).
@@ -93,8 +102,7 @@ export function breakdownExtras(breakdown) {
 export function unassigningUnusable(breakdown, entry) {
   const kept = new Map();
   for (const [label, figures] of breakdown) {
-    const path = isPathIn(label, entry) ? label : undefined;
-    kept.set(path, addedFigures(kept.get(path) ?? emptyFigures(), figures));
+    addFiguresAt(kept, isPathIn(label, entry) ? label : undefined, figures);
   }
   return kept;
 }
@@ -152,7 +160,7 @@ export function breakdownProblems(value, entry, where, expected) {
       problems.push(`${at}path ${file.path} is repeated`);
     }
     seen.add(file.path);
-    problems.push(...figuresProblems(file, at));
+    problems.push(...figuresProblems(file, at), ...casesProblems(file, at));
   });
   if (value.unassigned !== undefined) {
     if (!isObject(value.unassigned)) {
@@ -179,6 +187,37 @@ export function breakdownProblems(value, entry, where, expected) {
     problems.push(
       `${where}files and unassigned count ${total.untimed} untimed, not ${expected.untimed}`,
     );
+  }
+  return problems;
+}
+
+// Why FILE's optional `cases` do not account for its figures; empty when
+// they do or it has none.
+function casesProblems(file, at) {
+  if (file.cases === undefined) return [];
+  if (!Array.isArray(file.cases)) return [`${at}cases is not an array`];
+  const problems = [];
+  let previous = 0;
+  file.cases.forEach((value, index) => {
+    const here = `${at}cases[${index}].`;
+    if (!isObject(value)) {
+      problems.push(`${at}cases[${index}] is not an object`);
+      return;
+    }
+    if (!Number.isSafeInteger(value.line) || value.line <= previous) {
+      problems.push(`${here}line is not a line after ${previous}`);
+    } else previous = value.line;
+    problems.push(...figuresProblems(value, here));
+  });
+  if (problems.length > 0) return problems;
+  const total = file.cases.reduce(addedFigures, emptyFigures());
+  for (const field of [...COUNT_FIELDS, "untimed"]) {
+    const expected = field === "untimed" ? (file.untimed ?? 0) : file[field];
+    if (total[field] !== expected) {
+      problems.push(
+        `${at}cases count ${total[field]} ${field}, not ${expected}`,
+      );
+    }
   }
   return problems;
 }

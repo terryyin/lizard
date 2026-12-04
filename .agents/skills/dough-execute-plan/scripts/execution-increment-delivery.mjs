@@ -133,14 +133,17 @@ export async function deliverManagedExecutionIncrement(request) {
 
   // The launch reference, when this publication carries one, names the
   // session whose evidence the accepted pair joins.
-  const { landingContext: resolvedLanding, reference } =
-    await resolveLaunchLanding({
-      landingContext,
-      workspace,
-      branch,
-      remote,
-      targetRef,
-    });
+  const {
+    landingContext: resolvedLanding,
+    acceptedAt,
+    ...sessionEvidence
+  } = await resolveLaunchLanding({
+    landingContext,
+    workspace,
+    branch,
+    remote,
+    targetRef,
+  });
 
   // Observation attaches before the first applicable push when a live owner is
   // established. An unavailable bridge still preserves accepted publication.
@@ -156,6 +159,7 @@ export async function deliverManagedExecutionIncrement(request) {
     backlogPath,
     beforePush,
     landingContext: resolvedLanding,
+    landingAcceptedAt: acceptedAt,
     onFetchedTarget,
   });
 
@@ -169,7 +173,7 @@ export async function deliverManagedExecutionIncrement(request) {
     recordAcceptedIncrement(workspace, {
       base: published.suffixBase,
       candidate: published.receipt.sha,
-      reference,
+      ...sessionEvidence,
     });
 
     if (observation.directory && observation.state !== "unobserved") {
