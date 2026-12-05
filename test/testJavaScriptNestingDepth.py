@@ -74,6 +74,29 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         self.assertEqual([('load', 1), ('pick', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_block_arrows_keep_their_own_and_the_enclosing_depth(self):
+        callback = "{ save(value => { return value; }); }"
+        assigned = "{ const callback = value => { return value; }; save(callback); }"
+        nested = "{ save(value => { if (value) { if (value.ready) return value; } }); if (a) save(a); }"
+        sibling = "if (b) { if (a) save(b); }"
+        cases = (
+            (callback, "else if (b) { save(b); }", "(anonymous)", 0, 1),
+            ("save((value) => { return value; });", "if (b) { save(b); }", "(anonymous)", 0, 1),
+            (callback, sibling, "(anonymous)", 0, 2),
+            (assigned, sibling, "callback", 0, 2),
+            (nested, "else if (b) { save(b); }", "(anonymous)", 2, 2),
+        )
+        for filename in ("a.js", "a.ts"):
+            for body, following, name, arrow_depth, enclosing_depth in cases:
+                with self.subTest(filename=filename, body=body, following=following):
+                    code = f"function configure(a, b, save) {{ if (a) {body} {following} }}"
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                    functions = analyzer.analyze_source_code(filename, code).function_list
+
+                    self.assertEqual([(name, arrow_depth), ("configure", enclosing_depth)],
+                                     [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_braceless_ifs_after_a_nested_function(self):
         self.assertEqual(1, self.nesting_depth("""
         function render(items, empty) {

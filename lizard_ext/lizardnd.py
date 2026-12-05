@@ -66,12 +66,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
-                # Don't add nesting for "if" when it immediately follows "else" (else if)
-                # Syntactically else if is equivalent to else {if} but should not increase depth
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
-                elif token == 'if' and token in loops and context.get_prev_was_else():
-                    context.clear_prev_was_else()
+                elif token == 'if' and token in loops and context.reuse_if_level(reader):
+                    pass
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
                     context.open_condition()
@@ -96,10 +94,15 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
-                        context.open_block()
-                    else:
+                    if owner is not None:
                         _open_expression_brace(owner)
+                    elif token == '{':
+                        # A reader can start a function on its opening brace.
+                        yield token
+                        context.open_block()
+                        continue
+                    else:
+                        context.open_block()
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -197,10 +200,23 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.condition_depth = 0
 
     def set_prev_was_else(self, value):
-        self.current_function.prev_was_else = value
+        function = self.current_function
+        function.prev_was_else = function.token_count if value else False
 
-    def get_prev_was_else(self):
-        return getattr(self.current_function, 'prev_was_else', False)
+    def reuse_if_level(self, reader):
+        function = self.current_function
+        else_position = function.prev_was_else
+        if else_position is False:
+            return False
+        function.prev_was_else = False
+        # A chain continuation needs a new level only after the prior body closes.
+        if (not getattr(reader, 'else_if_continues_chain', True)
+                or function.levels_awaiting_body > 0):
+            return True
+        if function.token_count == else_position + 1:
+            return False
+        # Some readers include whitespace in the token count.
+        return getattr(reader, 'previous_code_token', None) != 'else'
 
     def clear_prev_was_else(self):
         self.current_function.prev_was_else = False
@@ -237,7 +253,7 @@ def _init_nesting_depth_data(self, *_):
     self.levels_awaiting_body = 0  # structure levels closed by their body
     self.block_levels = []  # levels or expression frames owned by open braces
     self.condition_depth = 0   # Track nesting depth within conditions
-    self.prev_was_else = False  # Track "else if" to not add nesting for the if (Issue #418)
+    self.prev_was_else = False  # Token position when an "else" is pending
 
 
 patch(NDFileInfoAddition, FileInfoBuilder)
