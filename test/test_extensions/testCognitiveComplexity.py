@@ -251,6 +251,176 @@ class TestCppNesting(unittest.TestCase):
         self.assertEqual([3], cpp("int f() { return a ? b : c ? d : e; }"))
         self.assertEqual([3], cpp("void f() { if (a) x = b ? c : d; }"))
 
+    def test_ternary_true_arm_can_contain_a_comma_expression(self):
+        code = """
+            void record_access(void);
+
+            int select_value(int allowed, int cached, int saved, int fresh) {
+                return allowed ? record_access(), cached ? saved : fresh : 0;
+            }
+        """
+        for filename in ("cache.c", "cache.cpp"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_control_header_keeps_the_ternary_true_arm_open_at_a_comma(self):
+        self.assertEqual([4], cogc("cache.c", """
+            void record_access(void);
+
+            int select_value(int allowed, int cached) {
+                if (allowed ? record_access(), cached ? 1 : 2 : 0)
+                    return 1;
+                return 0;
+            }
+        """))
+
+    def test_gnu_omitted_middle_preserves_the_outer_ternary(self):
+        code = """
+            int select_value(int allowed, int cached, int online) {
+                return allowed ? cached ? /* use cached */ : 1 : online ? 2 : 3;
+            }
+        """
+        for filename in ("cache.c", "cache.cpp"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_bracket_digraphs_preserve_the_outer_ternary(self):
+        code = """
+            int select_value(int allowed, int online, const int *cached) {
+                return allowed ? cached<:0:> : online ? 2 : 3;
+            }
+        """
+        for splice in ("", "\\\n", "\\\r\n", "\\ \n", "??/\n"):
+            spelling = code.replace("<:", "<" + splice + ":").replace(":>", ":" + splice + ">")
+            for filename in ("cache.c", "cache.cpp", "cache.m", "cache.mm"):
+                with self.subTest(filename=filename, splice=splice):
+                    self.assertEqual([3], cogc(filename, spelling))
+
+    def test_qualified_template_argument_is_not_a_bracket_digraph(self):
+        code = """
+            struct Policy {};
+            template<class T> int read();
+            int choose(int, int);
+
+            int select_value(bool allowed, bool online, bool cached) {
+                return choose(allowed ? read<::Policy>() : online ? 1 : 2,
+                              cached ? 3 : 4);
+            }
+        """
+        for splice in ("", "\\\n"):
+            spelling = code.replace("read<::Policy>", "read<:" + splice + ":Policy>")
+            with self.subTest(splice=splice):
+                self.assertEqual([4], cpp(spelling))
+
+    def test_spaced_operator_less_than_keeps_the_ternary_separator(self):
+        self.assertEqual([2], cpp("""
+            struct Cache {
+                bool operator<(int) const;
+            };
+            bool use(bool (Cache::*compare)(int) const, int score);
+
+            bool pick(bool allowed, bool online, bool (Cache::*fallback)(int) const) {
+                return use(allowed ? &Cache::operator < : fallback, online ? 1 : 2);
+            }
+        """))
+
+    def test_overloaded_operator_name_keeps_its_ternary(self):
+        code = """
+            struct Cache { bool operator<(int) const; };
+            using Compare = bool (Cache::*)(int) const;
+
+            int choose_score(bool ready, bool cached, Compare compare) {
+                return ready ? compare == &Cache::operator< ? 1 : 2
+                             : cached ? 3 : 4;
+            }
+        """
+        for operator in ("<", ","):
+            with self.subTest(operator=operator):
+                self.assertEqual([5], cpp(code.replace("operator<", "operator" + operator)))
+
+    def test_assignment_operator_name_preserves_logical_and(self):
+        self.assertEqual([1], cpp("""
+            struct Cache { Cache& operator=(const Cache&); };
+            using Apply = Cache& (Cache::*)(const Cache&);
+
+            bool should_apply(Apply apply, bool ready) {
+                return apply == &Cache::operator= && ready;
+            }
+        """))
+
+    def test_operator_comma_keeps_a_nested_false_arm(self):
+        self.assertEqual([3], cpp("""
+            struct Cache { bool operator,(int) const; };
+            using Compare = bool (Cache::*)(int) const;
+
+            int select_value(bool ready, Compare compare) {
+                return ready ? 1 : compare == &Cache::operator, ? 2 : 3;
+            }
+        """))
+
+    def test_c_identifier_named_operator_keeps_its_comma_separator(self):
+        code = """
+            int select_value(int ready, int operator, int cached) {
+                return (ready ? 1 : operator, cached ? 2 : 3);
+            }
+        """
+        for filename in ("cache.c", "cache.h"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, code))
+
+    def test_label_address_starts_a_ternary_arm(self):
+        code = """
+            int dispatch(int fast, int cached, int online) {
+                void *slow_path = &&slow;
+                void *remote_path = &&remote;
+                void *target = fast ? cached ? &&hit : slow_path
+                                    : online ? remote_path : slow_path;
+                goto *target;
+            hit:
+                return 1;
+            remote:
+                return 2;
+            slow:
+                return 3;
+            }
+        """
+        for filename in ("dispatch.c", "dispatch.cpp"):
+            with self.subTest(filename=filename):
+                self.assertEqual([6], cogc(filename, code))
+
+    def test_ternaries_in_opposite_arms_are_siblings(self):
+        self.assertEqual([5], cogc("cache.c", """
+            int select_value(int allowed, int cached, int online) {
+                return allowed ? cached ? 1 : 2 : online ? 3 : 4;
+            }
+        """))
+
+    def test_case_label_ternaries_do_not_nest_the_case_body(self):
+        self.assertEqual([8], cogc("cache.cpp", """
+            int select_value(int value, bool ready) {
+                switch (value) {
+                    case true ? (void)0, true ? 1 : 2 : 3:
+                        return ready ? 4 : 5;
+                    default:
+                        return 0;
+                }
+            }
+        """))
+
+    def test_ternaries_in_different_objective_c_arguments_are_siblings(self):
+        self.assertEqual([4], cogc("cache.m", """
+            void record_access(void);
+
+            @interface Cache
+            - (int)choose:(int)value fallback:(int)fallback;
+            @end
+
+            int select_value(Cache *cache, int allowed, int cached, int fallback) {
+                return [cache choose:allowed ? record_access(), cached ? 1 : 2 : 0
+                             fallback:fallback ? 3 : 4];
+            }
+        """))
+
     def test_lambda_nests_without_an_increment(self):
         self.assertEqual([2], cpp("""
             void f() {
