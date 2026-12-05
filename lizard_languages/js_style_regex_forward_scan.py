@@ -270,6 +270,10 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
                 i += 1
             after_operand(next_expect_property=True)
             return
+        if ch == '!' and js_family and not can_regex and _after_assertion_operand(source, i):
+            i += 1
+            after_operand()
+            return
         if ch in '=,({[?:!&|;':
             i += 1
             after_operand(next_can_regex=True)
@@ -290,7 +294,8 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             after_operand(next_can_regex=True)
             return
         i += 1
-        after_operand()
+        if not js_family or ch not in _JS_NON_ASCII_SPACES:
+            after_operand()
 
     if not js_family and may_have_documentation(source):
         from .ruby import _PERCENT_LITERAL
@@ -309,3 +314,26 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         while i < n:
             advance()
     return _apply_marks(source, marks)
+
+
+_JS_NON_ASCII_SPACES = frozenset(
+    '\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005'
+    '\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000\ufeff')
+_ASSERTION_SPACES = _JS_NON_ASCII_SPACES | frozenset(' \t\v\f')
+
+
+def _after_assertion_operand(source, pos):
+    """A same-line identifier, index or assertion can take a postfix '!'."""
+    operand = pos - 1
+    while operand >= 0 and source[operand] in _ASSERTION_SPACES:
+        operand -= 1
+    if operand < 0:
+        return False
+    character = source[operand]
+    if character in ']!':
+        return True
+    if not (character.isalnum() or character in '_$'):
+        return False
+    # A module can use prefix '!' after 'export default' or top-level 'await'.
+    word, before = _word_before(source, operand)
+    return word not in ('await', 'default') or (before >= 0 and source[before] == '.')
