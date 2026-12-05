@@ -420,3 +420,9 @@ class CLikeNestingStackStates(CodeStateMachine):
     def _read_attribute(self, _):
         """Ignores C++11 attributes inside [[ ]]."""
         pass
+
+
+class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
+    """Nesting for languages where `template` is an ordinary identifier."""
+
+    _reads_cpp_templates = False

@@ -2,7 +2,8 @@
 Language parser for C Sharp
 '''
 
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -38,7 +39,7 @@ class CSharpReader(CLikeReader):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
             CSharpStates(context),
-            _CSharpNestingStackStates(context)
+            TemplateIdentifierNestingStackStates(context)
         ]
 
     @staticmethod
@@ -58,11 +59,6 @@ def _name(token):
     if token[0] == '@' and token[1:2].isidentifier():
         return token[1:]
     return token
-
-
-class _CSharpNestingStackStates(CLikeNestingStackStates):
-    # C# allows "template" as an ordinary identifier.
-    _reads_cpp_templates = False
 
 
 class CSharpStates(CLikeStates):
