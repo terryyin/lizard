@@ -2,7 +2,8 @@
 Language parser for C Sharp
 '''
 
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -38,7 +39,7 @@ class CSharpReader(CLikeReader):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
             CSharpStates(context),
-            CLikeNestingStackStates(context)
+            TemplateIdentifierNestingStackStates(context)
         ]
 
     @staticmethod
