@@ -394,6 +394,86 @@ Job&& relay(Job& job, bool ready, bool enabled) {
 
         self.assertEqual([("relay", 3)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
+    def test_compact_lambda_reference_return_keeps_body_decisions(self):
+        source = """struct Job {};
+void dispatch(Job& job, bool ready, bool enabled) {
+    auto run = LAMBDA_HEAD -> Job&& {
+        if (ready && enabled) return static_cast<Job&&>(job);
+        return static_cast<Job&&>(job);
+    };
+    run();
+}
+"""
+        for head in ("[&]", "[&] noexcept", "[&] mutable", "[&]<typename = void>",
+                     "[&job = (&job)[0], &ready, &enabled]"):
+            with self.subTest(head=head):
+                result = get_cpp_function_list(source.replace("LAMBDA_HEAD", head))
+
+                self.assertEqual(
+                    [("dispatch", 2, 8, 3)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                )
+
+    def test_nested_lambda_references_in_lambda_headers(self):
+        source = """struct Job { bool ready, enabled; };
+bool dispatch(Job& job) {
+    auto ready = LAMBDA;
+    return CALL;
+}
+int next_job() { return 1; }
+"""
+        check = "[](Job&& value) { return value.ready && value.enabled; }"
+        cases = (
+            (f"[] -> decltype({check}) {{ return {{}}; }}", "ready()(static_cast<Job&&>(job))"),
+            (f"[] noexcept(noexcept(({check})(Job{{}}))) {{ return true; }}", "ready()"),
+            (f"[&job, check = {check}] -> bool {{ return check(static_cast<Job&&>(job)); }}", "ready()"),
+            (f"[](decltype({check}) check, Job&& value) {{ return check(static_cast<Job&&>(value)); }}",
+             "ready({}, static_cast<Job&&>(job))"),
+        )
+        for declaration, call in cases:
+            with self.subTest(declaration=declaration):
+                result = get_cpp_function_list(source.replace("LAMBDA", declaration).replace("CALL", call))
+
+                self.assertEqual(
+                    [("dispatch", 2, 5, 2), ("next_job", 6, 6, 1)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                )
+
+    def test_objective_c_receivers_before_logical_and(self):
+        source = """struct Result { bool ready; };
+@interface NSString
+- (Result*)result;
+@end
+NSString *pick(NSString *const *items);
+template<class T>
+bool check(NSString *const *items, NSString *selected) {
+    return [RECEIVER result]->ready && OPERAND;
+}
+int next_job() { return 1; }
+"""
+
+        constraint = "requires(T value) { value.valid(); }"
+        cases = [
+            ('@"ready"', constraint, 2),
+            ("items[0]", constraint, 2),
+            ("*items++", constraint, 2),
+            ("selected = items[0]", constraint, 2),
+            ("selected = *items", constraint, 2),
+            ("selected = pick(items)", constraint, 2),
+            ("*items++", "[](Result&& value) { return value.ready; }(Result{})", 3),
+        ]
+        for extension in ("h", "mm"):
+            for receiver, operand, objc_ccn in cases:
+                with self.subTest(extension=extension, receiver=receiver, operand=operand):
+                    code = source.replace("RECEIVER", receiver).replace("OPERAND", operand)
+                    result = analyze_file.analyze_source_code(f"check.{extension}", code).function_list
+
+                    self.assertEqual(
+                        [("check", 7, 9, objc_ccn if extension == "mm" else 2),
+                         ("next_job", 10, 10, 1)],
+                        [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                    )
+
     def test_named_lambda_references_with_declarator_suffixes(self):
         result = get_cpp_function_list("""#include <vector>
 struct Job { int weight; };
