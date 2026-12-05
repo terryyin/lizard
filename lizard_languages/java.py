@@ -151,7 +151,7 @@ class JavaReader(CLikeReader):
         super(JavaReader, self).__init__(context)
         self.parallel_states = [
                 JavaStates(context),
-                CLikeNestingStackStates(context)]
+                JavaNestingStackStates(context)]
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -171,6 +171,11 @@ class JavaReader(CLikeReader):
             if start:
                 return token[start.end():]
         return None
+
+
+class JavaNestingStackStates(CLikeNestingStackStates):
+    # Java can use "template" as an identifier.
+    _reads_cpp_templates = False
 
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903
