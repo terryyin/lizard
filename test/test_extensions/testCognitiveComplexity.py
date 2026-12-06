@@ -1634,6 +1634,21 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
         """
         self.assertEqual([2], cogc('amounts.ts', source))
 
+    def test_switch_case_label_ends_its_ternary_before_the_body(self):
+        for filename, parameters in (
+                ('labels.js', 'kind, ready, retry'),
+                ('labels.ts', 'kind: string, ready: boolean, retry: boolean')):
+            for gap in ('\n                              ', ' '):
+                with self.subTest(filename=filename, gap=gap):
+                    source = """
+                        function label(%s) {
+                          switch (kind) {
+                            case ready ? "active" : "pending":%s%s
+                          }
+                        }
+                    """ % (parameters, gap, 'return retry ? "retry" : "wait";')
+                    self.assertEqual([5], cogc(filename, source))
+
     def test_wrapped_logical_condition_keeps_its_ternary_parent(self):
         for condition in ('quoted ||\n                apostrophe',
                           'quoted\n                || apostrophe'):
