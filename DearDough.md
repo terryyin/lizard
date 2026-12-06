@@ -223,51 +223,43 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
-## DD-499 — A conditional PR takeover was admitted after the contributor had already revised
+## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
-Concrete defect. The seed made the takeover conditional: "take the correction over if the PR has no update by 2026-12-14". It was refined, planned, marked Ready and Taken on 2026-11-30, before that date. The contributor pushed a revision (`97763da8`) at 13:38 UTC that addressed both requested changes, then commented at 19:39 UTC. Neither readiness nor Take checked the condition. Execution caught it only because the plan restated the check, and stopped before Slice 1. The developer reviewed and merged PR #793 (`0ed4074c`), and the correction was dropped.
+<a id="dd-499"></a>
+<a id="dd-499--a-conditional-pr-takeover-was-admitted-after-the-contributor-had-already-revised"></a>
+Former local code: DD-499.
 
-### Occurrences
-- Execution: SEED-082#ns-plain-else-kotlin-scala. Plan recovery: `9dc55406e727f4082b7d0c2efcaf43e553bc3521:.planning/slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md`.
+- Execution: SEED-082#ns-plain-else-kotlin-scala
 
-## DD-500 — Fresh refactor passes on hook-sized slices cost more than they found
+[Account and evidence at ODF-622](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-622.md#evidence-2026-12-07-lizard-dd-499).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
-Other. Execute-plan's delivery step 1 lets the coordinator skip the fresh refactor pass only for planning records, an accepted refactor return's paths or subject specs. Any product edit therefore gets a fresh agent, even a 2-line call to an existing method or a plan-designated, line-verified move. In this execution, two of four passes were for such slices. Slice 4's pass, by contrast, merged a real Scala/Kotlin duplicate and surfaced a goal gap.
+## ODF-141 — Fresh refactor passes on hook-sized slices cost more than they found
 
-### Occurrences
+<a id="dd-500"></a>
+<a id="dd-500--fresh-refactor-passes-on-hook-sized-slices-cost-more-than-they-found"></a>
+Former local code: DD-500.
+
 - Execution: SEED-082#forgive-bodyless-declarations
-  - Timestamp: 2026-12-01 (+08:00, time unknown)
-  - Tool: Claude Code
-  - Model: claude-opus-5-5
-  - Open Dough release: 0.3.117
-  - Evidence: plan 054; slice 3 pass (`a47a6d0b`, 2-line `_protocol` hook) changed nothing, about 36k subagent tokens; slice 2 pass (`8047c8be`, move verified line-preserving by a sorted-line diff) made one helper rename, about 50k tokens; slice 4 pass (`72455e6a`) added `GoLikeStates._abandon_bodyless_declaration`.
-  - Observed effect: about 86k tokens and two subagent round trips across the two small slices, for one rename.
-  - Inference: a skip disposition for "reuses an existing concept, no new representation found by the coordinator's product search" might have saved most of that cost. Uncertain: the slice 2 rename had some value.
 - Execution: SEED-082#forgive-remaining-bodyless-shapes
-  - Timestamp: 2026-12-01 (+08:00, time unknown)
-  - Tool: Claude Code
-  - Model: claude-opus-5-5
-  - Open Dough release: 0.3.117
-  - Evidence: plan 055; slice 1 pass (`14d58e02`, 5-line `clike_states.py` branch merge) about 39k subagent tokens, no edits; slice 2 pass (`8e1cebfc`, three one-line calls) about 42k tokens, no edits; slice 3 pass (`82b33ecc`, one-line call) about 51k tokens, no edits, but it found the pre-existing Scala token drop now planned as SEED-082#scala-typeless-abstract-def (plan 056).
-  - Observed effect: about 81k tokens and two round trips for passes that changed nothing; the third found a real product defect.
-  - Inference: the recurrence supports a narrower skip disposition, but the slice 3 discovery shows a cheap whole-product read of the touched branch still has value. Which of the two the passes provided is uncertain.
 
-## DD-501 — A plan was assessed ready while its decisive premises predated a changed rule
+[Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-141.md#evidence-2026-12-07-lizard-dd-500).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
-Concrete defect. Readiness criteria say that an unobserved decisive premise that is cheap to check blocks `ready` (`dough-product-backlog/references/record-preparation.md#criteria`). Plan 055 observed premise 3 (the planned hooks fix every shape) at `72455e6a`. Its own Source line said `403cffef` later changed `abandon_declaration()` and asked to "recheck this plan's premises against that rule before execution". It was still recorded `ready`, and its Scala hook decision wrote the default call that rule makes wrong.
+## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
-### Occurrences
+<a id="dd-501"></a>
+<a id="dd-501--a-plan-was-assessed-ready-while-its-decisive-premises-predated-a-changed-rule"></a>
+Former local code: DD-501.
+
 - Execution: SEED-082#forgive-remaining-bodyless-shapes
-  - Timestamp: 2026-12-01 (+08:00, time unknown)
-  - Tool: Claude Code
-  - Model: claude-opus-5-5
-  - Open Dough release: 0.3.117
-  - Evidence: `776b10a0:.planning/slice-plans/055-forgive-remaining-bodyless-shapes/PLAN.md` (Source paragraph, premise 3, "Scala hook" decision); start reported "Changed since readiness review"; `82b33ecc` plan slice 3 records the correction to `begun=False`; guard row `Scala local parameterless def` reports `['s', 'g']` with the default call.
-  - Observed effect: two of three slices had to settle the `begun` form during implementation. Slice 3 shipped against its written decision, caught only because the coordinator's brief raised the rule.
-  - Inference: re-observing premise 3 at the post-`403cffef` revision before `ready` would have put `begun=False` into both decisions. The cost was small here (one extra guard round in slice 2), but a less specific brief could have shipped the wrong form.
+
+[Account and evidence at ODF-623](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-623.md#evidence-2026-12-07-lizard-dd-501).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
 ## Retention
 
 - Highest allocated local number: 501
+- Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.
