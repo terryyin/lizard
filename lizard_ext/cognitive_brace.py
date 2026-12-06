@@ -123,15 +123,16 @@ class _BraceCounter(_BraceActions, _Counter):  # pylint: disable=R0904
             frame.phase = BODY
             frame.closing = True
 
-    # A bare '>' can also end TypeScript type arguments.
     _JS_INFIX_CONTINUATIONS = frozenset(('&&', '||', '??', '==', '!=', '===', '!==', '<=', '>='))
 
     def _conditional_continues(self, token):
         state = self.state
         if token in ('?', ':') or state.prev in ('?', ':'):
             return True
+        # A leading '>' continues the expression. A trailing one may close
+        # TypeScript type arguments before a new statement.
         return (bool(state.frames) and state.frames[-1].kind == 'ternary'
-                and (token in self._JS_INFIX_CONTINUATIONS
+                and (token == '>' or token in self._JS_INFIX_CONTINUATIONS
                      or state.prev in self._JS_INFIX_CONTINUATIONS))
 
     def _block_closed(self):
