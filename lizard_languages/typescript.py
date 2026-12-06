@@ -338,7 +338,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             annotation = state.return_annotation_context()
                             if annotation is not None:
                                 depth, unambiguous_signature = annotation
-                                if unambiguous_signature:
+                                if (unambiguous_signature and
+                                        not getattr(token, 'is_case_label_colon', False)):
                                     token = ReturnTypeColon(token)
                                 else:
                                     tokens, lookahead = tee(tokens)

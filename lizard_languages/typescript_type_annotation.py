@@ -42,6 +42,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
 
+    @property
+    def owns_colon(self):
+        return bool(self._brackets or self._conditional_questions)
+
     def _state_global(self, token):
         if token.isspace():
             self._line_break |= '\n' in token

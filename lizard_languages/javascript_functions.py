@@ -33,9 +33,14 @@ class _CaseLabelColon(str):
     is_case_label_colon = True
 
 
+class _ArrowEndingCaseLabelColon(_CaseLabelColon):
+    ends_arrow_body = True
+
+
 _CONDITIONAL_COLON = _ConditionalColon(':')
 _ARROW_ENDING_COLON = _ArrowEndingColon(':')
 _CASE_LABEL_COLON = _CaseLabelColon(':')
+_ARROW_ENDING_CASE_LABEL_COLON = _ArrowEndingCaseLabelColon(':')
 
 
 class JavaScriptFunctionsMixin:
@@ -413,15 +418,18 @@ class JavaScriptFunctionsMixin:
     def conditional_colon(self, token):
         """Mark a switch label or ternary separator in runtime code."""
         state = active_js_state(self)
-        if (state._state == state._state_global
-                and state._ternary_depth and state.last_tokens != 'default'):
-            if state._ternary_depth == state._case_colon_depth:
-                return _CASE_LABEL_COLON
-            if (state._expression_body and
-                    state._ternary_depth == state._expression_ternary_depth):
-                return _ARROW_ENDING_COLON
-            return _CONDITIONAL_COLON
-        return token
+        if not state._ternary_depth or state.last_tokens == 'default':
+            return token
+        case_label = state._ternary_depth == state._case_colon_depth
+        owner = state._state
+        if owner != state._state_global and not (
+                case_label and isinstance(owner, TypeScriptTypeAnnotationStates)
+                and not owner.owns_colon):
+            return token
+        if (state._expression_body and
+                state._ternary_depth == state._expression_ternary_depth):
+            return _ARROW_ENDING_CASE_LABEL_COLON if case_label else _ARROW_ENDING_COLON
+        return _CASE_LABEL_COLON if case_label else _CONDITIONAL_COLON
 
     def _field(self, token):
         if token in ('(', '['):
