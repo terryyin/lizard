@@ -27,8 +27,15 @@ class _ArrowEndingColon(_ConditionalColon):
     ends_arrow_body = True
 
 
+class _CaseLabelColon(str):
+    """The separator between a switch case label and its body."""
+
+    is_case_label_colon = True
+
+
 _CONDITIONAL_COLON = _ConditionalColon(':')
 _ARROW_ENDING_COLON = _ArrowEndingColon(':')
+_CASE_LABEL_COLON = _CaseLabelColon(':')
 
 
 class JavaScriptFunctionsMixin:
@@ -404,10 +411,12 @@ class JavaScriptFunctionsMixin:
         self.next(self._state_global, token)
 
     def conditional_colon(self, token):
-        """Mark the runtime colon and whether it ends an expression arrow."""
+        """Mark a switch label or ternary separator in runtime code."""
         state = active_js_state(self)
         if (state._state == state._state_global
                 and state._ternary_depth and state.last_tokens != 'default'):
+            if state._ternary_depth == state._case_colon_depth:
+                return _CASE_LABEL_COLON
             if (state._expression_body and
                     state._ternary_depth == state._expression_ternary_depth):
                 return _ARROW_ENDING_COLON
