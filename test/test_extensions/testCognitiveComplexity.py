@@ -1649,6 +1649,33 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
                     """ % (parameters, gap, 'return retry ? "retry" : "wait";')
                     self.assertEqual([5], cogc(filename, source))
 
+    def test_switch_case_colon_ends_the_label_after_an_arrow(self):
+        for filename, arguments in (
+                ('labels.js', 'kind, ready, retry, fallback'),
+                ('labels.ts', 'kind: unknown, ready: boolean, retry: boolean, fallback: boolean')):
+            for case_tail, body_gap in (
+                    ('(() => retry ? "retry" : "pending")()', '\n'),
+                    ('() => retry ? "retry" : "pending"', ' ')):
+                with self.subTest(filename=filename, case_tail=case_tail):
+                    source = """
+                        function label(%s) {
+                          switch (kind) {
+                            case ready ? "active" : %s:%s%s
+                          }
+                        }
+                    """ % (arguments, case_tail, body_gap, 'return fallback ? "fallback" : "wait";')
+                    self.assertEqual([1, 5], cogc(filename, source))
+
+    def test_switch_case_colon_ends_the_label_after_a_type_assertion(self):
+        self.assertEqual([5], cogc('labels.ts', """
+            function label(kind: string, ready: boolean, fallback: boolean) {
+              switch (kind) {
+                case ready ? "active" : "pending" as const:
+                  return fallback ? "fallback" : "wait";
+              }
+            }
+        """))
+
     def test_wrapped_logical_condition_keeps_its_ternary_parent(self):
         for condition in ('quoted ||\n                apostrophe',
                           'quoted\n                || apostrophe'):
