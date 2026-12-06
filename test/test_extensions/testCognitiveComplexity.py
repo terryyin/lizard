@@ -1485,6 +1485,7 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
             'v >= 2015',
             'v\n                  >= 2015',
             'v >= /* edition threshold */\n                  2015',
+            'v\n                  > 2015',
         )
         for filename, parameter in (('edition.js', 'v'), ('edition.ts', 'v: number')):
             for comparison in formats:
@@ -1494,6 +1495,16 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
                           v === 0 ? 2026 : %s ? v - 2009 : v;
                     """ % (parameter, comparison)
                     self.assertEqual([3], cogc(filename, source))
+
+    def test_generic_closer_does_not_continue_the_previous_conditional(self):
+        source = """
+            declare function choose<T>(value: T): T;
+            function amounts(ready: boolean, retry: boolean) {
+              const pick = ready ? choose : choose<number>
+              retry ? pick(4) : pick(6);
+            }
+        """
+        self.assertEqual([2], cogc('amounts.ts', source))
 
     def test_wrapped_logical_condition_keeps_its_ternary_parent(self):
         for condition in ('quoted ||\n                apostrophe',
