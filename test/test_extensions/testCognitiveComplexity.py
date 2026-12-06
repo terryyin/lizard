@@ -1650,20 +1650,23 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
                     self.assertEqual([5], cogc(filename, source))
 
     def test_switch_case_colon_ends_the_label_after_an_arrow(self):
+        cases = (
+            ('ready ? "active" : (() => retry ? "retry" : "pending")()', '\n'),
+            ('ready ? (() => retry ? "retry" : "active")() : "pending"', '\n'),
+            ('ready ? "active" : () => retry ? "retry" : "pending"', ' '),
+        )
         for filename, arguments in (
                 ('labels.js', 'kind, ready, retry, fallback'),
                 ('labels.ts', 'kind: unknown, ready: boolean, retry: boolean, fallback: boolean')):
-            for case_tail, body_gap in (
-                    ('(() => retry ? "retry" : "pending")()', '\n'),
-                    ('() => retry ? "retry" : "pending"', ' ')):
-                with self.subTest(filename=filename, case_tail=case_tail):
+            for label, body_gap in cases:
+                with self.subTest(filename=filename, label=label):
                     source = """
                         function label(%s) {
                           switch (kind) {
-                            case ready ? "active" : %s:%s%s
+                            case %s:%s%s
                           }
                         }
-                    """ % (arguments, case_tail, body_gap, 'return fallback ? "fallback" : "wait";')
+                    """ % (arguments, label, body_gap, 'return fallback ? "fallback" : "wait";')
                     self.assertEqual([1, 5], cogc(filename, source))
 
     def test_switch_case_colon_ends_the_label_after_a_type_assertion(self):
