@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "fcc8bbdf-6bcf-4ae0-be17-910a1093d072",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-11-30T23:51:26.935Z",
+  "story": "SEED-082#nested-ternary-cognitive-brace-languages",
+  "ranges": [
+    {
+      "base": "7428345ea77dc8b6322548204cdf5db09c40a226",
+      "candidate": "fe8189588a40edd325f7b8236f5dd726ff663e9c"
+    },
+    {
+      "base": "fe8189588a40edd325f7b8236f5dd726ff663e9c",
+      "candidate": "9f29d4f3ce7538e8ac8748f13398d4246eb55efb"
+    },
+    {
+      "base": "9f29d4f3ce7538e8ac8748f13398d4246eb55efb",
+      "candidate": "ab9b02111bceae830aebed54178287eddf967346"
+    }
+  ]
+}

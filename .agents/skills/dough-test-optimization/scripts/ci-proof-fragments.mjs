@@ -11,6 +11,18 @@ import {
   recordResult,
   unassigningUnusable,
 } from "./ci-proof-figures.mjs";
+import {
+  checkTimes,
+  durationsOf,
+  forEachTabLine,
+  owningEntry,
+} from "./ci-proof-outcome-lines.mjs";
+import {
+  byCaseLabel,
+  caseLine,
+  recordCase,
+  withCases,
+} from "./ci-proof-cases.mjs";
 
 // One Playwright test passes when every execution was expected, fails when
 // any was unexpected or flaky, and is otherwise other (skipped or unfinished).
@@ -68,12 +80,14 @@ function repositoryPathOf(record, test, entries) {
 // A record that did not complete a run gives no fragment, so its part stays
 // missing. Optional durationMs sums every finished attempt of that entry's
 // tests. With BY_FILE, a test without a usable path is unassigned, and a test
-// none of whose attempts recorded a duration is untimed.
+// none of whose attempts recorded a duration is untimed. BY_CASE implies
+// BY_FILE and names each test's case by its `location.line`.
 export function fragmentFromPlaywrightRecord(
   record,
   identity,
-  { byFile = false } = {},
+  { byFile: fileOption = false, byCase = false } = {},
 ) {
+  const byFile = fileOption || byCase;
   if (record?.schemaVersion !== 1) {
     throw new Error("the Playwright proof record is not schemaVersion 1");
   }
@@ -100,77 +114,31 @@ export function fragmentFromPlaywrightRecord(
     const tests = testsByEntry.get(entry);
     const counts = zeroCounts();
     const breakdown = new Map();
+    const cases = new Map();
     for (const test of tests) {
       const outcome = playwrightTestOutcome(test.executions ?? []);
       counts[outcome] += 1;
-      if (byFile) {
-        recordResult(
-          breakdown,
-          repositoryPathOf(record, test, [entry]),
+      if (!byFile) continue;
+      const path = repositoryPathOf(record, test, [entry]);
+      const durationMs = playwrightDurationMs([test]);
+      recordResult(breakdown, path, outcome, durationMs);
+      if (byCase && path !== undefined) {
+        recordCase(
+          cases,
+          path,
+          caseLine(test.location?.line),
           outcome,
-          playwrightDurationMs([test]),
+          durationMs,
         );
       }
     }
     const durationMs = playwrightDurationMs(tests);
+    const extras = byFile ? breakdownExtras(breakdown) : {};
     return fragment(identity, entry, { unit: "case" }, counts, {
       ...(durationMs === undefined ? {} : { durationMs }),
-      ...(byFile ? breakdownExtras(breakdown) : {}),
+      ...(byCase ? withCases(extras, cases) : extras),
     });
   });
-}
-
-function owningEntry(entries, check) {
-  const owners = entries.filter(
-    (entry) => check === entry || check.startsWith(`${entry}/`),
-  );
-  return owners.sort((left, right) => right.length - left.length)[0];
-}
-
-// Walks TEXT's non-empty `<left><TAB><check>` lines. KIND and LEFT name the
-// format in parse errors (for example "outcomes" / "<status>").
-function forEachTabLine(text, kind, left, visit) {
-  for (const [index, line] of text.split("\n").entries()) {
-    if (line === "") continue;
-    const tab = line.indexOf("\t");
-    if (tab <= 0 || tab === line.length - 1) {
-      throw new Error(`${kind} line ${index + 1} is not ${left}<TAB><check>`);
-    }
-    visit(line.slice(0, tab), line.slice(tab + 1), index + 1);
-  }
-}
-
-// Sum milliseconds and count timings by check path, one
-// `<seconds><TAB><check path>` line per timed check. Paths in no entry
-// contribute to none.
-function checkTimes(text, entries) {
-  const times = new Map();
-  forEachTabLine(text, "times", "<seconds>", (secondsText, check, line) => {
-    const seconds = Number(secondsText);
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      throw new Error(
-        `times line ${line} is not a non-negative number of seconds`,
-      );
-    }
-    if (owningEntry(entries, check) === undefined) return;
-    const time = times.get(check) ?? { durationMs: 0, timedChecks: 0 };
-    times.set(check, {
-      durationMs: time.durationMs + seconds * 1000,
-      timedChecks: time.timedChecks + 1,
-    });
-  });
-  return times;
-}
-
-// Per-entry summed milliseconds of TIMES; only entries that own at least one
-// times line appear.
-function durationsOf(times, entries) {
-  const durations = new Map();
-  for (const [check, { durationMs }] of times) {
-    const entry = owningEntry(entries, check);
-    durations.set(entry, (durations.get(entry) ?? 0) + durationMs);
-  }
-  return durations;
 }
 
 // An outcomes file, one `<status><TAB><check path>` line per check, as one
@@ -184,17 +152,22 @@ function durationsOf(times, entries) {
 // BY_FILE, each fragment is also broken down by check path (a check's label
 // is its repository path; one that is not a relative path inside its entry
 // is unassigned); a check with no times line is untimed, and a times line
-// without an outcome adds its time to its path alone.
+// without an outcome adds its time to its path alone. BY_CASE implies
+// BY_FILE and reads each `<path>:<line>` label as that path's case at line.
 export function fragmentsFromOutcomes(
   text,
   identity,
   timesText,
-  { byFile = false, unit } = {},
+  { byFile: fileOption = false, byCase = false, unit } = {},
 ) {
+  const byFile = fileOption || byCase;
   if (!DECLARED_UNITS.includes(unit)) {
     throw new Error(
       `outcomes require a unit of ${DECLARED_UNITS.join(" or ")}`,
     );
+  }
+  if (byCase && unit !== "case") {
+    throw new Error("a case breakdown requires outcomes of unit case");
   }
   const counts = new Map(
     identity.entries.map((entry) => [entry, zeroCounts()]),
@@ -206,6 +179,7 @@ export function fragmentsFromOutcomes(
   const breakdowns = new Map(
     identity.entries.map((entry) => [entry, new Map()]),
   );
+  const cases = new Map();
   forEachTabLine(text, "outcomes", "<status>", (status, check) => {
     const entry = owningEntry(identity.entries, check);
     if (entry === undefined) return;
@@ -223,18 +197,23 @@ export function fragmentsFromOutcomes(
         durationMs,
       });
     }
-    for (const [entry, breakdown] of breakdowns)
-      breakdowns.set(entry, unassigningUnusable(breakdown, entry));
+    for (const [entry, breakdown] of breakdowns) {
+      const { byPath, cases: entryCases } = byCase
+        ? byCaseLabel(breakdown)
+        : { byPath: breakdown };
+      breakdowns.set(entry, unassigningUnusable(byPath, entry));
+      cases.set(entry, entryCases);
+    }
   }
   const durations =
     timesText === undefined ? null : durationsOf(times, identity.entries);
   return identity.entries.map((entry) => {
-    const extras = {
+    const fileExtras = byFile ? breakdownExtras(breakdowns.get(entry)) : {};
+    return fragment(identity, entry, { unit }, counts.get(entry), {
       ...(durations !== null && durations.has(entry)
         ? { durationMs: durations.get(entry) }
         : {}),
-      ...(byFile ? breakdownExtras(breakdowns.get(entry)) : {}),
-    };
-    return fragment(identity, entry, { unit }, counts.get(entry), extras);
+      ...(byCase ? withCases(fileExtras, cases.get(entry)) : fileExtras),
+    });
   });
 }

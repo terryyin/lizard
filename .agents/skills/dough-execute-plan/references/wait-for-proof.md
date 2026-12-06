@@ -30,19 +30,24 @@ output, exit status, and any workflow receipt as soon as it finishes.
   independent work or end the turn without a handback. The completion
   notification resumes the agent.
 - **Codex:** use the [foreground wait](#codex-foreground-waits).
-- **Cursor:** no notification arrives. Run the command in the foreground when
-  it fits the terminal tool's time limit. Otherwise start it in the background
-  and wait in one blocking command that ends at the exit file or the deadline;
-  repeat that wait only when the tool ends the call first. Set
-  `DEADLINE_SECONDS` to the time left before each call:
+- **Cursor:** run the command in the foreground when it fits the Shell tool's
+  time limit, and use that call's exit status. Otherwise start it once in the
+  background and wait with AwaitShell, bounded by the time left before the
+  deadline. When AwaitShell returns while the command still runs, wait again
+  until the deadline. Once the command ends, read the exit file for the
+  recorded result. A still-running observation at the deadline is deadline
+  expiry.
 
-  ```sh
-  end=$(( $(date +%s) + DEADLINE_SECONDS ))
-  until [ -f "$EXIT_FILE" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 15; done
-  cat "$EXIT_FILE" 2>/dev/null || echo "deadline reached"
-  ```
+Use the blocking wait on any host whose own facility is unavailable. Start the
+command in the background and wait in one blocking command that ends at the
+exit file or the deadline; repeat that wait only when the tool ends the call
+first. Set `DEADLINE_SECONDS` to the time left before each call:
 
-Use the blocking wait on any host whose own facility is unavailable.
+```sh
+end=$(( $(date +%s) + DEADLINE_SECONDS ))
+until [ -f "$EXIT_FILE" ] || [ "$(date +%s)" -ge "$end" ]; do sleep 15; done
+cat "$EXIT_FILE" 2>/dev/null || echo "deadline reached"
+```
 
 ### Codex foreground waits
 

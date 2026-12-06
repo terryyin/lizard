@@ -47,6 +47,130 @@ class TestKotlinAccessors(unittest.TestCase):
                 ''')
         self.assertEqual("get", result[0].name)
 
+    def test_annotation_use_site_targets_do_not_start_accessors(self):
+        result = get_kotlin_function_list('''\
+class Position(
+    @get:JvmName("row") val row: Int,
+    @set:JvmName("setColumnNumber") var column: Int,
+) {
+    val description: String
+        get() {
+            return "$row:$column"
+        }
+
+    fun move(columns: Int) {
+        column += columns
+    }
+}
+fun origin(): Position {
+    return Position(0, 0)
+}
+        ''')
+        self.assertEqual(
+            [("get", 6, 8), ("move", 10, 12), ("origin", 14, 16)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
+
+    def test_type_alias_and_initializer_with_accessor_names(self):
+        result = get_kotlin_function_list('''\
+typealias set = Runnable
+
+fun get(load: () -> String): String {
+    return load()
+}
+
+class HealthCheck(private val ready: Boolean) : set {
+    val message = get { if (ready) "ready" else "waiting" }
+
+    val status: String
+        get() { return message }
+
+    override fun run() { println(status) }
+}
+        ''')
+        self.assertEqual(
+            [("get", 3, 5, 1), ("get", 11, 11, 1), ("run", 13, 13, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+    def test_annotation_name_after_use_site_target(self):
+        result = get_kotlin_function_list('''\
+@Target(AnnotationTarget.PROPERTY_GETTER)
+annotation class set
+
+class CounterWithAnnotation(@get:set val value: Int) {
+    val doubled: Int
+        get() { return value * 2 }
+}
+        ''')
+        self.assertEqual(
+            [("get", 6, 6)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
+
+    def test_calls_in_property_initializers_do_not_start_accessors(self):
+        result = get_kotlin_function_list('''\
+fun get(load: () -> Int): Int { return load() }
+val size = checkNotNull(get { 1 })
+val index = listOf(0)[get { 0 }]
+val capacity = System.getProperty("capacity")?.toInt() ?: get { 2 }
+val remaining: Int
+    get() { return capacity - size }
+        ''')
+        self.assertEqual(
+            [("get", 1, 1), ("get", 6, 6)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
+
+    def test_delegate_with_a_trailing_lambda_does_not_start_an_accessor(self):
+        result = get_kotlin_function_list('''\
+typealias get = Int
+fun <T> get(initializer: () -> T): Lazy<T> { return lazy(initializer) }
+class Memoized(private val enabled: Boolean) {
+    val count by get { if (enabled) 1 else 0 }
+    val doubled: get
+        get(): get { return count * 2 }
+}
+        ''')
+        self.assertEqual(
+            [("get", 2, 2, 1), ("get", 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+    def test_annotation_groups_do_not_start_accessors(self):
+        result = get_kotlin_function_list('''\
+@Target(AnnotationTarget.PROPERTY_GETTER)
+annotation class Trace
+@Target(AnnotationTarget.PROPERTY_GETTER)
+annotation class set(val name: String)
+class Counter(@get:[Trace set("count")] val count: Int) {
+    val doubled: Int
+        get() { return count * 2 }
+}
+        ''')
+        self.assertEqual(
+            [("get", 7, 7)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
+
+    def test_get_with_arguments_in_a_route_does_not_start_a_getter(self):
+        result = get_kotlin_function_list('''\
+class Routes {
+    fun get(path: String, handle: () -> String) { println(path + handle()) }
+}
+fun routes(configure: Routes.() -> Unit) { Routes().configure() }
+val diagnostics = routes {
+    get("/health") { "ready" }
+    get(route) { "ready" }
+}
+val status: String
+    get() { return "ready" }
+        ''')
+        self.assertEqual(
+            [("get", 2, 2), ("routes", 4, 4), ("get", 10, 10)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
+
     def test_getter_setter(self):
         result = get_kotlin_function_list('''
             class Time

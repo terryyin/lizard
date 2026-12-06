@@ -22,25 +22,26 @@ import {
   unitNoun,
   zeroCounts,
 } from "./ci-proof-contract.mjs";
-import {
-  addedFigures,
-  breakdownOf,
-  emptyFigures,
-} from "./ci-proof-figures.mjs";
+import { addFiguresAt, breakdownOf } from "./ci-proof-figures.mjs";
+import { addPublishedCases, withCases } from "./ci-proof-cases.mjs";
 
 // An evidence's file breakdown summed over its broken-down present
-// FRAGMENTS, or nothing when none was broken down.
+// FRAGMENTS, or nothing when none was broken down. A file keeps `cases` only
+// when every such fragment naming it broke it down by case.
 function evidenceBreakdown(fragments) {
   const brokenDown = fragments.filter((value) => value.files !== undefined);
   if (brokenDown.length === 0) return {};
   const byPath = new Map();
-  const add = (path, figures) =>
-    byPath.set(path, addedFigures(byPath.get(path) ?? emptyFigures(), figures));
+  const cases = new Map();
   for (const value of brokenDown) {
-    for (const { path, ...figures } of value.files) add(path, figures);
-    if (value.unassigned !== undefined) add(undefined, value.unassigned);
+    for (const { path, ...figures } of value.files)
+      addFiguresAt(byPath, path, figures);
+    if (value.unassigned !== undefined) {
+      addFiguresAt(byPath, undefined, value.unassigned);
+    }
+    addPublishedCases(cases, value.files);
   }
-  return breakdownOf(byPath);
+  return withCases(breakdownOf(byPath), cases);
 }
 
 // The evidence of one declaration from the fragments found for its parts.

@@ -43,7 +43,7 @@ identities across later discovery requests. For the GitHub default, a run absent
 from that snapshot, or a later attempt, remains eligible even when GitHub's
 second-precision `createdAt` equals the startup second; failed-job names support
 classification after delivery. Retained custom adapter history stays available for
-registered revisions and applicable ancestors; unrelated completed history stays quiet.
+registered revisions; unrelated completed history stays quiet.
 
 Select the **non-model notification bridge for the current host**:
 
@@ -125,23 +125,9 @@ until that missing history is accounted for.
    by itself at `resumesAt`. It is neither a CI result nor lost coverage, and needs no action.
    Without a discovered run or fresh queue progress, a long unexplained discovery
    gap may emit one informational `CI_DISCOVERY_DELAYED`; observation continues.
-   A revision recorded `not_required` is a different,
-   already-proved case: its own changed paths are all ignored by the
-   candidate checkout's workflow trigger filter, and the
-   observer already proved a nearby applicable attempt (`basis.sha`) covers
-   it instead. `not_required` is an applicability fact, not a verdict — never
-   treat it as a skipped-and-therefore-fine success, and never report a
-   missing-run warning for it. The effective attempt is that applicable
-   ancestor: inspect its own real state exactly as for any other registered
-   revision, and act only on a genuinely delivered failure for it (the
-   observer still delivers that failure once, following the ancestor across
-   every `not_required` revision that reuses it). A terminal report or
-   shutdown that still shows `basis.state: "pending"` or `"incomplete"` for a
-   `not_required` revision means the applicable ancestor has not reached a
-   verdict yet, not that the revision itself is unproved or missing; `success`
-   or `failure` there means the ancestor already proved the case and no
-   further action is needed beyond ordinary failure handling. No new agent
-   action exists for `not_required` beyond that ordinary handling.
+   A registered revision with no exact run stays undiscovered, which is no
+   verdict.
+   Act only on a failure delivered for a registered revision.
    `CI_INCOMPLETE` needs a bounded inspection of cancellation/skipping; ignore
    proven supersession, not an unexplained missing result. If a failed run's
    cause is uncertain, enter the analysis/repair path below.

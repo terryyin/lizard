@@ -12,6 +12,62 @@ def get_csharp_function_list(source_code):
 
 class TestCsharp(unittest.TestCase):
 
+    def test_query_where_does_not_confirm_the_range_call(self):
+        for predicate, projection in (
+                ('n > 3', 'new { Number = n }'),
+                ('Enumerable.Range(1, 3).Any(m => n == m)', 'n')):
+            with self.subTest(predicate=predicate):
+                functions = get_csharp_function_list(f'''using System.Linq;
+                    class Cache {{
+                        static readonly object Values =
+                            from n in Enumerable.Range(1, 10)
+                            where {predicate}
+                            select {projection};
+                        static int Live() {{ return 2; }}
+                    }}''')
+                self.assertEqual(['Cache::Live'], [f.name for f in functions])
+
+    def test_constraint_does_not_turn_the_following_setter_into_a_function(self):
+        functions = get_csharp_function_list('''class Cache {
+            static T Read<T>(T a) where T : class => a;
+            static int Default { get; set; }
+            static int Live() { return 2; }
+        }''')
+        self.assertIn('Cache::Live', [f.name for f in functions])
+        self.assertNotIn('Cache::set', [f.name for f in functions])
+
+    def test_constrained_generic_methods_are_reported(self):
+        for implementation in (
+                '{ if (a == null) return a; return a; }',
+                '=> a == null ? a : a;'):
+            for constraint in (
+                    'class', 'struct', 'IFoo', 'new()',
+                    'class where U : IComparable<U>, new()'):
+                with self.subTest(implementation=implementation,
+                                  constraint=constraint):
+                    functions = get_csharp_function_list(f'''class Cache {{
+                        T Read<T, U>(T a) where T : {constraint} {implementation}
+                        static int Live() {{ return 2; }}
+                    }}''')
+                    self.assertEqual(
+                        [('Cache::Read<T,U>', 2), ('Cache::Live', 1)],
+                        [(f.name, f.cyclomatic_complexity)
+                         for f in functions])
+
+    def test_expression_body_ends_only_its_own_member(self):
+        for body in (
+                'a;\n static int Default { get; set; }',
+                'new { X = a };',
+                '() => { if (a) return 1; return 2; };'):
+            with self.subTest(body=body):
+                functions = get_csharp_function_list(f'''class Cache {{
+                    static object Read(T a) => {body}
+                    static int Live() {{ return 2; }}
+                }}''')
+                self.assertEqual(
+                    ['Cache::Read', 'Cache::Live'],
+                    [f.name for f in functions])
+
     def test_function_with_one(self):
         result = get_csharp_function_list('''
             public void Method()
@@ -20,6 +76,28 @@ class TestCsharp(unittest.TestCase):
             }
         ''')
         self.assertEqual(1, result[0].cyclomatic_complexity)
+
+    def test_template_identifier_does_not_change_method_boundaries(self):
+        source = """
+class Renderer
+{
+    static string[] Formats(string template)
+    {
+        return new[] { template };
+    }
+    static bool NeedsPadding(int template, int width)
+    {
+        return template < width;
+    }
+    static int Count() { return 1; }
+}
+"""
+        functions = get_csharp_function_list(source)
+        self.assertEqual([
+            ('Renderer::Formats', 4, 7),
+            ('Renderer::NeedsPadding', 8, 11),
+            ('Renderer::Count', 12, 12),
+        ], [(f.name, f.start_line, f.end_line) for f in functions])
 
     def test_function_with_two(self):
         result = get_csharp_function_list('''

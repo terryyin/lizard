@@ -52,6 +52,10 @@ outside it. Reporting is the final operation.
 
 ## Establish execution completion
 
+For an admitted Dashboard session in a borrowed checkout, use its
+[owned claim checkout](../dough-execute-plan/references/wrap-up-closure-publication.md#finish-a-dashboard-admission-from-its-owned-claim-checkout)
+for Trunk Mode closure and retirement.
+
 - For planned work, run [`check --planned-completion`](../dough-execute-plan/references/story-obligations.md#use-the-record-at-execution-boundaries) on the selected plan. Every slice must be done and its obligations settled.
 - Work without a plan, including an investigation whose approach stayed unselected, is
   complete when its story or instruction, changes, and execution results show the promised outcome, including evidenced no-change.
@@ -234,5 +238,5 @@ Apply Dough Land's shared [completion attention](../dough-land/SKILL.md#completi
 rule and its [final dashboard operation](../dough-land/references/dashboard-completion.md)
 with the supplied launch context, after either closure path has settled. Keep the selected identity, mode and retained execution context, before-cleanup and final-closure commits, accepted publication and completion receipts, remaining coverage and cleanup dispositions in their existing operational evidence.
 
-When attention is needed, report the affected facts and next action. Distinguish accepted trunk publication from a superseded candidate, an [`integrated_state` success](../dough-execute-plan/references/ci-completion-wait.md) from the closure's own, integration from refused cleanup, committed pending publication from an accepted receipt, and completed wrap-up from a refusal that left files intact.
+When attention is needed, report the affected facts and next action. Distinguish accepted trunk publication from a superseded candidate, an [`integrated_state` or `excluded_closure_parent` success](../dough-execute-plan/references/ci-completion-wait.md) from the closure's own, integration from refused cleanup, committed pending publication from an accepted receipt, and completed wrap-up from a refusal that left files intact.
 Missing context, unfinished work, unresolved recovery/integration, required push, unpublished Trunk Mode closure, retained or unconfirmed observation, or incomplete resource cleanup prevents successful closure. Identify the outstanding operation and its missing result. Local-only current-branch pending publication is not a required push.

@@ -9,7 +9,7 @@ from .js_style_regex_context import _EXPRESSION_KEYWORDS
 # it also handles the next token.
 DECLARATION_WORDS = frozenset((
     'declare', 'type', 'interface', 'abstract', 'class', 'const', 'let', 'var',
-    'as', 'satisfies'))
+    'as', 'satisfies', 'namespace'))
 # Type-only contextual words can be identifiers in runtime operand position.
 _EXPRESSION_PREFIXES = (
     _EXPRESSION_KEYWORDS | OPERAND_WORDS | {'default'}
@@ -32,10 +32,17 @@ class TypeScriptDeclarationsMixin:
         if token == 'declare':
             self._ts_declare = True
             return True
+        if token == 'class' and self.as_namespace and not (self._in_prop_value or self._ts_declare):
+            self._class_body_pending += 1
+        if token == 'namespace':
+            if not self._ts_declare:
+                self._maybe_read_namespace()
+            self._ts_declare = False
+            return False
         if token == 'function' and getattr(self, '_ts_declare', False):
             # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
+            self.context.abandon_declaration(begun=False)
 
             def skip_declared_function(t):
                 if t == ';' or self.context.newline:
@@ -49,6 +56,7 @@ class TypeScriptDeclarationsMixin:
         # Skip type alias declarations: type Name = { ... }
         # These contain arrow signatures that are not runtime functions.
         if token == 'type' and not self.as_object:
+            self._pending_type_alias = self._expression_body
             phase = [0]        # 0=expect name, 1=expect =, 2=after =
             brace_count = [0]
             generic_depth = [0]
@@ -56,14 +64,19 @@ class TypeScriptDeclarationsMixin:
 
             def handle_type_alias(t):
                 if phase[0] == 0:
+                    self._pending_type_alias = False
                     if t and t[0].isalpha():
                         name[0] = t
                         phase[0] = 1
                     else:
                         self.last_tokens = 'type'
+                        runtime = t == '=>' or (
+                            t in ('(', '`') and 'type' in self.context.current_function.parameters)
+                        if runtime:
+                            self._prev_token = 'type'
                         self.next(self._state_global)
                         self._state_global(t)
-                        return True
+                        return not runtime
                 elif phase[0] == 1:
                     if t == '<':
                         generic_depth[0] = 1
@@ -104,6 +117,7 @@ class TypeScriptDeclarationsMixin:
                     elif t == '}':
                         brace_count[0] -= 1
                         if brace_count[0] == 0:
+                            self.context.abandon_declaration(begun=False)
                             self.next(self._state_global)
                             return True
                 return False
@@ -125,6 +139,7 @@ class TypeScriptDeclarationsMixin:
                 elif t == '}' and brace_count:
                     brace_count -= 1
                     if brace_count == 0 and interface_started:
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
                         return True
                 return False
@@ -135,7 +150,10 @@ class TypeScriptDeclarationsMixin:
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
             self._in_abstract_context = True
+            self.context.abandon_declaration(begun=False)
             return True
+        if token == 'class' and self._class_body_pending:
+            self._remember_class_role()
         return False
 
     def _assertion_operand(self):
@@ -175,13 +193,48 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self):
-        typeStates = TypeScriptTypeAnnotationStates(self.context)
+    def _consume_type_annotation(self, chained_assertions=False,
+                                 property_arrow_return=False, return_annotation=False):
+        typeStates = TypeScriptTypeAnnotationStates(
+            self.context, chained_assertions=chained_assertions,
+            property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
         def callback():
             if typeStates.saved_token:
                 self._replay_token(typeStates.saved_token)
         self.sub_state(typeStates, callback)
+
+    def _maybe_read_namespace(self):
+        if (not self.context.class_field_annotations
+                or self.context.fileinfo.filename.lower().endswith('.d.ts')):
+            return
+        if (self.as_object or self._binding_candidate) and not self.as_namespace:
+            return
+        if self._call_group or self._in_condition or self._open_groups:
+            return
+        previous = self.last_token
+        if previous in (None, ';', '}', 'export') or (
+                self.context.newline and ends_expression(previous)):
+            self.next(self._read_namespace_name)
+
+    def _read_namespace_name(self, token):
+        first = token[0]
+        if (token in ('in', 'instanceof')
+                or self.context.newline and self.last_token != '.'
+                or first.isascii() and not (first.isalpha() or first in '_$\\')):
+            self.next(self._state_global, token)
+        else:
+            self.next(lambda follower: self._read_namespace_body(token, follower))
+
+    def _read_namespace_body(self, name, token):
+        if token == '{':
+            self.read_object().as_namespace = True
+            self.last_tokens = self._prev_token = token
+        elif token == '.':
+            self.next(self._read_namespace_name)
+        else:
+            self.next(self._state_global, name)
+            self._replay_token(token)
 
     def _read_runtime_colon(self):
         binding = self._binding_candidate

@@ -28,6 +28,24 @@ String greet(String name, {required int times, bool shout = false}) {
         self.assertEqual(3, result[0].parameter_count)
         self.assertEqual(7, result[0].nloc)
 
+    def test_template_identifier_does_not_change_method_boundaries(self):
+        functions = get_dart_function_list('''
+class Renderer {
+  static List<String> formats(String template) {
+    return [template];
+  }
+  static bool needsPadding(int template, int width) {
+    return template < width;
+  }
+  static int count() { return 1; }
+}
+''')
+        self.assertEqual([
+            ('Renderer::formats', 3, 5),
+            ('Renderer::needsPadding', 6, 8),
+            ('Renderer::count', 9, 9),
+        ], [(f.name, f.start_line, f.end_line) for f in functions])
+
     def test_simple_add(self):
         result = get_dart_function_list('''
 int add(int a, int b) {
