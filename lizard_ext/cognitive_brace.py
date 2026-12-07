@@ -33,6 +33,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if token == '?' and getattr(token, 'is_optional', False):
             return
         state = self.state
+        if (self.profile.nested_functions and self.line != state.line
+                and self._conditional_continues(token)):
+            state.line = self.line
         line = self.line
         if line != state.line:
             self._new_line(line)
@@ -49,10 +52,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if frames and frames[-1].closing:
             if self._resolve_closing(token):
                 return
-        if token == ':' and (  # ``?:`` is GNU C's omitted middle operand
-                getattr(token, 'is_conditional_colon', False) or
-                not self.profile.tagged_colons and state.prev != '?'):
-            self._conditional_alternate()
+        if token == ':':
+            if getattr(token, 'is_case_label_colon', False):
+                self._pop_expression_frames(peer_separator=True, same_brace=True)
+            elif (getattr(token, 'is_conditional_colon', False) or
+                  not self.profile.tagged_colons and state.prev != '?'):
+                # ``?:`` is GNU C's omitted middle operand.
+                self._conditional_alternate()
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
@@ -147,6 +153,18 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                 break
             frame.phase = BODY
             frame.closing = True
+
+    _JS_INFIX_CONTINUATIONS = frozenset(('&&', '||', '??', '==', '!=', '===', '!==', '<=', '>='))
+
+    def _conditional_continues(self, token):
+        state = self.state
+        if token in ('?', ':') or state.prev in ('?', ':'):
+            return True
+        # A leading '>' continues the expression. A trailing one may close
+        # TypeScript type arguments before a new statement.
+        return (bool(state.frames) and state.frames[-1].kind == 'ternary'
+                and (token == '>' or token in self._JS_INFIX_CONTINUATIONS
+                     or state.prev in self._JS_INFIX_CONTINUATIONS))
 
     def _block_closed(self):
         """A '}' has just brought the brace depth down to state.depth."""
