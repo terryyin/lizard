@@ -6,5 +6,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
+- [Use the process PR and process issues fo…](seeds/SEED-086-ad-hoc-work.md#ad-hoc-work) — SEED-086#ad-hoc-work
+
 ## Backlog list
 
