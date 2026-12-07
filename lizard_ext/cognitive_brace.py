@@ -95,7 +95,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                     self._in_head(top, token):
                 return
         if token == ',':
-            self._pop_expression_frames(peer_separator=True)
+            self._pop_expression_frames(peer_separator=True, same_brace=self.track_ternary_arms)
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
