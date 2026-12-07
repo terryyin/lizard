@@ -263,6 +263,24 @@ class TestCppNesting(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([3], cogc(filename, code))
 
+    def test_ternary_true_arm_keeps_nesting_after_an_initializer(self):
+        for filename, declarations, signature, initializer in (
+                ("record.c", "struct Record { int value; };",
+                 "int choose(int ready, int cached)", "(void)(struct Record){0}"),
+                ("record.cpp", "struct Record { int value; };",
+                 "int choose(bool ready, bool cached, Record &record)", "record = {0}")):
+            with self.subTest(filename=filename):
+                source = f"""
+                    {declarations}
+                    {signature} {{
+                        return ready ? {initializer}, cached ? 1 : 2 : 3;
+                    }}
+                """
+
+                scores = cogc(filename, source)
+
+                self.assertEqual([3], scores)
+
     def test_control_header_keeps_the_ternary_true_arm_open_at_a_comma(self):
         self.assertEqual([4], cogc("cache.c", """
             void record_access(void);
