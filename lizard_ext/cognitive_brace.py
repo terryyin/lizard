@@ -204,8 +204,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             index -= 1
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
-            if frame.braced or frame.depth != state.depth or \
-                    frame.phase != BODY:
+            if (frame.braced or frame.depth != state.depth or frame.phase != BODY
+                    or (self.track_ternary_arms and frame.kind in _TERNARY_KINDS)):
                 break
             frame.closing = True
             index -= 1
