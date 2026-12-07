@@ -281,6 +281,21 @@ class TestCppNesting(unittest.TestCase):
 
                 self.assertEqual([3], scores)
 
+    def test_comma_in_an_initializer_keeps_its_enclosing_false_arm(self):
+        for filename, prefix in (("record.c", "(struct Record)"),
+                                 ("record.cpp", "Record")):
+            with self.subTest(filename=filename):
+                source = f"""
+                    struct Record {{ int cached; int value; }};
+                    int choose(int ready, int cached, int value) {{
+                        return ready ? 1 : {prefix}{{cached, value}}.cached ? 2 : 3;
+                    }}
+                """
+
+                scores = cogc(filename, source)
+
+                self.assertEqual([3], scores)
+
     def test_control_header_keeps_the_ternary_true_arm_open_at_a_comma(self):
         self.assertEqual([4], cogc("cache.c", """
             void record_access(void);
