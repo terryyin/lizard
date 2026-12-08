@@ -336,6 +336,38 @@ static inline int check_result(id<Provider> provider, int active, int ready) {
         self.assertEqual(
             [("check", 2), ("check_result", 2)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
+    def test_logical_and_after_block_pointer_member_in_objective_cpp_header(self):
+        result = analyze_file.analyze_source_code("validation.h", """struct Result { bool ready; };
+typedef Result* (^ResultCallback)(int);
+@protocol Provider
+- (ResultCallback)result;
+@end
+struct Flag {
+    bool ready;
+    explicit operator bool() const { return ready; }
+};
+static inline bool check_result(id<Provider> provider, int input, bool enabled) {
+    return [provider result](input)->ready && Flag{enabled};
+}
+template<class T>
+bool has_result(id<Provider> provider, int input) {
+    return [provider result](input)->ready && requires { typename T::result_type; };
+}
+template<class T>
+bool has_result_with_parameter(id<Provider> provider, int input) {
+    return [provider result](input)->ready && requires(T value) { value.result(); };
+}
+template<class T>
+bool has_indexed_result(id<Provider>* providers, int input) {
+    return [providers[0] result](input)->ready && requires(T value) { value.result(); };
+}
+""").function_list
+
+        names = ("check_result", "has_result", "has_result_with_parameter", "has_indexed_result")
+        self.assertEqual(
+            [(name, 2) for name in names],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result if fn.name in names])
+
     def test_named_lambda_references_in_callback_argument_in_cpp_header(self):
         result = analyze_file.analyze_source_code("jobs.h", """struct Job { int weight; };
 
@@ -348,6 +380,99 @@ int run_jobs() {
 """).function_list
 
         self.assertEqual([("run_jobs", 1)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_lambda_reference_return_keeps_body_decisions(self):
+        result = get_cpp_function_list("""struct Job {};
+Job&& relay(Job& job, bool ready, bool enabled) {
+    auto forward = [](Job& pending, bool ready, bool enabled) -> Job&& {
+        if (ready && enabled) return static_cast<Job&&>(pending);
+        return static_cast<Job&&>(pending);
+    };
+    return forward(job, ready, enabled);
+}
+""")
+
+        self.assertEqual([("relay", 3)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_compact_lambda_reference_return_keeps_body_decisions(self):
+        source = """struct Job {};
+void dispatch(Job& job, bool ready, bool enabled) {
+    auto run = LAMBDA_HEAD -> Job&& {
+        if (ready && enabled) return static_cast<Job&&>(job);
+        return static_cast<Job&&>(job);
+    };
+    run();
+}
+"""
+        for head in ("[&]", "[&] noexcept", "[&] mutable", "[&]<typename = void>",
+                     "[&job = (&job)[0], &ready, &enabled]"):
+            with self.subTest(head=head):
+                result = get_cpp_function_list(source.replace("LAMBDA_HEAD", head))
+
+                self.assertEqual(
+                    [("dispatch", 2, 8, 3)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                )
+
+    def test_nested_lambda_references_in_lambda_headers(self):
+        source = """struct Job { bool ready, enabled; };
+bool dispatch(Job& job) {
+    auto ready = LAMBDA;
+    return CALL;
+}
+int next_job() { return 1; }
+"""
+        check = "[](Job&& value) { return value.ready && value.enabled; }"
+        cases = (
+            (f"[] -> decltype({check}) {{ return {{}}; }}", "ready()(static_cast<Job&&>(job))"),
+            (f"[] noexcept(noexcept(({check})(Job{{}}))) {{ return true; }}", "ready()"),
+            (f"[&job, check = {check}] -> bool {{ return check(static_cast<Job&&>(job)); }}", "ready()"),
+            (f"[](decltype({check}) check, Job&& value) {{ return check(static_cast<Job&&>(value)); }}",
+             "ready({}, static_cast<Job&&>(job))"),
+        )
+        for declaration, call in cases:
+            with self.subTest(declaration=declaration):
+                result = get_cpp_function_list(source.replace("LAMBDA", declaration).replace("CALL", call))
+
+                self.assertEqual(
+                    [("dispatch", 2, 5, 2), ("next_job", 6, 6, 1)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                )
+
+    def test_objective_c_receivers_before_logical_and(self):
+        source = """struct Result { bool ready; };
+@interface NSString
+- (Result*)result;
+@end
+NSString *pick(NSString *const *items);
+template<class T>
+bool check(NSString *const *items, NSString *selected) {
+    return [RECEIVER result]->ready && OPERAND;
+}
+int next_job() { return 1; }
+"""
+
+        constraint = "requires(T value) { value.valid(); }"
+        cases = [
+            ('@"ready"', constraint, 2),
+            ("items[0]", constraint, 2),
+            ("*items++", constraint, 2),
+            ("selected = items[0]", constraint, 2),
+            ("selected = *items", constraint, 2),
+            ("selected = pick(items)", constraint, 2),
+            ("*items++", "[](Result&& value) { return value.ready; }(Result{})", 3),
+        ]
+        for extension in ("h", "mm"):
+            for receiver, operand, objc_ccn in cases:
+                with self.subTest(extension=extension, receiver=receiver, operand=operand):
+                    code = source.replace("RECEIVER", receiver).replace("OPERAND", operand)
+                    result = analyze_file.analyze_source_code(f"check.{extension}", code).function_list
+
+                    self.assertEqual(
+                        [("check", 7, 9, objc_ccn if extension == "mm" else 2),
+                         ("next_job", 10, 10, 1)],
+                        [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                    )
 
     def test_named_lambda_references_with_declarator_suffixes(self):
         result = get_cpp_function_list("""#include <vector>
@@ -1037,6 +1162,19 @@ int update() {
         result = get_cpp_function_list("union A { void foo() {} };")
         self.assertEqual(1, len(result))
         self.assertEqual("A::foo", result[0].name)
+
+    def test_parenthesized_trailing_constraint(self):
+        result = get_cpp_function_list("""template<class T> struct Cache {
+    unsigned capacity() const noexcept
+        requires (sizeof(T) > 1) {
+        return sizeof(T);
+    }
+};
+""")
+
+        self.assertEqual(
+            [("Cache::capacity", 2, 5)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_aggregate_initialization_with_double(self):
         result = get_cpp_function_list('''

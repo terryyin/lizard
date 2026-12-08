@@ -2,7 +2,8 @@
 Language parser for C Sharp
 '''
 
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -38,7 +39,7 @@ class CSharpReader(CLikeReader):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
             CSharpStates(context),
-            CLikeNestingStackStates(context)
+            _CSharpNestingStackStates(context)
         ]
 
     @staticmethod
@@ -60,6 +61,15 @@ def _name(token):
     return token
 
 
+class _CSharpNestingStackStates(TemplateIdentifierNestingStackStates):
+    # pylint: disable=too-few-public-methods
+
+    def _state_global(self, token):
+        # In "where T : class", the keyword is a constraint, not a type.
+        if token not in ("class", "struct") or self.last_token != ':':
+            super(_CSharpNestingStackStates, self)._state_global(token)
+
+
 class CSharpStates(CLikeStates):
     def __init__(self, context):
         super(CSharpStates, self).__init__(context)
@@ -69,6 +79,7 @@ class CSharpStates(CLikeStates):
         # type's own "{" is not counted; "{" seen in the global state is.
         self._enclosing_classes = []
         self._open_braces = 0
+        self._expression_braces = 0
 
     def try_new_function(self, name):
         if not self.in_primary_constructor:
@@ -77,19 +88,42 @@ class CSharpStates(CLikeStates):
                 self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_dec_to_imp(self, token):
-        """Override to handle C# expression-bodied members (=>)"""
-        if token == '=>':
+        if token == 'where' and '<' in self.context.current_function.name:
+            self._constraint_tokens = [token]
+            self._state = self._state_constraints
+        elif token == '=>':
             # Expression-bodied member: confirm function and enter expression body
             self.context.confirm_new_function()
+            # Claim the function's nesting so no later "{" adopts it.
+            self.context.add_bare_nesting()
+            self._expression_braces = 0
             self._state = self._state_expression_body
         else:
             super(CSharpStates, self)._state_dec_to_imp(token)
 
+    def _state_constraints(self, token):
+        tokens = self._constraint_tokens
+        tokens.append(token)
+        # The tokenizer splits @T but keeps verbatim keywords such as @if whole.
+        size = len(tokens) - (tokens[1] == '@')
+        if (size == 2 and not _name(token).isidentifier()
+                or size == 3 and token != ':' or token == '}'):
+            # Not "where T :", e.g. a query: keep the existing parse.
+            self._constraint_tokens = []
+            super(CSharpStates, self)._state_dec_to_imp('where')
+            for previous in tokens[1:]:
+                self._state(previous)
+        elif size > 3 and token in (';', '{', '=>'):
+            self._constraint_tokens = []
+            self.next(self._state_dec_to_imp, token)
+
     def _state_expression_body(self, token):
         """Read the expression body until semicolon, processing tokens for complexity"""
-        if token == ';':
+        if token in ('{', '}'):
+            self._expression_braces += 1 if token == '{' else -1
+        elif token == ';' and self._expression_braces == 0:
             # End of expression-bodied method, finalize function and return to global state
-            self.context.end_of_function()
+            self.context.pop_nesting()
             self._state = self._state_global
 
     def _state_global(self, token):

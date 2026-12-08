@@ -9,7 +9,7 @@ The coordinator owns one bounded completion operation whenever applicable CI
 evidence is required: execution/review handoff, wrap-up closure on the authorized
 target, and Story Branch trunk integration.
 Use that target's observer and last accepted registered SHA; exclude newer tips,
-other writers' revisions, unpublished candidates and other targets' green. Coverage follows ignored-only revisions to their basis.
+other writers' revisions, unpublished candidates and other targets' green.
 Local-only work and intermediate closure publications create no wait; report unavailable bridges.
 
 When automatic retrospective is enabled, begin it as soon as implementation is
@@ -74,10 +74,7 @@ distinct from shutdown facts:
 - `effectiveEvidence.source: "integrated_state"` is that success under this
   project's declared [integrated-state policy](runtime-setup.md#select-ci): the
   accepted revision had no successful run of its own (`accepted` keeps its own
-  state; an ignored-only `not_required` revision also keeps its basis, whose
-  applicable attempt was replaced, is still pending, or failed on another
-  writer's revision that this execution never registered), and a successful
-  current attempt at a later same-target snapshot
+  state), and a successful current attempt at a later same-target snapshot
   that contains it (`validated`: SHA, run, attempt, URL, check, context and
   any required jobs; `ancestry`) validated the integrated state. Retain both
   revisions as evidence. When details are requested or needed for an action, say
@@ -85,6 +82,13 @@ distinct from shutdown facts:
   never that the accepted revision passed. This evidence requires no routine
   success recap. Keep the accepted SHA as the publication receipt for any
   closure, rebase or merge.
+- `effectiveEvidence.source: "excluded_closure_parent"` is that success for a
+  Trunk Mode final closure whose every changed path (`exclusion`) the published
+  workflow's push trigger excludes, so CI started no run for it: the selected
+  workflow's current successful push attempt at its direct parent (`parent`:
+  SHA, run, attempt, URL) stands in, and `exact` keeps the closure's own
+  undiscovered state. Report it as "<accepted SHA> published; CI skipped it,
+  parent validated at <parent SHA>", never that the closure passed.
 - `verdict: "failure"` with `shutdown.status: "retained"` ends the wait without
   waiving the failure and keeps the observer available for diagnosis and
   authorized repair. Return to failure handling; do not claim completion or run
@@ -117,6 +121,9 @@ distinct from shutdown facts:
   missing-registration cause and its detail alongside the closed cap; worker
   loss remains explicitly `observation_unavailable`, never replacement coverage. A successful receipt already recorded within budget can be
   repeated while the same applicable successful evidence still holds.
+- `effectiveEvidence.source: "exact"` with `revision.state: "undiscovered"` on
+  an unresolved receipt means the requested SHA has no CI run of its own; it is
+  no verdict. Report "no CI run at <SHA>" with the unresolved reason.
 - Other `unresolvedReason` values are `timeout`, `observation_unavailable`,
   `wait_cancelled`, `incomplete`, `evidence_unreadable`, or
   `missing_registration`. Stale, withdrawn, unsupported, foreign or unreadable

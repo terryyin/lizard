@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-082#java-ternary-field-initializers",
+  "title": "Java ternary field initializers keep following methods (PR #757)",
+  "completedAt": "2026-11-30T14:17:08.916Z",
+  "developer": "Terry Yin"
+}

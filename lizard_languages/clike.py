@@ -4,6 +4,7 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CLikeStates
 
@@ -32,11 +33,15 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
 
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
+    return tokens_in_span(clike_token_pattern(addition), source_code, 0, len(source_code), token_class)
+
+
+def clike_token_pattern(addition=''):
     addition = _CPP_RAW_STRING_TOKEN + \
         r"|(?:\d*\.\d+(?:[eE][-+]?\d+)?)" + \
         r"|(?:\d+\.(?:\d+)?(?:[eE][-+]?\d+)?)" + \
         addition
-    return CodeReader.generate_tokens(source_code, addition, token_class)
+    return compiled_token_pattern(addition)
 
 
 # pylint: disable=R0903
@@ -130,10 +135,12 @@ class CppRValueRefStates(CodeStateMachine):
             self._set_state(self._typedef)
         elif token == "(" and self._recognize_references:
             self._type_before_paren = self.last_token in self._REFERENCE_TYPE_KEYWORDS
-        elif (token == "[" and self.last_token in self._LAMBDA_BEFORE and
-              self._recognize_references and self._lambda is None):
-            self._lambda = _LambdaHeader()
-            self._track_lambda(self._lambda)
+        elif token == "[" and self.last_token in self._LAMBDA_BEFORE and self._recognize_references:
+            if self._lambda is None:
+                self._lambda = _LambdaHeader()
+                self._track_lambda(self._lambda)
+            elif self._lambda.in_group:
+                self._lambda = _LambdaHeader(self._lambda)
 
     def _read_reference(self, token):
         self._set_state(self._r_value_ref, self._REFERENCE_SCAN_TOKENS)
@@ -223,25 +230,44 @@ class CppRValueRefStates(CodeStateMachine):
             self._state_global(token)
 
     def _lambda_head(self, token):
-        # Keep the reference scan active in captures and parameter types.
+        # A header owns delimiter tracking, while the reference scan runs once per token.
+        self._state, self._events = self._lambda.resume
+        self._advance_lambda(token)
         header = self._lambda
-        adjustment = None
-        if not header.in_group or token in self._LAMBDA_GROUP_TOKENS:
-            adjustment = header.advance(token, self.last_token)
-        self._state, self._events = header.resume
-        if self._events is None or token in self._events:
+        if token == "&&" and header is not None and header.in_return_type and self._counts_and(token):
+            self._scan_lambda_return_reference(header, token)
+        elif self._events is None or token in self._events:
             self._state(token)
-        if adjustment is None:
-            self._track_lambda(header)
+        if header is not None and self._lambda is not None:
+            self._track_lambda(self._lambda)
+
+    def _scan_lambda_return_reference(self, header, token):
+        if header.has_parameter_list:
+            header.return_reference_pending = True
+            self._initializer_deduction = False
+            self._set_state(self._r_value_ref, self._REFERENCE_SCAN_TOKENS)
         else:
-            self._lambda = None
+            # Keep the normal scan active for a possible message receiver.
+            # If it already classified &&, the lambda header need not deduct it.
+            self._state(token)
+            header.return_reference_pending = self._state == self._read_reference_end
+
+    def _advance_lambda(self, token):
+        while self._lambda is not None:
+            header = self._lambda
+            if header.in_group and not header.in_capture_prefix and token not in self._LAMBDA_GROUP_TOKENS:
+                return
+            adjustment = header.advance(token, self.last_token)
+            if adjustment is None:
+                return
+            self._lambda = header.parent
             if adjustment:
                 self.context.add_condition(-adjustment)
 
     def _track_lambda(self, header):
         header.resume = self._state, self._events
         events = None
-        if header.in_group:
+        if header.in_group and not header.in_capture_prefix:
             if self._events is self._IDLE_TOKENS:
                 events = self._LAMBDA_IDLE_TOKENS
             elif self._events is self._REFERENCE_SCAN_TOKENS:
@@ -268,32 +294,55 @@ class _LambdaHeader:
     _SUFFIX_SECTIONS = {"->", "requires", "requires-expression"}
     _SUFFIX_TOKENS = {"::", "*", "&", "&&", "||", "!", "..."}
 
-    def __init__(self):
+    def __init__(self, parent=None):
+        self.parent = parent
         self.resume = None
         self.references = 0
+        self.return_reference_pending = False
+        self.has_parameter_list = False
+        self._capture_has_initializer = False
         self._section = "["
-        self._groups = ["]"]
+        # The parent already opened the child's capture group. Share the delimiter
+        # stack so the parent can resume even if the child rejects its capture.
+        self._groups = ["]"] if parent is None else parent._groups
+        self._outer_depth = len(self._groups) - 1
 
     @property
     def in_parameter(self):
-        return self._section == "(" and len(self._groups) == 1
+        return self._section == "(" and len(self._groups) == self._outer_depth + 1
+
+    @property
+    def in_return_type(self):
+        return self._section == "->" and not self.in_group
+
+    @property
+    def in_capture_prefix(self):
+        return (self._section == "[" and len(self._groups) == self._outer_depth + 1
+                and not self._capture_has_initializer)
 
     @property
     def in_group(self):
-        return bool(self._groups)
+        return len(self._groups) > self._outer_depth
 
     def advance(self, token, previous):
         """Return None while tracking, or the deduction when tracking ends."""
         section = self._section
         groups = self._groups
-        if not groups:
+        if not self.in_group:
             return self._after_group(token, previous)
         if token == groups[-1]:
             groups.pop()
-            if section == "(" and not groups:
+            if section == "(" and not self.in_group:
                 self._section = ")"
             return None
-        at_outer_group = len(groups) == 1
+        at_outer_group = len(groups) == self._outer_depth + 1
+        if self.in_capture_prefix:
+            if token == "=":
+                self._capture_has_initializer = True
+            elif token == "@" or (
+                    token.isidentifier() and (previous.isidentifier() or previous in (")", "]", "}"))):
+                # Reject Objective-C literal receivers and adjacent selectors.
+                return 0
         if token in (")", "]", "}") or (section == "(" and token == "="):
             return 0
         if at_outer_group and token == ";" and groups[-1] != "}":
@@ -309,13 +358,29 @@ class _LambdaHeader:
         if self._section not in ("[", "<"):
             return self._after_parameters(token, previous)
         if token == "(" or (token == "<" and self._section == "["):
+            self.has_parameter_list = token == "("
             self._section = token
             self._groups.append(self._GROUPS[token])
             return None
+        if token == "->" or token in self._MODIFIERS:
+            # C++23 permits these specifiers without a parameter list.
+            self._section = ")"
+            return self._after_parameters(token, previous)
         return 0
 
     def _after_parameters(self, token, previous):
+        # C++23 permits a trailing requires-clause only after a parameter list.
+        if token == "requires" and not self.has_parameter_list:
+            return 0
+        if self.return_reference_pending:
+            self.return_reference_pending = False
+            if token in ("{", "requires"):
+                self.references += 1
+            elif not self.has_parameter_list:
+                return 0
         if token == "{":
+            if self._section == "requires" and previous == "requires":
+                return 0  # A trailing requires clause needs a constraint before the body.
             if self._section != "requires-expression":
                 return self.references
             self._section = "requires"
@@ -354,10 +419,11 @@ class CLikeNestingStackStates(CodeStateMachine):
 
     __namespace_separators = ['<', ":", "final", "[", "extends", 'implements']
     _TYPE_KEYWORDS = ("struct", "class", "namespace", "union")
+    _reads_cpp_templates = True
 
     def _state_global(self, token):
         """Dual-purpose state for global and structure bodies."""
-        if token == "template":
+        if token == "template" and self._reads_cpp_templates:
             self._state = self._template_declaration
         elif token == ".":
             self._state = self._dot
@@ -396,3 +462,9 @@ class CLikeNestingStackStates(CodeStateMachine):
     def _read_attribute(self, _):
         """Ignores C++11 attributes inside [[ ]]."""
         pass
+
+
+class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
+    """Nesting for languages where `template` is an ordinary identifier."""
+
+    _reads_cpp_templates = False

@@ -1439,9 +1439,7 @@ class TestJavaScriptCallsInCaseBlocks(unittest.TestCase):
 
 
 class TestJavaScriptFunctionsInGroupedExpressions(unittest.TestCase):
-    """The reader does not list a function that it meets in the parameters of
-    a possible arrow function.  The function around the expression does not
-    get its score."""
+    """Nested function decisions stay separate from the enclosing function."""
 
     def test_arrow_function(self):
         self.assertEqual([0], cogc("a.js", """
@@ -1456,31 +1454,31 @@ class TestJavaScriptFunctionsInGroupedExpressions(unittest.TestCase):
             }"""))
 
     def test_method(self):
-        self.assertEqual([0], cogc("a.js", """
+        self.assertEqual([1, 0], cogc("a.js", """
             function outer() {
               const obj = ({ m() { if (v) go(); } });
             }"""))
 
     def test_typescript_method_with_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function outer() {
               const obj = ({ m(): void { if (v) go(); } });
             }"""))
 
     def test_typescript_method_with_literal_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function label(v) {
               const obj = ({ m(): 'a' | 'b' { return v ? 'a' : 'b'; } });
             }"""))
 
     def test_typescript_method_with_generic_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function outer() {
               const obj = ({ m(): Promise<void> { if (v) go(); } });
             }"""))
 
     def test_tsx_method_with_generic_return_type(self):
-        self.assertEqual([0], cogc("a.tsx", """
+        self.assertEqual([1, 0], cogc("a.tsx", """
             function outer() {
               const obj = ({ m(): Array<number> { return v ? [1] : []; } });
             }"""))
@@ -1833,6 +1831,38 @@ class TestCommandLine(unittest.TestCase):
         auto_read.return_value = "void foo() { if (a) { if (b) {} } }"
         self.assertEqual(1, lizard.main(['lizard', '-Ecognitive', '--CogC', '2']))
         self.assertEqual(0, lizard.main(['lizard', '-Ecognitive', '--CogC', '3']))
+
+
+class TestJavaScriptTernaryBranches(unittest.TestCase):
+
+    def test_arrow_ends_before_enclosing_false_branch(self):
+        source = """
+            function select(primary, cached, fallback, value) {
+                return [primary ? cached ? load(value) : (entry) => entry
+                    : fallback ? 2 : 3];
+            }
+        """
+        self.assertEqual(
+            [('(anonymous)', 0, 1), ('select', 5, 4)],
+            [(function.name, function.cognitive_complexity, function.cyclomatic_complexity)
+             for function in analyze("report.js", source).function_list])
+
+    def test_nested_ternaries_in_both_branches_have_equal_nesting(self):
+        source = """
+            function select(primary, cached, fallback) {
+                return primary ? cached ? 0 : 1 : fallback ? 2 : 3;
+            }
+        """
+        self.assertEqual([5], cogc("report.js", source))
+
+    def test_arrow_return_type_colon_preserves_the_branch(self):
+        source = """
+            function select(primary: boolean, cached: boolean, fallback: boolean) {
+                return [primary ? cached ? 0 : (entry: number): number => entry
+                    : fallback ? 2 : 3];
+            }
+        """
+        self.assertEqual([0, 5], cogc("report.ts", source))
 
 
 if __name__ == '__main__':
