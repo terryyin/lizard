@@ -13,6 +13,7 @@ from lizard import FunctionInfo
 from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
 from .extension_base import ExtensionBase
+from .indented_structures import count_indented_structures
 
 
 DEFAULT_NS_THRESHOLD = 3
@@ -48,11 +49,12 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     FUNCTION_INFO = {"max_nested_structures": {"caption": "  NS  "}}
 
-    # TODO: Delegate this to language readers  # pylint: disable=fixme
     structures = set(['if', 'else', 'elif', 'for', 'foreach', 'while',
                       'do', 'try', 'catch', 'switch', 'finally',
                       'except', 'with'])
     matching_structures = set(['else', 'elif', 'catch', 'finally'])
+    _use_function_scope = False
+    _branch_ends = frozenset(('{', '}', ';'))
 
     @staticmethod
     def set_args(parser):
@@ -68,9 +70,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def __init__(self):
         super(LizardExtension, self).__init__(None)
         self.structure_piles = [0]  # Invariant: must always have at least one element
-        # The tokens that _state_global reads; it skips the others.
-        self._global_tokens = frozenset(self.structures) | frozenset((
-            '{', ';', '}', 'else', '.', '?.'))
+        self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
         if 'python' in getattr(reader, 'language_names', ()):
@@ -80,8 +80,21 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
+        self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
         super(LizardExtension, self)._start_file(reader)
         self.structure_piles = [0]
+        self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
+        self._open_if = False
+        structures = getattr(reader, 'nested_structure_keywords', self.structures)
+        if structures is not self._structure_keywords:
+            self._set_structure_keywords(structures)
+
+    def _set_structure_keywords(self, structures):
+        self._structure_keywords = structures
+        self._matching_structure_keywords = self.matching_structures & structures
+        # The tokens that _state_global reads; it skips the others.
+        self._global_tokens = frozenset(structures) | frozenset((
+            '{', ';', '}', 'else', '.', '?.'))
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -98,51 +111,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             yield token
 
     def _indented_structures(self, tokens, reader):
-        """Python has no braces: a structure is a statement that starts a
-        line, and its depth comes from the indentation, which the Python
-        reader keeps as the nesting level of the context.
-
-        For each function, the levels of the structures still open are kept
-        in a list: a structure closes the open ones at its level or deeper.
-        Structures inside brackets (comprehensions) or after the start of a
-        statement (ternary 'x if c else y') are not structures here."""
         self.context = reader.context
-        open_levels = {}
-        brackets = 0
-        last_line = None
-        statement_start = True
-        for token in tokens:
-            line = self.context.current_line
-            if line != last_line and brackets == 0:
-                statement_start = True
-            last_line = line
-            if not hasattr(self.context.current_function,
-                           "max_nested_structures"):
-                self.context.current_function.max_nested_structures = 0
-            if statement_start and token == 'async':
-                yield token
-                continue
-            if statement_start and (
-                    token in self.structures or
-                    (token == 'match' and
-                     getattr(reader, '_keyword_match', False))):
-                self._open_indented_structure(open_levels)
-            if token in ('(', '[', '{'):
-                brackets += 1
-            elif token in (')', ']', '}'):
-                brackets = max(brackets - 1, 0)
-            statement_start = False
-            yield token
-
-    def _open_indented_structure(self, open_levels):
-        function = self.context.current_function
-        level = self.context.current_nesting_level
-        levels = open_levels.setdefault(id(function), [])
-        while levels and levels[-1] >= level:
-            levels.pop()
-        levels.append(level)
-        if function.max_nested_structures < len(levels):
-            function.max_nested_structures = len(levels)
+        yield from count_indented_structures(tokens, reader, self.context, self.structures)
 
     def _push_scope(self):
         """Push a new scope level. Safe to call anytime."""
@@ -171,12 +141,18 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def pile_up_within_block(self):
         self._increment_current_scope()
-        cur_level = sum(self.structure_piles)
+        function = self.context.current_function
+        levels = self.structure_piles
+        # Java's nesting stack records the brace depth at the method
+        # declaration. Slot zero is the scope outside those braces.
+        if self._use_function_scope:
+            levels = levels[function.top_nesting_level + 1:]
+        cur_level = sum(levels)
         # Is there a path around _state_global?
-        if not hasattr(self.context.current_function, "max_nested_structures"):
-            self.context.current_function.max_nested_structures = 0
-        if self.context.current_function.max_nested_structures < cur_level:
-            self.context.current_function.max_nested_structures = cur_level
+        if not hasattr(function, "max_nested_structures"):
+            function.max_nested_structures = 0
+        if function.max_nested_structures < cur_level:
+            function.max_nested_structures = cur_level
 
     def _state_global(self, token):
         if token not in self._global_tokens:
@@ -185,32 +161,52 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         if not hasattr(self.context.current_function, "max_nested_structures"):
             self.context.current_function.max_nested_structures = 0
         if token == '{':
+            self._open_if = False
             self._push_scope()
         elif token in ';}':
+            self._open_if = False
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
-        elif token in self.structures:
+        elif token in self._structure_keywords:
             if getattr(token, 'is_member_name', False):
                 pass                    # member/method name like catch or if
             elif token == 'else':
                 self._state = self._after_else
             else:
-                self._state = self._in_structure_head
+                self._open_if = (self._reuse_if_for_else and token == 'if'
+                                 and not self.structure_piles[-1])
+                if self._open_if:
+                    self._state = self._in_if_expression_head
+                else:
+                    self._state = self._in_structure_head
         elif token in ('.', '?.'):
             self._state = self._member_name
 
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
         self._state = self._state_global
-        if token not in self.structures:
+        if token not in self._structure_keywords:
             self._state(token)
 
     def _after_else(self, token):
-        """An `else if` continues its chain as one structure."""
+        """Continue an `else if` chain or reuse an open `if` for plain `else`."""
+        if self._open_if:
+            self._open_if = False
+            if token not in ('if', '(', '->') and token not in self._branch_ends:
+                self._state = self._state_global
+                self._state(token)
+                return
         self._state = self._in_structure_head
         if token != 'if':
             self._state(token)
+
+    def _in_if_expression_head(self, token):
+        # A decision inside the condition needs its own depth.
+        if token in self._branch_ends or (self.br_count and token in self._structure_keywords):
+            self._open_if = False
+            self._state = self._in_structure_head
+        self._in_structure_head(token)
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
@@ -220,7 +216,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def _block_ending(self, token):
         # `} finally(e) {` in a class starts a method, not a clause.
-        decrement = (token in self.matching_structures
+        decrement = (token in self._matching_structure_keywords
                      and not getattr(token, 'is_member_name', False))
         self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global

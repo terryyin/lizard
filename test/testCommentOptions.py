@@ -1,4 +1,6 @@
 import unittest
+import pytest
+from lizard import analyze_file
 from unittest.mock import Mock, patch
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
@@ -36,3 +38,116 @@ class TestCommentOptions(unittest.TestCase):
     def test_function_with_forgives_without_parentheses_still_works(self):
         function_list = get_cpp_function_list("void foo(){/* #lizard forgives */}")
         self.assertEqual(0, len(function_list))
+
+
+F_BODY = "{ if(a) return 1; return 2; }\n"
+BODYLESS_DIRECTIVES = [
+    ("Java", "A.java", "abstract class A {\n// #lizard forgives\n"
+     "abstract int read();\nint f()" + F_BODY + "}", ["A::f"]),
+    ("C++", "a.cpp", "class A {\n// #lizard forgives\n"
+     "virtual int read() = 0;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "int read() override;\nint f()" + F_BODY + "};", ["A::f"]),
+    ("C++ pure trailing specifier", "a.cpp", "class A {\n// #lizard forgives\n"
+     "virtual int read() const override = 0;\nint f()" + F_BODY + "};",
+     ["A::f"]),
+    ("C", "a.h", "// #lizard forgives\nint read(void);\nint f()" + F_BODY,
+     ["f"]),
+    ("C#", "A.cs", "abstract class A {\n// #lizard forgives\n"
+     "public abstract int Read();\npublic int F()" + F_BODY + "}", ["A::F"]),
+    ("C# constrained generic method", "Cache.cs", "abstract class Cache {\n"
+     "// #lizard forgives\npublic abstract int Read<T>() where T : class;\n"
+     "public int Live() { return 2; }\n}", ["Cache::Live"]),
+    ("C# verbatim type parameter", "Cache.cs", "abstract class Cache {\n"
+     "// #lizard forgives\npublic abstract int Read<T>() where @T : class;\n"
+     "public int Live() { return 2; }\n}", ["Cache::Live"]),
+    ("TypeScript", "a.ts", "abstract class A {\n// #lizard forgives\n"
+     "abstract read(): number;\nf() { if (a) return 1; return 2; }\n}",
+     ["f"]),
+    ("TypeScript interface", "a.ts", "interface A {\n// #lizard forgives\n"
+     "read(): number;\nread2: () => number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript object type alias", "a.ts", "type A = {\n"
+     "// #lizard forgives\nread(): number;\n}\nfunction f()" + F_BODY,
+     ["f"]),
+    ("TypeScript declare function", "a.ts", "// #lizard forgives\n"
+     "declare function read(): number;\nfunction f()" + F_BODY, ["f"]),
+    ("Kotlin", "a.kt", "abstract class A {\n// #lizard forgives\n"
+     "abstract fun read(): Int\n}\nfun f(): Int { if (a) return 1; return 2 }",
+     ["f"]),
+    ("Swift", "a.swift", "protocol P {\n// #lizard forgives\n"
+     "func read() -> Int\n}\nfunc f() -> Int { if a { return 1 }; return 2 }",
+     ["f"]),
+    ("Scala", "a.scala", "trait A {\n// #lizard forgives\n"
+     "def read(): Int\ndef f(): Int = { if (a) 1 else 2 }\n}", ["f"]),
+    ("Scala bodyless def before closing brace", "a.scala",
+     "trait A {\n// #lizard forgives\ndef read(): Int\n}\n"
+     "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless bodyless def", "a.scala", "trait A {\n"
+     "// #lizard forgives\ndef size: Int\ndef f(): Int = { if (a) 1 else 2 }\n}",
+     ["f"]),
+    ("Scala typeless abstract def", "a.scala", "trait A {\n"
+     "// #lizard forgives\ndef size\ndef f(): Int = { if (a) 1 else 2 }\n}",
+     ["f"]),
+    ("Scala parameterless def before closing brace", "a.scala",
+     "trait A {\n// #lizard forgives\ndef size: Int\n}\n"
+     "def f(): Int = { if (a) 1 else 2 }", ["f"]),
+    ("Scala parameterless def with a nested function", "a.scala",
+     "object A {\n// #lizard forgives\n"
+     "def handler = { def inner(): Int = { if (a) 1 else 2 } }\n}", ["inner"]),
+    ("abandoned non-function", "a.cpp",
+     "// #lizard forgives\nFoo x(a);\nint f()" + F_BODY, ["f"]),
+]
+FUNCTION_DIRECTIVES = [
+    ("directive before a function", "a.cpp",
+     "// #lizard forgives\nint f()" + F_BODY + "int g()" + F_BODY, ["g"]),
+    ("C++ trailing specifier before a body", "a.cpp",
+     "class A {\n// #lizard forgives\nint f() override " + F_BODY +
+     "int g()" + F_BODY + "};", ["A::g"]),
+    ("@Override method", "A.java", "class A {\n// #lizard forgives\n"
+     "@Override\npublic int f()" + F_BODY + "}", []),
+    ("Swift computed property accessor", "a.swift",
+     "// #lizard forgives\nvar x: Int { get { if a { return 1 }; return 2 } }\n"
+     "func f() -> Int { if a { return 1 }; return 2 }", ["f"]),
+    ("Kotlin directive after a bodyless declaration", "a.kt",
+     "abstract class A {\nabstract fun read(): Int\n// #lizard forgives\n"
+     "fun f(): Int { if (a) return 1; return 2 }\nfun g(): Int { return 2 }\n}",
+     ["g"]),
+    ("Scala directive after a bodyless declaration", "a.scala",
+     "trait A {\ndef read(): Int\n// #lizard forgives\n"
+     "def f(): Int = { if (a) 1 else 2 }\ndef g(): Int = 2\n}", ["g"]),
+    ("Scala local parameterless def", "a.scala",
+     "// #lizard forgives\ndef s(): Int = {\ndef size: Int = 1\nsize\n}\n"
+     "def g(): Int = 2", ["g"]),
+    ("Java local bodyless declaration", "A.java",
+     "class B {\n// #lizard forgives\nint s() {\nabstract class P {\n"
+     "abstract int read();\n}\nreturn 1;\n}\nint g()" + F_BODY + "}",
+     ["B::g"]),
+    ("TypeScript local bodyless declaration", "a.ts",
+     "// #lizard forgives\nfunction s() {\nabstract class P {\n"
+     "abstract read(): number;\n}\nreturn 1;\n}\n"
+     "function g() { return 2; }", ["g"]),
+    ("TypeScript local interface and type alias", "a.ts",
+     "// #lizard forgives\nfunction s() {\ninterface P {\nread(): number;\n}\n"
+     "type Q = {\nread(): number;\n}\nreturn 1;\n}\n"
+     "function g() { return 2; }", ["g"]),
+]
+
+
+def reported_names(filename, code):
+    functions = analyze_file.analyze_source_code(filename, code).function_list
+    return [f.name for f in functions]
+
+
+@pytest.mark.parametrize("case, filename, code, expected", BODYLESS_DIRECTIVES,
+                         ids=[row[0] for row in BODYLESS_DIRECTIVES])
+def test_directive_before_bodyless_declaration_is_spent(
+        case, filename, code, expected):
+    assert reported_names(filename, code) == expected
+
+
+@pytest.mark.parametrize("case, filename, code, expected", FUNCTION_DIRECTIVES,
+                         ids=[row[0] for row in FUNCTION_DIRECTIVES])
+def test_directive_before_a_function_forgives_only_it(
+        case, filename, code, expected):
+    assert reported_names(filename, code) == expected

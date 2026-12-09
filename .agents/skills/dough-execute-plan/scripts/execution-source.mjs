@@ -16,10 +16,10 @@ import { readStoryState } from "../../dough-product-backlog/scripts/product-back
 import { BacklogError } from "../../dough-product-backlog/scripts/product-backlog-refusal.mjs";
 import { deriveStartEligibility } from "../../dough-product-backlog/scripts/product-backlog-start-eligibility.mjs";
 import {
-  blockedByDependencies,
   readStoryDependencies,
   withoutStoryDependencies,
 } from "../../dough-product-backlog/scripts/product-backlog-story-dependencies.mjs";
+import { startRefusal } from "./execution-start-refusal.mjs";
 import { git } from "./publication-git.mjs";
 import {
   backlogPath,
@@ -111,26 +111,6 @@ function readFact(read) {
       return { status: "unavailable", problem: error.message };
     throw error;
   }
-}
-
-// An investigation's unselected approach is why its assessment blocks.
-function describeBlocker(blocker, approach) {
-  if (blocker.kind === "assessment")
-    return `${approach?.kind === "unselected" ? "published approach is unselected; " : ""}published preparation is ${blocker.status}`;
-  return `published ${blocker.fact} ${blocker.fact === "dependencies" ? "are" : "is"} unavailable: ${blocker.problem}`;
-}
-
-// One refusal naming every blocker: the unsatisfied dependencies together,
-// then the assessment or a gap.
-function startRefusal({ blockers }, dependencies, approach) {
-  return [
-    ...(blockers.some((entry) => entry.kind === "dependency")
-      ? [blockedByDependencies(dependencies.blocking)]
-      : []),
-    ...blockers
-      .filter((entry) => entry.kind !== "dependency")
-      .map((entry) => describeBlocker(entry, approach)),
-  ].join("; and ");
 }
 
 export async function readPublishedExecutionSource(request, remoteRef) {

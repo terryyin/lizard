@@ -3,7 +3,8 @@ Language parser for Dart
 '''
 
 from .code_reader import CodeReader
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens
 
 
 class DartReader(CLikeReader):
@@ -86,10 +87,12 @@ class DartReader(CLikeReader):
         # Closing ?> generics stay the existing <…?> token.
         return clike_tokens(
             source_code,
-            r"|(?:r)?'''[\s\S]*?'''" +
-            r'|(?:r)?"""[\s\S]*?"""' +
-            r"|r'(?:\\.|[^'\\])*?'" +
-            r'|r"(?:\\.|[^"\\])*"' +
+            r"|r'''[\s\S]*?'''" +
+            r'|r"""[\s\S]*?"""' +
+            r"|'''(?:\\.|(?!''')[^\\])*'''" +
+            r'|"""(?:\\.|(?!""")[^\\])*"""' +
+            r"|r'[^'\r\n]*'" +
+            r'|r"[^"\r\n]*"' +
             r"|\w+\?(?!\.)" +
             r"|\?\?=" +
             r"|\?\?" +
@@ -228,7 +231,9 @@ class DartStates(CLikeStates):  # pylint: disable=R0903
             self._end_expression_body()
 
 
-class DartNestingStackStates(CLikeNestingStackStates):  # pylint: disable=R0903
+class DartNestingStackStates(
+        TemplateIdentifierNestingStackStates):  # pylint: disable=R0903
     """Nesting for Dart types, including mixin and enum (not extension)."""
 
-    _TYPE_KEYWORDS = CLikeNestingStackStates._TYPE_KEYWORDS + ("mixin", "enum")
+    _TYPE_KEYWORDS = TemplateIdentifierNestingStackStates._TYPE_KEYWORDS + (
+        "mixin", "enum")

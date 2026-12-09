@@ -47,6 +47,8 @@ Coordinator base/candidate probes found gaps that green parser tests missed. Kee
 - `SEED-014#multiline-arrow-boundaries` (2026-10-27, time unknown, Claude Code Opus 5.5, 0.3.71 via `01afe9c`): generic comma continuations and one-line object members prompted two return rounds and discriminating tests before `822bd05` (`3cdc283`, plan 010 slice 2; `testJavaScriptArrowBoundaries.py`).
 - `SEED-024#resolve-issue524-label-types` (2026-11-02 UTC, time unknown, Codex, 0.3.80 at `a10a744`, 0.3.81 after `0e352b7`): contextual calls, operator handoff and export-default callbacks became regressions before merge (`61e23de`, plan 016 G14–G17; `7fac94f:test/test_languages/testTypeScriptAssertionRoles.py`). Final 490 cases preserved 200 earlier cases, with old timing retained only for its own bytes.
 - `SEED-029#fsharp-support` (2026-11-04, time unknown, Claude Code Opus 5.5, 0.3.82 via `210ae36`): same-line attributes and `type A … and B` false function/missing member needed two discriminating test rounds before `65c552a`/`a20ab79`. Story clauses at `b0c42aa` covered the latter even without a literal example.
+- `SEED-082#forgive-remaining-bodyless-shapes` (2026-12-01 +08:00, time unknown, Claude Code claude-opus-5-5, 0.3.117 via `3c2181eb`): slice 2 returned green with `begun=False` at three TypeScript hooks but no row distinguishing it from `begun=True`. The coordinator required a guard row (`TypeScript local interface and type alias`, red with `begun=True`, evidence `s2-pin-red.log`) before `8e1cebfc`. Slice 3's brief asked for the same control up front, and its guard row caught the plan's own default-call decision (`82b33ecc`).
+- `SEED-082#forgive-bodyless-declarations` (2026-12-01+08:00, Claude Code Opus 5.5, 0.3.117; plan 054, first implementation commit `e309575b`): all key-example rows were green, but a retrospective probe of goal-level shapes still found the directive leaking past C++ `int read() override;`, a TypeScript interface method, TypeScript `declare function read(): number;` and Scala `def size: Int`, all pre-existing at base `4d49f0aa`. The plan's design premise was checked against the key-example rows only, although the Goal names "interface method". Correction story `SEED-082#forgive-remaining-bodyless-shapes`, plan 055.
 - `SEED-029#ocaml-support` (2026-11-04, time unknown, same tool/release as F#): depth-zero `then`/`else`/`->` and literal one-line module examples corrected proof at `e8ecf8a`/`59ddc71` without product edits. The original depth-nested test also satisfied the bracket rule.
 
 ## DD-012 — Absolute CLI corpus paths bind historical output hashes
@@ -124,22 +126,9 @@ When slice planning names an already-oversized suite as the only proof home and 
   - Evidence: plan 034 outside-in proof named `testCognitiveComplexity.py` (~1377 lines); conversation `708d604e-26b6-4ae7-94ff-9212fda6318d` refactor stop then human chose option 1; delivered extract `test/test_extensions/testCognitivePeerCommaEndsTernary.py` at `579fd508`
   - Observed effect: Slice 1 product/proof were accepted before commit; delivery paused until extract authorization; extract completed and increment published
   - Inference: The Jidoka stop matched the file-size rule; avoidable cost was the mid-delivery human decision that planning could have pre-settled
-- Execution: SEED-075#ruby-percent-literal-context
-  - Timestamp: 2026-11-26T07:05:00+08:00
-  - Tool: Claude Code
-  - Model: claude-opus-5-5
-  - Open Dough release: 0.3.114
-  - Evidence: the plan's proof names `test/test_languages/testRuby.py` (796 lines before the slice, 822 after) and supplies no seam or exception; the refactor pass returned `REFACTOR JIDOKA STOP`; the developer chose defer; the follow-up is queued as `SEED-076#ruby-reader-test-topics`; increment `8efebf80`
-  - Observed effect: delivery paused for a developer question after proof was accepted; the slice published with the split deferred
-  - Inference: same as before. Planning could have settled the decision for a 26-line addition to a suite already oversized
-- Execution: SEED-075#perl-word-operator-context
-  - Timestamp: unknown
-  - Tool: Cursor
-  - Model: auto
-  - Open Dough release: 0.3.114
-  - Evidence: plan 038 Current decisions allowed extending shared `mark_member_names` or a Perl-local wrap and settled only "no reader-file split"; implementation edited `lizard_languages/code_reader.py` (269 lines); conversation `89a21532-f79f-4cc8-900e-cda83a0a689d` refactor subagent `4b02ce7d-0671-4a00-9681-6e7785f4398d` returned `## REFACTOR JIDOKA STOP`; 2026-11-26 07:21-07:58 +08:00
-  - Observed effect: Production helper over 250 lines had no size decision; the refactor pass stopped, the coordinator settled keep-without-split from the plan's own helper-extension decision, and the pass resumed
-  - Inference: Same gap as above on a shared production file rather than a proof home; naming each alternative's target file size and keep-or-extract decision in the plan would have avoided one stop and resume round trip
+- Execution: SEED-075#ruby-percent-literal-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-075#perl-word-operator-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-075#kotlin-adjacent-nested-comments at `09437ff0`. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
 ## DD-491 — Black assumed as selective formatter, then `git checkout` wiped the slice
 
@@ -155,19 +144,16 @@ Lizard’s delivery path is check-only `pycodestyle` via `make`/hooks, not an au
   - Observed effect: Tracked slice edits wiped after Black; recovery restored seam and proof; delivery completed without autoformat
   - Inference: Resolve this project’s selective-format identity before naming a tool; do not use destructive checkout to reverse formatter noise on uncommitted owned work
 
-## DD-492 — Coordinator implemented a planned slice instead of delegating it
+## ODF-550 — Coordinator implemented a planned slice instead of delegating it
 
-Concrete defect. `dough-execute-plan` says implementation agents return uncommitted changes and the coordinator owns delivery, and it requires reading delegation guidance before the first delegation. For a one-slice reader fix, the coordinator edited the product and tests itself and never read the delegation, return-contract or proof-evidence boundary.
+<a id="dd-492"></a>
+<a id="dd-492--coordinator-implemented-a-planned-slice-instead-of-delegating-it"></a>
+Former local code: DD-492.
 
-### Occurrences
 - Execution: SEED-075#ruby-percent-literal-context
-  - Timestamp: 2026-11-26T06:55:00+08:00
-  - Tool: Claude Code
-  - Model: claude-opus-5-5
-  - Open Dough release: 0.3.114
-  - Evidence: coordinator session `e5ddabd7`: direct edits to `lizard_languages/ruby.py` and `testRuby.py`, then a delegated refactor pass only; increment `8efebf80`
-  - Observed effect: proof was accepted from the coordinator's own runs. There was no implementation return or run record, and no independent implementer read the plan
-  - Inference: delegation overhead was probably saved, at the cost of the independence the return contract provides. No defect was observed in the delivered behavior
+
+[Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-550.md#evidence-2026-11-30-lizard-dd-492).
+Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
 ## DD-493 — Absolute one-second Svelte timing assertions fail `make` under host load
 
@@ -183,8 +169,97 @@ Other. `testSvelte.py`'s linear-time tests assert under 1 s of wall-clock time. 
   - Observed effect: about 3 minutes of reruns and diagnosis; the full `make` gate stayed red locally for reasons unrelated to the change
   - Inference: concurrent worktree sessions sharing the machine make absolute wall-clock bounds unreliable as a local gate
 
+## ODF-552 — `nix develop -c` from `AGENTS.md` fails on this host without flake features
+
+<a id="dd-494"></a>
+<a id="dd-494--nix-develop--c-from-agentsmd-fails-on-this-host-without-flake-features"></a>
+Former local code: DD-494.
+
+- Execution: SEED-075#plsql-national-literals
+- Execution: SEED-075#plsql-nonstrict-case
+- Execution: SEED-078#c-family-pr-timing
+- Execution: SEED-078#nd-without-logical-operators
+
+[Account and evidence at ODF-552](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-552.md#evidence-2026-11-30-lizard-dd-494).
+Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+## ODF-555 — Coordinator acceptance and paired timing caught two defects after green implementer proof
+
+<a id="dd-495"></a>
+<a id="dd-495--coordinator-acceptance-and-paired-timing-caught-two-defects-after-green-implementer-proof"></a>
+Former local code: DD-495.
+
+- Execution: SEED-075#plsql-nonstrict-case
+
+[Account and evidence at ODF-555](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-555.md#evidence-2026-11-30-lizard-dd-495).
+Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+## ODF-556 — An evidence subheading blocked guarded delivery
+
+<a id="dd-496"></a>
+<a id="dd-496--an-evidence-subheading-blocked-guarded-delivery"></a>
+Former local code: DD-496.
+
+- Execution: SEED-078#multiline-token-long-names
+
+[Account and evidence at ODF-556](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-556.md#evidence-2026-11-30-lizard-dd-496).
+Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+## ODF-557 — Default paired timing on the shared host could not settle a 3% gate
+
+<a id="dd-497"></a>
+<a id="dd-497--default-paired-timing-on-the-shared-host-could-not-settle-a-3-gate"></a>
+Former local code: DD-497.
+
+- Execution: SEED-078#c-family-pr-timing
+
+[Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
+Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+## DD-498 — An oversized-file edit reached delivery without a reorganization decision
+
+Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
+
+### Occurrences
+- Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
+
+<a id="dd-499"></a>
+<a id="dd-499--a-conditional-pr-takeover-was-admitted-after-the-contributor-had-already-revised"></a>
+Former local code: DD-499.
+
+- Execution: SEED-082#ns-plain-else-kotlin-scala
+
+[Account and evidence at ODF-622](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-622.md#evidence-2026-12-07-lizard-dd-499).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
+
+## ODF-141 — Fresh refactor passes on hook-sized slices cost more than they found
+
+<a id="dd-500"></a>
+<a id="dd-500--fresh-refactor-passes-on-hook-sized-slices-cost-more-than-they-found"></a>
+Former local code: DD-500.
+
+- Execution: SEED-082#forgive-bodyless-declarations
+- Execution: SEED-082#forgive-remaining-bodyless-shapes
+
+[Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-141.md#evidence-2026-12-07-lizard-dd-500).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
+
+## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
+
+<a id="dd-501"></a>
+<a id="dd-501--a-plan-was-assessed-ready-while-its-decisive-premises-predated-a-changed-rule"></a>
+Former local code: DD-501.
+
+- Execution: SEED-082#forgive-remaining-bodyless-shapes
+
+[Account and evidence at ODF-623](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-623.md#evidence-2026-12-07-lizard-dd-501).
+Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
+
 ## Retention
 
-- Highest allocated local number: 493
+- Highest allocated local number: 501
+- Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.

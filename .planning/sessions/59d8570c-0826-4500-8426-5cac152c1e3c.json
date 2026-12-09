@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "59d8570c-0826-4500-8426-5cac152c1e3c",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-01T05:37:57.238Z",
+  "story": "SEED-082#scala-typeless-abstract-def",
+  "ranges": [
+    {
+      "base": "527587ccc2ac992e5413c0983b1edbb0ac807a8d",
+      "candidate": "65e5042c2c755cbefcfa6e7b2c5ad2475ece0532"
+    },
+    {
+      "base": "65e5042c2c755cbefcfa6e7b2c5ad2475ece0532",
+      "candidate": "c06d0ebe1c58360d17e2f6f98a881536f0fa3530"
+    },
+    {
+      "base": "c06d0ebe1c58360d17e2f6f98a881536f0fa3530",
+      "candidate": "387639b463d0cf12e52a444d9a8c2ea9bc1ab750"
+    }
+  ]
+}

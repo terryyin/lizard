@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-086#ad-hoc-work",
+  "title": "Use the process PR and process issues fo…",
+  "completedAt": "2026-12-07T10:03:21.486Z",
+  "developer": "Terry Yin",
+  "agent": "Yuma-chan",
+  "host": "claude",
+  "intentCoverage": {
+    "unavailable": "Contextual ad-hoc work; no feature change"
+  }
+}

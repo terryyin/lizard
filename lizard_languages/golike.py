@@ -9,6 +9,7 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'func'
     TYPE_KEYWORD = 'type'
+    SPECIAL_FUNCTIONS = frozenset()
 
     def _state_global(self, token):
         if token == self.FUNC_KEYWORD:
@@ -20,6 +21,11 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
             self.sub_state(self.statemachine_clone())
         elif token in '}':
             self.statemachine_return()
+        elif token in self.SPECIAL_FUNCTIONS:
+            self._special_function_start(token)
+
+    def _special_function_start(self, token):
+        pass
 
     def _type_definition(self, token):
         self._state = self._after_type_name
@@ -86,6 +92,16 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
     def _expect_function_impl(self, token):
         if token == '{' and self.last_token != 'interface':
             self.next(self._function_impl, token)
+
+    def _abandon_bodyless_declaration(self, token):
+        '''The pending function has no body: it spends a pending forgive
+        directive, and `token` is read in the enclosing scope.'''
+        self.context.abandon_declaration()
+        self.fold_into_enclosing_function()
+        # The enclosing scope already counted the first line and token.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.next(self._state_global, token)
 
     def _function_impl(self, _):
         def callback():
