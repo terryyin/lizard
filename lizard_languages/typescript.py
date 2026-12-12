@@ -352,20 +352,22 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             before_dot = token == '.' and state.last_token
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
-                        arrow_state = state.parameter_initializer_arrow('async')
+                        arrow_state = state.generic_async_arrow()
                         if arrow_state is not None:
                             tokens, lookahead = tee(tokens)
                             bounds = arrow_type_parameter_bounds(
                                 lookahead, arrow_state._ternary_depth)
                             del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                _, formal_open = bounds
+                                for item in islice(tokens, formal_open):
                                     if item == '\n' or item.startswith(_COMMENT_STARTS):
                                         yield item
                                     elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                        yield ArrowTypeParameter(item)
                                 yield ArrowParameterOpen(next(tokens))
                             break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):

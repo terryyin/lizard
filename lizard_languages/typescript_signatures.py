@@ -40,15 +40,11 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
 
 def arrow_type_parameter_bounds(tokens, ternary_depth):
     """Find the type close and formal open of a confirmed generic arrow."""
-    has_comma = False
-
     def type_tokens():
-        nonlocal has_comma
         for offset, token in enumerate(tokens):
             if getattr(token, 'is_jsx_markup', False):
                 return
             if not token.isspace() and not token.startswith(('//', '/*')):
-                has_comma |= token == ','
                 yield offset, token
 
     code = type_tokens()
@@ -71,7 +67,7 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
     else:
         return None
     formal_open, opening = next(code, (0, ''))
-    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+    if opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
         return offset, formal_open
     return None
 

@@ -5,7 +5,7 @@ from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
 
@@ -51,7 +51,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         # Token before the last '<': a generic arrow `x = <T>(...)` follows
         # '=' or 'async'; a generic call `x = f<T>(...)` follows a callee.
         self._generic_prefix = ''
-        self._generic_async_parameters = False
         self._in_prop_value = False  # Track if inside property value (after ':')
         self._in_abstract_context = False  # Track abstract method declarations
         self._condition_kind = None
@@ -93,15 +92,21 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if self.started_function:
             self._pop_function_from_stack()
 
+    def _async_arrow_prefix(self):
+        return (self.last_token == 'async' and not self.context.newline
+                or isinstance(self.last_token, ArrowTypeParameter))
+
     def _state_global(self, token):
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
-        if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):
-            # Keep a same-line async prefix through a method's type parameters
-            # and its opening parenthesis, or through a bare parameter's arrow.
-            self._async_named_prefix = (
-                self.last_token == 'async' and not self.context.newline
-                and token.replace('$', '_').isidentifier())
+        if self._async_seen:
+            if isinstance(token, ArrowTypeParameter):
+                return
+            if token not in ('(', '=>') and not token.startswith('<'):
+                # Keep the prefix through a method name or a bare parameter.
+                self._async_named_prefix = (
+                    self.last_token == 'async' and not self.context.newline
+                    and token.replace('$', '_').isidentifier())
         if self._ts_declare or token in _SPECIAL_TOKENS:
             if ((self._ts_declare or token in DECLARATION_WORDS)
                     and self._handle_type_declaration(token)):
@@ -179,13 +184,11 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         elif token in ('else', 'do', 'try', 'final'):
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
-            if self.last_token != ')':
+            # A return annotation changes last_token, but the parameter
+            # list remains the last runtime token before the arrow.
+            if self._prev_token != '(':
                 self._async_signature = self._async_seen and self._async_named_prefix
             self._arrow_line = self.context.current_line
-            # The opening parenthesis remains the runtime prefix through a
-            # return annotation. A later bare parameter replaces that prefix.
-            if self._prev_token != '(':
-                self._generic_async_parameters = False
             if not self._pending_bindings:
                 name = (self.last_token if self._async_seen and self.last_token == 'async'
                         else self.last_tokens)
@@ -202,11 +205,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (
-                self.last_token == 'async' and self._prev_token == 'async'
-                and not self.context.newline)
+                self._prev_token == 'async' and self._async_arrow_prefix())
             self._parenthesis_prefix = self._prev_token
-            self._generic_async_parameters = (
-                self._parenthesis_prefix == '>' and self._generic_prefix == 'async')
             if isinstance(token, ArrowParameterOpen):
                 self._signature = self._arrow_only_signature = True
                 self.next(self._function, token)
