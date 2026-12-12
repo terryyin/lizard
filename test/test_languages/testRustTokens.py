@@ -3,6 +3,7 @@
 import unittest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.rust import RustReader
 from .testRust import get_rust_function_list
 
 
@@ -122,6 +123,16 @@ class TestRustTokens(unittest.TestCase):
         }
         ''')
         self.assertEqual(5, result[0].cyclomatic_complexity)
+
+    def test_doc_attribute_keeps_the_original_hash_line(self):
+        for doc in ('"Example"', 'stringify!(fn example() {})',
+                    'stringify!(\n    if condition {}\n)'):
+            with self.subTest(doc=doc):
+                source = '#[doc = %s]' % doc
+
+                first = next(RustReader.generate_tokens(source))
+
+                self.assertEqual(source.splitlines()[0], first)
 
     def test_doc_example_does_not_add_complexity_to_the_outer_function(self):
         for attribute in ('doc = %s', 'cfg_attr(all(), r#doc = %s)'):
