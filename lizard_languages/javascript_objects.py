@@ -33,6 +33,10 @@ class JavaScriptObjectsMixin:
     def member_name_context(self, follower=None):
         """Whether a word before '(' here names a method, `catch(e) {}`."""
         state = active_js_state(self)
+        # A semicolonless method's return type can still be open when
+        # the next method name reaches the keyword counter.
+        if state.as_class and getattr(state._state, 'class_member', False):
+            return True
         if follower == '(' and state._state == state._dec:
             # The signature reader has not yet handed this object to its
             # member reader. Mark its first keyword before counting it.
