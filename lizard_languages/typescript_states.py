@@ -382,7 +382,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             return False
         if self._state != self._state_global and not (
                 isinstance(self._state, TypeScriptTypeAnnotationStates)
-                and self._state.runtime_assertion):
+                and self._state.runtime_assertion and self._state.accepts_type_arguments()):
             return False
         if previous == '!':
             return getattr(self, '_postfix_operand', False)

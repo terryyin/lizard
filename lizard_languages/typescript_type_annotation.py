@@ -169,7 +169,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._function_arrow = False
         elif (token in self.END_TOKENS
               or token == '{' and not self._expect_type
-              or token == '<' and self._closed_type and not self._expect_type):
+              or token == '<' and not self.accepts_type_arguments()):
             self.saved_token = token
             self.statemachine_return()
         elif token in self.BRACKETS:
@@ -191,6 +191,9 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 '|', '&', 'keyof', 'typeof', 'readonly', 'unique', 'infer',
                 'extends', 'is', 'in', 'as')
             self._function_arrow = False
+
+    def accepts_type_arguments(self):
+        return not self._brackets and (self._expect_type or not self._closed_type)
 
     def ends_before_line(self, token):
         if self._brackets or self._expect_type or token == 'extends':
