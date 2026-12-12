@@ -36,19 +36,11 @@ _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 
 
 class _InterpolationBrace(str):
-    is_interpolation_brace = True
-
-
-class _MultilineStringPart(str):
-    is_multiline_string_part = True
+    pass
 
 
 _INTERPOLATION_OPEN = _InterpolationBrace('{')
 _INTERPOLATION_CLOSE = _InterpolationBrace('}')
-
-
-def _string_part(text):
-    return _MultilineStringPart(text) if '\n' in text else text
 
 
 def _default_tokens(source_code, addition):
@@ -143,20 +135,20 @@ def _string_tokens(patterns, source, opener, start):
         match = special.search(source, pos)
         if match is None:
             end = len(source)
-            yield _string_part('"' + source[segment:end] + '"')
+            yield '"' + source[segment:end] + '"'
             return end
         marker = match.group()
         pos = match.end()
         if marker == '${':
             prefix = '' if segment == start else '"'
-            yield _string_part(prefix + source[segment:match.start()] + '$')
+            yield prefix + source[segment:match.start()] + '$'
             yield _INTERPOLATION_OPEN
             pos = segment = yield from _scala_tokens(patterns, source, pos, True)
             yield _INTERPOLATION_CLOSE
         elif marker[0] == '"' or marker == '\n':
             end = match.start() if marker == '\n' else pos
             prefix = '' if segment == start else '"'
-            yield _string_part(prefix + source[segment:end])
+            yield prefix + source[segment:end]
             return end
 
 
@@ -165,8 +157,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
-    marks_interpolation_braces = True
-
+    interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
 
     # Separated condition categories

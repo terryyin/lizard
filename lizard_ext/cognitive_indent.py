@@ -3,7 +3,7 @@
 from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
-from .cognitive_counter import BODY, BODY_PENDING, _Counter, _EXPRESSION_FRAMES, _Frame
+from .cognitive_counter import BODY, _Counter, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -142,50 +142,41 @@ class _GoCounter(_BraceCounter):
 
 
 class _InterpolationCounter(_BraceCounter):
-    """Count decisions in substitutions without closing the enclosing expression."""
+    """Count decisions in substitutions without ending the surrounding statement."""
 
     def __init__(self, reader, profile, gated):
         super().__init__(reader, profile, gated)
+        self._opening, self._closing = reader.interpolation_braces
         self._interpolations = []
 
     def _process(self, token):
-        if token.__class__ is not str:
-            if getattr(token, 'is_interpolation_brace', False):
-                self._interpolation_boundary(token)
-                return
-            if getattr(token, 'is_multiline_string_part', False):
-                start_line = self.line - token.count('\n')
-                if start_line != self.state.line:
-                    self._new_line(start_line)
-                self.state.line = self.line
-        _BraceCounter._process(self, token)
-
-    def _interpolation_boundary(self, token):
         state = self.state
-        if token == '{':
-            nesting = getattr(state, 'enclosing_interpolation_frames', 0)
+        if token is self._opening:
             self._interpolations.append(
-                (state, state.frames, state.depth, state.pdepth, state.logical, nesting))
-            # A condition adds nesting only when its body begins.
-            state.enclosing_interpolation_frames = nesting + sum(
-                1 for frame in state.frames if frame.phase in (BODY_PENDING, BODY))
-            state.frames = []
-            state.depth = 0
+                (state, state.frames, state.depth, state.pdepth, state.logical))
+            # Only bodies add nesting. The outer condition cannot consume
+            # keywords or suppress statement boundaries in the substitution.
+            state.frames = [frame for frame in state.frames if frame.phase == BODY]
             state.pdepth = 0
             state.logical = {}
-        elif self._interpolations:
-            owner, frames, depth, pdepth, logical, nesting = self._interpolations.pop()
-            owner.enclosing_interpolation_frames = nesting
-            owner.frames = frames
-            owner.depth = depth
-            owner.pdepth = pdepth
-            owner.logical = logical
-            # Line breaks inside the substitution belong to the string.
-            owner.line = self.line
-
-    def _structural(self):
-        state = self.state
-        self._add(1 + len(state.frames) + getattr(state, 'enclosing_interpolation_frames', 0))
+            self._open_block()
+        elif token is self._closing:
+            if state.pending:
+                self._resolve_pending(token)
+            outer, frames, depth, pdepth, logical = self._interpolations.pop()
+            outer.frames = frames
+            outer.depth = depth
+            outer.pdepth = pdepth
+            outer.logical = logical
+            outer.line = self.line
+        else:
+            if state.line != self.line and '\n' in token:
+                # A line break inside literal text continues the string.
+                start_line = self.line - token.count('\n')
+                if start_line != state.line:
+                    self._new_line(start_line)
+                state.line = self.line
+            _BraceCounter._process(self, token)
 
 
 def _counter_for(reader):
@@ -195,7 +186,5 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    gated = name in _GATED_LANGUAGES
-    if getattr(reader, 'marks_interpolation_braces', False):
-        return _InterpolationCounter(reader, profile, gated=gated)
-    return _BraceCounter(reader, profile, gated=gated)
+    counter = _InterpolationCounter if getattr(reader, 'interpolation_braces', None) else _BraceCounter
+    return counter(reader, profile, gated=name in _GATED_LANGUAGES)
