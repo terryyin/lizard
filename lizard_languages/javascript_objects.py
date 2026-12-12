@@ -75,8 +75,10 @@ class JavaScriptObjectsMixin:
     def _ends_field_value(self):
         if not self.context.newline:
             return False
-        # A regex token can include whitespace before its opening slash.
-        token = self.last_token.lstrip()
+        token = self.last_token
+        # Regex literals can start with whitespace. Preserve other token types.
+        if token[:1].isspace():
+            token = token.lstrip()
         return (ends_expression(token)
                 or token == '!' and getattr(self, '_postfix_operand', False)
                 or self._prev_token == '.' and token.isidentifier())
