@@ -38,6 +38,7 @@ class Renderer {
             ('Renderer::needsPadding', 6, 8),
             ('Renderer::count', 9, 9),
         ], [(f.name, f.start_line, f.end_line) for f in functions])
+        self.assertEqual('Renderer::count()', functions[-1].long_name)
 
     def test_json_text_block_counts_as_one_token(self):
         code = '''
