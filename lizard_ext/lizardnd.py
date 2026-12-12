@@ -27,6 +27,7 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
+        reader.context.has_expression_blocks = getattr(reader, 'has_expression_blocks', False)
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -51,7 +52,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
-        expression_blocks = not {'cpp', 'java'}.isdisjoint(getattr(reader, 'language_names', ()))
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -97,13 +97,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is not None:
-                        _open_expression_brace(owner)
-                    elif expression_blocks and context.get_condition_depth():
-                        # An initializer or lambda inside parentheses does not open the control body.
-                        _open_expression_brace(context.current_function, suspend_condition=True)
-                    else:
+                    if owner is None:
                         context.open_block()
+                    else:
+                        _open_expression_brace(owner)
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -159,6 +156,10 @@ class NDFileInfoAddition(FileInfoBuilder):
     def open_block(self):
         """The block takes over the levels awaiting their body."""
         function = self.current_function
+        if function.condition_depth and self.has_expression_blocks:
+            # A lambda or initializer inside parentheses is not the control body.
+            _open_expression_brace(function, suspend_condition=True)
+            return
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 
