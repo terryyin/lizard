@@ -303,6 +303,65 @@ function real() {
                          [(f.name, f.start_line, f.end_line)
                           for f in functions])
 
+    def test_braces_under_v_pre_keep_the_following_script(self):
+        for template in (
+                '<template v-pre><code>{{</code></template>',
+                '<template><template v-pre><code>{{</code></template></template>',
+                '<template><div v-pre><div>Syntax</div><code>{{</code></div></template>',
+                '<template><svg><text v-pre>{{</text></svg></template>'):
+            with self.subTest(template=template):
+                functions = get_vue_function_list(template + '''
+<script setup>
+function copyExample(text) {
+  return '<template>{{ ' + text + ' }}</template>'
+}
+</script>
+''')
+                self.assertEqual([('copyExample', 3, 5, 1)],
+                                 [s[:4] for s in function_summaries(functions)])
+
+    def test_interpolation_resumes_after_v_pre(self):
+        functions = get_vue_function_list('''\
+<template>
+  <code v-pre>{{ raw }}</code>
+  <textarea>{{ '</textarea></template><script>function phantom() {}</script>' }}</textarea>
+</template>
+<script setup>
+function actual() { return 1 }
+</script>
+''')
+        self.assertEqual([('actual', 6, 6, 1)],
+                         [s[:4] for s in function_summaries(functions)])
+
+    def test_v_pre_skips_cdata_in_a_foreign_title(self):
+        functions = get_vue_function_list('''
+<template v-pre>
+  <svg>
+    <title><![CDATA[{{ </TITLE></template><script>function example() {}</script> }}]]></title>
+  </svg>
+</template>
+<script setup>
+function formatExample(value) {
+  return '{{ ' + value + ' }}</template>'
+}
+</script>
+''')
+        self.assertEqual([('formatExample', 8, 10, 1)],
+                         [s[:4] for s in function_summaries(functions)])
+
+    def test_mixed_case_text_elements_keep_script_like_text_out_of_the_file(self):
+        for prefix in ('<p v-pre>Example</p>', '<p title="v-pre">Example</p>'):
+            for name in ('texTarea', 'titLe'):
+                with self.subTest(prefix=prefix, name=name):
+                    source = (
+                        f'<template>{prefix}<{name}>literal '
+                        '</template><script>function phantom() { return 2 }</script>'
+                        f'</{name}></template>\n'
+                        '<script setup>\nfunction actual() { return 1 }\n</script>\n')
+                    functions = get_vue_function_list(source)
+                    self.assertEqual([('actual', 3, 3, 1)],
+                                     [s[:4] for s in function_summaries(functions)])
+
     def test_lang_is_not_read_from_other_attributes(self):
         functions = get_vue_function_list('''\
 <script data-lang="js" lang="ts">
