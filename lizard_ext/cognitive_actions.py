@@ -66,9 +66,12 @@ class _BraceActions(object):
 
     def _question(self):
         state = self.state
-        if state.prev not in ('<', ',', '?'):
-            state.pending_ternary = 1
-            state.pending_ternary_line = self.line
+        if state.prev in ('<', ',', '?'):
+            if not (self.track_ternary_arms and state.prev2 == 'operator'
+                    and state.prev != '?'):
+                return
+        state.pending_ternary = 1
+        state.pending_ternary_line = self.line
 
     # -- one and two token lookaheads ----------------------------------------------
 
@@ -76,7 +79,7 @@ class _BraceActions(object):
         state = self.state
         if state.pending_ternary == 1:
             state.pending_ternary = 0
-            if token in _NOT_TERNARY_NEXT:
+            if token in _NOT_TERNARY_NEXT and not (token == '&&' and self.track_ternary_arms):
                 return
             if self.profile.nullable_types:
                 if self.line != state.pending_ternary_line:

@@ -8,6 +8,10 @@ from .cognitive_heads import _BraceHeads
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
 
 
+_TERNARY_KINDS = ('ternary', 'ternary_true')
+_BRACKET_DIGRAPHS = {'<:': '[', ':>': ']'}
+
+
 class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0904
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
@@ -21,6 +25,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         super(_BraceCounter, self).__init__(reader, profile, gated)
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
+        self.track_ternary_arms = reader.language_names[0] in ('cpp', 'objectivec')
+        self.cpp_operator_names = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -55,13 +62,25 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             self._conditional_alternate()
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
+                label_operand = state.prev in ('?', ':') or (state.prev == '=' and state.prev2 != 'operator')
+                if self.track_ternary_arms and label_operand:
+                    return  # GNU label address at the start of an operand.
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
                     state.pending_logical = token
                     state.pending_logical_word = False
                 return
             self._logical_operator(token)
         elif token in _EXPRESSION_BREAKERS:
+            if self.track_ternary_arms and token in (',', '=') and state.prev == 'operator':
+                if self.cpp_operator_names or state.prev2 == '::':
+                    return  # The punctuation belongs to the C++ operator name.
             state.logical.pop(state.pdepth, None)
+        if self.track_ternary_arms:
+            # The tokenizer keeps splices for physical line counting.
+            spelling = token
+            if '\n' in token and token.startswith(('<\\', ':\\', '<??/', ':??/')):
+                spelling = token[0] + token[-1]
+            token = _BRACKET_DIGRAPHS.get(spelling, token)
         if token in ('(', '['):
             self._open_bracket()
         elif token in (')', ']'):
@@ -70,15 +89,17 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if state.lambda_scan is not None or token in self.lambda_triggers:
             if self._scan_lambda(token):
                 return
+        if token == ':' and self.track_ternary_arms:
+            self._ternary_colon()
         if frames:
             top = frames[-1]
-            if top.kind == 'ternary':
+            if top.kind in _TERNARY_KINDS:
                 top = self._top_structure()
             if top is not None and top.phase != BODY and \
                     self._in_head(top, token):
                 return
         if token == ',':
-            self._pop_expression_frames(peer_separator=True)
+            self._pop_expression_frames(peer_separator=True, same_brace=self.track_ternary_arms)
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
@@ -95,13 +116,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if state.frames and not state.frames[-1].closing:
             top = state.frames[-1]
             if top.phase == BODY and not top.braced:
-                if top.kind == 'ternary' and self._head_phase(BRACE_HEAD):
+                if top.kind in _TERNARY_KINDS and self._head_phase(BRACE_HEAD):
                     return
                 self._statement_end()
 
     def _top_structure(self):
         for frame in reversed(self.state.frames):
-            if frame.kind != 'ternary':
+            if frame.kind not in _TERNARY_KINDS:
                 return frame
         return None
 
@@ -115,25 +136,46 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             self._add(len(self.state.frames))
         else:
             self._structural()
-        self._push('ternary', BODY)
+        kind = 'ternary_true' if self.track_ternary_arms else 'ternary'
+        self._push(kind, BODY)
 
     def _pop_expression_frames(self, peer_separator=False, same_brace=False):
         """End ternaries at a closing bracket or a separator at their depth."""
         state = self.state
         frames = state.frames
-        while frames and frames[-1].kind == 'ternary':
+        while frames and frames[-1].kind in _TERNARY_KINDS:
             frame = frames[-1]
             if same_brace and frame.depth != state.depth:
                 break
             if frame.pdepth > state.pdepth or (
-                    peer_separator and frame.pdepth == state.pdepth):
+                    peer_separator and frame.pdepth == state.pdepth
+                    and frame.kind != 'ternary_true'):
                 frames.pop()
             else:
                 break
 
+    def _ternary_colon(self):
+        # End completed conditionals before a false arm, case body,
+        # or Objective-C message argument starts.
+        state = self.state
+        if state.prev == '?':
+            return  # GNU omitted-middle conditional, which we do not count.
+        frames = state.frames
+        keep = len(frames)
+        while keep:
+            frame = frames[keep - 1]
+            if (frame.kind not in _TERNARY_KINDS or frame.pdepth != state.pdepth
+                    or frame.depth != state.depth):
+                break
+            if frame.kind == 'ternary_true':
+                frame.kind = 'ternary'
+                break
+            keep -= 1
+        del frames[keep:]
+
     def _pop_ternaries(self):
         frames = self.state.frames
-        while frames and frames[-1].kind == 'ternary':
+        while frames and frames[-1].kind in _TERNARY_KINDS:
             frames.pop()
 
     def _statement_end(self):
@@ -166,8 +208,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             index -= 1
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
-            if frame.braced or frame.depth != state.depth or \
-                    frame.phase != BODY:
+            if (frame.braced or frame.depth != state.depth or frame.phase != BODY
+                    or (self.track_ternary_arms and frame.kind in _TERNARY_KINDS)):
                 break
             frame.closing = True
             index -= 1
