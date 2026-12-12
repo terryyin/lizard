@@ -55,7 +55,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         for token in self.mark_member_names(tokens, ('def',)):
             if token == '?' and type(token) is str:
                 token = self._question_mark
-            if not token.isspace():
+            if token != '\n':
                 if line_start:
                     if not token.startswith(('//', '/*')):
                         if open_bodies:
@@ -64,13 +64,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
-                yield token
-            elif token == '\n':
+            else:
                 line_start = after_line_break[line_start]
-                yield token
+            yield token
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
