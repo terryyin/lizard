@@ -52,8 +52,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
-        after_def = False
-        for token in tokens:
+        for token in self.mark_member_names(tokens, ('def',)):
             if token == '?' and type(token) is str:
                 token = self._question_mark
             if not token.isspace():
@@ -68,12 +67,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 elif token.startswith('/*') and '\n' in token:
                     # A block comment that ends on a later line.
                     line_start = 3
-                if after_def and not token.startswith(('//', '/*')):
-                    if token in self.logical_operators:
-                        token = code_reader.MemberName(token)
-                    after_def = False
-                elif token == 'def':
-                    after_def = True
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
