@@ -79,6 +79,9 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
 def _type_parameter_annotation_end(code):
     annotation = TypeScriptTypeAnnotationStates(None)
     for offset, token in code:
+        # A rest type needs brackets. A bare spread starts another property.
+        if token == '...' and not annotation._brackets:
+            break
         if annotation(token):
             if annotation._conditional_questions:
                 # An unfinished branch cannot end at a type parameter separator.
