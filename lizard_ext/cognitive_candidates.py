@@ -18,7 +18,7 @@ class _Candidate(object):  # pylint: disable=R0903
 class _FunctionState(object):  # pylint: disable=R0902,R0903
     """Everything the counter remembers about one function."""
 
-    receiver_dot_is_concat = False
+    receiver_is_field = False
 
     def __init__(self):
         self.body_started = False
@@ -28,9 +28,9 @@ class _FunctionState(object):  # pylint: disable=R0902,R0903
         self.logical = {}       # pdepth -> last binary logical operator
         self.prev = None
         self.prev2 = None
-        self.receiver_groups = None
+        self.receiver_depth = 0
+        self.receiver_prefix = None
         self.grouped_receiver = None
-        self.member_receiver = None
         self.line = None
         self.continued = False
         self.after_async = False
