@@ -51,8 +51,11 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
-        is_else_if = getattr(reader, 'is_else_if', None)
-        before = previous = None
+        branch_ends = getattr(reader, 'else_if_prefixes', ())
+        if branch_ends:
+            depth_tokens = depth_tokens.union(branch_ends)
+        after_body = False
+        branch_word = None
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -76,8 +79,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.clear_prev_was_else()
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
-                    # A single keyword continues the chain after the prior body.
-                    if (is_else_if and is_else_if(before, previous)
+                    if (branch_word and reader.is_else_if(branch_word)
                             and not context.current_function.levels_awaiting_body):
                         l_depth = context.open_level()
                     context.open_condition()
@@ -111,12 +113,17 @@ class LizardExtension(object):  # pylint: disable=R0903
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
+                if branch_ends:
+                    after_body = token in branch_ends
+                    branch_word = None
+            elif branch_ends:
+                # A single keyword must separate the prior body and the "(".
+                branch_word = token if after_body else None
+                after_body = False
             if l_depth < 0:
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
-            if is_else_if:
-                before, previous = previous, token
             yield token
 
 
