@@ -178,3 +178,55 @@ class TestCppNestingDepth(unittest.TestCase):
         }
         """)
         self.assertEqual(2, result[0].max_nesting_depth)
+
+
+class TestKotlinBranchNestingDepth(unittest.TestCase):
+
+    def test_else_if_keeps_its_level_for_a_nested_if(self):
+        for branch in ("if (stale) return 2", "if (stale) { return 2 }", "{ if (stale) return 2 }"):
+            with self.subTest(branch=branch):
+                self.check_depth(2, f"""if (offline) {{ return 1 }}
+                else if (cached)
+                    {branch}""")
+
+    def test_sibling_starts_at_its_own_depth(self):
+        for branch in ("if (stale) return 2", "{ if (stale) return 2 }"):
+            with self.subTest(branch=branch):
+                self.check_depth(2, f"""if (offline) {{ return 1 }}
+                else if (cached) {branch}
+                if (stale) {{ if (retry) return 3 }}""")
+
+    def test_inner_else_if_belongs_to_the_nearest_if(self):
+        for body in ("return 2", "{ return 2 }"):
+            with self.subTest(body=body):
+                self.check_depth(3, f"""if (offline) {{ return 1 }}
+                else if (cached)
+                    if (stale) {body}
+                    else if (retry) if (ready) return 3""")
+
+    def test_outer_else_if_follows_the_complete_inner_if(self):
+        self.check_depth(2, """if (offline) { return 1 }
+            else if (cached)
+                if (stale) return 2 else return 3
+            else if (retry) if (ready) return 4""")
+
+    def test_flat_chain_ends_before_next_if(self):
+        self.check_depth(1, """if (offline) return 1
+            else if (cached) return 2
+            else if (stale) return 3
+            if (retry) return 4""")
+
+    def check_depth(self, depth, branch):
+        source = f"""fun refresh(offline: Boolean, cached: Boolean, stale: Boolean,
+                       retry: Boolean, ready: Boolean): Int {{
+            {branch}
+            return 0
+        }}
+        fun after(ready: Boolean) {{ if (ready) println("done") }}
+        """
+        analyzer = FileAnalyzer(get_extensions(['nd']))
+
+        functions = analyzer.analyze_source_code('cache.kt', source).function_list
+
+        self.assertEqual([('refresh', depth), ('after', 1)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
