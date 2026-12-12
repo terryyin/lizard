@@ -161,14 +161,16 @@ class RubylikeStateMachine(CodeStateMachine):
             self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
+            # An endless body shares the header's parser state.
+            for metric in self.nesting:
+                metric.start_statement()
             self.next(self._endless)
         else:
             self._def_body(token)
 
     def _parameters_with_nesting(self, token):
-        if token == '?':
-            for metric in self.nesting:
-                metric.condition(token)
+        for metric in self.nesting:
+            metric.condition(token)
         self._def_parameters(token)
 
     def _touches_name(self, token):

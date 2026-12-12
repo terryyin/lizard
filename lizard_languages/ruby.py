@@ -52,14 +52,17 @@ class _Nesting:
         if getattr(token, 'is_member_name', False):
             return
         if state.starts_statement(token):
-            self.statement_peak = self.depth
-            self.pending = 0
+            self.start_statement()
         if token in self.keywords and (token == '?' or (
                 token in ('if', 'while') and state.follows_value())):
             # A modifier encloses the whole preceding expression, including
             # any blocks that have already closed, as in end.compact if ready.
             self.pending += 1
             self.record(self.statement_peak + 1)
+
+    def start_statement(self):
+        self.statement_peak = self.depth
+        self.pending = 0
 
     def condition(self, token, loop=None):
         # A decision in the header ends before the body starts.
