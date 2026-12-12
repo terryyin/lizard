@@ -62,7 +62,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             _flatten_nested_comments(source_code), addition, token_class)
 
     def preprocess(self, tokens):
-        """Separate interpolation tokens and normalize empty closure openers."""
+        """Normalize macro interpolations and empty closure openers."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -73,10 +73,13 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token == '||' and last in openers:
                 yield '|'
             else:
-                # Count the hash separately and expose the opening parenthesis.
                 if token[0] == '#' and _INTERPOLATION.fullmatch(token):
-                    yield '#'
-                    token = token[1:].lstrip()
+                    # Keep fn #name intact, but expose a repetition's parenthesis.
+                    if token.endswith('('):
+                        yield '#'
+                        token = '('
+                    else:
+                        token = '#' + token[1:].lstrip()
                 yield token
             if token[0] != '/':  # comments do not end an expression
                 last = token
