@@ -113,6 +113,9 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         elif token == '=>' and self._function_arrow:
             self._function_arrow = False
             self._expect_type = True
+        # In a braced Unicode escape, the next '{' belongs to the identifier.
+        elif token == 'u' and self.last_token == '\\':
+            self._expect_type = True
         elif token == '-' and self._expect_type:
             return
         elif (token == 'satisfies' and self._chained_assertions
