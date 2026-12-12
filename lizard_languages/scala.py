@@ -15,7 +15,7 @@ __author__ = 'David Baum'
 _CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
 _CONTINUES_AT_LINE_END = frozenset((
-    '&&', '||', '#&&', '#||', '#::', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
+    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
@@ -307,7 +307,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if last in _CONTINUES_AT_LINE_END and self._previous != '.':
+        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
         if last == '>' and self._previous == '>':
             # A shift. One `>` can end an XML literal.
