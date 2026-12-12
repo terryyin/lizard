@@ -222,5 +222,49 @@ end
         ('rendered_jobs', 2), ('retry_jobs', 3), ('later_guard', 1), ('validate_cache', 1)]
 
 
+def test_guards_in_loop_headers_predicates_and_endless_methods():
+    source = '''
+def process(queue)
+  while queue.any? { |job| job.pending? if job.active? }
+    queue.pop
+  end
+end
+
+def cancel(jobs)
+  return if jobs.any? { |job| job.failed? if job.active? }
+end
+
+def render(jobs, ready) = (jobs.map do |job|
+  job.render if job.active?
+end if ready)
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('process', 2), ('cancel', 2), ('render', 2)]
+
+
+def test_ternaries_in_method_and_loop_headers_keep_their_depth():
+    source = '''
+def display(active, label = active ? :busy : :ready)
+  label
+end
+
+def status(active) = active ? :busy : :ready
+
+def drain(queue)
+  while (fast? ? queue.ready? : queue.available?)
+    queue.pop
+  end
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('display', 1), ('status', 1), ('drain', 2)]
+
+
 def createTestContext():
     return FileAnalyzer(get_extensions(['nd']))
