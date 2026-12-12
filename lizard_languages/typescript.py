@@ -353,8 +353,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         elif member_access:
                             before_dot = token == '.' and state.last_token
                     elif (token == '<' and self.context.class_field_annotations
-                          and state.last_token in _GENERIC_ARROW_PREFIXES
-                          and not getattr(token, 'is_jsx_markup', False)):
+                          and state.last_token in _GENERIC_ARROW_PREFIXES):
                         arrow = state.generic_arrow_context()
                         if arrow is not None:
                             depth, in_initializer = arrow
