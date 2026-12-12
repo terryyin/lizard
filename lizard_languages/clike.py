@@ -87,15 +87,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                     yield token
 
 
-def _conditional_branch(directive, branches, save_depth):
-    if directive in ('if', 'ifdef', 'ifndef'):
-        branches.append(save_depth())
-    elif branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
-        branches[-1]()
-    elif branches and directive == 'endif':
-        branches.pop()
-
-
 class CppRValueRefStates(CodeStateMachine):
     # pylint: disable=R0903
 
@@ -477,3 +468,12 @@ class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
     """Nesting for languages where `template` is an ordinary identifier."""
 
     _reads_cpp_templates = False
+
+
+def _conditional_branch(directive, branches, save_depth):
+    if directive in ('if', 'ifdef', 'ifndef'):
+        branches.append(save_depth())
+    elif branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
+        branches[-1]()
+    elif branches and directive == 'endif':
+        branches.pop()
