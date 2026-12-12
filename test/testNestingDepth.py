@@ -223,3 +223,24 @@ class TestPHPNestingDepth(unittest.TestCase):
         analyzer = FileAnalyzer(get_extensions(['nd']))
         function, = analyzer.analyze_source_code('delivery.php', source).function_list
         self.assertEqual(0, function.max_nesting_depth)
+
+
+class TestPerlNestingDepth(unittest.TestCase):
+
+    def test_nested_if_in_elsif_branch(self):
+        source = """sub delivery_fee {
+            my ($trial, $discount, $active) = @_;
+            if ($trial) { return 0; }
+            elsif ($discount) {
+                if ($active) { return 2; }
+            }
+            return 1;
+        }
+        sub fallback { return $_[0]->elsif(); }
+        """
+        analyzer = FileAnalyzer(get_extensions(['nd']))
+
+        functions = analyzer.analyze_source_code('delivery.pl', source).function_list
+
+        self.assertEqual([('delivery_fee', 2), ('fallback', 0)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
