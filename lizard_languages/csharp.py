@@ -51,17 +51,18 @@ class CSharpReader(CLikeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is not None or ('$"' not in source_code and '$@"' not in source_code):
-            return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
-        return _literal_tokens(source_code)
+        if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
+            return _literal_tokens(source_code)
+        return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
 
     def __call__(self, tokens, reader):
+        consumers = tuple(state.__call__ for state in self.parallel_states)
         # Interpolation code belongs to metrics, but cannot start or end
         # a function or class in the surrounding source.
         for token in tokens:
             if not isinstance(token, _InterpolationPart):
-                for state in self.parallel_states:
-                    state(token)
+                for consume in consumers:
+                    consume(token)
             elif token is _OPTIONAL_QUESTION:
                 self.context.add_condition(-1)
             yield token
