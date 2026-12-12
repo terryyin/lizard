@@ -80,6 +80,33 @@ def test_nested_generic_function_type_keeps_its_openers(suffix, type_, form):
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('operator', ['as', 'satisfies'])
+def test_arrow_ends_after_asserted_type_arguments(suffix, operator):
+    source = """const build = (root: number) => Promise.resolve(root) %s Promise<number>
+const value = 42
+function nextItem() { return value }
+""" % operator
+
+    assert summaries(functions(source, suffix)) == [
+        ('build', 1, 1, 1, ['root']), ('nextItem', 1, 3, 3, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_arrow_keeps_all_members_of_multiline_assertion(suffix):
+    source = """function select(value: unknown, ready: boolean) {
+  const load = () => value as {
+    first: Promise<number>
+    second: Promise<number>
+  }
+  if (ready) return load
+}
+"""
+
+    assert summaries(functions(source, suffix)) == [
+        ('load', 1, 2, 5, []), ('select', 2, 1, 7, ['value', 'ready'])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 @pytest.mark.parametrize('factory', [
     'Array<string>',
     'Array<{ name: string }>',
