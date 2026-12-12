@@ -96,6 +96,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         super().__init__(context)
         self._brackets = 0
         self._using = False
+        self._named = False
+        self._type_complete = False
         self._parameter = []
         self._signature_forgiven = False
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
@@ -106,8 +108,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The token before the last one in the body: `counter.+` selects a
         # member named `+`, which needs no right operand.
         self._previous = None
-        # The states, outermost first, that read an expression body or own
-        # an open brace body. All nested states of a file share this list.
+        # Nested states share the stack of result types and expression
+        # bodies that may end at a line break.
         self.open_bodies = [] if open_bodies is None else open_bodies
 
     def statemachine_clone(self):
@@ -142,6 +144,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _first_parameter(self, token):
         self._using = token == 'using'
+        self._named = False
         self._parameter = []
         self.next(self._function_parameters, token)
 
@@ -154,7 +157,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._signature_forgiven = self.context.forgive
                 self._state = self._expect_function_impl
             return
-        if token in ('(', '[', '{'):
+        if token == ':' and self._brackets == 1:
+            self._named = True
+        elif token in ('(', '[', '{'):
             self._brackets += 1
         elif token in (')', ']', '}'):
             self._brackets -= 1
@@ -165,9 +170,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if parameters:
             self.context.parameter(',')
         self.context.parameter(' '.join(self._parameter))
-        if self._using and ':' not in self._parameter:
+        if self._using and not self._named:
             # An anonymous context parameter occupies a slot without a name.
             parameters[-1] = '()'
+        self._named = False
         self._parameter = []
 
     def _expect_function_impl(self, token):
@@ -177,6 +183,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # Scala 2 procedure syntax omits '='.
             self.next(self._function_impl, token)
         else:
+            self.open_bodies.append(self)
+            self._type_complete = False
             self.next(self._read_result_type, token)
 
     def _read_result_type(self, token):
@@ -187,19 +195,27 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         elif self._brackets:
             if token in (')', ']', '}'):
                 self._brackets -= 1
+                self._type_complete = True
         elif token == '=':
             self._state = self._expect_function_body
         elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
-            if self._signature_forgiven and not self.context.current_function.defined_in_function:
-                self.context.forgive = False
-            self._abandon_bodyless_declaration(token)
+            self._end_signature(token)
+        else:
+            # In `Int Assoc String`, the infix name needs a right operand.
+            self._type_complete = not self._type_complete and (
+                token.isidentifier() or token.startswith('`') or token.isdecimal())
+
+    def _end_signature(self, token):
+        self.open_bodies.pop()
+        if self._signature_forgiven and not self.context.current_function.defined_in_function:
+            self.context.forgive = False
+        self._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
         self._brackets = 0
         self._conditions = []
         self._open_dos = 0
-        self.open_bodies.append(self)
         self.next(self._function_body, token)
 
     def _function_body(self, token):
@@ -256,10 +272,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._after_condition = 'for' if self._previous == 'for' else None
 
     def end_body_before_line(self, token, after_blank_line):
-        """A body ends at a line break outside brackets, unless the
-        expression continues on the new line."""
-        if (self._state in (self._function_body,) and self._brackets <= 0
-                and not self._continues_on(token, after_blank_line)):
+        """A line break can end a result type or an expression body."""
+        if self._brackets > 0:
+            return
+        if self._state in (self._read_result_type,):
+            if (self._type_complete and token.isidentifier()
+                    and token not in ('with', 'match', 'forSome')):
+                self._end_signature(None)
+        elif (self._state in (self._function_body,)
+              and not self._continues_on(token, after_blank_line)):
             self._end_function_body()
 
     def _continues_on(self, token, after_blank_line):
