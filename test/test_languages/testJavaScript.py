@@ -489,9 +489,10 @@ class Registry {
             [('new', 2, ['ok']), ('dispose', 1, [])],
             [(f.name, f.cyclomatic_complexity, f.full_parameters) for f in functions])
 
-    def test_new_after_a_regex_or_non_null_field(self):
+    def test_new_after_a_field_initializer_without_semicolon(self):
         for filename, field in [('feed.js', 'pattern = /news/'),
                                 ('feed.ts', 'pattern = /news/'),
+                                ('feed.js', 'factory = this.options?.new'),
                                 ('feed.ts', 'root = document.body!')]:
             for method in ('new', 'static new', 'async new', 'async *new'):
                 with self.subTest(filename=filename, field=field, method=method):
