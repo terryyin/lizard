@@ -3,7 +3,6 @@ Language parser for Vue.js files
 '''
 
 import re
-from collections import namedtuple
 from itertools import repeat
 
 from .js_style_regex_context import REGEX_TOKEN
@@ -18,9 +17,7 @@ _MARKUP_COMMENT = r'<!--.*?(?:-->|\Z)'
 _MARKUP_INTERPOLATION = r'\{\{.*?\}\}'
 _MARKUP_TAG = r"""<(/?)([A-Za-z][^\s/<>]*)(?:=\s*(?:"[^"]*"|'[^']*'|\{[^}]*\})|[^<>])*>?"""
 _MARKUP = re.compile('|'.join((_MARKUP_COMMENT, _MARKUP_INTERPOLATION, _MARKUP_TAG)), re.S)
-_MAYBE_V_PRE = re.compile(r'(?<=\s)v-pre(?=[\s/>=])')
 _CDATA = r'<!\[CDATA\[.*?(?:\]\]>|\Z)'
-_VUE_MARKUP = re.compile(_CDATA + '|' + _MARKUP.pattern, re.S)
 _V_PRE_MARKUP = re.compile('|'.join((_MARKUP_COMMENT, _CDATA, _MARKUP_TAG)), re.S)
 _ATTRIBUTE = re.compile(
     r'''([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?''')
@@ -38,21 +35,10 @@ _SCRIPT_END_TAIL = re.compile(r'[\t\n\f\r ]*>')
 # code strings keep their memoized regex marks.
 _BLOCK_CACHE = {}
 
-# Only a Vue template with v-pre needs the enclosing elements.
-_Element = namedtuple('_Element', 'name namespace tag v_pre')
 _VOID_TAGS = frozenset((
     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
     'meta', 'param', 'source', 'track', 'wbr',
 ))
-_TEXT_END = {name: re.compile(r'</(?ai:' + name + r')(?=[\t\n\f\r >])')
-             for name in _TEXT_ELEMENTS}
-_INTERPOLATED_TEXT_END = {
-    name: re.compile(_MARKUP_INTERPOLATION + '|' + _TEXT_END[name].pattern, re.S)
-    for name in ('title', 'textarea')}
-_HTML, _SVG, _MATH = range(3)
-_SVG_HTML_PARENTS = ('foreignObject', 'desc', 'title')
-_MATH_TEXT_PARENTS = ('mi', 'mo', 'mn', 'ms', 'mtext')
-_HTML_ENCODINGS = ('text/html', 'application/xhtml+xml')
 
 
 def _attributes(tag):
@@ -106,13 +92,11 @@ def _find_script_blocks(source, end_pattern):
             continue
         if name == 'template' and _attribute(
                 match.group(), 'lang') in (None, 'html'):
-            # Svelte uses the lowercase script end and has no v-pre directive.
-            if end_pattern is _SCRIPT_END and 'v-pre' in source and _MAYBE_V_PRE.search(source):
-                end = _vue_template_end(source, pos, match.group())
-            else:
-                end = _markup_end(source, pos)
+            # Svelte shares the block finder but has no v-pre directive.
+            template_v_pre = end_pattern is _SCRIPT_END
+            literal = name if template_v_pre and _has_v_pre(match.group(), name) else None
             # Recover after the opening tag if the template did not close.
-            pos = end or pos
+            pos = _markup_end(source, pos, template_v_pre, literal) or pos
         elif name == 'script':
             end = _script_end(source, pos, end_pattern)
             yield match.start(), pos, end
@@ -157,98 +141,40 @@ def _script_end(source, pos, end_pattern):
             pos = match.end()
 
 
-def _markup_end(source, pos):
-    """The end of a <template>, or None when it does not close. Text
-    elements and v-pre elements hold only text."""
+def _markup_end(source, pos, template_v_pre, literal=None):
+    """Count nested tags of the same name. Only v-pre makes braces literal."""
+    markup = _V_PRE_MARKUP if literal else _MARKUP
+    target = literal or 'template'
     depth = 1
     while True:
-        match = _MARKUP.search(source, pos)
+        match = markup.search(source, pos)
         if match is None:
             return None
         pos = match.end()
         name, tag = match.group(2), match.group()
         if name is None or tag.endswith('/>'):
             continue
-        if name == 'template':
+        if template_v_pre and not literal and not match.group(1) and _has_v_pre(tag, name):
+            # One level suffices because the whole subtree inherits v-pre.
+            pos = _markup_end(source, pos, template_v_pre, name.lower()) or pos
+        elif (name.lower() if literal else name) == target:
             depth += -1 if match.group(1) else 1
             if depth == 0:
                 return pos
         elif not match.group(1) and (
                 name.lower() in _TEXT_ELEMENTS
-                or ('v-pre' in tag and _attribute(tag, 'v-pre') is not None)):
+                or (not template_v_pre and 'v-pre' in tag and _attribute(tag, 'v-pre') is not None)):
             end = source.find('</' + name, pos)
             if end >= 0:
                 pos = end
 
 
-def _vue_template_end(source, pos, root):
-    """Keep v-pre in effect through the closing tag of its own element."""
-    stack = [_Element('template', _HTML, root, _has_v_pre(root))]
-    in_xml = False
-    while stack:
-        v_pre = stack[-1].v_pre
-        markup = _V_PRE_MARKUP if v_pre else _VUE_MARKUP
-        match = markup.search(source, pos)
-        if match is None:
-            return None
-        pos = match.end()
-        name, tag = match.group(2), match.group()
-        if name is None or name in _VOID_TAGS or tag.endswith('/>'):
-            continue
-        if match.group(1):
-            _close_element(stack, name)
-            if stack and stack[-1].namespace == _HTML:
-                in_xml = False
-            continue
-        namespace = _namespace(name, stack[-1])
-        v_pre = v_pre or _has_v_pre(tag)
-        # Vue starts text mode on a lowercase s or t outside SVG and MathML.
-        if not in_xml and name[0] in 'st' and name.lower() in _TEXT_ELEMENTS:
-            close = _text_end(source, pos, name.lower(), v_pre)
-            if close is None:
-                return None
-            pos = close.start()
-        stack.append(_Element(name, namespace, tag, v_pre))
-        in_xml = in_xml or namespace != _HTML
-    return pos
-
-
-def _has_v_pre(tag):
-    return 'v-pre' in tag and any(name == 'v-pre' for name, _ in _attributes(tag))
-
-
-def _close_element(stack, name):
-    for index in range(len(stack) - 1, -1, -1):
-        if stack[index].name.lower() == name.lower():
-            del stack[index:]
-            break
-
-
-def _text_end(source, pos, name, v_pre):
-    if not v_pre and name in _INTERPOLATED_TEXT_END:
-        matches = _INTERPOLATED_TEXT_END[name].finditer(source, pos)
-        return next((m for m in matches if source[m.start()] == '<'), None)
-    return _TEXT_END[name].search(source, pos)
-
-
-def _namespace(name, parent):
-    namespace = parent.namespace
-    if namespace == _SVG and parent.name in _SVG_HTML_PARENTS:
-        namespace = _HTML
-    elif namespace == _MATH:
-        if parent.name == 'annotation-xml':
-            if name == 'svg':
-                return _SVG
-            if _attribute(parent.tag, 'encoding') in _HTML_ENCODINGS:
-                namespace = _HTML
-        elif parent.name in _MATH_TEXT_PARENTS and name not in ('mglyph', 'malignmark'):
-            namespace = _HTML
-    if namespace == _HTML:
-        if name == 'svg':
-            return _SVG
-        if name == 'math':
-            return _MATH
-    return namespace
+def _has_v_pre(tag, name):
+    """Only an attribute can start v-pre, never the element name or a value."""
+    if 'v-pre' not in tag or name in _VOID_TAGS or name.lower() in _TEXT_ELEMENTS:
+        return False
+    return any(attr.group(1) == 'v-pre'
+               for attr in _ATTRIBUTE.finditer(tag, 1 + len(name)))
 
 
 class VueReader(TypeScriptReader):
