@@ -71,13 +71,13 @@ class _Counter(_FunctionCandidates):
         self.reader = reader
         self.context = reader.context
         self.profile = profile
+        if profile.nested_functions:
+            self.context.cognitive_formals_end = None
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.line = None
         self.openers = []       # (bracket, function) of each open bracket
-        if profile.nested_functions:
-            self.context.cognitive_formals_end = None
 
     def process(self, token, line=None, function=None):
         """Count the token for its function.  The held tokens come back with
