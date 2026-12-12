@@ -1,6 +1,8 @@
 """JavaScript function signatures, bodies, optimistic arrow recognition,
 and where an expression-bodied arrow ends."""
 
+from lizard_core.file_info_builder import FileInfoBuilder
+
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import (
     JSXChildBrace, JSXMarkup, OPERAND_WORDS, active_js_state, ends_expression,
@@ -27,7 +29,7 @@ class _ArrowEndingColon(_ConditionalColon):
     ends_arrow_body = True
 
 
-CONDITIONAL_COLON = _ConditionalColon(':')
+_CONDITIONAL_COLON = _ConditionalColon(':')
 _ARROW_ENDING_COLON = _ArrowEndingColon(':')
 
 
@@ -403,6 +405,33 @@ class JavaScriptFunctionsMixin:
             self._discard_signature()
         self.next(self._state_global, token)
 
+    @classmethod
+    def interpolation_tokens(cls, source, tokens):
+        """A callback in an interpolation owns its own decisions. Keep its
+        functions out of the source file and use the normal expression states
+        to distinguish conditional colons from property colons."""
+        typed = source.class_field_annotations
+        if typed and 'extends' in tokens:
+            tokens = list(_without_conditional_types(tokens))
+        if not ('=>' in tokens or 'function' in tokens or '{' in tokens):
+            # No function or object can own a colon. Keep nested templates
+            # on the iterative path even when they contain many ternaries.
+            for token in tokens:
+                yield _CONDITIONAL_COLON if token == ':' else token
+            return
+        context = FileInfoBuilder(source.fileinfo.filename)
+        context.class_field_annotations = typed
+        context.newline = False
+        context.expression_arrows = []
+        context.ended_signatures = []
+        state = cls(context)
+        for token in tokens:
+            if token == ':':
+                token = state.conditional_colon(token)
+            state(token)
+            if context.current_function is context.global_pseudo_function:
+                yield token
+
     def conditional_colon(self, token):
         """Mark the runtime colon and whether it ends an expression arrow."""
         state = active_js_state(self)
@@ -411,7 +440,7 @@ class JavaScriptFunctionsMixin:
             if (state._expression_body and
                     state._ternary_depth == state._expression_ternary_depth):
                 return _ARROW_ENDING_COLON
-            return CONDITIONAL_COLON
+            return _CONDITIONAL_COLON
         return token
 
     def _field(self, token):
@@ -424,3 +453,18 @@ class JavaScriptFunctionsMixin:
             return
         self.last_tokens += token
         self._state = self._state_global
+
+
+def _without_conditional_types(tokens):
+    """An extends clause inside a substitution can own a type question
+    mark, regardless of where the template literal type appears."""
+    annotation = previous = None
+    for token in tokens:
+        if token == 'extends' and previous not in ('.', '?.'):
+            annotation = TypeScriptTypeAnnotationStates(None)
+        previous = token
+        if annotation is not None:
+            if not annotation(token):
+                continue
+            annotation = None
+        yield token

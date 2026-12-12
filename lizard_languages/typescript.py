@@ -4,12 +4,9 @@ Language parser for TypeScript
 
 from itertools import islice, tee
 
-from lizard_core.file_info_builder import FileInfoBuilder
-
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
-from .javascript_expression import starts_statement
-from .javascript_functions import CONDITIONAL_COLON
+from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -220,33 +217,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     if emit:
                         expression.append(inner)
         if emit:
-            observe(self._runtime_expression(expression))
-
-    def _runtime_expression(self, tokens):
-        """A callback in an interpolation owns its own decisions. Keep its
-        functions out of the source file and use the normal expression states
-        to distinguish conditional colons from property colons."""
-        typed = self.context.class_field_annotations
-        if typed and 'extends' in tokens:
-            tokens = list(_without_conditional_types(tokens))
-        if not ('=>' in tokens or 'function' in tokens or '{' in tokens):
-            # No function or object can own a colon. Keep nested templates
-            # on the iterative path even when they contain many ternaries.
-            for token in tokens:
-                yield CONDITIONAL_COLON if token == ':' else token
-            return
-        context = FileInfoBuilder(self.context.fileinfo.filename)
-        context.class_field_annotations = typed
-        context.newline = False
-        context.expression_arrows = []
-        context.ended_signatures = []
-        state = TypeScriptStates(context)
-        for token in tokens:
-            if token == ':':
-                token = state.conditional_colon(token)
-            state(token)
-            if context.current_function is context.global_pseudo_function:
-                yield token
+            observe(TypeScriptStates.interpolation_tokens(self.context, expression))
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -478,21 +449,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
         yield from template_tokens(source_code, addition, token_class)
-
-
-def _without_conditional_types(tokens):
-    """An extends clause inside a substitution can own a type question
-    mark, regardless of where the template literal type appears."""
-    annotation = previous = None
-    for token in tokens:
-        if token == 'extends' and previous not in _MEMBER_ACCESS:
-            annotation = TypeScriptTypeAnnotationStates(None)
-        previous = token
-        if annotation is not None:
-            if not annotation(token):
-                continue
-            annotation = None
-        yield token
 
 
 def _mapped_type_modifier(tokens):
