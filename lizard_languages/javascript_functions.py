@@ -27,7 +27,7 @@ class _ArrowEndingColon(_ConditionalColon):
     ends_arrow_body = True
 
 
-_CONDITIONAL_COLON = _ConditionalColon(':')
+CONDITIONAL_COLON = _ConditionalColon(':')
 _ARROW_ENDING_COLON = _ArrowEndingColon(':')
 
 
@@ -411,7 +411,7 @@ class JavaScriptFunctionsMixin:
             if (state._expression_body and
                     state._ternary_depth == state._expression_ternary_depth):
                 return _ARROW_ENDING_COLON
-            return _CONDITIONAL_COLON
+            return CONDITIONAL_COLON
         return token
 
     def _field(self, token):

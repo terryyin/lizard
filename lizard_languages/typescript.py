@@ -6,9 +6,10 @@ from itertools import islice, tee
 
 from lizard_core.file_info_builder import FileInfoBuilder
 
-from . import javascript_expression
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
+from .javascript_expression import starts_statement
+from .javascript_functions import CONDITIONAL_COLON
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -190,7 +191,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def starts_statement_after_template(previous, token):
-        return previous and previous.endswith('`') and javascript_expression.starts_statement(token)
+        return previous and previous.endswith('`') and starts_statement(token)
 
     def _count_interpolation_conditions(self, token, in_expression):
         # Re-tokenize opaque interpolation spans; keyword members stay non-
@@ -228,8 +229,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         typed = self.context.class_field_annotations
         if typed and 'extends' in tokens:
             tokens = list(_without_conditional_types(tokens))
-        if not ('=>' in tokens or 'function' in tokens or '{' in tokens or tokens.count('?') > 1):
-            yield from tokens
+        if not ('=>' in tokens or 'function' in tokens or '{' in tokens):
+            # No function or object can own a colon. Keep nested templates
+            # on the iterative path even when they contain many ternaries.
+            for token in tokens:
+                yield CONDITIONAL_COLON if token == ':' else token
             return
         context = FileInfoBuilder(self.context.fileinfo.filename)
         context.class_field_annotations = typed
