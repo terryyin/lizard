@@ -336,6 +336,17 @@ class TestReaderNestedStructureKeywords(unittest.TestCase):
     def setUp(self):
         self.analyzer = FileAnalyzer(get_extensions([NestedStructure()]))
 
+    def test_braceless_loops_in_php_and_solidity(self):
+        php = "<?php function adjust($x) { if ($x > 0) while ($x < 3) $x++; else while ($x < 0) $x--; }"
+        sol = """contract Meter {
+            function adjust(int x) public { if (x > 0) while (x < 3) x++; else while (x < 0) x--; }
+        }"""
+        for filename, code in (('meter.php', php), ('meter.sol', sol)):
+            with self.subTest(filename=filename):
+                result = self.nested_structures(filename, code)
+
+                self.assertEqual([2], [count for _, count in result])
+
     def test_loops_in_separate_if_arms_are_siblings(self):
         body = """{
             if (target > 0) while (value < target) value++;
