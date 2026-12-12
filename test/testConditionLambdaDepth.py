@@ -94,6 +94,25 @@ class TestCppNestingDepthCondition(unittest.TestCase):
                           ('permitted', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_braceless_if_ends_inside_a_lambda_argument(self):
+        functions = get_cpp_with_nestdepth("""
+        template<class Action> void run(Action action) { action(); }
+        void send();
+        void retry();
+        void callback(bool ready, bool cached) {
+            run([&] {
+                if (ready) send();
+                else { if (cached) retry(); }
+            });
+        }
+        void plain(bool ready, bool cached) {
+            if (ready) send();
+            else { if (cached) retry(); }
+        }
+        """)
+        self.assertEqual([('run', 0), ('callback', 1), ('plain', 1)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_initializer_braces_keep_the_logical_condition(self):
         functions = get_cpp_with_nestdepth("""
         struct Toggle { bool active; };
