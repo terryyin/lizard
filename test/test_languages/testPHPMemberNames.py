@@ -259,3 +259,11 @@ function isAvailable(bool $available): bool {{
 """)
                 self.assertEqual([('isAvailable', 2, 1)],
                                  [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
+
+    def test_member_named_function_can_be_the_left_operand(self):
+        metrics = php_metrics("""<?php
+function allow($rule, $fallback) {
+    return $rule->function or /* default */ $fallback;
+}
+""")
+        self.assertEqual([('allow', 2, 1, 0, 0, [['||', 3]])], metrics)
