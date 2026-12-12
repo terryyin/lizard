@@ -283,5 +283,26 @@ end
         ('publish', 1, 2, 4), ('finish', 0, 6, 8)]
 
 
+def test_nesting_depth_excludes_the_receiver_but_includes_parameter_defaults():
+    source = '''
+def (preview? ? draft : live).publish
+  flush
+end
+
+def (self).label(draft, title = draft ? :preview : :live)
+  title
+end
+
+def finish
+  flush
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth, f.start_line, f.end_line) for f in functions] == [
+        ('(anonymous).publish', 0, 2, 4), ('(anonymous).label', 1, 6, 8), ('finish', 0, 10, 12)]
+
+
 def createTestContext():
     return FileAnalyzer(get_extensions(['nd']))
