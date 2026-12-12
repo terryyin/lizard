@@ -43,6 +43,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
+    has_do_while = True
     macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
 
     def __init__(self, context):

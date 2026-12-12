@@ -3,7 +3,6 @@ This is an extension of lizard, that counts the 'Nesting Depth'
 in every function.
 """
 from lizard import FileInfoBuilder, FunctionInfo
-from lizard_languages.javascript_statements import ImpliedSemicolons
 
 DEFAULT_ND_THRESHOLD = 7
 
@@ -50,13 +49,14 @@ class LizardExtension(object):  # pylint: disable=R0903
         # Most tokens cannot change the depth: one lookup skips them.
         depth_tokens = frozenset(
             (indent_indicator, 'else', 'if', '(', ')')
-            + (('do',) if isinstance(implied_semicolons, ImpliedSemicolons) else ())
+            + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
         context = reader.context
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
             depth_tokens = depth_tokens.union(('${',))
+        previous = None
         for token in tokens:
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
@@ -84,17 +84,15 @@ class LizardExtension(object):  # pylint: disable=R0903
                             owner.condition_depth < recovered_groups[owner]:
                         del recovered_groups[owner]
 
-                elif token == 'do' and isinstance(implied_semicolons, ImpliedSemicolons):
-                    if not getattr(token, 'is_member_name', False):
-                        context.start_do_body()
+                elif token == 'do' and not getattr(token, 'is_member_name', False):
+                    context.start_do_body()
 
                 # Handle other loop keywords (if, for, while, etc.)
                 elif token in loops \
                         and not getattr(token, 'is_optional', False) \
                         and not getattr(token, 'is_member_name', False):
-                    if (token == 'while' and isinstance(implied_semicolons, ImpliedSemicolons)
-                            and implied_semicolons.while_closes_do_body):
-                        context.end_do_body()
+                    if token == 'while':
+                        context.end_do_body(previous, implied_semicolons)
                     l_depth = context.open_level()
 
                 if token in block_starts:
@@ -119,6 +117,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
+            previous = token
             yield token
 
 
@@ -175,24 +174,33 @@ class NDFileInfoAddition(FileInfoBuilder):
             function.levels_awaiting_body = enclosing_levels
         return self.add_nd_condition(-released)
 
-    def end_statement(self, keep_levels=0):
+    def end_statement(self):
         """A statement ends the levels of a braceless body."""
         levels = self.current_function.levels_awaiting_body
-        self.current_function.levels_awaiting_body = keep_levels
-        return self.add_nd_condition(keep_levels - levels)
+        self.current_function.levels_awaiting_body = 0
+        return self.add_nd_condition(-levels)
 
     def start_do_body(self):
-        """Remember the enclosing levels before reading a JS do body."""
+        """The trailing while needs the depth from before the body."""
         function = self.current_function
         if not hasattr(function, 'do_body_levels'):
             function.do_body_levels = []
-        function.do_body_levels.append(function.levels_awaiting_body)
+        function.do_body_levels.append((len(function.block_levels), function.nesting_depth,
+                                        function.levels_awaiting_body))
 
-    def end_do_body(self):
-        """The trailing while counts the loop outside its completed body."""
-        levels = getattr(self.current_function, 'do_body_levels', ())
-        if levels:
-            self.end_statement(levels.pop())
+    def end_do_body(self, previous, implied_semicolons):
+        """A while inside the body cannot close the do."""
+        function = self.current_function
+        levels = getattr(function, 'do_body_levels', ())
+        if not levels:
+            return
+        scope, depth, pending = levels[-1]
+        if getattr(implied_semicolons, 'while_closes_do_body',
+                   previous in (';', '}') and len(function.block_levels) == scope):
+            levels.pop()
+            del function.block_levels[scope:]
+            function.nesting_depth = depth
+            function.levels_awaiting_body = pending
 
     def open_condition(self):
         """A "(" opens a condition, or a level inside one."""
