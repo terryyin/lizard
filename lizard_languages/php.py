@@ -3,7 +3,6 @@ Language parser for PHP
 '''
 
 import re
-from functools import lru_cache
 from itertools import compress
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
@@ -14,92 +13,6 @@ from .token_pattern import compiled_token_pattern
 _BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
 _DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
 _COMMENT_STARTS = ('//', '/*', '#')
-_OPENING_TAG = re.compile(r"<\?(?:php)?")
-_EXPLICIT_OPENING_TAG = r"<\?(?:=|(?i:php)(?=[ \t\r\n]|\Z))"
-_TEMPLATE_OPENING_TAG = re.compile(_EXPLICIT_OPENING_TAG + r"|<\?")
-_TOKEN_SPAN = re.compile(r".*", re.S)
-_LABEL_START = r'a-zA-Z_\x80-\U0010ffff'
-_LABEL_CHAR = _LABEL_START + '0-9'
-_DOC_OPENER = (
-    rf"""[bB]?<<<[ \t]*(?P<doc_quote>['"]?)(?P<doc_label>[{_LABEL_START}][{_LABEL_CHAR}]*)(?P=doc_quote)"""
-    r"[ \t]*(?:\r\n|[\r\n])"
-)
-_INTERPOLATION = r"\{(?=\$)|\$\{"
-_LINE_COMMENT_END = r"[^\r\n]*?(?=\?>|[\r\n]|\Z)"
-
-
-def _quoted_prefix(quote, group):
-    # Match ordinary strings entirely in the tokenizer. Stop at an
-    # interpolation opener so the scanner can skip its PHP expression.
-    text = rf"[^{quote}\\{{$]*"
-    return rf"{quote}{text}(?:(?:\\.|\{{(?!\$)|\$(?!\{{)){text})*(?:{quote}|(?P<{group}>{_INTERPOLATION}))"
-
-
-_STRING_TOKENS = '|'.join((
-    r"[bB]?'[^'\\]*(?:\\.[^'\\]*)*'",
-    r"[bB]?" + _quoted_prefix('"', 'double_quote'),
-    _quoted_prefix('`', 'backtick'),
-    _DOC_OPENER,
-))
-_INTERPOLATION_TOKENS = re.compile(
-    r"/\*.*?\*/|(?://|\#(?!\[))" + _LINE_COMMENT_END + r"|\?>|[{}]|" + _STRING_TOKENS, re.S
-)
-_QUOTED_ENDS = {
-    name: re.compile(rf"{quote}|{_INTERPOLATION}|\\.", re.S)
-    for name, quote in (('double_quote', '"'), ('backtick', '`'))
-}
-
-
-@lru_cache(maxsize=128)
-def _doc_end(label, interpolate):
-    closing = rf"(?<=[\r\n])[ \t]*{re.escape(label)}(?![{_LABEL_CHAR}])"
-    if interpolate:
-        closing += rf"|{_INTERPOLATION}|\\[^\r\n]"
-    return re.compile(closing)
-
-
-def _string_end(source, opener):
-    kind = opener.lastgroup
-    pos = opener.end()
-    if kind == 'doc_label':
-        boundaries = _doc_end(opener['doc_label'], opener['doc_quote'] != "'")
-    else:
-        boundaries = _QUOTED_ENDS[kind]
-        pos = _expression_end(source, pos)
-    while pos is not None and (boundary := boundaries.search(source, pos)):
-        pos = boundary.end()
-        if boundary[0] in ('{', '${'):
-            pos = _expression_end(source, pos)
-        elif not boundary[0].startswith('\\'):
-            return pos
-    return None
-
-
-def _expression_end(source, pos):
-    depth = 1
-    while True:
-        for match in _INTERPOLATION_TOKENS.finditer(source, pos):
-            if match.lastindex:
-                pos = _string_end(source, match)
-                if pos is None:
-                    return None
-                break
-            token = match[0]
-            if token == '{':
-                depth += 1
-            elif token == '}':
-                depth -= 1
-                if depth == 0:
-                    return match.end()
-            elif token == '?>':
-                tag = _TEMPLATE_OPENING_TAG.search(source, match.end())
-                # A bare tag depends on the runtime short_open_tag setting.
-                if tag is None or tag[0] == '<?':
-                    return None
-                pos = tag.end()
-                break
-        else:
-            return None
 
 
 def _adjacent_php_code(tokens, index, step):
@@ -131,49 +44,35 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        variables = r"|(?:\$\w+)"
+        addition += r"|(?:\$\w+)"
+        addition += (
+            r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
+            r"(?P=heredoc_quote)[ \t]*\r?\n.*?"
+            r"^[ \t]*(?P=heredoc_label)(?!\w)")
+        addition += PHPReader._non_ternary_question_operators
         # PHP comparisons must not use the shared generic angle-bracket rule.
-        operators = PHPReader._non_ternary_question_operators + r"|<<=|<=|<"
+        addition += r"|<<=|<=|<"
+        addition += r"|(?P<attribute_start>\#)(?=\[)"
         # A closing tag ends a line comment, but not a string or block comment.
-        comments = r"|(?P<attribute_start>\#)(?=\[)|(?://|\#)" + _LINE_COMMENT_END + r"|\?>"
-        pattern = compiled_token_pattern(addition + variables +
-                                         rf"""|(?=[bB'"`<])(?:{_STRING_TOKENS})""" + operators + comments)
-        legacy_pattern = None
+        addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
+        pattern = compiled_token_pattern(addition)
         current_pos = 0
-        while tag := _OPENING_TAG.search(source_code, current_pos):
-            if current_pos < tag.start():
-                yield '"' + source_code[current_pos:tag.start()] + '"'
-            pos = tag.end()
-            while pos is not None:
-                for match in pattern.finditer(source_code, pos):
-                    group = match.lastgroup
-                    if group in ('doc_label', 'double_quote', 'backtick'):
-                        end = _string_end(source_code, match)
-                        if end is None:
-                            if legacy_pattern is None:
-                                legacy_pattern = compiled_token_pattern(
-                                    addition + variables + r"|(?:<<<(?P<quote>\w+).*?(?P=quote))"
-                                    + operators + r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>")
-                            match = legacy_pattern.match(source_code, match.start())
-                            end = match.end()
-                        elif token_class:
-                            match = _TOKEN_SPAN.match(source_code, match.start(), end)
-                        yield token_class(match) if token_class else source_code[match.start():end]
-                        pos = end
-                        break
-                    token = match[0]
-                    if token == '?>':
-                        current_pos = match.end()
-                        pos = None
-                        break
-                    if token_class:
-                        yield token_class(match)
-                    elif group == 'attribute_start':
-                        yield _AttributeStart(token)
-                    else:
-                        yield token
+        opening_tag = re.compile(r"\<\?(?:php)?")
+        while match := opening_tag.search(source_code, current_pos):
+            if source_code[current_pos:match.start()]:
+                yield '"' + source_code[current_pos:match.start()] + '"'
+            for token_match in pattern.finditer(source_code, match.end()):
+                if token_match.group(0) == '?>':
+                    current_pos = token_match.end()
+                    break
+                if token_class:
+                    yield token_class(token_match)
+                elif token_match.lastgroup == 'attribute_start':
+                    yield _AttributeStart(token_match.group(0))
                 else:
-                    return
+                    yield token_match.group(0)
+            else:
+                return
         if source_code[current_pos:]:
             yield '"' + source_code[current_pos:] + '"'
 
