@@ -21,6 +21,9 @@ from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
 from .javascript_statements import ImpliedSemicolons
 
+# Match whitespace and single delimiters before trying names and operators.
+# Custom patterns and regex literals can include spaces, so they go first.
+_SIMPLE_TOKENS = r"|[(){}\[\],;\n]|[^\S\n]+"
 # One token, so each ? in ?? is not its own ternary decision.
 NULLISH_COALESCING = r"|(?:\?\?)"
 OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
@@ -472,10 +475,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         # Line comment, private method (#), optional name (?), dollar
         # identifiers, nullish (??).
-        addition = (addition + "|" + LINE_COMMENT + r"|(?:#\w+)"
+        addition = (addition + _SIMPLE_TOKENS + "|" + LINE_COMMENT + r"|(?:#\w+)"
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
-        yield from template_tokens(source_code, addition, token_class)
+        return template_tokens(source_code, addition, token_class)
 
 
 def _mapped_type_modifier(tokens):
