@@ -319,6 +319,45 @@ const thenable = {
                                             for f in functions
                                             if f.name != '(component)'])
 
+    def test_generator_named_new_after_a_field(self):
+        for filename, field in [('feed.js', 'buffer'), ('feed.ts', 'count: number'),
+                                ('feed.ts', 'value = 1 as number\n  is: number')]:
+            with self.subTest(filename=filename, field=field):
+                code = f'''class Feed {{
+  {field}
+  *new(items) {{ for (const item of items) yield item; }}
+  clear() {{}}
+}}
+'''
+                functions = analyze_file.analyze_source_code(filename, code).function_list
+
+                line = 3 + field.count('\n')
+                self.assertEqual([('new', line, ['items'], 2), ('clear', line + 1, [], 1)], [
+                    (f.name, f.start_line, f.parameters, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_generic_generator_named_new_with_a_return_type(self):
+        code = '''class Catalog {
+  public *new<T extends object>(item: T): Generator<T> { yield item; }
+}
+'''
+        functions = analyze_file.analyze_source_code('catalog.ts', code).function_list
+
+        self.assertEqual([('new', ['item'])], [(f.name, f.parameters) for f in functions])
+
+    def test_multiplication_by_a_constructor_in_a_field(self):
+        code = '''class Report {
+  cost = 2
+    * new Gauge(value => value || 3).read(0)
+  price = this.cost ? 2 * new (Gauge) : function fallback() { return 0; }
+  read() { return this.cost; }
+}
+'''
+        functions = get_js_function_list(code)
+
+        self.assertEqual([('(anonymous)', 3, 2), ('fallback', 4, 1), ('read', 5, 1)], [
+            (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
     def test_generic_method_named_like_a_keyword(self):
         code = '''
 function wrap(promise) {
