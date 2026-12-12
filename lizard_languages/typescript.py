@@ -143,6 +143,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _logical_operators = {'&&', '||', '??'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
+    reserved_operators = frozenset(('new',))
 
     def __init__(self, context):
         super().__init__(context)
@@ -283,6 +284,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         name_keywords = structure_keywords | _NAMED_KEYWORDS
         member_access = False
         before_dot = ''
+        # Mark operators after . or ?. without delaying a bare `new` for lookahead.
+        structure_keywords |= self.reserved_operators
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
         while True:

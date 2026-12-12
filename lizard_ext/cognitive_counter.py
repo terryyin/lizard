@@ -237,10 +237,7 @@ class _Counter(_FunctionCandidates):
                 calls = getattr(token, 'is_member_name', False) or not (
                     self.profile.reserved_structures
                     and self._is_structure(token))
-            # Bare `new` is the JavaScript constructor operator.
-            if calls and not (
-                    token == 'new' and self.profile.reserved_structures
-                    and state.prev not in _MEMBER_ACCESS and state.prev != '?.'):
+            if calls:
                 state.pending_call = True
                 state.pending += 1
         if token in self.profile.jumps and \
@@ -251,7 +248,8 @@ class _Counter(_FunctionCandidates):
     def _is_structure(self, token):
         profile = self.profile
         return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches)
+                or token in profile.switches or token in profile.catches
+                or token in getattr(self.reader, 'reserved_operators', ()))
 
     def _resolve_pending(self, token):
         state = self.state
