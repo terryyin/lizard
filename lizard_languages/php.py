@@ -18,7 +18,9 @@ _NUMBER = (
     r"0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*"
     rf"|(?:{_DECIMAL_DIGITS}(?:\.(?:{_DECIMAL_DIGITS})?)?|\.{_DECIMAL_DIGITS})(?:[eE][+-]?{_DECIMAL_DIGITS})?"
 )
-_WORD_TOKEN = (rf"|(?<![{_LABEL_CHAR}])(?P<left_number>{_NUMBER})?"
+# Match whitespace and delimiters before trying the numeric and word rules.
+_WORD_TOKEN = (r"|\n|[^\S\n]+|[(){};,]"
+               rf"|(?=[aAoO0-9.])(?<![{_LABEL_CHAR}])(?P<left_number>{_NUMBER})?"
                rf"(?P<operator_word>(?ai:and|or)){_WORD_BOUNDARY}")
 _EXPLICIT_TAG = re.compile(r"<\?(?:=|(?i:php)(?=[ \t\r\n]|\Z))")
 
@@ -43,6 +45,9 @@ def _normalize_word_operators(preprocess):
     @wraps(preprocess)
     def normalized(reader, tokens):
         tokens = preprocess(reader, tokens)
+        if _WordCandidate not in map(type, tokens):
+            yield from tokens
+            return
         for index, token in enumerate(tokens):
             if isinstance(token, _WordCandidate) and not _is_operator_name(tokens, index):
                 yield _WORD_OPERATORS[token.lower()]
@@ -128,13 +133,17 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             literal_end = None
             for token_match in pattern.finditer(source_code, match.end()):
                 token = token_match[0]
-                if words and token[:1] in ('"', '`'):
-                    literal_end = _literal_boundary(token, literal_end)
-                if token_match.lastgroup == 'operator_word' and words and not literal_end:
-                    if token_match['left_number']:
-                        yield token_match['left_number']
-                    yield _WordCandidate(token_match['operator_word'])
-                    continue
+                if words and token != '?>':
+                    if token and token[0] in ('"', '`'):
+                        literal_end = _literal_boundary(token, literal_end)
+                    if token_match.lastgroup is None:
+                        yield token
+                        continue
+                    if token_match.lastgroup == 'operator_word' and not literal_end:
+                        if token_match['left_number']:
+                            yield token_match['left_number']
+                        yield _WordCandidate(token_match['operator_word'])
+                        continue
                 if token == '?>':
                     current_pos = token_match.end()
                     break
