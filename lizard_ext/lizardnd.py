@@ -157,24 +157,6 @@ class NDFileInfoAddition(FileInfoBuilder):
             self.current_function.levels_awaiting_body -= 1
             self.add_nd_condition(-1)
 
-    def open_block(self):
-        """The block takes over the levels awaiting their body."""
-        function = self.current_function
-        function.block_levels.append(function.levels_awaiting_body)
-        function.levels_awaiting_body = 0
-
-    def close_block(self):
-        """Release the levels owned by the closing brace."""
-        function = self.current_function
-        levels = function.block_levels
-        released = levels.pop() if levels else 1
-        if isinstance(released, _ExpressionBrace):
-            # The enclosing levels have remained part of the nesting depth.
-            enclosing_levels = released.enclosing_levels
-            released = function.levels_awaiting_body
-            function.levels_awaiting_body = enclosing_levels
-        return self.add_nd_condition(-released)
-
     def open_expression(self, header):
         _open_expression_brace(self.current_function, header)
 
@@ -192,6 +174,24 @@ class NDFileInfoAddition(FileInfoBuilder):
                 self.close_block()
                 return current
         return None
+
+    def open_block(self):
+        """The block takes over the levels awaiting their body."""
+        function = self.current_function
+        function.block_levels.append(function.levels_awaiting_body)
+        function.levels_awaiting_body = 0
+
+    def close_block(self):
+        """Release the levels owned by the closing brace."""
+        function = self.current_function
+        levels = function.block_levels
+        released = levels.pop() if levels else 1
+        if isinstance(released, _ExpressionBrace):
+            # The enclosing levels have remained part of the nesting depth.
+            enclosing_levels = released.enclosing_levels
+            released = function.levels_awaiting_body
+            function.levels_awaiting_body = enclosing_levels
+        return self.add_nd_condition(-released)
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
