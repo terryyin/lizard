@@ -294,6 +294,18 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
         ('label', 1, 3, 3, 2, 0, 0), ('after', 4, 4, 2, 1, 1, 0)]
 
 
+def test_call_type_brace_keeps_the_enclosing_conditional_open():
+    source = """function label(active: boolean, fallback: boolean, load: () => { label: string }) {
+  return { text: active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : "" };
+}
+function after(flag: boolean) { return flag ? 1 : 0; }"""
+    analyzer, filename, code = createTestContext(source, 'ts')
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.max_nesting_depth) for f in result.function_list] == [('label', 2), ('after', 1)]
+
+
 @pytest.mark.parametrize('order', [('cognitive', 'nd'), ('nd', 'cognitive')])
 def test_type_commas_keep_the_outer_fallback_sequence(order):
     source = """function label(title: string, fallback: string) {
