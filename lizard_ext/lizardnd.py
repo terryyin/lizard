@@ -27,11 +27,11 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
-        if hasattr(reader, 'nesting_depth_tokens'):
-            tokens = reader.nesting_depth_tokens(tokens)
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            tokens = reader.nesting_depth_tokens(tokens)
         return self._nesting_depth(tokens, reader, l_depth, implied_semicolons)
 
     @staticmethod
@@ -149,13 +149,6 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
-    def resume_branch(self, levels):
-        """An alternate has the same enclosing levels as the arm it follows."""
-        function = self.current_function
-        change = levels - function.levels_awaiting_body
-        function.levels_awaiting_body = levels
-        self.add_nd_condition(change)
-
     def open_block(self):
         """The block takes over the levels awaiting their body."""
         function = self.current_function
@@ -173,6 +166,13 @@ class NDFileInfoAddition(FileInfoBuilder):
             released = function.levels_awaiting_body
             function.levels_awaiting_body = enclosing_levels
         return self.add_nd_condition(-released)
+
+    def resume_branch(self, levels):
+        """An alternate has the same enclosing levels as the arm it follows."""
+        function = self.current_function
+        change = levels - function.levels_awaiting_body
+        function.levels_awaiting_body = levels
+        self.add_nd_condition(change)
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
