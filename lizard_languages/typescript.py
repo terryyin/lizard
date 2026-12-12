@@ -304,13 +304,13 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                               | self.case_keywords)
         # `{ function: f }` also needs the mark: the state reads `function`.
         name_keywords = structure_keywords | _NAMED_KEYWORDS
-        special_tokens = marked_punctuation | name_keywords | {'(', 'type'}
         member_access = False
         before_dot = ''
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
         type_arguments = None
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         while True:
             for token in tokens:
                 if type_alias is not None:
