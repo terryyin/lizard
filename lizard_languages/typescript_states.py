@@ -2,7 +2,7 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace, active_js_state, ends_expression
+from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
 from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
@@ -388,17 +388,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         return (previous in _FUNCTION_OPERAND_PREFIXES
                 or previous == ':' and self._prev_token is _CONDITIONAL_COLON
                 or previous in ('return', 'yield', 'throw') and not context.newline)
-
-    def generic_arrow_context(self):
-        """Only parameter initializers need an explicit formal-list marker."""
-        state = active_js_state(self)
-        if state._state == state._state_global:
-            return state._ternary_depth, False
-        if self.last_token in ('=', 'async'):
-            initializer = self.parameter_initializer_arrow(self.last_token)
-            if initializer is not None:
-                return initializer._ternary_depth, True
-        return None
 
     def _state_template_literal(self, token):
         if token == '`':

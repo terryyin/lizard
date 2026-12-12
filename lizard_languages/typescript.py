@@ -352,15 +352,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
-                    elif (token == '<' and self.context.class_field_annotations
-                          and state.last_token in _GENERIC_ARROW_PREFIXES):
-                        arrow = state.generic_arrow_context()
-                        if arrow is not None:
-                            depth, in_initializer = arrow
+                    elif (token == '<' and state.last_token == 'async'
+                          and self.context.class_field_annotations):
+                        arrow_state = state.parameter_initializer_arrow('async')
+                        if arrow_state is not None:
                             tokens, lookahead = tee(tokens)
-                            bounds = arrow_type_parameter_bounds(lookahead, depth)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, arrow_state._ternary_depth)
                             del lookahead
-                            yield ArrowTypeParameter(token) if bounds is not None else token
+                            yield token
                             if bounds is not None:
                                 type_close, formal_open = bounds
                                 for index, item in enumerate(islice(tokens, formal_open)):
@@ -368,8 +368,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                         yield item
                                     elif not item.isspace():
                                         yield ArrowTypeParameter(item) if index < type_close else item
-                                if in_initializer:
-                                    yield ArrowParameterOpen(next(tokens))
+                                yield ArrowParameterOpen(next(tokens))
                             break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
@@ -400,6 +399,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token in name_keywords:
                             keyword = token
                             continue
+                    if (token == '<' and self.context.class_field_annotations
+                            and state.last_token in _GENERIC_ARROW_PREFIXES):
+                        # The async signature path above gets first choice.
+                        active = active_js_state(state)
+                        initializer = (state.parameter_initializer_arrow('=')
+                                       if state.last_token == '=' else None)
+                        if initializer is not None or active._state == active._state_global:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, (initializer or active)._ternary_depth,
+                                require_type_syntax=True)
+                            del lookahead
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                yield from self._arrow_type_parameters(tokens, bounds, initializer)
+                            break
                     yield token
                 elif token == '\n':
                     if keyword is not None:
@@ -416,6 +433,18 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if keyword is not None:
                     yield self._type_member_name(state, keyword)
                 return
+
+    @staticmethod
+    def _arrow_type_parameters(tokens, bounds, initializer):
+        type_close, formal_open = bounds
+        for index, item in enumerate(islice(tokens, formal_open)):
+            if item == '\n' or item.startswith(_COMMENT_STARTS):
+                yield item
+            elif not item.isspace():
+                yield ArrowTypeParameter(item) if index < type_close else item
+        # Only parameter initializers need an explicit formal-list marker.
+        if initializer is not None:
+            yield ArrowParameterOpen(next(tokens))
 
     @staticmethod
     def code_tokens(tokens):
