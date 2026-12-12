@@ -27,6 +27,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
+        if hasattr(reader, 'nesting_depth_tokens'):
+            tokens = reader.nesting_depth_tokens(tokens)
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -146,6 +148,13 @@ class NDFileInfoAddition(FileInfoBuilder):
         """A structure opens a level that its body will close."""
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
+
+    def resume_branch(self, levels):
+        """An alternate has the same enclosing levels as the arm it follows."""
+        function = self.current_function
+        change = levels - function.levels_awaiting_body
+        function.levels_awaiting_body = levels
+        self.add_nd_condition(change)
 
     def open_block(self):
         """The block takes over the levels awaiting their body."""
