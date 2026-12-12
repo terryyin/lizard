@@ -121,11 +121,12 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 if token == 'async':
                     if not self._async_seen:
                         self._async_named_prefix = False
-                    if self._in_prop_value:
-                        self._end_field_before_modifier()
                     if self.as_class:
-                        self._class_async_modifier = (
-                            not self._in_prop_value and self._starts_class_member())
+                        if self._in_prop_value:
+                            self._end_field_before_modifier()
+                            self._class_async_modifier = not self._in_prop_value
+                        else:
+                            self._class_async_modifier = self._starts_class_member()
                     self._async_seen = True
                     self._async_function_operand = self._starts_function_operand()
                     self._prev_token = token
