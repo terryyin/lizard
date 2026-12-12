@@ -8,6 +8,7 @@ class ObjCReader(CLikeReader):
 
     ext = ['m', 'mm']
     language_names = ['objectivec', 'objective-c', 'objc']
+    has_expression_blocks = True
 
     def __init__(self, context):
         super(ObjCReader, self).__init__(context)
