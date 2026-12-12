@@ -10,6 +10,7 @@ from .golike import GoLikeStates
 class SolidityReader(CodeReader, CCppCommentsMixin):
 
     ext = ['sol']
+    has_do_while = True
     language_names = ['solidity']
 
     # Separated condition categories

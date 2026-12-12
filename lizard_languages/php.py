@@ -15,6 +15,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
     ext = ['php']
+    has_do_while = True
     language_names = ['php']
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
