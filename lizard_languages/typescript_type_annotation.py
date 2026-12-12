@@ -68,6 +68,9 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
+    class_field = False
+    _constructor_field = False
+
     def __init__(self, context, chained_assertions=False, property_arrow_return=False,
                  return_annotation=False, runtime_assertion=False):
         super().__init__(context)
@@ -173,6 +176,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self.saved_token = token
             self.statemachine_return()
         elif token in self.BRACKETS:
+            if self.class_field and token == '(' and self.last_token == 'new':
+                self._constructor_field = True
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
                 and (self._return_annotation or self.last_token != 'new'))
@@ -202,8 +207,12 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             if self._qualified_type or self.last_token == 'abstract' and token == 'new':
                 return False
         elif token in ('is', 'as'):
-            return False
+            return self.can_end_constructor_field
         return starts_statement(token)
+
+    @property
+    def can_end_constructor_field(self):
+        return self._constructor_field and not self._brackets and self.has_complete_type()
 
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type

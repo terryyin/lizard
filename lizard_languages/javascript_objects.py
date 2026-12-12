@@ -40,7 +40,8 @@ class JavaScriptObjectsMixin:
                     and state._parameter_bindings.in_object_pattern)
         return (state.holds_members and state._state == state._state_global
                 and not state._in_prop_value and not state._default_value
-                and (state.as_class or state.last_token in _MEMBER_STARTS))
+                and (state.as_class or state.last_token in _MEMBER_STARTS)
+                or state.as_class and getattr(state._state, 'can_end_constructor_field', False))
 
     def pending_property_arrow(self):
         """Find the property reader waiting for an arrow or grouped value."""
@@ -118,6 +119,7 @@ class JavaScriptObjectsMixin:
         if token == ':' and self.as_class and self._typed_class_member():
             self.function_name = self.last_tokens
             self._consume_type_annotation()
+            self._state.class_field = True
             return True
         if token == ':':
             name = self.last_tokens
