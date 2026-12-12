@@ -278,6 +278,11 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                 ends.pop()
                 if not ends:
                     self.next(after_group)
+            elif expected == '>' and token in (')', ']', '}'):
+                # Macro input can end with a partial type like `Vec<`.
+                # The closing delimiter belongs to the enclosing scope.
+                self._fold_signature()
+                self.next(self._state_global, token)
             elif token in ('[', '(', '{') or (token == '<' and expected == '>'):
                 # Angles can be operators inside a const block or macro.
                 ends.append(self._SIGNATURE_CLOSERS[token])
