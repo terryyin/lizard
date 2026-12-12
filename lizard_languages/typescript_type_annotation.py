@@ -1,8 +1,7 @@
 """Consume type-owned brackets and return enclosing runtime delimiters."""
 
 from .code_reader import CodeStateMachine
-from .javascript_expression import (
-    JSXMarkup, OPERAND_WORDS, is_identifier, is_identifier_part, starts_statement)
+from .javascript_expression import JSXMarkup, OPERAND_WORDS, starts_statement
 
 
 # These words introduce an expression. A following '<' starts an angle
@@ -215,12 +214,23 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
         if token.isspace():
             if '\n' in token:
                 self.statemachine_return()
-        elif token == '\\':
-            self.next(self._escaped_name)
-        elif is_identifier(token):
+        elif self._name_fragment(token):
             self.next(self._name_parts)
         else:
             self.statemachine_return()
+
+    def _name_parts(self, token):
+        # The lexer can split Unicode names and escapes such as F\u{61}ctory.
+        # Only the name boundary matters here. The '=' confirms the alias.
+        if token[0].isdigit() or token in ('{', '}') or self._name_fragment(token):
+            return
+        self.next(self._after_name)
+        self._after_name(token)
+
+    @staticmethod
+    def _name_fragment(token):
+        first = token[0]
+        return first.isalpha() or first in '_$\\' or (not first.isascii() and not first.isspace())
 
     def _after_name(self, token):
         if token == '=':
@@ -231,24 +241,6 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
             self.next(self._type_parameters)
         elif not token.isspace() and not (
                 token[0] == '<' and packed_type_arguments(token)):
-            self.statemachine_return()
-
-    def _name_parts(self, token):
-        # The lexer can split an identifier at a combining mark, a
-        # connector other than underscore, or a zero-width joiner.
-        if token == '\\':
-            self.next(self._escaped_name)
-        elif not is_identifier_part(token):
-            self.next(self._after_name)
-            self._after_name(token)
-
-    def _escaped_name(self, token):
-        # The tokenizer splits identifier escapes, including the braces in
-        # a Unicode code point escape, into separate tokens.
-        if token[0] in '<=' or token.isspace():
-            self.next(self._after_name)
-            self._after_name(token)
-        elif token not in ('\\', '{', '}') and not is_identifier_part(token):
             self.statemachine_return()
 
     def _type_parameters(self, token):
