@@ -296,7 +296,7 @@ class Registry {
   }
 }
 """
-        for name in ('is', 'as', 'in', 'extends'):
+        for name in ('is', 'as', 'in', 'extends', 'catch', 'if'):
             with self.subTest(name=name):
                 functions = get_ts_function_list(code % (name, name))
                 self.assertEqual([(name, 3, 5, 2, 2)], [
