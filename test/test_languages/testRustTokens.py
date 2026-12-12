@@ -146,6 +146,29 @@ class TestRustTokens(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
                       f.max_nesting_depth, f.cognitive_complexity) for f in result])
 
+    def test_procedural_attribute_keeps_its_local_function(self):
+        for opener in ('#', '# // [doc = example\n'):
+            with self.subTest(opener=opener):
+                source = '''use thiserror::Error;
+
+                #[derive(Debug, Error)]
+                %s[error("{}", {
+                    fn describe() -> &'static str { "closed" }
+                    describe()
+                })]
+                pub struct Closed;
+
+                pub fn verify() -> String { Closed.to_string() }
+                pub fn sibling() {}
+                ''' % opener
+
+                result = get_rust_function_list(source)
+
+                offset = opener.count('\n')
+                self.assertEqual(
+                    [('describe', 5, 5), ('verify', 10, 10), ('sibling', 11, 11)],
+                    [(f.name, f.start_line - offset, f.end_line - offset) for f in result])
+
     def test_nested_block_comment_keeps_following_functions(self):
         # Rust block comments nest. A path like `src/**/foo.rs` contains `*/`,
         # so ending the comment there used to parse the rest as code and could
