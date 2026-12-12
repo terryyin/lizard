@@ -67,6 +67,15 @@ def read(reader_class=ObservedReader, configure=None, source=SOURCE):
     return context.fileinfo, reader, emitted
 
 
+def test_new_is_a_member_name_only_after_member_access_in_expressions():
+    source = 'const item = factory.new() ?? (fallback)?.new() ?? new (Ctor)();'
+
+    _, _, tokens = read(source=source)
+
+    assert [getattr(token, 'is_member_name', False)
+            for token in tokens if token == 'new'] == [True, True, False]
+
+
 def test_default_reader_finalizes_expression_before_eof():
     info, reader, emitted = read()
     assert reader.finished == [('selected', 2)]
