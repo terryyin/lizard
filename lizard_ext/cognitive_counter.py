@@ -257,6 +257,8 @@ class _Counter(_FunctionCandidates):
         state = self.state
         if state.frames and state.frames[-1].phase == BODY_PENDING:
             return True
+        if state.prev == '.' and state.receiver_dot_is_concat:
+            return True
         if state.prev2 in _MEMBER_ACCESS or state.prev2 in self.member_receivers:
             return False
         previous = state.prev or ''

@@ -19,7 +19,7 @@ class LuaReader(RubylikeReader):
     @staticmethod
     def precedes_operand(word):
         return word in ('and', 'or', 'not', 'return', 'then', 'else', 'do',
-                        'if', 'elseif', 'while', 'until', 'in', 'repeat')
+                        'if', 'elseif', 'while', 'until', 'in', 'repeat', 'end', 'break')
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
