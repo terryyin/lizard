@@ -32,11 +32,11 @@ _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 
 
 class _InterpolationBrace(str):
-    is_scala_interpolation = True
+    is_interpolation_brace = True
 
 
 class _MultilineStringPart(str):
-    is_scala_string_part = True
+    is_multiline_string_part = True
 
 
 _INTERPOLATION_OPEN = _InterpolationBrace('{')
@@ -143,7 +143,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
-    has_scala_interpolation = True
+    marks_interpolation_braces = True
 
     reuse_if_for_plain_else = True
 

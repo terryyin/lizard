@@ -77,15 +77,15 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             return self._indented_structures(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
-        if getattr(reader, 'has_scala_interpolation', False):
+        if getattr(reader, 'marks_interpolation_braces', False):
             self._start_file(reader)
-            return self._read_scala_interpolation(tokens)
+            return self._read_with_interpolations(tokens)
         return super(LizardExtension, self).__call__(tokens, reader)
 
-    def _read_scala_interpolation(self, tokens):
+    def _read_with_interpolations(self, tokens):
         scopes = []
         for token in tokens:
-            if not getattr(token, 'is_scala_interpolation', False):
+            if not getattr(token, 'is_interpolation_brace', False):
                 self._state(token)
             elif token == '{':
                 scopes.append((self._state, self.br_count, len(self.structure_piles)))

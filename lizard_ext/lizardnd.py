@@ -34,7 +34,7 @@ class LizardExtension(object):  # pylint: disable=R0903
 
     @staticmethod
     def _nesting_depth(tokens, reader, l_depth, implied_semicolons):  # pylint: disable=R0912
-        interpolations = [] if getattr(reader, 'has_scala_interpolation', False) else None
+        interpolations = [] if getattr(reader, 'marks_interpolation_braces', False) else None
         if hasattr(reader, "loops"):
             loops = reader.loops
         else:
@@ -57,16 +57,16 @@ class LizardExtension(object):  # pylint: disable=R0903
         if grouped_owner:
             depth_tokens = depth_tokens.union(('${',))
         for token in tokens:
-            if interpolations is not None and getattr(token, 'is_scala_interpolation', False):
-                l_depth = _interpolation_depth(token, context, interpolations)
-                yield token
-                continue
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if token in depth_tokens:
+                if interpolations is not None and getattr(token, 'is_interpolation_brace', False):
+                    l_depth = _interpolation_depth(token, context, interpolations)
+                    yield token
+                    continue
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:

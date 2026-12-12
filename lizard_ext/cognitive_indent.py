@@ -141,6 +141,52 @@ class _GoCounter(_BraceCounter):
                 or token in cls._STATEMENT_ENDS)
 
 
+class _InterpolationCounter(_BraceCounter):
+    """Count decisions in substitutions without closing the enclosing expression."""
+
+    def __init__(self, reader, profile, gated):
+        super().__init__(reader, profile, gated)
+        self._interpolations = []
+
+    def _process(self, token):
+        if getattr(token, 'is_interpolation_brace', False):
+            self._interpolation_boundary(token)
+            return
+        if getattr(token, 'is_multiline_string_part', False):
+            start_line = self.line - token.count('\n')
+            if start_line != self.state.line:
+                self._new_line(start_line)
+            self.state.line = self.line
+        super()._process(token)
+
+    def _interpolation_boundary(self, token):
+        state = self.state
+        if token == '{':
+            nesting = getattr(state, 'enclosing_interpolation_frames', 0)
+            self._interpolations.append(
+                (state, state.frames, state.depth, state.pdepth, state.logical, nesting))
+            # A surrounding condition may still be reading its head. Keep its
+            # nesting contribution and let the substitution read its own frames.
+            state.enclosing_interpolation_frames = nesting + len(state.frames)
+            state.frames = []
+            state.depth = 0
+            state.pdepth = 0
+            state.logical = {}
+        elif self._interpolations:
+            owner, frames, depth, pdepth, logical, nesting = self._interpolations.pop()
+            owner.enclosing_interpolation_frames = nesting
+            owner.frames = frames
+            owner.depth = depth
+            owner.pdepth = pdepth
+            owner.logical = logical
+            # Line breaks inside the substitution belong to the string.
+            owner.line = self.line
+
+    def _structural(self):
+        state = self.state
+        self._add(1 + len(state.frames) + getattr(state, 'enclosing_interpolation_frames', 0))
+
+
 def _counter_for(reader):
     if isinstance(reader, PythonReader):
         return _IndentCounter(reader, _PYTHON.for_reader(reader), gated=True)
@@ -148,4 +194,7 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    return _BraceCounter(reader, profile, gated=name in _GATED_LANGUAGES)
+    gated = name in _GATED_LANGUAGES
+    if getattr(reader, 'marks_interpolation_braces', False):
+        return _InterpolationCounter(reader, profile, gated=gated)
+    return _BraceCounter(reader, profile, gated=gated)
