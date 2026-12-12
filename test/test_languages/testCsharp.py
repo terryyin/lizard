@@ -194,6 +194,34 @@ class Other
                     methods + [('Job::Next', 21, 21), ('Job::Last', 22, 22), ('Other::After', 26, 26)],
                     [(f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_inner_branches_end_the_lambda_before_an_alternative_method(self):
+        source = '''using System;
+class Job
+{
+#if X
+    Func<int> F() => () => {
+#if B
+        return 1;
+    };
+#else
+        return 3;
+    };
+#endif
+#else
+    int F() { if (true) return 0; return 1; }
+#endif
+    int Next() { return 3; }
+    int Mid() => 4;
+    int Last() { return 4; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual(
+            [('Job::F', 5, 11, 2), ('Job::F', 14, 14, 2), ('Job::Next', 16, 16, 1),
+             ('Job::Mid', 17, 17, 1), ('Job::Last', 18, 18, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_conditional_branches_can_supply_the_method_arrow(self):
         source = '''using System;
 class Job
