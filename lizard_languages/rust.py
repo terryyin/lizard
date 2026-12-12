@@ -235,6 +235,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             return
         if self._count_let_else(token):
             return
+        if token == 'type' and self.last_token == '$':
+            # The inherited type declaration would consume the next two tokens.
+            return
         super()._state_global(token)
 
     def _function_name(self, token):
