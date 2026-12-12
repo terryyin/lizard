@@ -113,6 +113,8 @@ _STRUCTURE_KEYWORDS = frozenset((
     'else', 'do', 'switch', 'try', 'finally', 'break', 'continue', 'with'))
 
 
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 _NAMED_KEYWORDS = frozenset(('function',))
 # After a keyword, these show that it names a member: `{ if: a }`,
 # `catch = (e) => e`.  The start of a method's parameters, `catch(e)` or
@@ -120,8 +122,6 @@ _NAMED_KEYWORDS = frozenset(('function',))
 # `<T>` as one token.
 _NAME_FOLLOWERS = frozenset((':', '='))
 _PARAMETER_STARTS = frozenset(('(', '<'))
-_GENERIC_ARROW_PREFIXES = frozenset((
-    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 
 
 def _ends_a_number(token):
