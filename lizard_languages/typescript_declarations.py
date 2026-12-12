@@ -211,6 +211,8 @@ class TypeScriptDeclarationsMixin:
             elif token:
                 self._replay_token(token)
 
+        if self.as_class and not return_annotation and (self._annotating_class_field or self._in_prop_value):
+            typeStates.class_member = True
         typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
 

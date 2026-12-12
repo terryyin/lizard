@@ -65,6 +65,14 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 and not getattr(token, 'is_member_name', False)):
             # Undo the charge only for type punctuation counted by condition_counter.
             self.context.add_condition(-1)
+        # A field type cannot use a predicate across a line break.
+        if (newline and not brackets and not self._return_annotation
+                and token in ('is', 'as', 'extends', '[') and getattr(self, 'class_member', False)
+                and not self._expect_type and not self._qualified_type
+                and not self._conditional_type and not self._conditional_questions):
+            self.saved_token = token
+            self.statemachine_return()
+            return
         if brackets:
             if len(brackets) == 1:
                 if self._parenthesis_first is None:
