@@ -158,7 +158,7 @@ class _InterpolationCounter(_BraceCounter):
                 if start_line != self.state.line:
                     self._new_line(start_line)
                 self.state.line = self.line
-        super()._process(token)
+        _BraceCounter._process(self, token)
 
     def _interpolation_boundary(self, token):
         state = self.state

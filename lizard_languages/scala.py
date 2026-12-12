@@ -168,7 +168,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             return CodeReader.generate_tokens(source_code, r'|""".*?"""(?!")' + addition, token_class)
         addition = addition or _SEPARATORS
         if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
-            return CodeReader.generate_tokens(source_code, addition, itemgetter(0))
+            if '#' in source_code:
+                return CodeReader.generate_tokens(source_code, addition, itemgetter(0))
+            return map(itemgetter(0), compiled_token_pattern(addition).finditer(source_code))
         addition = _STRING_DELIMITERS + addition
         patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
         return _scala_tokens(patterns, source_code)
