@@ -132,6 +132,28 @@ class Job
         self.assertEqual([('Job::Build', 4, 18), ('Job::Next', 19, 19)], [
             (f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_expression_property_keeps_outer_if_for_the_next_lambda(self):
+        source = '''using System;
+class Job
+{
+#if NET6
+    int P => 1;
+    Func<int> F => () => {
+#else
+    int P => 2;
+    Func<int> F => () => {
+#endif
+        return 0;
+    };
+    int Next() => 1;
+    int Last() { return 2; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Next', 13, 13), ('Job::Last', 14, 14)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
     def test_conditional_branches_can_supply_the_method_arrow(self):
         source = '''using System;
 class Job
