@@ -266,5 +266,22 @@ end
         ('display', 1), ('status', 1), ('drain', 2)]
 
 
+def test_independent_defaults_do_not_nest_the_method_body():
+    source = '''
+def publish(draft, channel = draft ? :preview : :live, notify = draft ? false : true)
+  send_update(channel) if notify
+end
+
+def finish
+  flush
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth, f.start_line, f.end_line) for f in functions] == [
+        ('publish', 1, 2, 4), ('finish', 0, 6, 8)]
+
+
 def createTestContext():
     return FileAnalyzer(get_extensions(['nd']))
