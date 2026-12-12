@@ -42,6 +42,11 @@ class CSharpReader(CLikeReader):
             _CSharpNestingStackStates(context)
         ]
 
+    def preprocess(self, tokens):
+        # The shared preprocessor drops directives before the reader sees them.
+        declarations = self.parallel_states[0]
+        return super().preprocess(declarations.expression.preprocess(tokens, self.macro_pattern))
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         # A verbatim identifier, `@if`, is one name and never a keyword.
@@ -70,6 +75,70 @@ class _CSharpNestingStackStates(TemplateIdentifierNestingStackStates):
             super(_CSharpNestingStackStates, self)._state_global(token)
 
 
+class _ExpressionBody:
+    """Track braces shared by alternative bodies of a C# member."""
+
+    def __init__(self, declarations):
+        self.declarations = declarations
+        self.method = False
+        self.depth = 0
+        self.branches = []
+        self.pending_end = False
+
+    def read(self, token):
+        if token == '{':
+            self.depth += 1
+        elif token == '}' and self.depth:
+            self.depth -= 1
+        elif token == ';' and not self.depth:
+            # A second branch can close the same block with its own "};".
+            if any(self.branches):
+                self.pending_end = True
+            else:
+                self.declarations.end_expression()
+        elif token == '}' and not self.method:
+            # A lambda inside a field initializer can end at its enclosing brace.
+            self.declarations.end_expression(token)
+
+    def preprocess(self, tokens, macro_pattern):
+        alternate = False
+        for token in tokens:
+            if token[0] == '#':
+                macro = macro_pattern.match(token)
+                directive = macro and macro.group(1)
+                if directive == 'if':
+                    if alternate:
+                        self._restart_branch()
+                        alternate = False
+                    self.branches.append(self.depth)
+                elif self.branches and directive in ('else', 'elif'):
+                    # Wait for code. An #error branch has no braces to read.
+                    alternate = True
+                elif self.branches and directive == 'endif':
+                    self.branches.pop()
+                    alternate = False
+                    if self.pending_end and not self.branches:
+                        self.declarations.end_expression()
+            elif (alternate or self.pending_end) and not (
+                    token.isspace() or token.startswith(('//', '/*'))):
+                if alternate:
+                    self._restart_branch()
+                    alternate = False
+                else:
+                    self.declarations.end_expression()
+            yield token
+
+    def _restart_branch(self):
+        entry = self.branches[-1]
+        while self.depth > entry:
+            self.declarations.context.pop_nesting()
+            self.depth -= 1
+        while self.depth < entry:
+            self.declarations.context.add_bare_nesting()
+            self.depth += 1
+        self.pending_end = False
+
+
 class CSharpStates(CLikeStates):
     def __init__(self, context):
         super(CSharpStates, self).__init__(context)
@@ -79,8 +148,7 @@ class CSharpStates(CLikeStates):
         # type's own "{" is not counted; "{" seen in the global state is.
         self._enclosing_classes = []
         self._open_braces = 0
-        self._expression_braces = 0
-        self._expression_method = False
+        self.expression = _ExpressionBody(self)
 
     def try_new_function(self, name):
         if not self.in_primary_constructor:
@@ -125,21 +193,15 @@ class CSharpStates(CLikeStates):
             self.context.confirm_new_function()
             # Claim the function's nesting so no later "{" adopts it.
             self.context.add_bare_nesting()
-        self._expression_method = method
-        self._state = self._state_expression_body
+        self.expression.method = method
+        self._state = self.expression.read
 
-    def _state_expression_body(self, token):
-        if token == '{':
-            self._expression_braces += 1
-        elif token == '}' and self._expression_braces:
-            self._expression_braces -= 1
-        elif token == ';' and not self._expression_braces:
-            if self._expression_method:
-                self.context.pop_nesting()
-            self._state = self._state_global
-        elif token == '}' and not self._expression_method:
-            # A lambda inside a field initializer can end at its enclosing brace.
-            self.next(self._state_global, token)
+    def end_expression(self, token=None):
+        if self.expression.method:
+            self.context.pop_nesting()
+        self.expression.pending_end = False
+        self.expression.branches.clear()
+        self.next(self._state_global, token)
 
     def _state_global(self, token):
         if token == '=>':
