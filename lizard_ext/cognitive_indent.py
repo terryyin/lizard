@@ -3,7 +3,7 @@
 from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
-from .cognitive_counter import BODY, _Counter, _EXPRESSION_FRAMES, _Frame
+from .cognitive_counter import BODY, BODY_PENDING, _Counter, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -165,9 +165,9 @@ class _InterpolationCounter(_BraceCounter):
             nesting = getattr(state, 'enclosing_interpolation_frames', 0)
             self._interpolations.append(
                 (state, state.frames, state.depth, state.pdepth, state.logical, nesting))
-            # A surrounding condition may still be reading its head. Keep its
-            # nesting contribution and let the substitution read its own frames.
-            state.enclosing_interpolation_frames = nesting + len(state.frames)
+            # A condition adds nesting only when its body begins.
+            state.enclosing_interpolation_frames = nesting + sum(
+                1 for frame in state.frames if frame.phase in (BODY_PENDING, BODY))
             state.frames = []
             state.depth = 0
             state.pdepth = 0
