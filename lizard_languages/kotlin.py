@@ -71,7 +71,8 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def nesting_depth_tokens(self, tokens):
         """An if body lasts until its else or the end of the statement."""
         context = self.context
-        previous = header = None
+        previous = None
+        needs_operand = False
         for token in tokens:
             if previous == 'else' and token != 'if':
                 context.clear_prev_was_else()
@@ -80,15 +81,18 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 # Leave the decision open for the shared else-if counter.
                 context.close_expression('branch')
             elif (when_entry or token in ('}', ')', ']', ';', ',')
-                  or (context.newline and not header and self._starts_statement(previous, token))):
+                  or (context.newline and not needs_operand and self._starts_statement(previous, token))):
                 while context.close_expression('branch'):
                     pass
                 context.end_statement()
-            header = None
+            # In `mask and bits`, only `and` needs another operand.
+            needs_operand = (not needs_operand and not context.newline
+                             and token.isidentifier() and self._is_infix_receiver(previous))
             if token in ('(', '['):
                 context.open_expression(previous if previous in self._control_flow_keywords else None)
             elif token in (')', ']'):
                 header = context.close_expression()
+                needs_operand = bool(header)
                 if header == 'if':
                     # A braced and a braceless arm have the same enclosing if.
                     context.open_expression('branch')
@@ -96,8 +100,15 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             yield token
 
     @staticmethod
+    def _is_infix_receiver(token):
+        # In `return and`, the name is the return value.
+        return (token is not None and token not in ('return', 'throw', 'else', 'in', 'is', 'as')
+                and (token.isidentifier() or token in (')', ']', '}')
+                     or token[0] in '"\'0123456789`'))
+
+    @staticmethod
     def _starts_statement(previous, token):
-        return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '.', '?:', '&&', '||',
+        return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
                                  '>=', 'in', 'is', 'as', '->', 'throw', ',', ':')
                 and token not in ('.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
