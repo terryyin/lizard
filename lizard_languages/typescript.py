@@ -133,11 +133,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
 
     ext = ['ts']
     language_names = ['typescript', 'ts']
+    semicolon_terminated_branches = True  # Includes implied semicolons.
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
     _class_field_annotations = True
-    semicolon_terminated_branches = True  # Includes implied semicolons.
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'while', 'catch'}
