@@ -211,8 +211,8 @@ class TypeScriptDeclarationsMixin:
             elif token:
                 self._replay_token(token)
 
-        # Assertions in a field arrow belong to the arrow expression.
-        if self._annotating_class_field or (self.as_class and self._in_prop_value and not self.started_function):
+        # The keyword counter sees the next method before the field type ends.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
             typeStates.class_member = True
         typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
