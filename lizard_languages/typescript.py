@@ -301,6 +301,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                               | self.case_keywords)
         # `{ function: f }` also needs the mark: the state reads `function`.
         name_keywords = structure_keywords | _NAMED_KEYWORDS
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type'}
         member_access = False
         before_dot = ''
         keyword = None      # waits for the next token: `{ if: a }`
@@ -342,6 +343,12 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
+                    # Only TSX can pack '<Name>' into a single token.
+                    # Ordinary tokens need neither type nor member dispatch.
+                    if (type_arguments is None and not member_access
+                            and token not in special_tokens and token[0] != '<'):
+                        yield token
+                        continue
                     if type_alias is not None and type_alias.in_body:
                         type_arguments = None
                     elif self.context.class_field_annotations:
