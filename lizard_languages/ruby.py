@@ -194,6 +194,11 @@ class _Nesting:
             self.pending += 1
             self.record(self.statement_peak + 1)
 
+    def condition(self, token, loop=None):
+        # A decision in the header ends before the body starts.
+        if token in self.keywords and not getattr(token, 'is_member_name', False):
+            self.record(self.depth + self.pending + (loop in self.keywords) + 1)
+
     def block(self, function, opener):
         parent = self if function is self.function else None
         depth = self.depth + self.pending if parent else 0

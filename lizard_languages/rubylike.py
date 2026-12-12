@@ -109,14 +109,21 @@ class RubylikeStateMachine(CodeStateMachine):
 
     def _def(self, token):
         if token == '(':
-            self.context.push_new_function('(anonymous)')
+            self._start_function('(anonymous)')
             self.next(self._def_parameters)
             return
-        self.context.push_new_function(token)
+        self._start_function(token)
         # An endless method has its name on the line of its `def`.  Here
         # the name was hidden, as in `def #{name}=(v)` in a heredoc.
         self.name_on_def_line = not self.is_newline()
         self.next(self._def_continue)
+
+    def _start_function(self, name):
+        self.context.push_new_function(name)
+        if self.nesting:
+            self.enclosing_nesting = self.nesting
+            self.nesting = tuple(metric.block(self.context.current_function, 'def')
+                                 for metric in self.nesting)
 
     def _it(self, token):
         # `it "works" do` starts an RSpec example.  Before anything else,
@@ -131,7 +138,7 @@ class RubylikeStateMachine(CodeStateMachine):
 
     def _it_example(self, token):
         if token in ('do', '{'):
-            self.context.push_new_function(self.last_token)
+            self._start_function(self.last_token)
             self.next(self._def_continue)
         elif token == '${':
             self.br_count += 1
@@ -168,6 +175,8 @@ class RubylikeStateMachine(CodeStateMachine):
         self.sub_state(self.statemachine_clone(), self._end_def, token, opener='def')
 
     def _end_def(self):
+        if self.nesting:
+            self.nesting = self.enclosing_nesting
         self.context.end_of_function()
         self.next(self._state_global)
 
@@ -222,6 +231,9 @@ class RubylikeStateMachine(CodeStateMachine):
         self.next(self._def_continue)
 
     def _def_parameters(self, token):
+        if self.nesting and token == '?':
+            for metric in self.nesting:
+                metric.condition(token)
         if token == ')':
             self.next(self._def_continue)
         else:
@@ -235,9 +247,12 @@ class RubylikeStateMachine(CodeStateMachine):
         if self.is_newline() or token == "}" and not self.br_count:
             self.br_count = 0
             self.next(self._state_global, token)
-        elif self.nesting and token in ('if', 'while', '?') and not self.br_count:
+        elif self.nesting and token in ('if', 'while', '?'):
             for metric in self.nesting:
-                metric.read(self, token)
+                if self.br_count:
+                    metric.condition(token)
+                else:
+                    metric.read(self, token)
         elif token == "then" and not getattr(token, 'is_member_name', False):
             self.next(self._state_global)
             self.sub_state(self.statemachine_clone())
@@ -263,6 +278,9 @@ class RubylikeStateMachine(CodeStateMachine):
                 self.next(state)
                 self.sub_state(self.statemachine_clone(), callback, token, opener=self.loop_keyword)
                 return
+        if self.nesting and token in ('if', 'while', '?'):
+            for metric in self.nesting:
+                metric.condition(token, self.loop_keyword)
         if token in ("(", "[", "${") or (
                 token == "{" and self.last_token != ")"):
             self.loop_br_count += 1
