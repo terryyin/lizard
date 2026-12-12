@@ -12,7 +12,6 @@ originally written by Mehrdad Meh and Terry Yin.
 from lizard import FunctionInfo
 from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
-from lizard_languages.javascript_statements import ImpliedSemicolons
 from .extension_base import ExtensionBase
 from .indented_structures import count_indented_structures
 
@@ -70,7 +69,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def __init__(self):
         super(LizardExtension, self).__init__(None)
-        self._open_ifs = None
+        self._open_ifs = []
         self._if_head = False
         self.structure_piles = [0]  # Invariant: must always have at least one element
         self._set_structure_keywords(self.structures)
@@ -85,7 +84,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _start_file(self, reader):
         self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
         super(LizardExtension, self)._start_file(reader)
-        self._open_ifs = None
+        self._open_ifs = []
         self._if_head = False
         self.structure_piles = [0]
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
@@ -106,8 +105,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         where the reader finds such an end."""
         self._start_file(reader)
         tokens, implied_semicolons = reader.implied_semicolons(tokens)
-        if isinstance(implied_semicolons, ImpliedSemicolons):
-            self._open_ifs = []
         return self._read_with_implied_semicolons(tokens, implied_semicolons)
 
     def _read_with_implied_semicolons(self, tokens, implied_semicolons):
@@ -222,33 +219,29 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
         self.pile_up_within_block()
-        if self._open_ifs is not None and self._if_head:
+        if self._if_head:
             self._open_ifs.append((len(self.structure_piles), self.structure_piles[-1]))
         self._state = self._state_global
         self._state(token)
 
     def _block_ending(self, token):
+        # A callback or initializer can end in a brace before the call
+        # and its statement end. Keep the matching if until then.
+        if token in (';', ')', ']'):
+            return
         # `} finally(e) {` in a class starts a method, not a clause.
         decrement = (token in self._matching_structure_keywords
                      and not getattr(token, 'is_member_name', False))
-        if self._open_ifs is None or not self._end_javascript_body(token, decrement):
+        if (decrement and token == 'else' and self._open_ifs
+                and self._open_ifs[-1][0] == len(self.structure_piles)):
+            # The else replaces its if and all the structures in its arm.
+            self.structure_piles[-1] = self._open_ifs.pop()[1] - 1
+        else:
+            if self._open_ifs and not decrement:
+                self._close_ifs(len(self.structure_piles))
             self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global
         self._state(token)
-
-    def _end_javascript_body(self, token, matching_clause):
-        """An else continues at its if, after any child structures end."""
-        if token == ';':
-            # A semicolon after an expression's closing brace can precede else.
-            return True
-        scope = len(self.structure_piles)
-        if (matching_clause and token == 'else' and self._open_ifs
-                and self._open_ifs[-1][0] == scope):
-            self.structure_piles[-1] = self._open_ifs.pop()[1] - 1
-            return True
-        if not matching_clause:
-            self._close_ifs(scope)
-        return False
 
     def _close_ifs(self, scope):
         while self._open_ifs and self._open_ifs[-1][0] >= scope:
