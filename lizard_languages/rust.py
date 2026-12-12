@@ -210,9 +210,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self.next(self._state_global)
 
 
-# Start with a literal hash so the file scan can skip to it. Exclude raw
-# identifiers and string delimiters in both the scan and the tokenizer.
-_INTERPOLATION = re.compile(r'#(?<![r"#]#)[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
+# Raw identifiers and strings match at their prefix, before the hash.
+# A hash immediately after a string can start an interpolation.
+_INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
