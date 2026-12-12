@@ -921,6 +921,15 @@ class TestJavaScriptTemplateLiterals(unittest.TestCase):
             }
         """))
 
+    def test_nested_templates_keep_the_following_function(self):
+        expression = '`${' * 1500 + "a ? b ? 'a' : 'b' : 'c'" + '}`' * 1500
+        code = 'function label(a, b) { return ' + expression + '; }\nfunction next() {}'
+
+        functions = analyze('label.js', code).function_list
+
+        self.assertEqual([('label', 3), ('next', 0)],
+                         [(f.name, f.cognitive_complexity) for f in functions])
+
     def test_arrow_body_inside_an_interpolation_has_its_own_complexity(self):
         self.assertEqual([1], cogc("status.js", """
             function status(records, enabled) {
