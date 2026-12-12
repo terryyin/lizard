@@ -118,8 +118,6 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         nonlocal pending_async, pending_for, async_nesting, pending_control
         if expect_property:
             after_operand()
-        elif ruby_append and word == 'def':
-            after_operand(next_expect_property=True)
         elif word == 'async' and js_family:
             after_operand()
             pending_async = True
@@ -215,20 +213,10 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             skip_string(ch)
             after_operand()
             return
-        if ch == ':' and ruby_append and can_regex and source.startswith(':`', i):
-            # In an operand position, a colon and backtick name an operator.
-            i += 2
-            after_operand()
+        if ch == '`' and js_family:
+            scan_template()
+            pending_async = False
             return
-        if ch == '`':
-            if js_family:
-                scan_template()
-                pending_async = False
-                return
-            if ruby_append and not expect_property:
-                skip_string(ch)
-                after_operand()
-                return
         if ch == '=' and source.startswith('=>', i):
             i += 2
             after_operand(next_can_regex=True)
@@ -282,6 +270,11 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
                 for_headers.pop()
             i += 1
             after_operand(next_can_regex=control)
+            return
+        if ch == ':' and ruby_append and source.startswith('::', i):
+            # Like obj.<<, obj::<< calls a method before a division.
+            i += 2
+            after_operand(next_expect_property=True)
             return
         if ch == '.' or operator_language and ch == '#':
             i += 1
