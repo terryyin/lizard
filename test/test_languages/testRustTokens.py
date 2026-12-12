@@ -123,6 +123,29 @@ class TestRustTokens(unittest.TestCase):
         ''')
         self.assertEqual(5, result[0].cyclomatic_complexity)
 
+    def test_doc_example_does_not_add_complexity_to_the_outer_function(self):
+        for attribute in ('doc = %s', 'cfg_attr(all(), r#doc = %s)'):
+            with self.subTest(attribute=attribute):
+                doc = attribute % '''stringify!(
+                    #[allow(dead_code)] fn example() { if true {} }
+                )'''
+                source = '''fn outer(flag: bool) {
+                    #[%s]
+                    fn actual() {}
+                    if flag { actual(); }
+                }
+                fn after() {}
+                ''' % doc
+
+                analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+                result = analyzer.analyze_source_code('docs.rs', source).function_list
+
+                self.assertEqual(
+                    [('actual', 5, 5, 1, 0, 0), ('outer', 1, 7, 2, 1, 1),
+                     ('after', 8, 8, 1, 0, 0)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                      f.max_nesting_depth, f.cognitive_complexity) for f in result])
+
     def test_nested_block_comment_keeps_following_functions(self):
         # Rust block comments nest. A path like `src/**/foo.rs` contains `*/`,
         # so ending the comment there used to parse the rest as code and could
