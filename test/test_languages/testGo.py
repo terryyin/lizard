@@ -348,5 +348,21 @@ class TestGoNestingDepth(unittest.TestCase):
         self.assertEqual([('serve', 1, 2, 8), ('next', 0, 9, 9)],
                          [(f.name, f.max_nesting_depth, f.start_line, f.end_line) for f in functions])
 
+    def test_literal_after_an_implicit_initializer_semicolon(self):
+        for separator in ('\n', '/* use the first\nentry */'):
+            with self.subTest(separator=separator):
+                code = f"""package work
+                func publish(active, enabled bool) {{
+                    if ready := active{separator} []bool{{ready}}[0] {{
+                        if enabled {{ println("ready") }}
+                    }}
+                }}
+                """
+                analyzer = self.createTestContext()
+
+                functions = analyzer.analyze_source_code('work.go', code).function_list
+
+                self.assertEqual([2], [f.max_nesting_depth for f in functions])
+
     def createTestContext(self):
         return FileAnalyzer(get_extensions(['nd']))
