@@ -266,11 +266,30 @@ end
         ('display', 1), ('status', 1), ('drain', 2)]
 
 
+def test_nesting_depth_counts_if_modifiers_and_expressions_in_defaults():
+    source = '''
+def publish(channel = (preview_channel if draft?))
+  send_update(channel)
+end
+
+def retry_limit(limit = if busy? then 1 else 3 end)
+  limit
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('publish', 1), ('retry_limit', 1)]
+
+
 def test_independent_defaults_do_not_nest_the_method_body():
     source = '''
 def publish(draft, channel = draft ? :preview : :live, notify = draft ? false : true)
   send_update(channel) if notify
 end
+
+def delay(seconds = busy? ? 30 : 10) = paused? ? 0 : seconds
 
 def finish
   flush
@@ -280,7 +299,7 @@ end
     functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
 
     assert [(f.name, f.max_nesting_depth, f.start_line, f.end_line) for f in functions] == [
-        ('publish', 1, 2, 4), ('finish', 0, 6, 8)]
+        ('publish', 1, 2, 4), ('delay', 1, 6, 6), ('finish', 0, 8, 10)]
 
 
 def test_nesting_depth_excludes_the_receiver_but_includes_parameter_defaults():
