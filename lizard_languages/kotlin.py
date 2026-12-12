@@ -72,20 +72,20 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         """An if body lasts until its else or the end of the statement."""
         context = self.context
         previous = None
-        after_braced_if = False
+        matched_if = False
         needs_operand = False
         for token in tokens:
             if previous == 'else' and token != 'if':
                 context.clear_prev_was_else()
-                if after_braced_if and token == '{':
+                if matched_if:
                     context.close_level()
             when_entry = previous == 'else' and token == '->'
             # A comma in mapOf<K, V> does not end the enclosing branch.
             ends_group = token in ('}', ')', ']', ';') or (token == ',' and context.in_argument_group())
             boundary = context.newline or token == 'while'
             if token == 'else':
-                # Keep the decision until we can distinguish "else if" from "else {".
-                after_braced_if = context.close_expression('branch') and previous == '}'
+                # Only an "else if" reuses the matched decision.
+                matched_if = bool(context.close_expression('branch'))
             elif (when_entry or ends_group
                   or (boundary and not needs_operand and self._starts_statement(previous, token))):
                 while context.close_expression('branch'):
