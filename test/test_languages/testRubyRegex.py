@@ -48,6 +48,36 @@ end
             [(function.name, function.end_line, function.cyclomatic_complexity)
              for function in functions])
 
+    def test_continued_shift_call_keeps_division(self):
+        for call in ('batch. \\\n    <<', 'batch:: # Use the default size.\n    <<'):
+            with self.subTest(call=call):
+                source = f'def normalize(batch, wide)\n  {call} / (wide ? 8 : 4) / 2\nend\n'
+
+                function, = get_ruby_function_list(source)
+
+                self.assertEqual(('normalize', 4, 2),
+                                 (function.name, function.end_line, function.cyclomatic_complexity))
+
+    def test_append_examples_in_heredocs_stay_text(self):
+        for example in ("<<~'RUBY'\n  rules << /#/ if enabled\nRUBY",
+                        "`cat <<'RUBY'\nrules << /#/ if enabled\nRUBY\n`",
+                        "render <<DOC\nrules << /#/ if enabled\nDOC"):
+            with self.subTest(example=example):
+                source = f"""
+def example
+  {example}
+end
+
+def append_rules(rules, enabled)
+  rules << /#/ if enabled
+end
+"""
+
+                functions = get_ruby_function_list(source)
+
+                self.assertEqual([('example', 1), ('append_rules', 2)], [
+                    (f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_backtick_operator_does_not_hide_later_regexps(self):
         prefixes = (
             'def capture(shell, command)\n  shell.`(command)\nend\n',
