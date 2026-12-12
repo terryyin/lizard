@@ -163,7 +163,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
         elif token == '-' and self._expect_type:
             return
-        elif (token == 'satisfies' and self._chained_assertions
+        elif (token == 'satisfies' and (self._chained_assertions or self.runtime_assertion)
               and not self._expect_type):
             self._expect_type = True
             self._function_arrow = False
@@ -174,7 +174,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self.statemachine_return()
         elif token in self.BRACKETS:
             self._reference_parenthesis = (
-                token == '(' and not self._expect_type and not self._closed_type)
+                token == '(' and not self._expect_type and not self._closed_type
+                and self.last_token != 'new')
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
@@ -192,9 +193,14 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._function_arrow = False
 
     def ends_before_line(self, token):
-        return (not self._brackets and not self._expect_type
-                and token not in ('extends', 'is', 'in', 'as')
-                and starts_statement(token))
+        if self._brackets or self._expect_type or token == 'extends':
+            return False
+        if self.runtime_assertion:
+            if self._qualified_type or self.last_token == 'abstract' and token == 'new':
+                return False
+        elif token in ('is', 'as'):
+            return False
+        return starts_statement(token)
 
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type
