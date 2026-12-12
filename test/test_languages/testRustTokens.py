@@ -212,17 +212,20 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line) for f in result])
 
     def test_repeated_macro_interpolation_keeps_the_enclosing_range(self):
-        result = get_rust_function_list('''macro_rules! capture {
-            ($($tokens:tt)*) => { stringify!($($tokens)*) };
-        }
-        fn fields() -> &'static str {
-            capture! { #( #fields ),* }
-        }
-        fn after() {}
-        ''')
-        self.assertEqual(
-            [('fields', 4, 6), ('after', 7, 7)],
-            [(f.name, f.start_line, f.end_line) for f in result])
+        for repetition, count in (('#( #fields ),*', 21), ('# ( || # r#type ),*', 22)):
+            with self.subTest(repetition=repetition):
+                result = get_rust_function_list('''macro_rules! capture {
+                    ($($tokens:tt)*) => { stringify!($($tokens)*) };
+                }
+                fn fields() -> &'static str {
+                    capture! { %s }
+                }
+                fn after() {}
+                ''' % repetition)
+                self.assertEqual(
+                    [('fields', 4, 6, count, 1), ('after', 7, 7, 6, 1)],
+                    [(f.name, f.start_line, f.end_line, f.token_count,
+                      f.cyclomatic_complexity) for f in result])
 
     def test_executable_macro_keeps_its_condition(self):
         analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
