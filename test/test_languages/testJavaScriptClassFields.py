@@ -1,6 +1,7 @@
 import unittest
 
 from lizard import analyze_file
+
 from .testJavaScript import get_js_function_list
 
 
@@ -28,6 +29,32 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
             [('load', 3, 5, 1), ('create', 7, 9, 0), ('get value', 11, 13, 0)],
             [(f.name, f.start_line, f.end_line, f.parameter_count)
              for f in get_js_function_list(code)])
+
+    def test_async_value_on_the_next_line_is_still_the_field_value(self):
+        code = (
+            "class A {\n"
+            "  handler =\n"
+            "    async () => { return 1; }\n"
+            "}\n"
+        )
+        self.assertEqual(['handler'],
+                         [f.name for f in get_js_function_list(code)])
+
+    def test_class_field_ternary_keeps_the_call_in_the_enclosing_function(self):
+        code = '''function run(remaining) {
+  if (remaining === 0) return 7;
+  return new class {
+    value = remaining > 0
+      ? run(remaining - 1)
+      : 1
+  }().value;
+}
+'''
+        functions = get_js_function_list(code)
+        self.assertEqual([('run', 1, 8, 3, ['remaining'])], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
+            for f in functions
+        ])
 
     def test_modifier_after_a_regex_property_or_non_null_assertion(self):
         for filename, field in [('feed.js', 'pattern = /news/'),
@@ -61,29 +88,3 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
 
         self.assertEqual([('(anonymous)', 3, 2), ('clear', 4, 1)], [
             (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
-
-    def test_async_value_on_the_next_line_is_still_the_field_value(self):
-        code = (
-            "class A {\n"
-            "  handler =\n"
-            "    async () => { return 1; }\n"
-            "}\n"
-        )
-        self.assertEqual(['handler'],
-                         [f.name for f in get_js_function_list(code)])
-
-    def test_class_field_ternary_keeps_the_call_in_the_enclosing_function(self):
-        code = '''function run(remaining) {
-  if (remaining === 0) return 7;
-  return new class {
-    value = remaining > 0
-      ? run(remaining - 1)
-      : 1
-  }().value;
-}
-'''
-        functions = get_js_function_list(code)
-        self.assertEqual([('run', 1, 8, 3, ['remaining'])], [
-            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
-            for f in functions
-        ])
