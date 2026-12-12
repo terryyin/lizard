@@ -90,8 +90,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     def statemachine_before_return(self):
         if self.started_function:
-            if getattr(self._state, 'check_body', False):
-                self._discard_typed_signature(self._state)
+            if getattr(self._state, 'discard_signature', None):
+                self._state.statemachine_before_return()
             else:
                 self._pop_function_from_stack()
 

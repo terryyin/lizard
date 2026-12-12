@@ -201,12 +201,10 @@ class TypeScriptDeclarationsMixin:
 
         if (return_annotation and self.started_function and not self._arrow_only_signature
                 and not self._expression_body and self.context.class_field_annotations):
-            typeStates.check_body = True
+            typeStates.discard_signature = self._discard_typed_signature
             typeStates.class_member = self.as_class
 
         def callback():
-            if typeStates.check_body and typeStates.saved_token not in ('{', '=>'):
-                self._discard_typed_signature(typeStates)
             if typeStates.saved_token:
                 self._replay_token(typeStates.saved_token)
         self.sub_state(typeStates, callback)

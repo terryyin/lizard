@@ -38,7 +38,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
 
-    check_body = False
+    discard_signature = None
     class_member = False
     forgiven = False
     _assertion_predicate = False
@@ -46,6 +46,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     @property
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
+
+    def statemachine_before_return(self):
+        if self.discard_signature and self.saved_token not in ('{', '=>'):
+            self.discard_signature(self)
 
     def _return_type_token(self, token, newline):
         if self._qualified_type and token.replace('$', '_').isidentifier():
@@ -81,13 +85,13 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._line_break |= '\n' in token
             return
         newline = self._line_break or self.context is not None and self.context.newline
-        self._line_break = False
-        brackets = self._brackets
         # A directive between a complete return type and the next member
         # belongs to that member when the signature has no semicolon.
-        if (self.check_body and self.context.forgive
-                and (brackets or self._expect_type or not newline or token == ';')):
+        if (self.discard_signature and self.context.forgive
+                and (self._brackets or self._expect_type or not newline or token == ';')):
             self.forgiven = True
+        self._line_break = False
+        brackets = self._brackets
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
                      or self._return_annotation and (brackets or self._conditional_type))
