@@ -195,7 +195,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             return False
         active = active_js_state(self.parallel_states[0])
         state = active._state
-        if self._in_call_type_arguments or isinstance(state, TypeScriptTypeAnnotationStates):
+        if (self._in_call_type_arguments or getattr(state, 'in_interface', False)
+                or isinstance(state, TypeScriptTypeAnnotationStates)):
             return True
         return (getattr(state, 'in_type_alias', False)
                 and not (self.context.newline and ends_expression(active.last_token or '')))

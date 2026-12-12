@@ -145,6 +145,7 @@ class TypeScriptDeclarationsMixin:
                         return True
                 return False
 
+            skip_interface.in_interface = True
             self.next(skip_interface)
             return True
 
