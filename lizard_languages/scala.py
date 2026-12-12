@@ -2,12 +2,12 @@
 Language parser for Scala
 '''
 import re
+from operator import itemgetter
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .golike import GoLikeStates
-from .token_pattern import compiled_token_pattern, tokens_in_span
 __author__ = 'David Baum'
 
 # A line break inside a body does not end it before a token that cannot
@@ -19,12 +19,31 @@ _CONTINUES_AT_LINE_END = frozenset((
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
+
 # A type operator can contain '='. An identifier can end in an operator
 # after an underscore, as in `is_<:`.
 _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|[^\W\d][\w$]*_(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+
+
+def _with_signature_tokens(generate):
+    def generate_tokens(source_code, addition='', token_class=None):
+        # Quoted macro arguments such as `'input` do not start character literals.
+        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        addition = _SIGNATURE_TOKENS + addition
+        if '#' not in source_code:
+            return generate(source_code, addition, token_class)
+        # Keep matches until after tokenization so the '#' of EventBus#Event
+        # cannot start a preprocessor line. Preserve the caller's source spans.
+        matches = generate(source_code, addition, lambda match: match)
+        return map(token_class or itemgetter(0), matches)
+
+    return generate_tokens
+
+
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 
@@ -49,13 +68,10 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [ScalaStates(context)]
 
     @staticmethod
+    @_with_signature_tokens
     def generate_tokens(source_code, addition='', token_class=None):
-        # Quoted macro arguments such as `'input` do not start character literals.
-        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
-            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
-        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + _SIGNATURE_TOKENS + addition)
-        # In a projection such as EventBus#Event, '#' does not start a directive.
-        return tokens_in_span(pattern, source_code, 0, len(source_code), token_class, macros=False)
+        return CodeReader.generate_tokens(
+            source_code, r'|""".*?"""(?!")' + addition, token_class)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
