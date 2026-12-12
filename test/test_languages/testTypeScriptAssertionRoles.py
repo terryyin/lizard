@@ -107,6 +107,19 @@ function after() {}
         ('convert', 1, 1, end, ['value']), ('after', 1, end + 2, end + 2, [])]
 
 
+@pytest.mark.parametrize('name', ['is', 'catch'])
+def test_constructor_return_type_ends_before_keyword_method(name):
+    source = """abstract class Base {
+  abstract make(): abstract new () => Base
+  %s(n: number) { return n ? n : 0; }
+  after() {}
+}
+""" % name
+
+    assert summaries(functions(source, 'ts')) == [
+        (name, 2, 3, 3, ['n']), ('after', 1, 4, 4, [])]
+
+
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 def test_arrow_keeps_all_members_of_multiline_assertion(suffix):
     source = """function select(value: unknown, ready: boolean) {
