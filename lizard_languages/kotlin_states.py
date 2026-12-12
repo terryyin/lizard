@@ -249,51 +249,54 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     @CodeStateMachine.read_inside_brackets_then("()", "_expect_function_impl")
     def _function_dec(self, token):
         if self.br_count == 0:
-            self._finish_parameter_names()
+            if self.last_token == ',':
+                self._parameter_tokens.pop()
+            self._finish_parameter(self._parameter_tokens)
+            if self.last_token == ',':
+                self.context.add_to_long_function_name(' ,')
         elif token == '(' and self.br_count == 1:
-            self._start_parameter_names()
+            self._parameter_tokens = []
+            self._parameter_name = None
+            self._parameter_comma = None
+            self._parameter_angles = []
+            self._parameter_depth = 0
         elif token not in ('(', ')'):
-            self._parameter_groups += self._PARAMETER_GROUPS.get(token, 0)
-            self._read_parameter_names(token, self.br_count == 1 and not self._parameter_groups)
-            self.context.parameter(token)
-        self._before_parameter_name = self.last_token
+            self._parameter_depth += self._PARAMETER_GROUPS.get(token, 0)
+            if self.br_count == 1 and not self._parameter_depth:
+                self._parameter_at_top_level(token)
+            self._parameter_tokens.append(token)
 
-    def _start_parameter_names(self):
-        self._parameter_groups = 0
-        self._parameter_names = []
-        self._can_read_parameter_name = True
-        self._reading_parameter_default = False
-        self._parameter_annotation = False
-        self._use_declared_parameter_names = False
+    def _parameter_at_top_level(self, token):
+        # A matched <...> hides commas. A comparison in a default, like
+        # limit < 3, leaves the comma before the next name visible.
+        if token == '<':
+            self._parameter_angles.append(self._parameter_comma)
+        elif token == '>' and self._parameter_angles:
+            self._parameter_comma = self._parameter_angles.pop()
+        elif token == ',':
+            self._parameter_comma = len(self._parameter_tokens)
+        elif token == ':':
+            # Skip annotation targets, object supertypes and anonymous return types.
+            if (self._parameter_tokens[-2:-1] != ['@'] and self.last_token != 'object'
+                    and is_identifier(self.last_token)):
+                self._start_parameter(self.last_token)
+        elif (self._parameter_comma is not None and not self._parameter_angles
+              and not self.context.current_function.name):
+            # Anonymous functions may omit the type after a parameter name.
+            self._start_parameter(None)
 
-    def _read_parameter_names(self, token, at_top_level):
-        if at_top_level:
-            if token == ',':
-                self._can_read_parameter_name = True
-                self._parameter_annotation = False
-            elif token == '@' and self._can_read_parameter_name:
-                # Anonymous functions can omit parameter types.
-                self._parameter_annotation = bool(self.context.current_function.name)
-            elif token == ':' and self._can_read_parameter_name:
-                name = self.last_token
-                # Skip annotation use-site targets and anonymous object types.
-                if self._before_parameter_name != '@' and name not in (None, 'object') and is_identifier(name):
-                    self._parameter_names.append(name.strip('`'))
-                    self._can_read_parameter_name = False
-                    self._reading_parameter_default = False
-                    self._parameter_annotation = False
-            elif token == '=' and self._parameter_names:
-                self._reading_parameter_default = True
-        elif token == '=' and self._parameter_annotation:
-            self._use_declared_parameter_names = True
-        if self._reading_parameter_default and '\n' in token:
-            self._use_declared_parameter_names = True
+    def _start_parameter(self, name):
+        if self._parameter_comma is not None:
+            self._finish_parameter(self._parameter_tokens[:self._parameter_comma])
+            self._parameter_tokens = self._parameter_tokens[self._parameter_comma + 1:]
+            self._parameter_comma = None
+        self._parameter_angles.clear()
+        self._parameter_name = name
 
-    def _finish_parameter_names(self):
-        # Annotation arguments and multiline defaults can hide the formal
-        # names from the shared matcher.
-        if self._use_declared_parameter_names:
-            self.context.current_function.record_parameter_names(self._parameter_names)
+    def _finish_parameter(self, tokens):
+        if tokens:
+            name = self._parameter_name or tokens[-1]
+            self.context.parameter(' '.join(tokens), name=name.strip('`'))
 
     def _receiver_type_end(self, token):
         # In `fun String.f()` and `fun List<T>?.f()`, the name read so far

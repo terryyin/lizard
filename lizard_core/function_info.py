@@ -104,10 +104,6 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
                 self.long_name += ' '
         self.long_name += app
 
-    def record_parameter_names(self, names):
-        """Keep the names read from a complete declaration."""
-        self._parameter_names = list(names)
-
     def add_parameter(self, token, name=None):
         if name is not None:
             if self._parameter_names is None:
