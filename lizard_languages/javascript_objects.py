@@ -136,10 +136,6 @@ class JavaScriptObjectsMixin:
             return True
         elif token == '(':
             if self._prev_token in ('.', 'new') or self.last_token == ')':
-                if self.as_class and self._prev_token == self.last_token == 'new':
-                    # The group is the constructor target; arguments can follow.
-                    self._in_prop_value = True
-                    self.last_tokens = token
                 # Calls, including calls through a grouped value, own
                 # their arguments and closing parenthesis.
                 self._read_parenthesis_group()
