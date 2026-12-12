@@ -50,6 +50,19 @@ class Registry {
                     [(f.name, f.start_line, f.cyclomatic_complexity, f.parameters)
                      for f in functions])
 
+    def test_new_method_after_a_field_arrow_with_wrapped_type_arguments(self):
+        code = """class Registry {
+  format = (v: unknown) => v as Map<
+    string, number>
+  new(value: number) { return value ? value : 0; }
+  clear() {}
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('format', 2, 1), ('new', 4, 2), ('clear', 5, 1)], [
+            (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
     def test_split_abstract_constructor_assertion_stays_type_only(self):
         code = '''class Rect {
   constructor(readonly width: number) {}
