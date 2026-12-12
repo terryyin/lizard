@@ -358,11 +358,11 @@ function actual() { return 1 }
 ''')
         self.assertEqual(['actual'], [f.name for f in functions])
 
-    def test_v_pre_skips_cdata_in_a_foreign_title(self):
+    def test_v_pre_skips_cdata_in_svg_desc(self):
         functions = get_vue_function_list('''
-<template v-pre>
+<template>
   <svg>
-    <title><![CDATA[{{ </TITLE></template><script>function example() {}</script> }}]]></title>
+    <desc v-pre><![CDATA[</desc></svg></template><script>function example() {}</script>]]></desc>
   </svg>
 </template>
 <script setup>
