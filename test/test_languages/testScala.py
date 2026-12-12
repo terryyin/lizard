@@ -68,6 +68,21 @@ class TestScala(unittest.TestCase):
         self.assertEqual(1, result[0].parameter_count)
         self.assertEqual(5, result[0].cyclomatic_complexity)
 
+    def test_symbolic_declaration_names_do_not_count_as_decisions(self):
+        result = get_scala_function_list('''
+            object Checks {
+              def explain(left: String): String = {
+                extension (inline current: String) inline def &&(inline fallback: String): String =
+                  if current == "" then fallback else current
+                left && "fallback"
+              }
+              def /* custom operator */ ||(value: Int): Int = value
+              def ready(left: Boolean, right: Boolean): Boolean = left && right || !right
+            }
+            ''')
+        self.assertEqual([("&&", 2), ("explain", 2), ("||", 1), ("ready", 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_question_marks_do_not_count_as_conditions(self):
         analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
         result = analyzer.analyze_source_code("requests.scala", '''
