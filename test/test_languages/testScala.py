@@ -83,6 +83,21 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("&&", 2), ("explain", 2), ("||", 1), ("ready", 3)],
                          [(f.name, f.cyclomatic_complexity) for f in result])
 
+    def test_foreach_and_break_count_only_at_call_sites(self):
+        analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+        result = analyzer.analyze_source_code("steps.scala", '''
+            final class Steps(step: Int) {
+              def foreach(run: Int => Unit): Unit = run(step)
+              def break(): Nothing = throw new InterruptedException()
+              def visit(): Unit = foreach(println)
+              def stop(): Unit = break()
+            }
+            ''').function_list
+        self.assertEqual([('foreach', 0, 0), ('break', 0, 0),
+                          ('visit', 1, 0), ('stop', 0, 1)],
+                         [(f.name, f.max_nesting_depth, f.cognitive_complexity)
+                          for f in result])
+
     def test_question_marks_do_not_count_as_conditions(self):
         analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
         result = analyzer.analyze_source_code("requests.scala", '''
