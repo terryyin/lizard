@@ -152,17 +152,22 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
         self.inline_suite = (
             self.supports_inline_suites and token != '\n' and
             self.context.pending_function is self.context.current_function)
-        if self.inline_suite and token in ('r', 'R', 'u', 'U'):
-            # The tokenizer emits a string prefix before its quote.
-            return
+        body_state = self._state_global
+        if self.inline_suite:
+            self.br_count = 0
+            if token in ('r', 'R', 'u', 'U'):
+                # The tokenizer emits a string prefix before its quote.
+                return
+            body_state = self._state_inline_suite
         if token.startswith('"""') or token.startswith("'" * 3):
             newlines = token.count('\n')
             self.context.add_nloc(-newlines - (not self.inline_suite))
             if self.inline_suite and newlines:
-                self.next(self._state_global)
+                self.next(body_state)
                 self.sub_state(self._state_after_inline_docstring)
                 return
-        self.next(self._state_global, token)
+        self._state = body_state
+        body_state(token)
 
     def _state_after_inline_docstring(self, token):
         if token == ';':
@@ -172,12 +177,20 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
             self.context.add_nloc(1)
         self.next(self.saved_state, token)
 
+    def _state_inline_suite(self, token):
+        if not isinstance(token, FStringExpressionToken):
+            if token in ('(', '[', '{'):
+                self.br_count += 1
+            elif token in (')', ']', '}'):
+                self.br_count -= 1
+
     def end_inline_line(self):
-        # Inline suites have no body indentation to attach the function.
-        self.context.add_bare_nesting()
-        self.context.pop_nesting()
-        self.inline_suite = False
-        self.next(self._state_global)
+        if self.br_count == 0:
+            # Inline suites have no body indentation to attach the function.
+            self.context.add_bare_nesting()
+            self.context.pop_nesting()
+            self.inline_suite = False
+            self.next(self._state_global)
 
     def _state_parameterized_type_annotation(self, token):
         # Up to the "]" that closes the first "[": Callable[[int, str], int]

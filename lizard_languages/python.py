@@ -189,6 +189,7 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                 reading_leading_space = self.is_statement_line
                 if states.inline_suite and self.is_statement_line:
                     states.end_inline_line()
+                    reading_leading_space = not states.inline_suite
                 current_leading_spaces = 0
             if not token.isspace() or token == '\n':
                 yield token
