@@ -269,3 +269,58 @@ function inspect(handler: { catch(): void } = (() => {
         functions = analyzer.analyze_source_code('handler.ts', code).function_list
         return [(f.name, f.cyclomatic_complexity, f.cognitive_complexity,
                  f.max_nesting_depth, f.max_nested_structures) for f in functions]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx', 'vue'])
+@pytest.mark.parametrize('key_type, key', [
+    ('number', '0'),
+    ('number extends string ? never : number', '0'),
+    ('`id${number extends string ? never : number}`', '"id1"'),
+    ('{ focus: () => void; if: boolean; for: number }', 'options'),
+    ('ReadonlyArray<number>', '[0]'),
+])
+def test_generic_call_in_property_keeps_argument_decisions(suffix, key_type, key):
+    source = f"""function label(title: string, fallback: string) {{
+  return {{ text: title || lookup<{key_type}, string>({key}, fallback || "Untitled") }};
+}}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+             f.cognitive_complexity, f.max_nesting_depth, f.max_nested_structures)
+            for f in result.function_list] == [
+        ('label', 1, 3, 3, 2, 0, 0), ('after', 4, 4, 2, 1, 1, 0)]
+
+
+@pytest.mark.parametrize('order', [('cognitive', 'nd'), ('nd', 'cognitive')])
+def test_type_commas_keep_the_outer_fallback_sequence(order):
+    source = """function label(title: string, fallback: string) {
+  return { text: title || lookup<number, string>(0, fallback || "New")
+                       || lookup<number, /* default */ string>(1, title || "Untitled") };
+}"""
+    analyzer, filename, code = createTestContext(source, 'ts', order)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cognitive_complexity, f.cyclomatic_complexity)
+            for f in result.function_list] == [('label', 3, 5)]
+
+
+def test_comparison_before_a_sibling_property_keeps_both_values():
+    source = """function limits(value: number, min: number, max: number) {
+  return { low: value < min, high: value > (max || 100) };
+}"""
+    analyzer, filename, code = createTestContext(source, 'ts')
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cognitive_complexity, f.cyclomatic_complexity)
+            for f in result.function_list] == [('limits', 1, 2)]
+
+
+def createTestContext(source, suffix, order=('nd', 'ns', 'cognitive')):
+    if suffix == 'vue':
+        source = '<script lang="ts">' + source + '</script>'
+    return FileAnalyzer(get_extensions(order)), 'labels.' + suffix, source
