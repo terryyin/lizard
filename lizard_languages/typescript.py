@@ -11,10 +11,10 @@ from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
-    CallTypeArgument, property_call_type_span,
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
+from .typescript_signatures import CallTypeArgument, property_call_type_span
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
