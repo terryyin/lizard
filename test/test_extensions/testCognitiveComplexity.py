@@ -1543,6 +1543,26 @@ class TestMemberCallRecursion(unittest.TestCase):
         """
         self.assertEqual([2, 2, 2, 0], cogc("plan.lua", source))
 
+    def test_lua_grouped_receiver_after_concat_and_control_blocks(self):
+        self.assertEqual([2, 2, 3], cogc("plan.lua", """
+            local Plan = {}
+            Plan.concat = function(self, n)
+                if n == 0 then return "" end
+                return "x" .. (self):concat(n - 1)
+            end
+            Plan.step = function(self, n)
+                if n < 0 then return end
+                (self):step(n - 1)
+            end
+            Plan.loop = function(self, n)
+                while true do
+                    if n == 0 then break end
+                    (self):loop(n - 1)
+                    break
+                end
+            end
+        """))
+
     def test_lua_assigned_methods_use_their_explicit_receiver_parameter(self):
         self.assertEqual([2, 2, 2], cogc("plan.lua", """
             local Plan = {}
