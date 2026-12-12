@@ -27,6 +27,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     # Operators that contain '?' but are not the ternary operator
     _non_ternary_question_operators = r"|(?:\?\?=)|(?:\?\?)|(?:\?->)|(?:\?:)"
 
+    else_if_prefixes = ('}', ';', ':')
+
+    @staticmethod
+    def is_else_if(word):
+        return word.lower() == 'elseif'
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         addition += r"|(?:\$\w+)"
@@ -58,12 +64,6 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(PHPReader, self).__init__(context)
         self.parallel_states = [PHPLanguageStates(context)]
-
-    else_if_prefixes = ('}', ';', ':')
-
-    @staticmethod
-    def is_else_if(word):
-        return word.lower() == 'elseif'
 
     def preprocess(self, tokens):
         # `$promise->catch($f)` and `function catch()` name a member.
