@@ -1037,6 +1037,17 @@ class TestJavaScriptTemplateLiterals(unittest.TestCase):
               return a && `${b && c}` && d;        // +1 +1
             }"""))
 
+    def test_plain_template_ends_a_logical_sequence_at_a_new_statement(self):
+        for filename in ('a.js', 'a.ts'):
+            with self.subTest(filename=filename):
+                code = """
+                    function label(a, b) {
+                        a && `text`
+                        b && go()
+                    }"""
+
+                self.assertEqual([2], cogc(filename, code))
+
     def test_logical_operators_in_statements_without_semicolons(self):
         self.assertEqual([2], cogc("a.js", """
             function label(a, b, c) {
