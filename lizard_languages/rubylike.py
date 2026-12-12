@@ -110,7 +110,7 @@ class RubylikeStateMachine(CodeStateMachine):
     def _def(self, token):
         if token == '(':
             self._start_function('(anonymous)')
-            self.next(self._def_parameters)
+            self._start_parameters()
             return
         self._start_function(token)
         # An endless method has its name on the line of its `def`.  Here
@@ -155,12 +155,21 @@ class RubylikeStateMachine(CodeStateMachine):
         elif token == "(" and not (
                 self.PARAMETERS_ON_DEF_LINE and self.is_newline()):
             # On the next line, `(a || b) if c` starts the body.
-            self.next(self._def_parameters)
+            self._start_parameters()
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
             self.next(self._endless)
         else:
             self._def_body(token)
+
+    def _start_parameters(self):
+        self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
+
+    def _parameters_with_nesting(self, token):
+        if token == '?':
+            for metric in self.nesting:
+                metric.condition(token)
+        self._def_parameters(token)
 
     def _touches_name(self, token):
         """`def x=(value)` and `def uri= uri` name a setter, while `def x = 1`
@@ -231,9 +240,6 @@ class RubylikeStateMachine(CodeStateMachine):
         self.next(self._def_continue)
 
     def _def_parameters(self, token):
-        if self.nesting and token == '?':
-            for metric in self.nesting:
-                metric.condition(token)
         if token == ')':
             self.next(self._def_continue)
         else:

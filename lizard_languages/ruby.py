@@ -37,6 +37,54 @@ _KEYWORDS = frozenset((
 _NAME_BEFORE = frozenset(('.', 'def'))
 
 
+class _Nesting:
+    """One block of a Ruby nesting metric, owned by its parser state."""
+
+    def __init__(self, attribute, keywords, function, depth=0, parent=None):
+        self.attribute = attribute
+        self.keywords = keywords
+        self.function = function
+        self.depth = self.peak = self.statement_peak = depth
+        self.parent = parent
+        self.pending = 0
+
+    def read(self, state, token):
+        if getattr(token, 'is_member_name', False):
+            return
+        if state.starts_statement(token):
+            self.statement_peak = self.depth
+            self.pending = 0
+        if token in self.keywords and (token == '?' or (
+                token in ('if', 'while') and state.follows_value())):
+            # A modifier encloses the whole preceding expression, including
+            # any blocks that have already closed, as in end.compact if ready.
+            self.pending += 1
+            self.record(self.statement_peak + 1)
+
+    def condition(self, token, loop=None):
+        # A decision in the header ends before the body starts.
+        if token in self.keywords and not getattr(token, 'is_member_name', False):
+            self.record(self.depth + self.pending + (loop in self.keywords) + 1)
+
+    def block(self, function, opener):
+        parent = self if function is self.function else None
+        depth = self.depth + self.pending if parent else 0
+        child = _Nesting(self.attribute, self.keywords, function,
+                         depth + (opener in self.keywords), parent)
+        child.record(child.depth)
+        return child
+
+    def finish(self):
+        if self.parent is not None:
+            self.parent.record(self.peak)
+
+    def record(self, depth):
+        self.statement_peak = max(self.statement_peak, depth)
+        self.peak = max(self.peak, depth)
+        if depth > getattr(self.function, self.attribute):
+            setattr(self.function, self.attribute, depth)
+
+
 def _paired(opening, closing):
     '''A % literal from its opening to its closing bracket. A pair of
     the same brackets nests, as in `%w(a (b) c)` and `%r{#{a}}`. Real code
@@ -168,51 +216,3 @@ class RubyReader(RubylikeReader):
                 yield token
             else:
                 source = None
-
-
-class _Nesting:
-    """One block of a Ruby nesting metric, owned by its parser state."""
-
-    def __init__(self, attribute, keywords, function, depth=0, parent=None):
-        self.attribute = attribute
-        self.keywords = keywords
-        self.function = function
-        self.depth = self.peak = self.statement_peak = depth
-        self.parent = parent
-        self.pending = 0
-
-    def read(self, state, token):
-        if getattr(token, 'is_member_name', False):
-            return
-        if state.starts_statement(token):
-            self.statement_peak = self.depth
-            self.pending = 0
-        if token in self.keywords and (token == '?' or (
-                token in ('if', 'while') and state.follows_value())):
-            # A modifier encloses the whole preceding expression, including
-            # any blocks that have already closed, as in end.compact if ready.
-            self.pending += 1
-            self.record(self.statement_peak + 1)
-
-    def condition(self, token, loop=None):
-        # A decision in the header ends before the body starts.
-        if token in self.keywords and not getattr(token, 'is_member_name', False):
-            self.record(self.depth + self.pending + (loop in self.keywords) + 1)
-
-    def block(self, function, opener):
-        parent = self if function is self.function else None
-        depth = self.depth + self.pending if parent else 0
-        child = _Nesting(self.attribute, self.keywords, function,
-                         depth + (opener in self.keywords), parent)
-        child.record(child.depth)
-        return child
-
-    def finish(self):
-        if self.parent is not None:
-            self.parent.record(self.peak)
-
-    def record(self, depth):
-        self.statement_peak = max(self.statement_peak, depth)
-        self.peak = max(self.peak, depth)
-        if depth > getattr(self.function, self.attribute):
-            setattr(self.function, self.attribute, depth)
