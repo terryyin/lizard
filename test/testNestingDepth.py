@@ -23,6 +23,19 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
                 else if (cached)
                     {branch}""")
 
+    def test_plain_else_after_a_braced_arm_releases_its_if(self):
+        self.check_depth(1, """if (offline) { return 1 }
+            else { if (cached) { return 2 } }""")
+
+    def test_plain_else_keeps_the_enclosing_loop(self):
+        self.check_depth(3, """while (ready) if (offline) { return 1 }
+            else { if (cached) if (stale) return 2 }""")
+
+    def test_type_argument_comma_keeps_the_if_body_open(self):
+        self.check_depth(2, """var counts = emptyMap<String, Int>()
+            if (ready) counts = mapOf<String, Int>("hits" to if (cached) 1 else 0)
+            println(counts)""")
+
     def test_sibling_starts_at_its_own_depth(self):
         for branch in ("if (stale) return 2", "{ if (stale) return 2 }"):
             with self.subTest(branch=branch):
