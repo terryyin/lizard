@@ -205,19 +205,13 @@ class TypeScriptDeclarationsMixin:
             class_field = self._annotating_class_field
             self._annotating_class_field = False
             token = typeStates.saved_token
-            if token == 'new' and self.context.newline:
-                if (self.as_class and self.last_token == 'abstract'
-                        and typeStates.abstract_constructor_prefix):
-                    # Keep the constructor operator when a type can continue
-                    # with "abstract new" across a line break.
-                    self.next(self._state_global)
-                    self._prev_token = token
-                    return
-                if class_field or self.as_class and self._in_prop_value:
-                    self._read_class_new(token, after_field_type=True)
-                    return
-            if token:
+            if (token == 'new' and self.context.newline
+                    and (class_field or self.as_class and self._in_prop_value)):
+                self._read_class_new(token, after_field_type=True)
+            elif token:
                 self._replay_token(token)
+
+        typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
 
     def _maybe_read_namespace(self):
