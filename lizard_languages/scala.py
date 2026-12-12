@@ -1,10 +1,13 @@
 '''
 Language parser for Scala
 '''
+import re
+
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .golike import GoLikeStates
+from .token_pattern import compiled_token_pattern, tokens_in_span
 __author__ = 'David Baum'
 
 # A line break inside a body does not end it before a token that cannot
@@ -16,6 +19,13 @@ _CONTINUES_AT_LINE_END = frozenset((
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
+# A type operator can contain '='. An identifier can end in an operator
+# after an underscore, as in `is_<:`.
+_SIGNATURE_TOKENS = (
+    r'|=:=|<:<|=>>|\?=>'
+    r'|[^\W\d][\w$]*_(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
+_QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+_DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 
 
@@ -40,8 +50,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return CodeReader.generate_tokens(
-            source_code, r'|""".*?"""(?!")' + addition, token_class)
+        # Quoted macro arguments such as `'input` do not start character literals.
+        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + _SIGNATURE_TOKENS + addition)
+        # In a projection such as EventBus#Event, '#' does not start a directive.
+        return tokens_in_span(pattern, source_code, 0, len(source_code), token_class, macros=False)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -76,10 +90,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
+    TYPE_KEYWORD = None  # Scala's Settings.type is not a Go type declaration.
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
         self._brackets = 0
+        self._using = False
+        self._parameter = []
+        self._signature_forgiven = False
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
         # The keyword whose condition the last ')' closed, or None.
@@ -112,21 +130,69 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._state = self._expect_function_dec
 
     def _expect_function_dec(self, token):
-        if token in ('(', '[', '<'):
+        if token == '(':
+            self._brackets = 1
+            self._state = self._first_parameter
+        elif token == '[':
             super()._expect_function_dec(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self._abandon_bodyless_declaration(token)
 
+    def _first_parameter(self, token):
+        self._using = token == 'using'
+        self._parameter = []
+        self.next(self._function_parameters, token)
+
+    def _function_parameters(self, token):
+        if self._brackets == 1 and token in (',', ')'):
+            if self._parameter:
+                self._finish_parameter()
+            if token == ')':
+                self._brackets = 0
+                self._signature_forgiven = self.context.forgive
+                self._state = self._expect_function_impl
+            return
+        if token in ('(', '[', '{'):
+            self._brackets += 1
+        elif token in (')', ']', '}'):
+            self._brackets -= 1
+        self._parameter.append(token)
+
+    def _finish_parameter(self):
+        parameters = self.context.current_function.full_parameters
+        if parameters:
+            self.context.parameter(',')
+        self.context.parameter(' '.join(self._parameter))
+        if self._using and ':' not in self._parameter:
+            # An anonymous context parameter occupies a slot without a name.
+            parameters[-1] = '()'
+        self._parameter = []
+
     def _expect_function_impl(self, token):
-        if token == "=":
-            self._state = self._expect_function_body
-        elif token in ('def', '}'):
-            # `def read(): Int` has no body.
-            self._abandon_bodyless_declaration(token)
+        if token == '(':
+            self._expect_function_dec(token)
+        elif token == '{':
+            # Scala 2 procedure syntax omits '='.
+            self.next(self._function_impl, token)
         else:
-            super(ScalaStates, self)._expect_function_impl(token)
+            self.next(self._read_result_type, token)
+
+    def _read_result_type(self, token):
+        """Only a top-level '=' starts the body. A refinement can contain
+        braces, declarations and type aliases of its own."""
+        if token in ('(', '[', '{'):
+            self._brackets += 1
+        elif self._brackets:
+            if token in (')', ']', '}'):
+                self._brackets -= 1
+        elif token == '=':
+            self._state = self._expect_function_body
+        elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
+            if self._signature_forgiven and not self.context.current_function.defined_in_function:
+                self.context.forgive = False
+            self._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
@@ -168,10 +234,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # splits, or a name in backticks.
             self._end_function_body()
             self.next(self._state_global, token)
-        elif len(token) > 1 and token[0] == '#':
-            # The tokenizer reads the rest of the line after '#' as a
-            # preprocessor line, so its brackets cannot be counted.
-            self._brackets = 0
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
