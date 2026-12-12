@@ -211,6 +211,19 @@ class TestRustTokens(unittest.TestCase):
             [('fields', 4, 7), ('after', 8, 8)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_interpolation_without_a_space_keeps_the_enclosing_range(self):
+        # Rust editions before 2021 also allow for#suffix.
+        for prefix in ('"a"', 'r#"a"#', 'for'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''fn emit(suffix: TokenStream) -> TokenStream {
+                    quote! { %s#suffix }
+                }
+                fn after() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('emit', 1, 3, 17), ('after', 4, 4, 6)],
+                    [(f.name, f.start_line, f.end_line, f.token_count) for f in result])
+
     def test_quoted_function_name_keeps_the_enclosing_function(self):
         for name in ('#name', '# name'):
             with self.subTest(name=name):
