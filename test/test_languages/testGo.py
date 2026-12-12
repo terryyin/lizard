@@ -202,6 +202,41 @@ class Test_parser_for_Go(unittest.TestCase):
 
 class TestGoNestingDepth(unittest.TestCase):
 
+    def test_switch_case_ends_before_a_sibling_if(self):
+        code = """
+        package work
+        func choose(x int, y bool) {
+            switch x {
+            case 1: println(x)
+            }
+            if y { println(x) }
+        }
+        """
+        analyzer = self.createTestContext()
+
+        functions = analyzer.analyze_source_code('work.go', code).function_list
+
+        self.assertEqual([('choose', 1)], [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_multiline_map_return_keeps_the_function_literal(self):
+        code = """
+        package work
+        func makeMap(y bool) {
+            g := func() map
+            [string]int {
+                if y { return nil }
+                return map[string]int{}
+            }
+            _ = g
+        }
+        """
+        analyzer = self.createTestContext()
+
+        functions = analyzer.analyze_source_code('work.go', code).function_list
+
+        self.assertEqual([('anonymous__0', 2, 1), ('makeMap', 1, 0)],
+                         [(f.name, f.cyclomatic_complexity, f.max_nesting_depth) for f in functions])
+
     def test_if_test_keeps_composite_types_and_comparison_operands(self):
         code = """
         package work
