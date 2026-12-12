@@ -38,9 +38,43 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
 
+    check_body = False
+    class_member = False
+    forgiven = False
+    _assertion_predicate = False
+
     @property
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
+
+    def _return_type_token(self, token, newline):
+        if self._qualified_type and token.replace('$', '_').isidentifier():
+            # A property in a type query can have a keyword name.
+            self._qualified_type = self._expect_type = False
+            return True
+        if (self.last_token == 'asserts' and not newline and token != 'is'
+                and (token == '\\' or token.replace('$', '_').isidentifier())):
+            self._assertion_predicate = True
+            self._expect_type = False
+            return True
+        if (newline and self.class_member and not self._expect_type
+                and not self._conditional_type and not self._conditional_questions
+                and (token in ('[', 'as', 'extends', '\\')
+                     or token == 'is' and not self._assertion_predicate
+                     or not token[0].isascii())):
+            self.saved_token = token
+            self.statemachine_return()
+            return True
+        if token == 'is':
+            self._assertion_predicate = False
+            # A predicate parameter may itself be a type operator.
+            self._expect_type = (not self._expect_type or self.last_token in (
+                'keyof', 'infer', 'readonly', 'unique'))
+            return True
+        if token == 'as' and self._expect_type:
+            self._expect_type = False
+            return True
+        return False
 
     def _state_global(self, token):
         if token.isspace():
@@ -49,6 +83,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         newline = self._line_break or self.context is not None and self.context.newline
         self._line_break = False
         brackets = self._brackets
+        # A directive between a complete return type and the next member
+        # belongs to that member when the signature has no semicolon.
+        if (self.check_body and self.context.forgive
+                and (brackets or self._expect_type or not newline or token == ';')):
+            self.forgiven = True
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
                      or self._return_annotation and (brackets or self._conditional_type))
@@ -89,6 +128,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                     self._function_arrow = (token == ')'
                                             and not self._reference_parenthesis
                                             and self._parenthesis_first != '(')
+            return
+        if self._return_annotation and self._return_type_token(token, newline):
             return
         if (self._qualified_type and self._chained_assertions
                 and token.replace('$', '_').isidentifier()):
