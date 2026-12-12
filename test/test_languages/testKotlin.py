@@ -225,6 +225,18 @@ fun after() {}
                     [(f.name, f.parameters, f.parameter_count) for f in functions],
                 )
 
+    def test_generic_annotation_arguments_stay_with_their_parameter(self):
+        functions = get_kotlin_function_list('''\
+annotation class Mark<T, U>(val description: String)
+fun read(@Mark<Int, Long>(description = "Name") name: String, @Mark<Int, Long>("Id") id: Int) {}
+''')
+        self.assertEqual(["name", "id"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+        self.assertEqual(
+            ['@ Mark < Int , Long > description = "Name" name : String', '@ Mark < Int , Long > "Id" id : Int'],
+            functions[0].full_parameters,
+        )
+
     def test_commas_and_colons_in_types_and_defaults(self):
         functions = get_kotlin_function_list('''\
 fun build(
