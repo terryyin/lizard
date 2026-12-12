@@ -60,9 +60,17 @@ class JavaScriptObjectsMixin:
     def _end_field_before_modifier(self):
         """A modifier at a line start begins the next class member, so a
         field value written without ';' ends before it, as before a name."""
-        if (self.as_class and self._in_prop_value and self.context.newline
-                and ends_expression(self.last_token)):
+        if self.as_class and self._in_prop_value and self._ends_field_value():
             self._end_statement()
+
+    def _ends_field_value(self):
+        if not self.context.newline:
+            return False
+        # A regex token can include whitespace before its opening slash.
+        token = self.last_token.lstrip()
+        return (ends_expression(token)
+                or token == '!' and getattr(self, '_postfix_operand', False)
+                or self._prev_token == '.' and token.isidentifier())
 
     def _optional_class_member(self):
         if not self._typed_class_member():
