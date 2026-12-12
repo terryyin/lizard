@@ -107,6 +107,21 @@ function after() {}
         ('convert', 1, 1, end, ['value']), ('after', 1, end + 2, end + 2, [])]
 
 
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('name', ['extends', 'catch'])
+def test_field_arrow_ends_before_keyword_method_after_wrapped_assertion(suffix, name):
+    source = """class Registry {
+  format = (v: unknown) => v as Intl.
+    DateTimeFormat
+  %s(value: number) { return value ? value : 0; }
+  clear() {}
+}
+""" % name
+
+    assert summaries(functions(source, suffix)) == [
+        ('format', 1, 2, 3, ['v']), (name, 2, 4, 4, ['value']), ('clear', 1, 5, 5, [])]
+
+
 @pytest.mark.parametrize('name', ['is', 'catch', 'as', 'extends'])
 def test_constructor_property_ends_before_keyword_method(name):
     source = """class Base {
