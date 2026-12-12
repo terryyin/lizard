@@ -27,8 +27,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
-        if 'php' in getattr(reader, 'language_names', ()):
-            tokens = _php_elseif_branches(tokens, reader.context)
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -53,6 +51,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
+        is_else_if = getattr(reader, 'is_else_if', None)
+        before = previous = None
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -76,6 +76,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.clear_prev_was_else()
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
+                    # A single keyword continues the chain after the prior body.
+                    if (is_else_if and is_else_if(before, previous)
+                            and not context.current_function.levels_awaiting_body):
+                        l_depth = context.open_level()
                     context.open_condition()
                 # Handle closing parenthesis - end of condition
                 elif token == ')':
@@ -111,6 +115,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
+            if is_else_if:
+                before, previous = previous, token
             yield token
 
 
@@ -221,20 +227,6 @@ def get_method(cls, name):
 def patch(frm, accept_class):
     for method in [k for k in frm.__dict__ if not k.startswith("_")]:
         setattr(accept_class, method, get_method(frm, method))
-
-
-def _php_elseif_branches(tokens, context):
-    """An elseif header reuses its branch level or reopens a closed one."""
-    after_elseif = False
-    previous = None
-    for token in tokens:
-        if after_elseif and token == '(' and not context.current_function.levels_awaiting_body:
-            context.open_level()
-        after_elseif = (len(token) == len('elseif') and token.lower() == 'elseif'
-                        and previous not in ('->', '?->', '::', 'function', '&')
-                        and not getattr(token, 'is_member_name', False))
-        previous = token
-        yield token
 
 
 def patch_append_method(frm, accept_class, method_name):

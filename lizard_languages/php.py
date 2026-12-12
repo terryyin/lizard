@@ -59,6 +59,10 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         super(PHPReader, self).__init__(context)
         self.parallel_states = [PHPLanguageStates(context)]
 
+    @staticmethod
+    def is_else_if(before, word):
+        return before in ('}', ';', ':') and word.lower() == 'elseif'
+
     def preprocess(self, tokens):
         # `$promise->catch($f)` and `function catch()` name a member.
         return self.mark_member_names(tokens, _BEFORE_MEMBER_NAME)
