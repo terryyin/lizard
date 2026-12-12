@@ -175,7 +175,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         elif token in self.BRACKETS:
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
-                and self.last_token != 'new')
+                and (self._return_annotation or self.last_token != 'new'))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
