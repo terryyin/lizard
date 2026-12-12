@@ -321,6 +321,23 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.end_line, f.cyclomatic_complexity, f.cognitive_complexity)
                           for f in result])
 
+    def test_infix_hash_operators_continue_on_the_next_line(self):
+        source = '''import scala.sys.process.ProcessBuilder
+            object Pipe {
+              def pipe(a: ProcessBuilder, b: ProcessBuilder) = a #|
+                b
+              def append(a: ProcessBuilder, file: java.io.File) = a #>>
+                file
+              def hash(x: Int) = x.##
+              val limit = 10
+              def size() = limit
+            }'''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("pipe", 4), ("append", 6), ("hash", 7), ("size", 9)],
+                         [(f.name, f.end_line) for f in result])
+
     def test_hash_operators_and_type_projections(self):
         source = "x.## #:: xs // Bus#Event\nBus#Event"
 
