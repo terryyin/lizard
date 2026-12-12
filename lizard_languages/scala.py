@@ -28,7 +28,6 @@ _SEPARATORS = r'|[^\S\n]+|[\n(){}\[\],;]'
 _STRING_OPENERS = frozenset(('"', '"""'))
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
 _SCALA_QUOTES = r"|'[^\W\d][\w$]*(?![\w$'])|'(?=[{\[][^'])"
-_QUOTED_WORD = re.compile(r'[\w$]+`')
 _COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 _RAW_END = re.compile(r'"""+')
 _RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
@@ -59,7 +58,7 @@ def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
     depth = 0
     end = len(source)
     pattern = patterns[in_interpolation]
-    delimiter_starts = '"/{}`' if in_interpolation else '"/#'
+    delimiter_starts = '"/{}' if in_interpolation else '"/#'
     while pos < end:
         matches = pattern.finditer(source, pos, end)
         for match in matches:
@@ -80,14 +79,6 @@ def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
                 start = match.start()
                 pos = _nested_comment_end(source, start)
                 yield source[start:pos]
-                break
-            # Only interpolation code has backticks and braces in delimiter_starts.
-            if token == '`' and (word := _QUOTED_WORD.match(source, match.end())):
-                # Preserve the delimiters for local method declarations.
-                yield '`'
-                yield code_reader.MemberName(word[0][:-1])
-                yield '`'
-                pos = word.end()
                 break
             if token == '{':
                 depth += 1
@@ -230,11 +221,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
-
-    def _state_global(self, token):
-        if token == 'def' and isinstance(token, code_reader.MemberName):
-            return
-        super()._state_global(token)
 
     def _function_name(self, token):
         if token.startswith('`') and len(token) > 2:
