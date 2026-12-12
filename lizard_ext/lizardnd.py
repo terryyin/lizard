@@ -56,7 +56,6 @@ class LizardExtension(object):  # pylint: disable=R0903
         recovered_groups = {}
         if grouped_owner:
             depth_tokens = depth_tokens.union(('${',))
-        previous = None
         for token in tokens:
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
@@ -92,7 +91,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                         and not getattr(token, 'is_optional', False) \
                         and not getattr(token, 'is_member_name', False):
                     if token == 'while':
-                        context.end_do_body(previous, implied_semicolons)
+                        context.end_do_body(reader, implied_semicolons)
                     l_depth = context.open_level()
 
                 if token in block_starts:
@@ -117,7 +116,6 @@ class LizardExtension(object):  # pylint: disable=R0903
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)
                 context.reset_nd_complexity()
-            previous = token
             yield token
 
 
@@ -176,8 +174,11 @@ class NDFileInfoAddition(FileInfoBuilder):
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
-        levels = self.current_function.levels_awaiting_body
-        self.current_function.levels_awaiting_body = 0
+        function = self.current_function
+        levels = function.levels_awaiting_body
+        if not levels:
+            return function.nesting_depth
+        function.levels_awaiting_body = 0
         return self.add_nd_condition(-levels)
 
     def start_do_body(self):
@@ -188,15 +189,20 @@ class NDFileInfoAddition(FileInfoBuilder):
         function.do_body_levels.append((len(function.block_levels), function.nesting_depth,
                                         function.levels_awaiting_body))
 
-    def end_do_body(self, previous, implied_semicolons):
+    def end_do_body(self, reader, implied_semicolons):
         """A while inside the body cannot close the do."""
         function = self.current_function
         levels = getattr(function, 'do_body_levels', ())
         if not levels:
             return
         scope, depth, pending = levels[-1]
-        if getattr(implied_semicolons, 'while_closes_do_body',
-                   previous in (';', '}') and len(function.block_levels) == scope):
+        if implied_semicolons is not None:
+            closes_body = implied_semicolons.while_closes_do_body
+        else:
+            # The reader has consumed the preceding token, but not this while.
+            closes_body = (len(function.block_levels) == scope
+                           and reader.parallel_states[0].last_token in (';', '}'))
+        if closes_body:
             levels.pop()
             del function.block_levels[scope:]
             function.nesting_depth = depth

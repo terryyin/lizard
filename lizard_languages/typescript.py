@@ -133,7 +133,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
 
     ext = ['ts']
     language_names = ['typescript', 'ts']
-    has_do_while = True
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
@@ -144,6 +143,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _logical_operators = {'&&', '||', '??'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
+    has_do_while = True
 
     def __init__(self, context):
         super().__init__(context)
