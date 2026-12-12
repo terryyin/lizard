@@ -305,9 +305,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         before_dot = ''
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
-        filename = self.context.fileinfo.filename.lower()
-        track_angles = filename.endswith(('.ts', '.tsx'))
-        packed_angles = filename.endswith('.tsx')
         type_alias = None
         type_arguments = None
         while True:
@@ -347,10 +344,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         signatures.pop().end_signature_before(token)
                     if type_alias is not None and type_alias.in_body:
                         type_arguments = None
-                    elif track_angles:
+                    elif self.context.class_field_annotations:
                         if token == 'type' and type_alias is None:
                             type_alias = TypeAliasContext()
-                        if type_arguments is not None or token == '<' or packed_angles and token[0] == '<':
+                        if type_arguments is not None or token[0] == '<':
                             type_arguments, closes_arguments, simple_arguments = _read_type_arguments(
                                 type_arguments, token, state)
                             if closes_arguments:
