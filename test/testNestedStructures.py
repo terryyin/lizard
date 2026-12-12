@@ -336,6 +336,21 @@ class TestReaderNestedStructureKeywords(unittest.TestCase):
     def setUp(self):
         self.analyzer = FileAnalyzer(get_extensions([NestedStructure()]))
 
+    def test_loops_in_separate_if_arms_are_siblings(self):
+        body = """{
+            if (target > 0) while (value < target) value++;
+            else while (value > target) value--;
+        }"""
+        method = "void adjust(int target, int value) " + body
+        for suffix in ('c', 'cpp', 'java', 'cs', 'dart'):
+            with self.subTest(suffix=suffix):
+                member = suffix in ('java', 'cs')
+                code = 'class Meter { ' + method + ' }' if member else method
+
+                result = self.nested_structures('Meter.' + suffix, code)
+
+                self.assertEqual([('Meter::adjust' if member else 'adjust', 2)], result)
+
     def test_php_with_helper_is_a_function_call(self):
         result = self.nested_structures('billing.php', """<?php
         function setupFee($account) {
