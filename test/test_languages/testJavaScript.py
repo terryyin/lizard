@@ -489,6 +489,24 @@ class Registry {
             [('new', 2, ['ok']), ('dispose', 1, [])],
             [(f.name, f.cyclomatic_complexity, f.full_parameters) for f in functions])
 
+    def test_new_after_a_regex_or_non_null_field(self):
+        for filename, field in [('feed.js', 'pattern = /news/'),
+                                ('feed.ts', 'pattern = /news/'),
+                                ('feed.ts', 'root = document.body!')]:
+            for method in ('new', 'static new', 'async new', 'async *new'):
+                with self.subTest(filename=filename, field=field, method=method):
+                    code = f"""class Feed {{
+  {field}
+  {method}(item) {{ return item || null; }}
+  clear() {{}}
+}}
+"""
+                    functions = analyze_file.analyze_source_code(filename, code).function_list
+
+                    self.assertEqual([('new', 3, 2, ['item']), ('clear', 4, 1, [])], [
+                        (f.name, f.start_line, f.cyclomatic_complexity, f.parameters)
+                        for f in functions])
+
     def test_new_method_after_a_field_with_optional_new_property(self):
         code = '''
 class Factory {
