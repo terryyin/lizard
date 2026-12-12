@@ -107,7 +107,7 @@ function after() {}
         ('convert', 1, 1, end, ['value']), ('after', 1, end + 2, end + 2, [])]
 
 
-@pytest.mark.parametrize('name', ['is', 'catch', 'as'])
+@pytest.mark.parametrize('name', ['is', 'catch', 'as', 'extends'])
 def test_constructor_property_ends_before_keyword_method(name):
     source = """class Base {
   factory: new () => Base
