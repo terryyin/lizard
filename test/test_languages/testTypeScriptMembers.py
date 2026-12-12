@@ -158,6 +158,20 @@ class Rating {
             (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
             for f in functions])
 
+    def test_escaped_type_name_after_a_dot_continues_the_return_type(self):
+        code = r"""namespace Types { export type Count = number }
+function clamp(n: number): Types.
+  \u{43}ount {
+  if (n < 0) return 0;
+  return n;
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('clamp', 2, 6, 2)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
     def test_escaped_method_after_property_without_semicolon(self):
         code = r"""class Counter {
   count: number
