@@ -11,9 +11,9 @@ from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
-    ArrowParameterOpen, ArrowTypeParameter, GenericArrowTypeOpen, ReturnTypeColon,
-    arrow_type_parameter_bounds, generic_arrow_has_function_constraint,
-    is_arrow_parameter_group, is_grouped_property_value, return_type_colon)
+    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
+    arrow_type_parameter_bounds, is_arrow_parameter_group,
+    is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
@@ -120,6 +120,8 @@ _NAMED_KEYWORDS = frozenset(('function',))
 # `<T>` as one token.
 _NAME_FOLLOWERS = frozenset((':', '='))
 _PARAMETER_STARTS = frozenset(('(', '<'))
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 
 
 def _ends_a_number(token):
@@ -275,7 +277,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         signatures = self.context.ended_signatures = []
         line_start = False
         state = self.parallel_states[0]
-        marked_punctuation = _MARKED_PUNCTUATION | {'<'}
+        marked_punctuation = _MARKED_PUNCTUATION
         member_access_tokens = _MEMBER_ACCESS
         structure_keywords = (_STRUCTURE_KEYWORDS | self.control_flow_keywords
                               | self.case_keywords)
@@ -316,23 +318,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
-                    if token == '<' and state.last_token == 'async' and self.context.class_field_annotations:
-                        arrow_state = state.parameter_initializer_arrow('async')
-                        if arrow_state is not None:
-                            tokens, lookahead = tee(tokens)
-                            bounds = arrow_type_parameter_bounds(
-                                lookahead, arrow_state._ternary_depth)
-                            del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
-                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
-                                        yield item
-                                    elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
-                                yield ArrowParameterOpen(next(tokens))
-                            break
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
@@ -340,16 +325,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token == ':':
                             token = state.conditional_colon(token)
                         # `1..catch`: the number and each dot are tokens.
-                        if (token == '<' and self.context.class_field_annotations
-                                and not getattr(token, 'is_jsx_markup', False)
-                                and state.generic_arrow_type_context()):
-                            tokens, lookahead = tee(tokens)
-                            if generic_arrow_has_function_constraint(lookahead):
-                                token = GenericArrowTypeOpen(token)
-                            del lookahead
-                            member_access = False
-                            yield token
-                            break
                         member_access = token in member_access_tokens
                         if token == '?' and self.context.class_field_annotations:
                             if state.optional_member_context() or state.return_type_question():
@@ -377,6 +352,26 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and self.context.class_field_annotations
+                          and state.last_token in _GENERIC_ARROW_PREFIXES
+                          and not getattr(token, 'is_jsx_markup', False)):
+                        arrow = state.generic_arrow_context()
+                        if arrow is not None:
+                            depth, in_initializer = arrow
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(lookahead, depth)
+                            del lookahead
+                            yield ArrowTypeParameter(token) if bounds is not None else token
+                            if bounds is not None:
+                                type_close, formal_open = bounds
+                                for index, item in enumerate(islice(tokens, formal_open)):
+                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
+                                        yield item
+                                    elif not item.isspace():
+                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                if in_initializer:
+                                    yield ArrowParameterOpen(next(tokens))
+                            break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()

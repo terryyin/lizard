@@ -2,11 +2,10 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace, ends_expression
+from .javascript_expression import JSXChildBrace, active_js_state, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
-from .typescript_signatures import GenericArrowTypeOpen
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
 
@@ -155,11 +154,14 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.last_tokens = token
                     self._prev_token = previous
                     return
-        if self.as_object and self._handle_object_member(token):
-            return
-        if token == '<' and isinstance(token, GenericArrowTypeOpen):
+        if token == '<':
             self._generic_prefix = self._prev_token
-            self._consume_generic_type_params(self._after_generic_arrow_types)
+            if isinstance(token, ArrowTypeParameter):
+                # The formal list sees the closing angle and the original prefix.
+                self._prev_token = '>'
+                self._consume_generic_type_params()
+                return
+        if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
             self._state = self._field
@@ -307,8 +309,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._declaration_binding = True
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
-        if token == '<':
-            self._generic_prefix = self._prev_token
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
@@ -389,15 +389,16 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 or previous == ':' and self._prev_token is _CONDITIONAL_COLON
                 or previous in ('return', 'yield', 'throw') and not context.newline)
 
-    def generic_arrow_type_context(self):
-        if isinstance(self._state, TypeScriptStates):
-            return self._state.generic_arrow_type_context()
-        return (self._state == self._state_global and self._call_group
-                and self.last_token in (None, ','))
-
-    def _after_generic_arrow_types(self, token):
-        self.last_tokens = self._prev_token = '>'
-        self.next(self._state_global, token)
+    def generic_arrow_context(self):
+        """Only parameter initializers need an explicit formal-list marker."""
+        state = active_js_state(self)
+        if state._state == state._state_global:
+            return state._ternary_depth, False
+        if self.last_token in ('=', 'async'):
+            initializer = self.parameter_initializer_arrow(self.last_token)
+            if initializer is not None:
+                return initializer._ternary_depth, True
+        return None
 
     def _state_template_literal(self, token):
         if token == '`':

@@ -1,7 +1,5 @@
 """Distinguish possible signatures and return annotations from expressions."""
 
-from itertools import chain
-
 from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
@@ -42,15 +40,13 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
 
 def arrow_type_parameter_bounds(tokens, ternary_depth):
     """Find the type close and formal open of a confirmed generic arrow."""
-    has_comma = False
+    has_type_syntax = False
 
     def type_tokens():
-        nonlocal has_comma
         for offset, token in enumerate(tokens):
             if getattr(token, 'is_jsx_markup', False):
                 return
             if not token.isspace() and not token.startswith(('//', '/*')):
-                has_comma |= token == ','
                 yield offset, token
 
     code = type_tokens()
@@ -62,6 +58,7 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
         if not token.replace('$', '_').isidentifier():
             return None
         offset, token = next(code, (0, ''))
+        has_type_syntax |= token in (',', 'extends', '=')
         if token == 'extends':
             offset, token = _type_parameter_annotation_end(code)
         if token == '=':
@@ -73,7 +70,7 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
     else:
         return None
     formal_open, opening = next(code, (0, ''))
-    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+    if has_type_syntax and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
         return offset, formal_open
     return None
 
@@ -120,37 +117,6 @@ def return_type_colon(tokens, depth):
             if token != '=>':
                 return False
             return not depth or _has_branch_separators(tokens, depth)
-    return False
-
-
-class GenericArrowTypeOpen(str):
-    """An operand-position type parameter list containing a function type."""
-
-
-def generic_arrow_has_function_constraint(tokens):
-    code = (token for token in tokens
-            if not token.isspace() and not token.startswith(('//', '/*')))
-    parameter = next(code, '')
-    if parameter == 'const':
-        parameter = next(code, '')
-    follower = next(code, None)
-    if not parameter.replace('$', '_').isidentifier() or follower not in ('extends', '=', ','):
-        return False
-
-    openers = TypeScriptTypeAnnotationStates.BRACKETS
-    closers = ['>']
-    contains_arrow = False
-    for token in chain((follower,), code):
-        if token == '=>':
-            contains_arrow = True
-        elif token in openers:
-            closers.append(openers[token])
-        elif token == closers[-1]:
-            closers.pop()
-            if not closers:
-                return contains_arrow and next(code, None) == '('
-        elif token in ('>', ')', ']', '}') or token == ';' and closers[-1] != '}':
-            return False
     return False
 
 
