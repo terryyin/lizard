@@ -103,6 +103,10 @@ class TestScala(unittest.TestCase):
         self.assertIs(question, positioned_question)
         self.assertEqual(source.index('?'), question.offset)
 
+        projection = reader.generate_tokens('A#B', token_class=PositionedToken)
+        self.assertEqual([('A', 0), ('#', 1), ('B', 2)],
+                         [(token, token.offset) for token in projection])
+
     def test_placeholder_is_the_body_of_an_if(self):
         analyzer = FileAnalyzer(get_extensions(['cognitive']))
         result = analyzer.analyze_source_code("guard.scala", '''
