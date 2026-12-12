@@ -426,3 +426,28 @@ class CookieSettings:
             (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
             for f in functions
         ])
+
+    def test_custom_tokenizers_keep_bracketed_inline_suite(self):
+        source = (
+            'def labels(name): return [name,\n'
+            '    name.upper()] if name else []\n'
+            'def fallback(): return []\n')
+        for options in ({'addition': r'|name\.upper'}, {'token_class': lambda match: match[0]}):
+            with self.subTest(options=options):
+                reader, processors = self.createTestContext()
+
+                tokens = reader.generate_tokens(source, **options)
+                for processor in processors:
+                    tokens = processor(tokens, reader)
+                list(reader(tokens, reader))
+
+                self.assertEqual([('labels', 1, 2, 2), ('fallback', 3, 3, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in reader.context.fileinfo.function_list
+                ])
+
+    def createTestContext(self):
+        from lizard import FileInfoBuilder, get_extensions
+        from lizard_languages.python import PythonReader
+
+        return PythonReader(FileInfoBuilder('labels.py')), get_extensions([])
