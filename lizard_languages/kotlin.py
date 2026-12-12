@@ -77,14 +77,18 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             if previous == 'else' and token != 'if':
                 context.clear_prev_was_else()
             when_entry = previous == 'else' and token == '->'
+            boundary = context.newline or token == 'while'
             if token == 'else':
                 # Leave the decision open for the shared else-if counter.
                 context.close_expression('branch')
             elif (when_entry or token in ('}', ')', ']', ';', ',')
-                  or (context.newline and not needs_operand and self._starts_statement(previous, token))):
+                  or (boundary and not needs_operand and self._starts_statement(previous, token))):
                 while context.close_expression('branch'):
                     pass
                 context.end_statement()
+            if previous == 'do' and token != 'while':
+                # Count the body until its closing brace or the trailing while.
+                context.open_level()
             # In `mask and bits`, only `and` needs another operand.
             needs_operand = (not needs_operand and not context.newline
                              and token.isidentifier() and self._is_infix_receiver(previous))
@@ -107,7 +111,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     @staticmethod
     def _is_infix_receiver(token):
         # In `return and`, the name is the return value.
-        return (token is not None and token not in ('return', 'throw', 'else', 'in', 'is', 'as')
+        return (token is not None and token not in ('return', 'throw', 'else', 'do', 'in', 'is', 'as')
                 and (token.isidentifier() or token in (')', ']', '}')
                      or token[0] in '"\'0123456789`'))
 
@@ -115,7 +119,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def _starts_statement(previous, token):
         return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
-                                 '>=', 'in', 'is', 'as', '->', 'throw', ',', ':')
+                                 '>=', 'in', 'is', 'as', '->', 'throw', ',', ':', '@')
                 and token not in ('.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
 
     def __init__(self, context):
