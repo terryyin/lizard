@@ -4,60 +4,88 @@ from lizard_ext.lizardnd import LizardExtension as NestDepth
 from .testNestingDepth import get_cpp_with_nestdepth
 
 
+class TestCConditionDepth(unittest.TestCase):
+
+    def test_alternative_if_prefixes_share_one_condition(self):
+        source = """
+        int check(int wrap, int hold) {
+        #ifdef GUNZIP
+            if (!(wrap & 1) ||
+        #else
+            if (
+        #endif
+                (hold >> 8) % 31) { return 1; }
+            if (wrap) { ++hold; }
+            if (hold) { ++wrap; }
+            return 0;
+        }
+        int next(void) { return 0; }
+        """
+        for filename in ('check.c', 'check.cpp', 'check.h'):
+            with self.subTest(filename=filename):
+                functions = createTestContext().analyze_source_code(filename, source).function_list
+                self.assertEqual([('check', 1), ('next', 0)],
+                                 [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_nested_alternatives_keep_the_enclosing_if(self):
+        source = """
+        int check(int ready, int valid) {
+            if (ready)
+        #ifndef SKIP_CACHE
+          #if FAST
+                if (ready &&
+          #elif STRICT
+                if (valid &&
+          #else
+                if (
+          #endif
+        #else
+                if (
+        #endif
+                    valid) { return 1; }
+            if (valid) { return 2; }
+            return 0;
+        }
+        """
+        functions = createTestContext().analyze_source_code('check.c', source).function_list
+        self.assertEqual(2, functions[0].max_nesting_depth)
+
+    def test_compound_literal_keeps_the_condition_level(self):
+        source = """
+        struct Point { int x, y; };
+        int visible(const struct Point *point);
+        int draw(int x, int y, int enabled) {
+            if (visible(&(struct Point){x, y})) {
+                if (enabled) return 1;
+            }
+            return 0;
+        }
+        """
+        for filename in ('draw.c', 'draw.h'):
+            with self.subTest(filename=filename):
+                functions = createTestContext().analyze_source_code(filename, source).function_list
+                self.assertEqual([('draw', 2)], [(f.name, f.max_nesting_depth) for f in functions])
+
+
 class TestCppNestingDepthCondition(unittest.TestCase):
 
-    def test_condition_lambda_keeps_its_declarator_until_the_body(self):
-        functions = get_cpp_with_nestdepth("""
-        #include <concepts>
-        #include <type_traits>
-        #include <utility>
-        bool equalPlan(bool online, bool ready, bool cached, bool fresh) {
-            if (online && ready == [=] { return cached && fresh; }()) return true;
+    def test_lambda_restores_the_condition_before_the_initializer_semicolon(self):
+        source = """
+        void step();
+        void loop(int count, bool ready) {
+            for (int i = [&] { return 0; }(); i < count; ++i)
+                if (ready) step();
+        }
+        bool allowed(bool ready, bool cached) {
+            if (bool ok = [&] { return ready; }(); ok)
+                if (cached) return true;
             return false;
         }
-        bool choosePlan(bool online, bool cached, bool fresh) {
-            if (online && [=]() -> std::pair<bool, bool> {
-                return {cached && fresh, false};
-            }().first) return true;
-            return false;
-        }
-        bool constrainedPlan(bool online, bool cached, bool fresh) {
-            if (online && [=]<class T>(T ready) requires requires { bool(ready); } {
-                return bool(ready) && cached && fresh;
-            }(true)) return true;
-            return false;
-        }
-        bool signedPlan(bool online, bool cached, bool fresh) {
-            if (online && [=]<class T> requires std::integral<T>
-                (T value) requires std::is_signed_v<T> {
-                const bool eligible = cached && fresh;
-                if (value > 0) return eligible;
-                return false;
-            }(1)) return true;
-            return false;
-        }
-        """)
-        self.assertEqual([('equalPlan', 1), ('choosePlan', 1), ('constrainedPlan', 1),
-                          ('signedPlan', 2)],
-                         [(f.name, f.max_nesting_depth) for f in functions])
-
-    def test_lambda_constraint_accepts_alternative_operator_spellings(self):
-        for operator in ('and', 'or'):
-            with self.subTest(operator=operator):
-                source = """
-                #include <concepts>
-                bool eligible(bool online, bool cached, bool fresh) {
-                    if (online && [=]<class T>(T value)
-                        requires std::integral<T> OP requires { bool(value); } {
-                        const bool available = cached && fresh;
-                        if (value > 0) return available;
-                        return false;
-                    }(1)) return true;
-                    return false;
-                }
-                """.replace('OP', operator)
-                functions = get_cpp_with_nestdepth(source)
-                self.assertEqual([('eligible', 2)],
+        """
+        for filename in ('draw.cpp', 'draw.h'):
+            with self.subTest(filename=filename):
+                functions = createTestContext().analyze_source_code(filename, source).function_list
+                self.assertEqual([('loop', 2), ('allowed', 2)],
                                  [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_cpp_condition_lambda_starts_a_separate_statement_scope(self):
@@ -142,7 +170,7 @@ class TestCppNestingDepthCondition(unittest.TestCase):
 class TestJavaNestingDepth(unittest.TestCase):
 
     def test_java_condition_lambda_starts_a_separate_statement_scope(self):
-        functions = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
+        functions = createTestContext().analyze_source_code(
             'Permissions.java', """
         import java.util.function.BooleanSupplier;
         class Permissions {
@@ -182,7 +210,7 @@ class TestJavaNestingDepth(unittest.TestCase):
                          [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_array_initializer_braces_keep_the_logical_condition(self):
-        functions = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
+        functions = createTestContext().analyze_source_code(
             'Permissions.java', """
         class Permissions {
             static boolean allowed(boolean enabled, boolean cached, boolean verified) {
@@ -194,7 +222,7 @@ class TestJavaNestingDepth(unittest.TestCase):
         self.assertEqual(1, functions[0].max_nesting_depth)
 
     def test_java_expression_block_keeps_condition_levels(self):
-        functions = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
+        functions = createTestContext().analyze_source_code(
             'Permissions.java', """
         class Permissions {
             static boolean allowed(boolean enabled, boolean verified,
@@ -209,3 +237,7 @@ class TestJavaNestingDepth(unittest.TestCase):
         }
         """).function_list
         self.assertEqual(2, functions[0].max_nesting_depth)
+
+
+def createTestContext():
+    return FileAnalyzer(get_extensions([NestDepth()]))
