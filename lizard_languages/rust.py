@@ -15,7 +15,7 @@ from .token_pattern import compiled_token_pattern
 _NON_ASCII_IDENTIFIER_CHAR = r'[^\x00-\x7f\s\u200e\u200f]'
 _RAW_STRING_TOKEN = (
     # Raw text, byte and C strings. Reject prefixes within names and suffixes.
-    r'''|(?=[bcr])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
+    r'''|(?=[bcr])(?<![A-Za-z0-9_'"])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
     r'[bc]?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
     r'(?:"(?!(?P=rust_raw_hashes))[^"]*)*"(?P=rust_raw_hashes)'
     r'(?:(?:[A-Za-z_]|' + _NON_ASCII_IDENTIFIER_CHAR +
