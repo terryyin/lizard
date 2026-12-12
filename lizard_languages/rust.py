@@ -166,9 +166,36 @@ def _read_attribute(tokens):
     first, following = _read_hash_line(remaining)
     yield token_type(first)
     if following is not None:
+        if token_type is _AttributePart and ('doc' in parts or 'r#doc' in parts):
+            _mask_doc_values(parts)
         yield token_type(following)
         yield from map(token_type, remaining)
     return tail
+
+
+def _mask_doc_values(parts):
+    """Keep doc data out of metrics, including inside nested cfg_attr lists."""
+    fields = []
+    value_depth = None
+    previous = None
+    for index, token in enumerate(parts):
+        if token.isspace() or token.startswith(('//', '/*')):
+            continue
+        if value_depth == len(fields) and token in (',', ')', ']'):
+            value_depth = None
+        if value_depth is not None:
+            # Keep each token and line, but read its contents as literal text.
+            parts[index] = '"' + token
+        if token in ('[', '(', '{'):
+            fields.append(not fields or (
+                fields[-1] and previous in ('cfg_attr', 'r#cfg_attr') and token == '('))
+        elif token in (']', ')', '}'):
+            if not fields:
+                return
+            fields.pop()
+        elif token == '=' and fields and fields[-1] and previous in ('doc', 'r#doc'):
+            value_depth = len(fields)
+        previous = token
 
 
 class RustStates(GoLikeStates):  # pylint: disable=R0903
