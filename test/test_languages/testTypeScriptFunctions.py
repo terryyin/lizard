@@ -199,6 +199,20 @@ function after() {}
                 ], [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
                     for f in functions])
 
+    def test_generic_arrows_in_defaults_and_conditionals_stay_anonymous(self):
+        code = """declare const enabled: boolean;
+const read = enabled ? <T,>(value: T) => value : undefined;
+function run(log = <T extends { print(): void }>(item: T) => item.print()) {
+  return log;
+}
+export default <T extends { label: () => string }>(item: T) => item.label();
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', 2, ['value']), ('(anonymous)', 3, ['item']),
+                          ('run', 3, ['log']), ('(anonymous)', 6, ['item'])],
+                         [(f.name, f.start_line, f.parameters) for f in functions])
+
     def test_template_constraint_keeps_callback_and_next_function(self):
         code = """declare function dual<F>(arity: number, callback: F): F
 const parseValue = dual(2, <T extends `${number}`, F extends () => void>(text: T, done: F) => {
