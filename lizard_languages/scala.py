@@ -2,6 +2,7 @@
 Language parser for Scala
 '''
 import re
+from operator import itemgetter
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
@@ -22,6 +23,8 @@ _CONTINUES_AT_LINE_END = frozenset((
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 
 
+# Match common separators before testing the string and operator patterns.
+_SEPARATORS = r'|[^\S\n]+|[\n(){}\[\],;]'
 _STRING_OPENERS = frozenset(('"', '"""'))
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
 _SCALA_QUOTES = r"|'[^\W\d][\w$]*(?![\w$'])|'(?=[{\[][^'])"
@@ -52,12 +55,12 @@ def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
     depth = 0
     end = len(source)
     pattern = patterns[in_interpolation]
-    delimiter_starts = ('"', '/*', '{', '}') if in_interpolation else ('"', '/*', '#')
+    delimiter_starts = '"/{}' if in_interpolation else '"/#'
     while pos < end:
         matches = pattern.finditer(source, pos, end)
         for match in matches:
             token = match[0]
-            if not token.startswith(delimiter_starts):
+            if token[:1] not in delimiter_starts:
                 yield token
                 continue
             if token == '#':
@@ -163,8 +166,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is not None:
             return CodeReader.generate_tokens(source_code, r'|""".*?"""(?!")' + addition, token_class)
+        addition = addition or _SEPARATORS
         if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
-            return CodeReader.generate_tokens(source_code, addition, token_class)
+            return CodeReader.generate_tokens(source_code, addition, itemgetter(0))
         addition = _STRING_DELIMITERS + addition
         patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
         return _scala_tokens(patterns, source_code)
@@ -190,7 +194,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
                 yield token

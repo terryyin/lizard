@@ -63,7 +63,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if token in depth_tokens:
-                if interpolations is not None and getattr(token, 'is_interpolation_brace', False):
+                if interpolations is not None and token.__class__ is not str and \
+                        getattr(token, 'is_interpolation_brace', False):
                     l_depth = _interpolation_depth(token, context, interpolations)
                     yield token
                     continue

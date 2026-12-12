@@ -149,14 +149,15 @@ class _InterpolationCounter(_BraceCounter):
         self._interpolations = []
 
     def _process(self, token):
-        if getattr(token, 'is_interpolation_brace', False):
-            self._interpolation_boundary(token)
-            return
-        if getattr(token, 'is_multiline_string_part', False):
-            start_line = self.line - token.count('\n')
-            if start_line != self.state.line:
-                self._new_line(start_line)
-            self.state.line = self.line
+        if token.__class__ is not str:
+            if getattr(token, 'is_interpolation_brace', False):
+                self._interpolation_boundary(token)
+                return
+            if getattr(token, 'is_multiline_string_part', False):
+                start_line = self.line - token.count('\n')
+                if start_line != self.state.line:
+                    self._new_line(start_line)
+                self.state.line = self.line
         super()._process(token)
 
     def _interpolation_boundary(self, token):

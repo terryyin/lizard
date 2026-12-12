@@ -85,7 +85,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _read_with_interpolations(self, tokens):
         scopes = []
         for token in tokens:
-            if not getattr(token, 'is_interpolation_brace', False):
+            if token.__class__ is str or not getattr(token, 'is_interpolation_brace', False):
                 self._state(token)
             elif token == '{':
                 scopes.append((self._state, self.br_count, len(self.structure_piles)))
