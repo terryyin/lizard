@@ -2,8 +2,7 @@
 
 from .cognitive_counter import (
     BODY, BODY_PENDING, BRACE_HEAD, HEAD, PAREN_HEAD, _ATTRIBUTE_END,
-    _INTERPOLATION_END, _ROUTED_ATTRIBUTE_END, _is_markup,
-    _markup_opens_jsx_attribute)
+    _ROUTED_ATTRIBUTE_END, _is_markup, _markup_opens_jsx_attribute)
 
 
 class _BraceHeads(object):
@@ -43,10 +42,9 @@ class _BraceHeads(object):
         if _is_markup(token):
             if _markup_opens_jsx_attribute(token):
                 self._open_block()
-        elif token in ('{', '${'):
+        elif token == '{':
             self._open_block()
-        elif (token == '}' or token is _INTERPOLATION_END
-              or token is _ATTRIBUTE_END or token is _ROUTED_ATTRIBUTE_END):
+        elif token == '}' or token is _ATTRIBUTE_END or token is _ROUTED_ATTRIBUTE_END:
             if self.state.depth > top.depth:
                 self._close_block()
         elif token in (',', ';'):

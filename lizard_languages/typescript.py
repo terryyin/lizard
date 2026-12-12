@@ -4,6 +4,9 @@ Language parser for TypeScript
 
 from itertools import islice, tee
 
+from lizard_core.file_info_builder import FileInfoBuilder
+
+from . import javascript_expression
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
@@ -13,12 +16,9 @@ from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, is_arrow_parameter_group,
-    is_grouped_property_value, return_type_colon,
-    erase_template_types, template_call_type_arguments)
+    is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import (
-    active_js_state, awaiting_function_body, end_before_line_token,
-    ends_expression, starts_statement)
+from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
 
 # One token, so each ? in ?? is not its own ternary decision.
@@ -139,10 +139,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
-    measure_template_types = False
-    _in_call_type_arguments = False
-    starts_statement = staticmethod(starts_statement)
     _class_field_annotations = True
+    _interpolation_observer = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'while', 'catch'}
@@ -186,44 +184,25 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
 
-    def type_annotation_owns_question_mark(self):
-        state = active_js_state(self.parallel_states[0])._state
-        return isinstance(state, TypeScriptTypeAnnotationStates) and state.owns_question_mark()
+    def observe_interpolations(self, observer):
+        """Share the CCN scan without exposing the inner tokens to other metrics."""
+        self._interpolation_observer = observer
 
-    def in_template_literal_type(self):
-        if not self.context.class_field_annotations:
-            return False
-        active = active_js_state(self.parallel_states[0])
-        state = active._state
-        if (self._in_call_type_arguments or getattr(state, 'in_interface', False)
-                or isinstance(state, TypeScriptTypeAnnotationStates)):
-            return True
-        return (getattr(state, 'in_type_alias', False)
-                and not (self.context.newline and ends_expression(active.last_token or '')))
+    @staticmethod
+    def starts_statement_after_template(previous, token):
+        return previous and previous.endswith('`') and javascript_expression.starts_statement(token)
 
-    def _count_interpolation_conditions(self, token, in_expression, measure=None):
-        if getattr(token, 'interpolation_measured', False):
-            return None
-        emit = measure is not None
-        track_nested = (emit and self.context.class_field_annotations and '<' in token
-                        and token.count('`') > (0 if in_expression else 2))
-        tokens = self._interpolation_tokens(token, in_expression, emit, track_nested)
-        if track_nested:
-            tokens = erase_template_types(tokens)
-        result = measure(tokens) if measure is not None else None
-        for _ in tokens:
-            pass
-        return result
-
-    def _interpolation_tokens(self, token, in_expression, emit, track_nested=False):
+    def _count_interpolation_conditions(self, token, in_expression):
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
         earlier = previous = None
-        for part in interpolation_code(token, in_expression, delimiters=emit,
-                                       track_nested=track_nested):
+        observe = self._interpolation_observer
+        emit = observe is not None and ('?' in token or '&&' in token or '||' in token)
+        expression = [] if emit else None
+        for part in interpolation_code(token, in_expression, delimiters=emit):
             if isinstance(part, str):
-                yield part
+                expression.append(part)
                 continue
             start, end = part
             for inner in self.script_tokens(token[start:end]):
@@ -237,13 +216,33 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 elif not (inner.isspace()
                           or inner.startswith(_COMMENT_STARTS)):
                     earlier, previous = previous, inner
-                if emit:
-                    if inner.startswith(_COMMENT_STARTS):
-                        # Interpolation comments cannot end the source file.
-                        for _ in inner.splitlines()[1:]:
-                            yield '\n'
-                    else:
-                        yield inner
+                    if emit:
+                        expression.append(inner)
+        if emit:
+            observe(self._runtime_expression(expression))
+
+    def _runtime_expression(self, tokens):
+        """A callback in an interpolation owns its own decisions. Keep its
+        functions out of the source file and use the normal expression states
+        to distinguish conditional colons from property colons."""
+        typed = self.context.class_field_annotations
+        if typed and 'extends' in tokens:
+            tokens = list(_without_conditional_types(tokens))
+        if not ('=>' in tokens or 'function' in tokens or '{' in tokens or tokens.count('?') > 1):
+            yield from tokens
+            return
+        context = FileInfoBuilder(self.context.fileinfo.filename)
+        context.class_field_annotations = typed
+        context.newline = False
+        context.expression_arrows = []
+        context.ended_signatures = []
+        state = TypeScriptStates(context)
+        for token in tokens:
+            if token == ':':
+                token = state.conditional_colon(token)
+            state(token)
+            if context.current_function is context.global_pseudo_function:
+                yield token
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -330,31 +329,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         name_keywords = structure_keywords | _NAMED_KEYWORDS
         member_access = False
         before_dot = ''
-        track_templates = self.measure_template_types and self.context.class_field_annotations
-        template_checks = {} if track_templates else None
-        type_tokens = 0
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
         while True:
             for token in tokens:
                 if not token.isspace():
-                    if track_templates:
-                        if template_checks:
-                            template_checks.pop(id(token), None)
-                        self._in_call_type_arguments = bool(type_tokens)
-                        if type_tokens:
-                            type_tokens -= 1
-                        checked_template_types = (
-                            token == '<' and not self._in_call_type_arguments
-                            and (state.last_token == '?.'
-                                 or ends_expression(state.last_token or '')))
-                        if checked_template_types:
-                            # Check before other readers can claim this angle.
-                            tokens, lookahead = tee(tokens)
-                            type_tokens = template_call_type_arguments(
-                                lookahead, self.script_tokens,
-                                optional=state.last_token == '?.', template_checks=template_checks)
-                            del lookahead
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
                         if token in _NAME_FOLLOWERS or (
@@ -383,30 +362,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
-                    if token == '<' and state.last_token == 'async' and self.context.class_field_annotations:
-                        arrow_state = state.parameter_initializer_arrow('async')
-                        if arrow_state is not None:
-                            tokens, lookahead = tee(tokens)
-                            bounds = arrow_type_parameter_bounds(
-                                lookahead, arrow_state._ternary_depth)
-                            del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
-                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
-                                        yield item
-                                    elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
-                                yield ArrowParameterOpen(next(tokens))
-                            break
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
-                    elif track_templates and checked_template_types:
-                        member_access = False
-                        yield token
-                        break
                     elif token in marked_punctuation:
                         if token == ':':
                             token = state.conditional_colon(token)
@@ -438,6 +396,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and state.last_token == 'async'
+                          and self.context.class_field_annotations):
+                        arrow_state = state.parameter_initializer_arrow('async')
+                        if arrow_state is not None:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, arrow_state._ternary_depth)
+                            del lookahead
+                            yield token
+                            if bounds is not None:
+                                type_close, formal_open = bounds
+                                for index, item in enumerate(islice(tokens, formal_open)):
+                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
+                                        yield item
+                                    elif not item.isspace():
+                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                yield ArrowParameterOpen(next(tokens))
+                            break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()
@@ -498,6 +474,21 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
         yield from template_tokens(source_code, addition, token_class)
+
+
+def _without_conditional_types(tokens):
+    """An extends clause inside a substitution can own a type question
+    mark, regardless of where the template literal type appears."""
+    annotation = previous = None
+    for token in tokens:
+        if token == 'extends' and previous not in _MEMBER_ACCESS:
+            annotation = TypeScriptTypeAnnotationStates(None)
+        previous = token
+        if annotation is not None:
+            if not annotation(token):
+                continue
+            annotation = None
+        yield token
 
 
 def _mapped_type_modifier(tokens):

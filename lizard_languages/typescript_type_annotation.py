@@ -38,9 +38,6 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
 
-    def owns_question_mark(self):
-        return bool(self._brackets or self._conditional_type)
-
     @property
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)

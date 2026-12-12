@@ -21,13 +21,6 @@ _GROUPED_OBJECT_PAREN = _GroupedObjectDelimiter('(')
 _GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
 
 
-class _InterpolationEnd(str):
-    """A template close that still acts as a logical separator."""
-
-
-_INTERPOLATION_END = _InterpolationEnd(',')
-
-
 class _AttributeEnd(str):
     """The synthetic semicolon that the reader uses to end a JSX attribute."""
 
@@ -39,18 +32,6 @@ _ROUTED_ATTRIBUTE_END = _AttributeEnd(';')
 def _is_markup(token):
     """JSX text is no code: ``<p>{name}({count})</p>``."""
     return getattr(token, 'is_jsx_markup', False)
-
-
-class _MeasuredInterpolation(str):
-    """An opaque template token with the score of its expressions."""
-
-    interpolation_measured = True
-
-    def __new__(cls, token, score, structures):
-        marker = str.__new__(cls, token)
-        marker.score = score
-        marker.structures = structures
-        return marker
 
 
 def _markup_opens_jsx_attribute(markup):
@@ -106,10 +87,6 @@ class _Counter(_FunctionCandidates):
                     function = context.stacked_functions[-1]
                 elif token in _BRACKETS or token == ';' or _is_markup(token):
                     function, token = self._route(function, token)
-                    if read == '${' and not _is_markup(read):
-                        token = '('
-                    elif read == '}' and token == ',':
-                        token = ')'
                 if token is _ATTRIBUTE_END and \
                         function is not context.current_function:
                     # The semicolon still belongs to the expression arrow.
@@ -138,17 +115,29 @@ class _Counter(_FunctionCandidates):
             if not self._in_body(function):
                 return
             state.body_started = True
-        if (self.profile.nested_functions and line != state.line and state.logical
-                and not state.pdepth and state.prev and state.prev.endswith('`')
-                and self.reader.starts_statement(token)):
-            state.logical.pop(0, None)
+        if line != state.line and state.logical and not state.pdepth:
+            starts = getattr(self.reader, 'starts_statement_after_template', None)
+            if starts and starts(state.prev, token):
+                state.logical.pop(0, None)
         if self.profile.case_insensitive:
             token = token.lower()
         self._process(token)
-        if type(token) is _MeasuredInterpolation:
-            self._add_interpolation(token)
         if token is not _ROUTED_ATTRIBUTE_END:
             state.prev2, state.prev = state.prev, token
+
+    def process_interpolation(self, tokens):
+        """Count grouped decisions in the function that owns the opaque token."""
+        function = self.context.current_function
+        held = self.candidates and self._involved(function)
+        for token in tokens:
+            # Keep only operators and their grouping. Names in the opaque
+            # expression cannot start a call or a statement in this function.
+            if token not in self.logical_ops and token not in ('?', ':', '(', ')', '[', ']', ','):
+                token = ''
+            if held:
+                self._hold(function, token)
+            else:
+                self.process(token, self.context.current_line, function)
 
     def finish(self):
         """The end of the file: count what is still held."""
@@ -165,8 +154,8 @@ class _Counter(_FunctionCandidates):
         two (``if (list.some(item => item.ok))``); the enclosing function
         would otherwise never see its bracket close.
 
-        The ``}`` of a template interpolation acts like a comma outside a
-        control header. Inside a header it closes just that interpolation."""
+        Group an interpolation so its decisions cannot end the logical
+        sequence or ternary that contains the template."""
         openers = self.openers
         if _is_markup(token):
             if _markup_opens_jsx_attribute(token):
@@ -178,6 +167,8 @@ class _Counter(_FunctionCandidates):
                 openers.append((_GROUPED_OBJECT_BRACE, function))
                 return function, '['
             openers.append((token, function))
+            if token == '${':
+                token = '('
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
                 _, function = openers.pop()
@@ -185,7 +176,7 @@ class _Counter(_FunctionCandidates):
         elif openers and _CLOSER_OF[openers[-1][0]] == token:
             opener, function = openers.pop()
             if opener == '${':
-                token = _INTERPOLATION_END
+                token = ')'
             elif opener is _GROUPED_OBJECT_BRACE:
                 token = ']'
         return function, token
@@ -212,13 +203,6 @@ class _Counter(_FunctionCandidates):
 
     def _add(self, amount):
         self.function.cognitive_complexity += amount
-
-    def _add_interpolation(self, token):
-        frames = self.state.frames
-        depth = len(frames)
-        if any(frame.phase == PAREN_HEAD for frame in frames):
-            depth -= 1  # the control statement nests its body
-        self._add(token.score + token.structures * depth)
 
     def _structural(self):
         self._add(1 + len(self.state.frames))

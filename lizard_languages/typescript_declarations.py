@@ -83,7 +83,6 @@ class TypeScriptDeclarationsMixin:
                         phase[0] = 3
                     elif t == '=':
                         phase[0] = 2
-                        handle_type_alias.in_type_alias = True
                     elif t == ';':
                         self.next(self._state_global)
                         return True
@@ -145,7 +144,6 @@ class TypeScriptDeclarationsMixin:
                         return True
                 return False
 
-            skip_interface.in_interface = True
             self.next(skip_interface)
             return True
 
