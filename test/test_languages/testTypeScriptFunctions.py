@@ -176,6 +176,52 @@ function close() { return handlers }
                 self.assertEqual([('lookup', 13, 13, 0), ('(anonymous)', 12, 15, 2), ('close', 17, 17, 0)], [
                     (f.name, f.start_line, f.end_line, f.parameter_count) for f in functions])
 
+    def test_function_and_method_constraints_only_describe_types(self):
+        code = """declare function dual<F>(arity: number, callback: F): F
+const handle = dual(2, async <E, C extends {
+  [K in keyof E]: (error: E) => string
+}>(error: E, cases: C) => { if (cases) return error });
+const serialize = <T extends { format: () => string }>(item: T) => item.format();
+const invoke = <T extends (value: number) => void>(callback: T) => callback(1);
+const display = dual(1, <T extends { toString(): string }>(item: T) => item.toString());
+function after() {}
+"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([
+                    ('(anonymous)', 4, 4, ['error', 'cases'], 2),
+                    ('serialize', 5, 5, ['item'], 1),
+                    ('invoke', 6, 6, ['callback'], 1),
+                    ('(anonymous)', 7, 7, ['item'], 1),
+                    ('after', 8, 8, [], 1),
+                ], [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_template_constraint_keeps_callback_and_next_function(self):
+        code = """declare function dual<F>(arity: number, callback: F): F
+const parseValue = dual(2, <T extends `${number}`, F extends () => void>(text: T, done: F) => {
+  if (text) done()
+});
+function after() {}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', 2, 4, ['text', 'done']), ('after', 5, 5, [])],
+                         [(f.name, f.start_line, f.end_line, f.parameters) for f in functions])
+
+    def test_template_constraint_keeps_method_and_next_function(self):
+        code = """class Route {
+  match<T extends `a${string}b`>(path: T) { if (path) return path }
+}
+function after() {}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('match', 2, 2, ['path']), ('after', 4, 4, [])],
+                         [(f.name, f.start_line, f.end_line, f.parameters) for f in functions])
+
     def test_template_constraint_and_comparison_keep_runtime_arrows(self):
         code = """const format = <T extends `${number}`>(value: T) => value;
 function below(value: number, limit: number) {
