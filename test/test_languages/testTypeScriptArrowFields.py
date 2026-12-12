@@ -272,3 +272,27 @@ const make = async <T,>(value: T) => ready => {
             [('check', 4, 7, 2), ('make', 8, 11, 2)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in functions])
+
+    def test_type_constraints_stay_inside_the_async_signature(self):
+        source = '''const read = async <T extends Array<string>>(items: T) => {
+  await
+  { catch() {} };
+  return items;
+};
+const hooks = {
+  load: async <T extends `id:${string}`>(key: T) => {
+    await
+    { catch() {} };
+    return key;
+  },
+  next() {}
+};
+'''
+        functions = get_ts_function_list(source)
+
+        self.assertEqual(
+            [('catch', 3, 3, [], 1), ('read', 1, 5, ['items'], 1),
+             ('catch', 9, 9, [], 1), ('load', 7, 11, ['key'], 1),
+             ('next', 12, 12, [], 1)],
+            [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])
