@@ -17,15 +17,24 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 class TestKotlinBranchNestingDepth(unittest.TestCase):
 
     def test_else_if_keeps_its_level_for_a_nested_if(self):
-        for branch in ("if (stale) return 2", "if (stale) { return 2 }", "{ if (stale) return 2 }"):
-            with self.subTest(branch=branch):
-                self.check_depth(2, f"""if (offline) {{ return 1 }}
-                else if (cached)
-                    {branch}""")
+        for first in ("return 1", "{ return 1 }"):
+            for branch in ("if (stale) return 2", "if (stale) { return 2 }", "{ if (stale) return 2 }"):
+                with self.subTest(first=first, branch=branch):
+                    self.check_depth(2, f"""if (offline) {first}
+                    else if (cached)
+                        {branch}""")
 
-    def test_plain_else_after_a_braced_arm_releases_its_if(self):
-        self.check_depth(1, """if (offline) { return 1 }
-            else { if (cached) { return 2 } }""")
+    def test_plain_else_releases_its_if_with_or_without_braces(self):
+        for first in ("return 1", "{ return 1 }"):
+            for last in ("{ if (cached) { return 2 } }", "println(if (cached) 2 else 0)"):
+                with self.subTest(first=first, last=last):
+                    self.check_depth(1, f"if (offline) {first} else {last}")
+
+    def test_plain_else_ends_the_chain_inside_nested_loops(self):
+        self.check_depth(4, """for (attempt in 1..3) while (ready)
+            if (offline) { return 1 }
+            else if (cached) return 2
+            else { if (stale) if (retry) return 3 }""")
 
     def test_plain_else_keeps_the_enclosing_loop(self):
         self.check_depth(3, """while (ready) if (offline) { return 1 }
@@ -37,6 +46,10 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
                 self.check_depth(depth, f"""var counts = emptyMap<String, Int>()
                     if (ready) {body}counts = mapOf<String, Int>("hits" to if (cached) 1 else 0)
                     println(counts)""")
+
+    def test_line_break_before_a_type_argument_comma_continues_the_call(self):
+        self.check_depth(2, """if (ready) return mapOf<String
+            , Int>("hits" to if (cached) 1 else 0).size""")
 
     def test_sibling_starts_at_its_own_depth(self):
         for branch in ("if (stale) return 2", "{ if (stale) return 2 }"):
@@ -64,6 +77,11 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
             else if (cached) return 2
             else if (stale) return 3
             if (retry) return 4""")
+
+    def test_braceless_else_if_ends_before_a_braced_sibling(self):
+        self.check_depth(1, """if (offline) { return 1 }
+            else if (cached) return 2
+            if (stale) { return 3 }""")
 
     def test_do_while_ends_before_a_sibling_if(self):
         for body in ("{ println(1) }", "println(1)"):
