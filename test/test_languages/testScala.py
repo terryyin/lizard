@@ -371,6 +371,29 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("label", 3, 1), ("report", 4, 1), ("next", 5, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
 
+    def test_backtick_call_in_interpolation_keeps_the_next_method(self):
+        result = get_scala_function_list('''
+            object Format {
+              def `def`(n: Int): Int = n
+              def format(n: Int): String = s"${`def`(n)}"
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("def", 3, 1), ("format", 4, 1), ("after", 5, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_backtick_name_in_interpolation_is_not_a_condition(self):
+        result = get_scala_function_list('''
+            object Labels {
+              val `if` = "yes"
+              def label(ok: Boolean): String =
+                s"""${if (ok) `if` else "unknown"}"""
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("label", 5, 2), ("after", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
     def test_scala3_macro_quotes_keep_their_ranges(self):
         result = get_scala_function_list('''
             import scala.quoted.*
