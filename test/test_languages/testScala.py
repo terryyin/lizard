@@ -305,6 +305,30 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.end_line, f.cyclomatic_complexity)
                           for f in result])
 
+    def test_process_operators_do_not_count_as_logical_decisions(self):
+        source = '''import scala.sys.process.ProcessBuilder
+            object Jobs {
+              def both(a: ProcessBuilder, b: ProcessBuilder) = a #&&
+                b
+              def either(a: ProcessBuilder, b: ProcessBuilder) = a #||/* fallback */ b
+              def ready(a: Boolean, b: Boolean) = a && b
+            }'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        result = analyzer.analyze_source_code("Jobs.scala", source).function_list
+
+        self.assertEqual([("both", 4, 1, 0), ("either", 5, 1, 0), ("ready", 6, 2, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity, f.cognitive_complexity)
+                          for f in result])
+
+    def test_hash_operators_and_type_projections(self):
+        source = "x.## #:: xs // Bus#Event\nBus#Event"
+
+        tokens = ScalaReader.generate_tokens(source)
+
+        self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
+                         [t for t in tokens if not t.isspace()])
+
     def test_hash_code_call_in_expression_body(self):
         result = get_scala_function_list('''
             class Key(name: String) {
@@ -866,7 +890,7 @@ class TestScala(unittest.TestCase):
               def live(): Int = data
             }
             ''')
-        self.assertEqual(["size", "current", "live"], [f.name for f in result])
+        self.assertEqual(["size", "live"], [f.name for f in result])
 
     def test_local_declaration_preserves_enclosing_directive(self):
         result = get_scala_function_list('''
