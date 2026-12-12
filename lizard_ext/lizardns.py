@@ -69,7 +69,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def __init__(self):
         super(LizardExtension, self).__init__(None)
-        self._open_ifs = []
+        self._open_ifs = None
         self._if_head = False
         self.structure_piles = [0]  # Invariant: must always have at least one element
         self._set_structure_keywords(self.structures)
@@ -84,7 +84,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _start_file(self, reader):
         self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
         super(LizardExtension, self)._start_file(reader)
-        self._open_ifs = []
+        self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self._if_head = False
         self.structure_piles = [0]
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
@@ -219,20 +219,12 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
         self.pile_up_within_block()
-        if self._if_head:
+        if self._open_ifs is not None and self._if_head:
             self._open_ifs.append((len(self.structure_piles), self.structure_piles[-1]))
         self._state = self._state_global
         self._state(token)
 
     def _block_ending(self, token):
-        # A callback or initializer can end in a brace before the call
-        # and its statement end. Keep the matching if until then.
-        if token == ';':
-            return
-        if self._open_ifs and token in (')', ']', ',', '.', '?.'):
-            self._state = self._state_global
-            self._state(token)
-            return
         # `} finally(e) {` in a class starts a method, not a clause.
         decrement = (token in self._matching_structure_keywords
                      and not getattr(token, 'is_member_name', False))
@@ -241,7 +233,10 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             # The else replaces its if and all the structures in its arm.
             self.structure_piles[-1] = self._open_ifs.pop()[1] - 1
         else:
-            if self._open_ifs and not decrement:
+            # A callback or initializer can end in a brace before the
+            # enclosing expression ends. Keep the matching if until then.
+            if (self._open_ifs and not decrement
+                    and token not in (';', ')', ']', ',', '.', '?.')):
                 self._close_ifs(len(self.structure_piles))
             self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global

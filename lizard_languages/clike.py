@@ -44,6 +44,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
     macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    semicolon_terminated_branches = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
