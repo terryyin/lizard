@@ -224,6 +224,15 @@ class TestRustTokens(unittest.TestCase):
                     [('emit', 1, 3, 17), ('after', 4, 4, 6)],
                     [(f.name, f.start_line, f.end_line, f.token_count) for f in result])
 
+    def test_raw_lifetime_in_quote_is_one_token(self):
+        # Rust 2021 reads 'r#async as a lifetime, with no interpolation.
+        result = get_rust_function_list(
+            "fn emit() -> TokenStream { quote!('r#async) }\n"
+            "fn after() {}")
+        self.assertEqual(
+            [('emit', 1, 1, 13), ('after', 2, 2, 6)],
+            [(f.name, f.start_line, f.end_line, f.token_count) for f in result])
+
     def test_quoted_function_name_keeps_the_enclosing_function(self):
         for name in ('#name', '# name'):
             with self.subTest(name=name):
