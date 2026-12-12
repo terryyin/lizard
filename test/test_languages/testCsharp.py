@@ -154,6 +154,46 @@ class Job
         self.assertEqual([('Job::Next', 13, 13), ('Job::Last', 14, 14)],
                          [(f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_branch_from_finished_lambda_keeps_the_next_lambda_in_its_class(self):
+        for parameters in ('()', ''):
+            with self.subTest(parameters=parameters):
+                source = f'''using System;
+namespace N {{
+class Job
+{{
+    Func<int> F{parameters} => () => {{
+#if DEBUG
+        return 1;
+    }};
+    Func<int> G{parameters} => () => {{
+#elif TRACE
+        return 2;
+    }};
+    Func<int> G{parameters} => () => {{
+#else
+        return 3;
+    }};
+    Func<int> G{parameters} => () => {{
+#endif
+        return 4;
+    }};
+    int Next() => 5;
+    int Last() {{ return 6; }}
+}}
+class Other
+{{
+    int After() {{ return 7; }}
+}}
+}}'''
+                methods = [('Job::F', 5, 8), ('Job::G', 9, 12),
+                           ('Job::G', 13, 16), ('Job::G', 17, 20)] if parameters else []
+
+                functions = get_csharp_function_list(source)
+
+                self.assertEqual(
+                    methods + [('Job::Next', 21, 21), ('Job::Last', 22, 22), ('Other::After', 26, 26)],
+                    [(f.name, f.start_line, f.end_line) for f in functions])
+
     def test_conditional_branches_can_supply_the_method_arrow(self):
         source = '''using System;
 class Job
