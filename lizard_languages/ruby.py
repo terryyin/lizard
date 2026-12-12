@@ -80,6 +80,15 @@ class _Nesting:
     def finish(self):
         if self.parent is not None:
             self.parent.record(self.peak)
+            return self.parent
+        return self
+
+    def end_default(self):
+        root = self
+        while root.parent is not None:
+            root = root.parent
+        root.start_statement()
+        return root
 
     def record(self, depth):
         self.statement_peak = max(self.statement_peak, depth)

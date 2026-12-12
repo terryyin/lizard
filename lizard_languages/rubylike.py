@@ -82,9 +82,12 @@ class RubylikeStateMachine(CodeStateMachine):
         if self.nesting and isinstance(state, RubylikeStateMachine):
             # A block may start on the token after its opening keyword.
             opening = self.last_token if opener is None else opener
-            state.nesting = tuple(metric.block(self.context.current_function, opening)
-                                  for metric in self.nesting)
+            state.nesting = self._block_nesting(opening)
         super().sub_state(state, callback, token)
+
+    def _block_nesting(self, opener):
+        return tuple(metric.block(self.context.current_function, opener)
+                     for metric in self.nesting)
 
     def statemachine_before_return(self):
         for metric in self.nesting:
@@ -112,8 +115,7 @@ class RubylikeStateMachine(CodeStateMachine):
 
     def _start_function_nesting(self):
         self.enclosing_nesting = self.nesting
-        self.nesting = tuple(metric.block(self.context.current_function, 'def')
-                             for metric in self.nesting)
+        self.nesting = self._block_nesting('def')
 
     def _def(self, token):
         if token == '(':
@@ -161,16 +163,23 @@ class RubylikeStateMachine(CodeStateMachine):
             self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
-            # An endless body shares the header's parser state.
-            for metric in self.nesting:
-                metric.start_statement()
             self.next(self._endless)
         else:
             self._def_body(token)
 
     def _parameters_with_nesting(self, token):
-        for metric in self.nesting:
-            metric.condition(token)
+        # A default can contain a whole block. Keep its depth local to
+        # the expression while the parameter parser reads every token.
+        if not self.br_count and token in (',', ')'):
+            self.nesting = tuple(metric.end_default() for metric in self.nesting)
+        elif not getattr(token, 'is_member_name', False):
+            for metric in self.nesting:
+                metric.read(self, token)
+            if token == 'end':
+                self.nesting = tuple(metric.finish() for metric in self.nesting)
+            elif token in ('begin', 'case', 'do', 'for') or (
+                    token in ('if', 'unless', 'while', 'until') and not self.follows_value()):
+                self.nesting = self._block_nesting(token)
         self._def_parameters(token)
 
     def _touches_name(self, token):
