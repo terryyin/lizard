@@ -16,6 +16,19 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 
 class TestCppNestingDepth(unittest.TestCase):
 
+    def test_braceless_loops_in_php_and_solidity(self):
+        php = "<?php function adjust($x) { if ($x > 0) do $x++; while ($x < 3); }"
+        sol = """contract Meter {
+            function adjust(int x) public { if (x > 0) do x++; while (x < 3); }
+        }"""
+        for filename, code in (('meter.php', php), ('meter.sol', sol)):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code(filename, code).function_list
+
+                self.assertEqual([2], [f.max_nesting_depth for f in functions])
+
     def test_do_while_keeps_the_depth_of_a_braceless_if(self):
         for suffix in ('c', 'cpp', 'java', 'cs', 'dart'):
             for body in ('value++;', '{ value++; }'):
