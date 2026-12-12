@@ -117,7 +117,7 @@ class _ExpressionBody:
                 elif self.branches and directive == 'endif':
                     self.branches.pop()
                     alternate = False
-                    if self.pending_end and not self.branches:
+                    if self.pending_end and not any(self.branches):
                         self.declarations.end_expression()
             elif (alternate or self.pending_end) and not (
                     token.isspace() or token.startswith(('//', '/*'))):
