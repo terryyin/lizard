@@ -69,9 +69,17 @@ class JavaScriptObjectsMixin:
     def _end_field_before_modifier(self):
         """A modifier at a line start begins the next class member, so a
         field value written without ';' ends before it, as before a name."""
-        if (self.as_class and self._in_prop_value and self.context.newline
-                and ends_expression(self.last_token)):
+        if self.as_class and self._in_prop_value and self._ends_field_value():
             self._end_statement()
+
+    def _ends_field_value(self):
+        if not self.context.newline:
+            return False
+        # A regex token can include whitespace before its opening slash.
+        token = self.last_token.lstrip()
+        return (ends_expression(token)
+                or token == '!' and getattr(self, '_postfix_operand', False)
+                or self._prev_token == '.' and token.isidentifier())
 
     def _optional_class_member(self):
         if not self._typed_class_member():
@@ -81,24 +89,21 @@ class JavaScriptObjectsMixin:
 
     def _starts_class_member(self):
         return (self.last_token in _CLASS_MEMBER_STARTS
-                or self.context.newline and ends_expression(self.last_token))
+                or self._ends_field_value())
 
     def _read_class_new(self, token, after_field_type=False):
         """Whether "new" names a class member outside a field value."""
         previous = self.last_token
         if self._class_body_pending and previous == 'extends':
             return False
-        after_field_value = self.context.newline and (
-            previous == '!' and getattr(self, '_postfix_operand', False)
-            or previous == 'new' and self._prev_token == '.')
         if self._in_prop_value:
-            if after_field_type or after_field_value:
+            if after_field_type:
                 self._end_statement()
             else:
                 self._end_field_before_modifier()
             if self._in_prop_value:
                 return False
-        elif not (after_field_type or after_field_value or self._starts_class_member()):
+        elif not (after_field_type or self._starts_class_member()):
             # A multiline initializer may already have cleared the field flag.
             if not (previous == '*' and (
                     self._class_generator_modifier or self._static_seen
