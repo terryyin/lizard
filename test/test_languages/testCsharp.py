@@ -107,6 +107,94 @@ class TestCsharp(unittest.TestCase):
         self.assertEqual([('Job::Next', 5, 5)],
                          [(f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_expression_lambda_branches_share_a_closing_brace(self):
+        source = '''using System;
+class Job
+{
+    Func<int> Build() =>
+        () =>
+#if DEBUG
+#if VERBOSE
+        { int count = 3;
+#else
+        { int count = 2;
+#endif
+#elif TRACE
+        { int count = 1;
+#else
+        { int count = 0;
+#endif
+            return count;
+        };
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 18), ('Job::Next', 19, 19)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_conditional_branches_can_supply_the_method_arrow(self):
+        source = '''using System;
+class Job
+{
+    Func<int> Build()
+#if DEBUG
+        => () => {
+            var count = 2;
+#else
+        => () => {
+            var count = 3;
+#endif
+            return count;
+        };
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 13), ('Job::Next', 14, 14)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_alternate_expression_terminators_keep_the_enclosing_class(self):
+        source = '''using System;
+class Job
+{
+    static Func<int> Build()
+#if DEBUG
+        => () => { int count = 10;
+#else
+        => () => { int count = 20;
+#endif
+#if DEBUG
+            return count;
+        };
+#elif TRACE
+            return count + 1;
+        };
+#else
+#error Define DEBUG or TRACE
+#endif
+    static int Next() => 1;
+    static void Main() => Console.WriteLine(Build()() + Next());
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 15), ('Job::Next', 19, 19), ('Job::Main', 20, 20)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_unbraced_conditional_calls_keep_following_methods(self):
+        source = '''class Job
+{
+    int Read() =>
+#if DEBUG
+        Next();
+#elif TRACE
+        Next() + 1;
+#else
+#error Define DEBUG or TRACE
+#endif
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Read', 3, 5), ('Job::Next', 11, 11)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
     def test_function_with_one(self):
         result = get_csharp_function_list('''
             public void Method()
