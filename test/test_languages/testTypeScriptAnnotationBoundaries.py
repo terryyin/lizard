@@ -320,6 +320,19 @@ def test_comparison_before_a_sibling_property_keeps_both_values():
             for f in result.function_list] == [('limits', 1, 2)]
 
 
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_comparison_before_a_spread_keeps_the_spread_expression(suffix):
+    source = """function limits(value: number, min: number, max: number) {
+  return { low: value < min, ...Math.abs(value || min) > (max || 100) ? { high: true } : {} };
+}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cognitive_complexity, f.cyclomatic_complexity)
+            for f in result.function_list] == [('limits', 3, 4)]
+
+
 def createTestContext(source, suffix, order=('nd', 'ns', 'cognitive')):
     if suffix == 'vue':
         source = '<script lang="ts">' + source + '</script>'
