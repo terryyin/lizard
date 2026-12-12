@@ -336,6 +336,28 @@ const thenable = {
                     (f.name, f.start_line, f.parameters, f.cyclomatic_complexity)
                     for f in functions])
 
+    def test_generator_named_new_after_a_field_initializer_without_semicolon(self):
+        root = 'root = document.querySelector("main")!'
+        for filename, field, modifier in [
+                ('feed.js', 'pattern = /news/', 'static'),
+                ('feed.ts', 'pattern = /news/', 'static'),
+                ('feed.ts', root, 'static'),
+                ('feed.ts', root, 'async')]:
+            with self.subTest(filename=filename, field=field, modifier=modifier):
+                code = f'''class Feed {{
+  {field}
+  {modifier} *new(item) {{
+    if (item) yield item;
+  }}
+  clear() {{}}
+}}
+'''
+                functions = analyze_file.analyze_source_code(filename, code).function_list
+
+                self.assertEqual([('new', 3, 5, 2), ('clear', 6, 6, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in functions])
+
     def test_generic_generator_named_new_with_a_return_type(self):
         code = '''class Catalog {
   public *new<T extends object>(item: T): Generator<T> { yield item; }
