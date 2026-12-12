@@ -28,6 +28,7 @@ _SEPARATORS = r'|[^\S\n]+|[\n(){}\[\],;]'
 _STRING_OPENERS = frozenset(('"', '"""'))
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
 _SCALA_QUOTES = r"|'[^\W\d][\w$]*(?![\w$'])|'(?=[{\[][^'])"
+_QUOTED_WORD = re.compile(r'[\w$]+`')
 _COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 _RAW_END = re.compile(r'"""+')
 _RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
@@ -50,12 +51,23 @@ def _string_part(text):
     return _MultilineStringPart(text) if '\n' in text else text
 
 
+def _default_tokens(source_code, addition):
+    addition += _SEPARATORS
+    if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
+        if '#' in source_code:
+            return CodeReader.generate_tokens(source_code, addition, itemgetter(0))
+        return map(itemgetter(0), compiled_token_pattern(addition).finditer(source_code))
+    addition = _STRING_DELIMITERS + addition
+    patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
+    return _scala_tokens(patterns, source_code)
+
+
 def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
     """Read code until the end of the file or the matching interpolation brace."""
     depth = 0
     end = len(source)
     pattern = patterns[in_interpolation]
-    delimiter_starts = '"/{}' if in_interpolation else '"/#'
+    delimiter_starts = '"/{}`' if in_interpolation else '"/#'
     while pos < end:
         matches = pattern.finditer(source, pos, end)
         for match in matches:
@@ -77,13 +89,20 @@ def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
                 pos = _nested_comment_end(source, start)
                 yield source[start:pos]
                 break
-            if in_interpolation:
-                if token == '{':
-                    depth += 1
-                elif token == '}':
-                    if not depth:
-                        return match.end()
-                    depth -= 1
+            # Only interpolation code has backticks and braces in delimiter_starts.
+            if token == '`' and (word := _QUOTED_WORD.match(source, match.end())):
+                # Preserve the delimiters for local method declarations.
+                yield '`'
+                yield code_reader.MemberName(word[0][:-1])
+                yield '`'
+                pos = word.end()
+                break
+            if token == '{':
+                depth += 1
+            elif token == '}':
+                if not depth:
+                    return match.end()
+                depth -= 1
             yield token
         else:
             return end
@@ -164,16 +183,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is not None:
-            return CodeReader.generate_tokens(source_code, r'|""".*?"""(?!")' + addition, token_class)
-        addition = addition or _SEPARATORS
-        if not ('"""' in source_code or '${' in source_code or '$"' in source_code):
-            if '#' in source_code:
-                return CodeReader.generate_tokens(source_code, addition, itemgetter(0))
-            return map(itemgetter(0), compiled_token_pattern(addition).finditer(source_code))
-        addition = _STRING_DELIMITERS + addition
-        patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
-        return _scala_tokens(patterns, source_code)
+        return CodeReader.generate_tokens(
+            source_code, r'|""".*?"""(?!")' + addition, token_class
+        ) if token_class is not None else _default_tokens(source_code, addition)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -226,6 +238,11 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
+
+    def _state_global(self, token):
+        if token == 'def' and isinstance(token, code_reader.MemberName):
+            return
+        super()._state_global(token)
 
     def _function_name(self, token):
         if token == '`':
