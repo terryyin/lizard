@@ -200,7 +200,9 @@ class CSharpStates(CLikeStates):
         if self.expression.method:
             self.context.pop_nesting()
         self.expression.pending_end = False
-        self.expression.branches.clear()
+        # An outer #if can span several members. Each starts at depth zero.
+        if self.expression.branches:
+            self.expression.branches[:] = [0] * len(self.expression.branches)
         self.next(self._state_global, token)
 
     def _state_global(self, token):
