@@ -512,3 +512,21 @@ function keep() {}
 """
         functions = get_ts_function_list(code)
         self.assertEqual(['keep'], [f.name for f in functions])
+
+    def test_return_type_named_asserts_keeps_the_body(self):
+        code = """type asserts = string;
+function label(): asserts { return 'label'; }
+function keep() { return true; }
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual(['label', 'keep'], [f.name for f in functions])
+
+    def test_directive_inside_a_semicolonless_method_overload(self):
+        code = """class Store {
+  read(/* #lizard forgives */ key: string): string
+  read(key: string, fallback?: string) { return key || fallback; }
+  keep() {}
+}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual([('read', 3), ('keep', 4)], [(f.name, f.start_line) for f in functions])
