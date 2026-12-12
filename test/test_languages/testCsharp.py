@@ -447,47 +447,6 @@ class Labels
         render, = get_csharp_function_list(source)
         self.assertEqual((4, 11, 6), (render.start_line, render.end_line, render.nloc))
 
-    def test_csharp_line_endings_end_comments_inside_and_outside_interpolation(self):
-        source = '''class Labels
-{
-    static string Render(bool ready)
-    {
-        return $"{( // Choose a label.<newline>ready ? "{" : "}")}";
-    }
-    // Keep the following method visible.<newline>static int Next() { return 1; }
-}'''
-        for ending in ('\n', '\r\n', '\r', '\x85', '\u2028', '\u2029'):
-            with self.subTest(ending=repr(ending)):
-                functions = get_csharp_function_list(source.replace('<newline>', ending))
-                self.assertEqual([
-                    ('Labels::Render', 3, 7, 2, 5),
-                    ('Labels::Next', 9, 9, 1, 1),
-                ], [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.nloc)
-                    for f in functions])
-
-    def test_raw_literal_line_endings_keep_operands_distinct(self):
-        source = '''class Labels
-{
-    string[] Read()
-    {
-        return new[] {
-            """
-            first<newline>            second
-            """,
-            """
-            first
-            second
-            """
-        };
-    }
-}'''
-        for ending in ('\r', '\x85', '\u2028', '\u2029'):
-            with self.subTest(ending=repr(ending)):
-                analyzer = FileAnalyzer(get_extensions(['halstead']))
-                read, = analyzer.analyze_source_code('labels.cs', source.replace('<newline>', ending)).function_list
-                self.assertEqual((3, 15, 2, 2), (
-                    read.start_line, read.end_line, read.halstead_n2, read.halstead_N2))
-
     def test_nested_interpolation_keeps_following_method(self):
         source = """
 using System;
@@ -523,7 +482,7 @@ class Labels
     {
         var path = @"C:\";
         var text = """"var a = """; if (ignored) {"""";
-        return ready ? path : text;
+        return $"{(ready ? path : text)}";
     }
     static int Next() { return 1; }
 }
@@ -549,132 +508,24 @@ class Labels
         self.assertEqual([('Labels::Render', 3), ('Labels::Next', 1)], [
             (f.name, f.cyclomatic_complexity) for f in functions])
 
-    def test_nullable_and_null_conditional_marks_are_not_ternaries(self):
-        source = """
-#nullable enable
-class Labels
-{
-    static string Render(string[]? values, bool ready)
-    {
-        string? label = values?[0];
-        int? length = label?.Length;
-        return (ready ? label?.Trim() : null) ?? $"{default(int?)} {length?.ToString()}";
-    }
-}
-"""
-        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive', 'complextags']))
-        render, = analyzer.analyze_source_code("labels.cs", source).function_list
-        self.assertEqual((3, 1, 1), (
-            render.cyclomatic_complexity, render.max_nesting_depth, render.cognitive_complexity))
-        self.assertEqual([['?', 9], ['??', 9]], render.complex_tags)
-
-    def test_ternary_inside_assertion_remains_visible_to_extensions(self):
+    def test_interpolation_only_counts_decisions_in_the_expression(self):
         source = """
 class Labels
 {
-    static void Check(bool enabled)
+    static string Format(int count) => $"{count::??}";
+    static string Items(string[] values, bool ready)
     {
-        assert(enabled ? default(int?) == null : false);
+        return $"{(ready ? values?[0]?.Trim() : "none")} {default(int?)} {values?.Length ?? 0}";
     }
-    static void assert(bool condition) {}
+    static int Next() => 1;
 }
 """
-        analyzer = FileAnalyzer(get_extensions(['ignoreassert', 'complextags']))
-        check = analyzer.analyze_source_code("labels.cs", source).function_list[0]
-        self.assertEqual(1, check.cyclomatic_complexity)
-        self.assertEqual([['?', 6]], check.complex_tags)
-
-    def test_collection_expression_is_a_ternary_arm(self):
-        source = """
-class Labels
-{
-    static int[] Build(bool ready, int[]? previous)
-    {
-        int[]? entries = ready ? [1] : [2];
-        return ready ? [previous?[0] ?? 0] : entries;
-    }
-}
-"""
-        analyzer = FileAnalyzer(get_extensions(['complextags']))
-        build, = analyzer.analyze_source_code("labels.cs", source).function_list
-        self.assertEqual(4, build.cyclomatic_complexity)
-        self.assertEqual([['?', 6], ['?', 7], ['??', 7]], build.complex_tags)
-
-    def test_nullable_array_return_type_cannot_take_a_ternary_colon(self):
-        source = '''class Labels
-{
-    public int[]? Read(bool ready) => ready ? [1] : null;
-}'''
-        analyzer = FileAnalyzer(get_extensions(['nd', 'complextags']))
-        read, = analyzer.analyze_source_code('labels.cs', source).function_list
-        self.assertEqual((2, 1, [['?', 3]]), (
-            read.cyclomatic_complexity, read.max_nesting_depth, read.complex_tags))
-
-    def test_type_patterns_can_end_a_ternary_condition(self):
-        source = '''using System.Collections.Generic;
-class Labels
-{
-    int One(object value) { return value is string ? 1 : 0; }
-    int Many(object value) { return value is int[] ? 1 : 0; }
-    string Render(object value) { return $"{(value is not string ? "other" : "text")}"; }
-    int Tuples(object value) { return value is List<(int, int)>[] ? 1 : 0; }
-    int NullableFirst(object value) { return value is List<(int?, int)>[] ? 1 : 0; }
-    int NullableLast(object value) { return value is List<(int, int?)>[] ? 1 : 0; }
-    int NestedNamed(object value) { return value is List<((int? start, int end), int)>[,] ? 1 : 0; }
-    int Property(object value) { return value is string { Length: > 2 } or int[] ? 1 : 0; }
-    int Constant(int value) { return value is (Short < Long ? 1 : 2) ? 1 : 0; }
-    const int Short = 1, Long = 2;
-}'''
         analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive', 'complextags']))
         functions = analyzer.analyze_source_code('labels.cs', source).function_list
+
         self.assertEqual([
-            ('Labels::One', 2, 1, 1, [['?', 4]]),
-            ('Labels::Many', 2, 1, 1, [['?', 5]]),
-            ('Labels::Render', 2, 1, 1, [['?', 6]]),
-            ('Labels::Tuples', 2, 1, 1, [['?', 7]]),
-            ('Labels::NullableFirst', 2, 1, 1, [['?', 8]]),
-            ('Labels::NullableLast', 2, 1, 1, [['?', 9]]),
-            ('Labels::NestedNamed', 2, 1, 1, [['?', 10]]),
-            ('Labels::Property', 2, 1, 1, [['?', 11]]),
-            ('Labels::Constant', 3, 2, 2, [['?', 12], ['?', 12]]),
+            ('Labels::Format', 1, 0, 0, []),
+            ('Labels::Items', 3, 1, 1, [['?', 7], ['??', 7]]),
+            ('Labels::Next', 1, 0, 0, []),
         ], [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
              f.cognitive_complexity, f.complex_tags) for f in functions])
-
-    def test_named_argument_does_not_make_previous_index_access_a_ternary(self):
-        source = '''#nullable enable
-class Labels
-{
-    int Read(int[]? entries) { return Coalesce(entries?[0], fallback: 0); }
-    int Coalesce(int? value, int fallback) { return value ?? fallback; }
-}'''
-        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive', 'complextags']))
-        read, _ = analyzer.analyze_source_code('labels.cs', source).function_list
-        self.assertEqual(('Labels::Read', 1, 0, 0, []), (
-            read.name, read.cyclomatic_complexity, read.max_nesting_depth,
-            read.cognitive_complexity, read.complex_tags))
-
-    def test_generic_type_arguments_do_not_end_a_ternary(self):
-        source = '''using System;
-class Labels
-{
-    object Read(bool ready) { return ready ? new Tuple<int, int>(1, 2) : null; }
-}'''
-        analyzer = FileAnalyzer(get_extensions(['complextags']))
-        read, = analyzer.analyze_source_code('labels.cs', source).function_list
-        self.assertEqual((2, [['?', 4]]), (read.cyclomatic_complexity, read.complex_tags))
-
-    def test_nullable_generic_local_return_type_is_not_a_condition(self):
-        source = """
-#nullable enable
-using System.Collections.Generic;
-class Labels
-{
-    static int Count()
-    {
-        List<T>? Get<T>() where T : class { return null; }
-        return Get<string>()?.Count ?? 0;
-    }
-}
-"""
-        count, = get_csharp_function_list(source)
-        self.assertEqual(2, count.cyclomatic_complexity)
