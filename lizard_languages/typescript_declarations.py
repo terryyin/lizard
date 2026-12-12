@@ -211,7 +211,8 @@ class TypeScriptDeclarationsMixin:
             elif token:
                 self._replay_token(token)
 
-        if self.as_class and not return_annotation and (self._annotating_class_field or self._in_prop_value):
+        # Assertions in a field arrow belong to the arrow expression.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not self.started_function):
             typeStates.class_member = True
         typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
