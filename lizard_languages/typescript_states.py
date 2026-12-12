@@ -159,7 +159,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if token in ('.', '?.'):
             self._state = self._field
             self.last_tokens += token
-            self._prev_token = '.'
+            # A qualified constructor still owns its type arguments.
+            if self._prev_token != 'new' or not self.context.class_field_annotations:
+                self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
             self._function_operand = self._starts_function_operand()
@@ -193,7 +195,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             name = self.last_tokens
             if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
                 self.function_name = name
-        elif token == '<' and self._class_body_pending:
+        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)):
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (

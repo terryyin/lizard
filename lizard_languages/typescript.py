@@ -12,7 +12,7 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
-    arrow_type_parameter_bounds, is_arrow_parameter_group,
+    arrow_type_parameter_bounds, constructor_has_function_type, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
@@ -77,6 +77,12 @@ class JSTokenizer(Tokenizer):
                 self.stop()
                 return
         yield token
+
+
+class _ConstructorTypeOpen(str):
+    """The opening angle of constructor arguments containing a function type."""
+
+    is_constructor_type = True
 
 
 class _NonRuntimeQuestion(str):
@@ -350,6 +356,14 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and self.context.class_field_annotations
+                          and active_js_state(state)._prev_token == 'new'):
+                        tokens, lookahead = tee(tokens)
+                        if constructor_has_function_type(lookahead):
+                            token = _ConstructorTypeOpen(token)
+                        del lookahead
+                        yield token
+                        break
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
                         arrow_state = state.parameter_initializer_arrow('async')
