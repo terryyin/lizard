@@ -76,3 +76,9 @@ def end_before_line_token(state, arrows, token):
         active = active_js_state(state)
         if active._state == active._expecting_func_opening_bracket:
             active.end_expression_before(token)
+
+
+def is_identifier(token):
+    """Recognize a word token or a Unicode fragment of an identifier."""
+    first = token[0]
+    return first.isalpha() or first in '_$' or (not first.isascii() and not first.isspace())
