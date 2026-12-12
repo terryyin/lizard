@@ -414,6 +414,23 @@ class TestRust(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
+    def test_type_metavariable_keeps_the_first_attributed_method(self):
+        result = get_rust_function_list('''macro_rules! impl_id {
+            ($type:ident) => {
+                impl $type {
+                    #[inline]
+                    fn id(&self) -> u8 { self.0 }
+                }
+            };
+        }
+        struct User(u8);
+        impl_id!(User);
+        fn sibling() {}
+        ''')
+        self.assertEqual(
+            [('id', 5, 5), ('sibling', 11, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
     def test_partial_return_type_in_macro_tokens_keeps_following_functions(self):
         for prefix in ('#[cfg_attr(any(), my_attr(fn fake() -> Vec<, {}))]',
                        'const S: &str = stringify!(fn fake() -> Vec<);',
