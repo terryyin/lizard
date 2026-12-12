@@ -3,11 +3,9 @@ Language parser for Apple Swift
 '''
 
 import re
-from itertools import compress
 
-from . import swift
 from .clike import CCppCommentsMixin
-from .code_reader import CodeReader, _previous_code
+from .code_reader import CodeReader
 from .kotlin_states import KotlinExpressionBody, KotlinStates
 from .swift import SwiftReplaceLabel
 
@@ -86,7 +84,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         line_start = False
         enders = KotlinExpressionBody.ENDERS
         statement_ends = self._statement_ends
-        tokens = self._mark_labels(tokens)
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
         for index, token in enumerate(tokens):
             if bodies:
                 if token == '\n':
@@ -110,25 +108,6 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             yield token
         while bodies:
             bodies[-1].end()
-
-    def _mark_labels(self, tokens):
-        tokens = self.mark_member_names(
-            tokens, self._BEFORE_MEMBER_NAME,
-            line_breaks=self._MEMBER_ACCESS_SPANS_LINES,
-            type_parameters=self._TYPE_PARAMETERS_BEFORE_NAME)
-        labels = {token for token in self.conditions if token.isalpha()}
-        labels.update(self._DECLARATION_LABELS)
-        # Keyword labels are rare. Check their neighbors only at their positions.
-        for index in compress(range(len(tokens)), map(labels.__contains__, tokens)):
-            previous = _previous_code(tokens, index, line_breaks=True)
-            if previous < 0 or tokens[previous] not in ('(', ','):
-                continue
-            colon = swift._next_significant(tokens, index + 1)
-            if colon is not None and swift.is_identifier(tokens[colon]):
-                colon = swift._next_significant(tokens, colon + 1)
-            if colon is not None and tokens[colon] == ':':
-                tokens[index] = '_' + tokens[index]
-        return tokens
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
