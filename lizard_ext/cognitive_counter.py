@@ -1,8 +1,9 @@
 """Bracket routing, control frames, and shared cognitive increments."""
 
+from . import cognitive_profile
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
+    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
 
 HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
 
@@ -262,7 +263,7 @@ class _Counter(_FunctionCandidates):
         if state.prev2 in _MEMBER_ACCESS or state.prev2 in self.member_receivers:
             return False
         previous = state.prev or ''
-        if _is_word(previous):
+        if cognitive_profile._is_word(previous):
             if hasattr(self.reader, 'precedes_operand'):
                 return self.reader.precedes_operand(previous)
             return previous in ('return', 'throw', 'else', 'do', 'in')
