@@ -92,6 +92,22 @@ function nextItem() { return value }
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('type_,end', [
+    ('Array<{ id: number }>', 1),
+    ('void', 1),
+    ('abstract\n  new () => object', 2),
+])
+def test_asserted_type_ends_before_a_call_statement(suffix, type_, end):
+    source = """const convert = (value: unknown) => value as %s
+console.log(convert)
+function after() {}
+""" % type_
+
+    assert summaries(functions(source, suffix)) == [
+        ('convert', 1, 1, end, ['value']), ('after', 1, end + 2, end + 2, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 def test_arrow_keeps_all_members_of_multiline_assertion(suffix):
     source = """function select(value: unknown, ready: boolean) {
   const load = () => value as {
