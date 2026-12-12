@@ -118,16 +118,26 @@ class LizardExtension(object):  # pylint: disable=R0903
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels', 'header')
+    __slots__ = ('enclosing_levels',)
 
-    def __init__(self, enclosing_levels, header=None):
-        self.header = header
+    def __init__(self, enclosing_levels):
         self.enclosing_levels = enclosing_levels
 
 
-def _open_expression_brace(function, header=None):
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body, header))
+def _open_expression_brace(function):
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
     function.levels_awaiting_body = 0
+
+
+class _ExpressionGroup(_ExpressionBrace):
+    """A group holds pending levels without suspending the enclosing condition."""
+
+    __slots__ = ('header',)
+    condition_depth = None
+
+    def __init__(self, enclosing_levels, header):
+        self.enclosing_levels = enclosing_levels
+        self.header = header
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -158,17 +168,19 @@ class NDFileInfoAddition(FileInfoBuilder):
             self.add_nd_condition(-1)
 
     def open_expression(self, header):
-        _open_expression_brace(self.current_function, header)
+        function = self.current_function
+        function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
+        function.levels_awaiting_body = 0
 
     def in_argument_group(self):
         """Check for a group without a control flow header."""
         levels = self.current_function.block_levels
-        return bool(levels and isinstance(levels[-1], _ExpressionBrace) and levels[-1].header is None)
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
 
     def close_expression(self, header=None):
         """Close a group, or just the matching body at the top of the stack."""
         levels = self.current_function.block_levels
-        if levels and isinstance(levels[-1], _ExpressionBrace):
+        if levels and isinstance(levels[-1], _ExpressionGroup):
             current = levels[-1].header
             if header is None or header == current:
                 self.close_block()
