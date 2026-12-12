@@ -87,6 +87,20 @@ class Registry {
         functions = get_ts_function_list(code)
         self.assertEqual([('build', 14)], [(f.name, f.token_count) for f in functions])
 
+    def test_method_named_is_after_an_abstract_constructor_return(self):
+        for prefix in ('abstract new', 'abstract\n    new'):
+            with self.subTest(prefix=prefix):
+                code = """abstract class Base {
+  abstract make(): %s () => Base
+  is(n: number) { return n ? n : 0; }
+  next() { return 1; }
+}
+""" % prefix
+                functions = get_ts_function_list(code)
+                line = 3 + prefix.count('\n')
+                self.assertEqual([('is', line, line, 2), ('next', line + 1, line + 1, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_new_method_after_a_qualified_type_ending_in_abstract(self):
         code = '''
 const defaults = { abstract: new Map<string, string>() };
