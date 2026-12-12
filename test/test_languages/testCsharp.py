@@ -68,6 +68,45 @@ class TestCsharp(unittest.TestCase):
                     ['Cache::Read', 'Cache::Live'],
                     [f.name for f in functions])
 
+    def test_expression_constructor_after_initializer_keeps_next_method(self):
+        source = '''class Job : System.Exception
+{
+    public Job(string message) : base(message.Trim()) => Source = message;
+    public Job() : this("unknown") => Source = "job";
+    public string Read() { return Source; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Job', 3, 3), ('Job::Job', 4, 4), ('Job::Read', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_expression_property_does_not_report_object_constructor_call(self):
+        source = '''class Job
+{
+    int count;
+    Job Copy => new Job() { count = count };
+    int Read() => count;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Read', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_lambda_in_field_initializer_keeps_next_method(self):
+        source = '''class Job
+{
+    public System.Func<int> Read;
+    static Job Empty = new Job { Read = () => 0 };
+    int Next() => 2;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Next', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
     def test_function_with_one(self):
         result = get_csharp_function_list('''
             public void Method()
