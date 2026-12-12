@@ -145,9 +145,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             # A property name after a dot can be a type keyword.
             self._qualified_type = False
             return
-        if (newline and not self._expect_type
-                and token not in ('extends', 'is', 'in', 'as')
-                and starts_statement(token)):
+        if newline and self.ends_before_line(token):
             self.saved_token = token
             self.statemachine_return()
             return
@@ -192,6 +190,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 '|', '&', 'keyof', 'typeof', 'readonly', 'unique', 'infer',
                 'extends', 'is', 'in', 'as')
             self._function_arrow = False
+
+    def ends_before_line(self, token):
+        return (not self._brackets and not self._expect_type
+                and token not in ('extends', 'is', 'in', 'as')
+                and starts_statement(token))
 
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type

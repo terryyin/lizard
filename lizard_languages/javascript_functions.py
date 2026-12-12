@@ -125,6 +125,11 @@ class JavaScriptFunctionsMixin:
                 and ends_expression(self.last_token)
                 and starts_statement(token)):
             self._end_statement()
+        elif (isinstance(self._state, TypeScriptTypeAnnotationStates)
+              and self._state.runtime_assertion and ends_expression(self.last_token)
+              and self._state.ends_before_line(token)):
+            # The annotation will replay this token after the counters run.
+            self._end_statement()
         elif (self._pending_type_alias and ends_expression(self.last_token)
               and starts_statement(token)):
             # The type keyword at the end of this arrow was an identifier.
