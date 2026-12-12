@@ -13,7 +13,7 @@ from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, is_arrow_parameter_group,
-    is_grouped_property_value, return_type_colon)
+    is_grouped_property_value, property_call_type_span, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
 from .javascript_statements import ImpliedSemicolons
@@ -77,6 +77,12 @@ class JSTokenizer(Tokenizer):
                 self.stop()
                 return
         yield token
+
+
+class _CallTypeArgument(str):
+    """Keep the original token for line and token counts."""
+
+    is_type_argument = True
 
 
 class _NonRuntimeQuestion(str):
@@ -181,6 +187,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         return self.generate_tokens(code)
 
     def _count_interpolation_conditions(self, token, in_expression):
+        if isinstance(token, _CallTypeArgument):
+            return
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
@@ -288,6 +296,22 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         while True:
             for token in tokens:
                 if not token.isspace():
+                    if (token == '<' and keyword is None and self.context.class_field_annotations
+                            and state.property_call_context()):
+                        # A type comma must not end the property before the call.
+                        tokens, lookahead = tee(tokens)
+                        span = property_call_type_span(lookahead)
+                        del lookahead
+                        if span:
+                            yield _CallTypeArgument(token)
+                            for part in islice(tokens, span):
+                                if part == '\n' or part.startswith(_COMMENT_STARTS):
+                                    yield part
+                                elif not part.isspace():
+                                    yield _CallTypeArgument(part)
+                        else:
+                            yield token
+                        break
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
                         if token in _NAME_FOLLOWERS or (

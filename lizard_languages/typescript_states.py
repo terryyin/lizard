@@ -93,6 +93,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             self._pop_function_from_stack()
 
     def _state_global(self, token):
+        if type(token) is not str and getattr(token, 'is_type_argument', False):
+            self.last_tokens = token
+            return
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
         if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):

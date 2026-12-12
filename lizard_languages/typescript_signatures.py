@@ -87,6 +87,20 @@ def _type_parameter_annotation_end(code):
     return 0, ''
 
 
+def property_call_type_span(tokens):
+    """Find a comma between complete types and a call after the final '>'."""
+    code = ((offset, token) for offset, token in enumerate(tokens, 1)
+            if not token.isspace() and not token.startswith(('//', '/*')))
+    _, separator = _type_parameter_annotation_end(code)
+    if separator != ',':
+        return 0
+    while separator == ',':
+        end, separator = _type_parameter_annotation_end(code)
+    if separator == '>' and next(code, (0, ''))[1] == '(':
+        return end
+    return 0
+
+
 def _signature_tokens(tokens):
     return (token for token in tokens
             if not (token.isspace() or token.startswith(('//', '/*'))

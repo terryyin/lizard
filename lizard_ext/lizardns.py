@@ -105,6 +105,9 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def _read_with_implied_semicolons(self, tokens, implied_semicolons):
         for token in tokens:
+            if type(token) is not str and getattr(token, 'is_type_argument', False):
+                yield token
+                continue
             if implied_semicolons.before_token:
                 self._state(';')
             self._state(token)
