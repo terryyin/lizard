@@ -117,14 +117,15 @@ class LizardExtension(object):  # pylint: disable=R0903
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels',)
+    __slots__ = ('enclosing_levels', 'header')
 
-    def __init__(self, enclosing_levels):
+    def __init__(self, enclosing_levels, header=None):
+        self.header = header
         self.enclosing_levels = enclosing_levels
 
 
-def _open_expression_brace(function):
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+def _open_expression_brace(function, header=None):
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body, header))
     function.levels_awaiting_body = 0
 
 
@@ -167,12 +168,18 @@ class NDFileInfoAddition(FileInfoBuilder):
             function.levels_awaiting_body = enclosing_levels
         return self.add_nd_condition(-released)
 
-    def resume_branch(self, levels):
-        """An alternate has the same enclosing levels as the arm it follows."""
-        function = self.current_function
-        change = levels - function.levels_awaiting_body
-        function.levels_awaiting_body = levels
-        self.add_nd_condition(change)
+    def open_expression(self, header):
+        _open_expression_brace(self.current_function, header)
+
+    def close_expression(self, header=None):
+        """Close a group, or just the matching body at the top of the stack."""
+        levels = self.current_function.block_levels
+        if levels and isinstance(levels[-1], _ExpressionBrace):
+            current = levels[-1].header
+            if header is None or header == current:
+                self.close_block()
+                return current
+        return None
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""

@@ -69,53 +69,38 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     _TYPE_PARAMETERS_BEFORE_NAME = True
 
     def nesting_depth_tokens(self, tokens):
-        """Match else to the nearest if in this group, even after a braced arm."""
+        """An if body lasts until its else or the end of the statement."""
         context = self.context
-        groups = []
-        branches = previous = alternate = None
-        after_header = False
-        line = 0
+        previous = header = None
         for token in tokens:
             if previous == 'else' and token != 'if':
                 context.clear_prev_was_else()
-            if branches is not None and (token == '}' or (
-                    not after_header and line != context.current_line - token.count('\n')
-                    and self._starts_statement(groups, previous, token))):
+            when_entry = previous == 'else' and token == '->'
+            if token == 'else':
+                # Leave the decision open for the shared else-if counter.
+                context.close_expression('branch')
+            elif (when_entry or token in ('}', ')', ']', ';', ',')
+                  or (context.newline and not header and self._starts_statement(previous, token))):
+                while context.close_expression('branch'):
+                    pass
                 context.end_statement()
-                branches = None
-            after_header = False
-            if token in ('(', '[', '{'):
-                levels = None
-                if token == '(' and previous in self._control_flow_keywords:
-                    levels = context.current_function.levels_awaiting_body
-                groups.append((token, branches, levels))
-                branches = None
-            elif token in (')', ']', '}') and groups:
-                _, branches, levels = groups.pop()
-                after_header = levels is not None
-                if after_header and branches:
-                    # A lambda inside the condition can consume the pending levels.
-                    context.resume_branch(levels)
-            elif token == 'else':
-                alternate = branches.pop() if branches else None
-            elif token == 'if':
-                if branches is None:
-                    branches = []
-                if previous == 'else' and alternate is not None:
-                    context.resume_branch(alternate)
-                    branches.append(alternate)
-                else:
-                    branches.append(context.current_function.levels_awaiting_body + 1)
-            previous, line = token, context.current_line
+            header = None
+            if token in ('(', '['):
+                context.open_expression(previous if previous in self._control_flow_keywords else None)
+            elif token in (')', ']'):
+                header = context.close_expression()
+                if header == 'if':
+                    # A braced and a braceless arm have the same enclosing if.
+                    context.open_expression('branch')
+            previous = token
             yield token
 
     @staticmethod
-    def _starts_statement(groups, previous, token):
-        return ((not groups or groups[-1][0] == '{')
-                and previous not in ('if', 'while', 'for', 'catch', 'else', '=', '.', '?:', '&&', '||',
-                                     '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
-                                     '>=', 'in', 'is', 'as', '->', 'throw', ',', ':')
-                and token not in ('else', '.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
+    def _starts_statement(previous, token):
+        return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '.', '?:', '&&', '||',
+                                 '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
+                                 '>=', 'in', 'is', 'as', '->', 'throw', ',', ':')
+                and token not in ('.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
