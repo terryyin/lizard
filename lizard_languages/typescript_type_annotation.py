@@ -201,13 +201,13 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         return not self._brackets and (self._expect_type or not self._closed_type)
 
     def ends_before_line(self, token):
-        if self._brackets or self._expect_type or token == 'extends':
+        if self._brackets or self._expect_type:
             return False
-        if self.runtime_assertion:
-            if self._qualified_type or self.last_token == 'abstract' and token == 'new':
-                return False
-        elif token in ('is', 'as'):
+        if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
             return self.can_end_constructor_field
+        if self.runtime_assertion and (
+                self._qualified_type or self.last_token == 'abstract' and token == 'new'):
+            return False
         return starts_statement(token)
 
     @property
