@@ -11,8 +11,8 @@ from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
-    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     is_generator_method,
+    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
@@ -297,18 +297,20 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             keyword = _MemberName(keyword)
                         yield self._type_member_name(state, keyword)
                         keyword = None
-                    if line_start and not token.startswith(_COMMENT_STARTS):
-                        line_start = False
-                        end_before_line_token(state, arrows, token)
                     if token == 'new' and state.last_token == '*':
                         active = active_js_state(state)
                         if active.as_class:
+                            # Neither a generator nor a product ends at the star.
+                            line_start = False
                             tokens, lookahead = tee(tokens)
                             if is_generator_method(lookahead, active._ternary_depth):
                                 token = _MemberName(token)
                             del lookahead
                             yield token
                             break
+                    if line_start and not token.startswith(_COMMENT_STARTS):
+                        line_start = False
+                        end_before_line_token(state, arrows, token)
                     if signatures and not token.startswith(('//', '/*')):
                         if token == '?' and self.context.class_field_annotations:
                             signature = state.pending_async_parameter()
