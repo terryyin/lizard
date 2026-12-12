@@ -165,7 +165,7 @@ class NDFileInfoAddition(FileInfoBuilder):
                 function.levels_awaiting_body = pending
                 function.condition_depth = condition
                 function.block_levels = blocks.copy()
-                function.prev_was_else = after_else
+                self.set_prev_was_else(bool(after_else))
 
         return restore
 
