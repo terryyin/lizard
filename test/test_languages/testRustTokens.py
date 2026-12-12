@@ -50,6 +50,22 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
+    def test_hash_before_raw_literal_keeps_doc_examples_out_of_the_report(self):
+        for prefix in ('r', 'br', 'cr'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''#[doc = stringify!(
+                    #%s#"start " ]
+                    fn sample() { if true {} }
+                    "#
+                )]
+                pub fn documented() {}
+                pub fn sibling() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('documented', 6, 6, 1), ('sibling', 7, 7, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
     def test_closure_without_parameters_is_one_token(self):
         # `||` of a closure without parameters is one token of the source,
         # and not a logical or.
