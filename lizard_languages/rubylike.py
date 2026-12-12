@@ -55,8 +55,7 @@ class RubylikeStateMachine(CodeStateMachine):
                 self.statemachine_return()
         elif token == self.FUNC_KEYWORD:
             if not getattr(token, 'is_member_name', False):
-                self._state = self._def
-                self.next(self._def)
+                self.next(self._def_with_nesting if self.nesting else self._def)
         elif token == 'it':
             # An RSpec example starts a line or a block: `context { it "x" do`.
             if not getattr(token, 'is_member_name', False) and (
@@ -107,23 +106,25 @@ class RubylikeStateMachine(CodeStateMachine):
         return last is not None and not self.is_newline() and \
             _ends_value(last)
 
+    def _def_with_nesting(self, token):
+        self._def(token)
+        self._start_function_nesting()
+
+    def _start_function_nesting(self):
+        self.enclosing_nesting = self.nesting
+        self.nesting = tuple(metric.block(self.context.current_function, 'def')
+                             for metric in self.nesting)
+
     def _def(self, token):
         if token == '(':
-            self._start_function('(anonymous)')
-            self._start_parameters()
+            self.context.push_new_function('(anonymous)')
+            self.next(self._def_parameters)
             return
-        self._start_function(token)
+        self.context.push_new_function(token)
         # An endless method has its name on the line of its `def`.  Here
         # the name was hidden, as in `def #{name}=(v)` in a heredoc.
         self.name_on_def_line = not self.is_newline()
         self.next(self._def_continue)
-
-    def _start_function(self, name):
-        self.context.push_new_function(name)
-        if self.nesting:
-            self.enclosing_nesting = self.nesting
-            self.nesting = tuple(metric.block(self.context.current_function, 'def')
-                                 for metric in self.nesting)
 
     def _it(self, token):
         # `it "works" do` starts an RSpec example.  Before anything else,
@@ -138,7 +139,9 @@ class RubylikeStateMachine(CodeStateMachine):
 
     def _it_example(self, token):
         if token in ('do', '{'):
-            self._start_function(self.last_token)
+            self.context.push_new_function(self.last_token)
+            if self.nesting:
+                self._start_function_nesting()
             self.next(self._def_continue)
         elif token == '${':
             self.br_count += 1
@@ -155,15 +158,12 @@ class RubylikeStateMachine(CodeStateMachine):
         elif token == "(" and not (
                 self.PARAMETERS_ON_DEF_LINE and self.is_newline()):
             # On the next line, `(a || b) if c` starts the body.
-            self._start_parameters()
+            self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
             self.next(self._endless)
         else:
             self._def_body(token)
-
-    def _start_parameters(self):
-        self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
 
     def _parameters_with_nesting(self, token):
         if token == '?':
