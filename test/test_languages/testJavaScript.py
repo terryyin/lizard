@@ -341,6 +341,8 @@ const thenable = {
         for filename, field, modifier in [
                 ('feed.js', 'pattern = /news/', 'static'),
                 ('feed.ts', 'pattern = /news/', 'static'),
+                ('feed.ts', 'cache = {} as Record<string, number>', 'static'),
+                ('feed.ts', 'cache = new Set<number>', 'async'),
                 ('feed.ts', root, 'static'),
                 ('feed.ts', root, 'async')]:
             with self.subTest(filename=filename, field=field, modifier=modifier):
