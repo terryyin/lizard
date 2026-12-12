@@ -725,6 +725,16 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("expand", 6, 6), ("impl", 7, 8)],
                          [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_projected_parameter_with_a_quoted_method_name_and_string_body(self):
+        result = get_scala_function_list('''trait Bus {
+          type Event
+          def `match`(event: Bus#Event): String = s"event: $event"
+          def next(): Int = 0
+        }''')
+
+        self.assertEqual([("match", 3, ["event"]), ("next", 4, [])],
+                         [(f.name, f.end_line, f.parameters) for f in result])
+
     def test_type_projection_in_a_parameter_list(self):
         result = get_scala_function_list('''
             trait EventBus {
