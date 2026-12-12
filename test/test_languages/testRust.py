@@ -414,6 +414,34 @@ class TestRust(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
+    def test_partial_return_type_in_macro_tokens_keeps_following_functions(self):
+        for prefix in ('#[cfg_attr(any(), my_attr(fn fake() -> Vec<, {}))]',
+                       'const S: &str = stringify!(fn fake() -> Vec<);',
+                       'const S: &str = stringify![fn fake() -> Vec<];'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''%s
+                fn host(flag: bool) { if flag {} }
+                fn sibling() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('host', 2, 2, 2), ('sibling', 3, 3, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_partial_return_type_keeps_the_next_macro_argument_executable(self):
+        result = get_rust_function_list('''macro_rules! evaluate {
+            ($prefix:tt, $body:expr) => { $body };
+        }
+        fn choose(flag: bool) -> u8 {
+            evaluate!({fn fake() -> Vec<}, if flag { 1 } else { 0 })
+        }
+        fn sibling() {}
+        ''')
+        self.assertEqual(
+            [('choose', 4, 6, 2), ('sibling', 7, 7, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
     def test_quote_interpolation_keeps_macro_and_sibling_ranges(self):
         result = get_rust_function_list('''macro_rules! quote {
             ($($token:tt)*) => { () };
