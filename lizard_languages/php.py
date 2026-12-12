@@ -3,6 +3,8 @@ Language parser for PHP
 '''
 
 from functools import wraps
+from itertools import islice
+from operator import indexOf
 import re
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
@@ -45,14 +47,21 @@ def _normalize_word_operators(preprocess):
     @wraps(preprocess)
     def normalized(reader, tokens):
         tokens = preprocess(reader, tokens)
-        if _WordCandidate not in map(type, tokens):
-            yield from tokens
-            return
-        for index, token in enumerate(tokens):
-            if isinstance(token, _WordCandidate) and not _is_operator_name(tokens, index):
-                yield _WORD_OPERATORS[token.lower()]
-            else:
-                yield token
+        # Search the types once and pass through runs of ordinary tokens.
+        types = map(type, tokens)
+        remaining = iter(tokens)
+        start = 0
+        while True:
+            try:
+                offset = indexOf(types, _WordCandidate)
+            except ValueError:
+                break
+            yield from islice(remaining, offset)
+            token = next(remaining, None)
+            index = start + offset
+            yield token if _is_operator_name(tokens, index) else _WORD_OPERATORS[token.lower()]
+            start = index + 1
+        yield from remaining
     return normalized
 
 
