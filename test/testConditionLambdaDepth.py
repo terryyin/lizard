@@ -27,6 +27,57 @@ class TestCConditionDepth(unittest.TestCase):
                 self.assertEqual([('check', 1), ('next', 0)],
                                  [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_else_before_alternative_if_prefixes_matches_each_branch(self):
+        source = """
+        int retry(int paused, int expired, int failed, int attempts) {
+            if (paused) {
+                return 0;
+            } else
+            %s
+                failed) {
+                if (attempts < 3) { return 1; }
+            }
+            return 0;
+        }
+        """
+        alternatives = """
+        #ifdef TIMEOUT
+            if (expired ||
+        #else
+            if (
+        #endif
+        """
+
+        def depth(prefix):
+            functions = createTestContext().analyze_source_code('retry.c', source % prefix).function_list
+            return functions[0].max_nesting_depth
+
+        combined = depth(alternatives)
+        for prefix in ('if (expired ||', 'if ('):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(depth(prefix), combined)
+
+    def test_alternative_if_body_leaves_the_enclosing_loop_open(self):
+        source = """
+        int scan(const int *values, int count, int limit) {
+            while (count > 0) {
+                int value = values[--count];
+        #ifdef STRICT
+                if (value < 0 ||
+        #else
+                if (
+        #endif
+                    value > limit) { return -1; }
+                if (value) {
+                    if (value == limit) { return 1; }
+                }
+            }
+            return 0;
+        }
+        """
+        functions = createTestContext().analyze_source_code('scan.c', source).function_list
+        self.assertEqual(3, functions[0].max_nesting_depth)
+
     def test_nested_alternatives_keep_the_enclosing_if(self):
         source = """
         int check(int ready, int valid) {
