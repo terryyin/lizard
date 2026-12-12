@@ -116,6 +116,17 @@ class Registry {
                     self.assertEqual([(name, 3, 3, 2), ('next', 4, 4, 1)], [
                         (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
+    def test_field_arrow_ends_after_a_wrapped_assertion(self):
+        code = """class Parser {
+  format = (value: unknown) => value as Intl.
+    DateTimeFormat
+  catch(error: Error) { return error.message || 'Invalid date'; }
+}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual([('format', 2, 3, 1), ('catch', 4, 4, 2)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_new_method_after_a_qualified_type_ending_in_abstract(self):
         code = '''
 const defaults = { abstract: new Map<string, string>() };
