@@ -82,6 +82,38 @@ end
                 self.assertEqual([('example', 1), ('append_rules', 2)], [
                     (f.name, f.cyclomatic_complexity) for f in functions])
 
+    def test_append_examples_in_a_second_heredoc_stay_text(self):
+        for label in ('A', 'B'):
+            with self.subTest(label=label):
+                source = f"""
+def example
+  foo(<<~A, <<~{label})
+    first
+  A
+    rules << /#/ if enabled
+  {label}
+end
+def after; end
+"""
+
+                functions = get_ruby_function_list(source)
+
+                self.assertEqual([('example', 1), ('after', 1)], [
+                    (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_append_after_a_heredoc_opener_is_code(self):
+        source = """
+def example(rules, enabled)
+  text = <<~EOS; rules << /#/ if enabled
+    first
+  EOS
+end
+"""
+
+        function, = get_ruby_function_list(source)
+
+        self.assertEqual(2, function.cyclomatic_complexity)
+
     def test_backtick_operator_does_not_hide_later_regexps(self):
         prefixes = (
             'def capture(shell, command)\n  shell.`(command)\nend\n',
