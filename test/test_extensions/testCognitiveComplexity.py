@@ -1479,7 +1479,6 @@ class TestMemberCallRecursion(unittest.TestCase):
                 if remaining > 0 then return retry(remaining - 1) end
             end"""))
 
-
     def test_php_grouped_self_receiver_is_still_recursive(self):
         self.assertEqual([2, 0], cogc("RetryPlan.php", """
             <?php
@@ -1492,6 +1491,17 @@ class TestMemberCallRecursion(unittest.TestCase):
                 }
             }
         """))
+
+    def test_php_grouped_receiver_after_word_operators(self):
+        source = """<?php
+            class RetryPlan {
+                function retry($n) { return $n > 0 and ($this)->retry($n - 1); }
+                function ready($n) { return $n <= 0 OR ($this)->ready($n - 1); }
+                function flip($n) { return $n > 0 && (true xor ($this)->flip($n - 1)); }
+                function run() { return $this->and($this)->run(); }
+            }
+        """
+        self.assertEqual([1, 1, 2, 0], cogc("plan.php", source))
 
     def test_groovy_grouped_foreign_receiver_is_not_recursive(self):
         self.assertEqual([0, 0], cogc("RetryPlan.groovy", """
@@ -1515,6 +1525,23 @@ class TestMemberCallRecursion(unittest.TestCase):
             end
         """))
 
+    def test_lua_grouped_receiver_after_word_operators(self):
+        source = """
+            local Plan = {}
+            Plan.retry = function(self, n)
+                return n > 0 and (self):retry(n - 1)
+            end
+            Plan.ready = function(self, n)
+                return n <= 0 or ((self)):ready(n - 1)
+            end
+            Plan.flip = function(self, n)
+                return n > 0 and not (self):flip(n - 1)
+            end
+            Plan.run = function(self)
+                return await(self):run()
+            end
+        """
+        self.assertEqual([2, 2, 2, 0], cogc("plan.lua", source))
 
     def test_lua_assigned_methods_use_their_explicit_receiver_parameter(self):
         self.assertEqual([2, 2, 2], cogc("plan.lua", """
