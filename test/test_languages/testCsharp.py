@@ -178,6 +178,24 @@ class Job
         self.assertEqual([('Job::Build', 4, 15), ('Job::Next', 19, 19), ('Job::Main', 20, 20)], [
             (f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_expression_closes_after_an_error_only_branch(self):
+        source = '''class Job
+{
+    System.Func<int> Build() => () => {
+#if !DEBUG
+#error Define DEBUG
+#else
+        return 1;
+    };
+#endif
+    int Next() => 1;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Build', 3, 8), ('Job::Next', 10, 10)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
     def test_unbraced_conditional_calls_keep_following_methods(self):
         source = '''class Job
 {
