@@ -151,6 +151,12 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
 
+    def close_level(self):
+        """Release one decision without closing its enclosing loops."""
+        if self.current_function.levels_awaiting_body:
+            self.current_function.levels_awaiting_body -= 1
+            self.add_nd_condition(-1)
+
     def open_block(self):
         """The block takes over the levels awaiting their body."""
         function = self.current_function
@@ -181,6 +187,12 @@ class NDFileInfoAddition(FileInfoBuilder):
                 self.close_block()
                 return current
         return None
+
+    def end_argument(self):
+        """Close pending levels only inside an argument group."""
+        levels = self.current_function.block_levels
+        if levels and isinstance(levels[-1], _ExpressionBrace) and levels[-1].header is None:
+            self.end_statement()
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""
