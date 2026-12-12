@@ -2,6 +2,8 @@
 Language parser for C Sharp
 '''
 
+import re
+
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_tokens
 
@@ -21,6 +23,31 @@ _KEYWORDS = (
     'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe',
     'ushort', 'using', 'virtual', 'void', 'volatile', 'while')
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
+
+
+class _UnconditionalTokens:
+    """Mark a token iterator that needs no branch tracking."""
+
+    def __init__(self, tokens):
+        self.raw = tokens
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self.raw)
+
+
+def _check_branches(tokenize):
+    """Only #if can start a branch, and only => can start an expression body."""
+    def generate_tokens(source_code, addition='', token_class=None):
+        tokens = tokenize(source_code, addition, token_class)
+        # A custom token factory can introduce arrows or directives.
+        if token_class is None and not addition and (
+                '=>' not in source_code or not re.search(r'#\s*if\b', source_code)):
+            return _UnconditionalTokens(tokens)
+        return tokens
+    return generate_tokens
 
 
 class CSharpReader(CLikeReader):
@@ -43,11 +70,14 @@ class CSharpReader(CLikeReader):
         ]
 
     def preprocess(self, tokens):
+        if isinstance(tokens, _UnconditionalTokens):
+            return super().preprocess(tokens.raw)
         # The shared preprocessor drops directives before the reader sees them.
         declarations = self.parallel_states[0]
         return super().preprocess(declarations.expression.preprocess(tokens, self.macro_pattern))
 
     @staticmethod
+    @_check_branches
     def generate_tokens(source_code, addition='', token_class=None):
         # A verbatim identifier, `@if`, is one name and never a keyword.
         # Verbatim strings double quotes; raw strings match their quote count.
