@@ -333,7 +333,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
 
 _RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
 _RUBY_HEREDOC = re.compile(
-    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)(?P=quote)[ \t]*\r?\n"""
+    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)[^\n]*\n"""
     r".*?^(?(indent)[ \t]*)(?P=label)\r?$", re.M | re.S)
 
 
