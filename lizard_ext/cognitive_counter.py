@@ -1,10 +1,8 @@
 """Bracket routing, control frames, and shared cognitive increments."""
 
-from lizard_languages.javascript_expression import ends_expression
-
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
+    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
 
 HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
 
@@ -262,8 +260,14 @@ class _Counter(_FunctionCandidates):
         if state.prev2 in _MEMBER_ACCESS or state.prev2 in self.member_receivers:
             return False
         previous = state.prev or ''
-        return (previous in ('return', 'throw', 'yield', 'then', 'else', 'do')
-                or not ends_expression(previous))
+        if _is_word(previous):
+            if hasattr(self.reader, 'precedes_operand'):
+                return self.reader.precedes_operand(previous)
+            return previous in ('return', 'throw', 'else', 'do', 'in')
+        # A variable, literal or computed value can be the target of a call.
+        return not (previous.startswith(('$', "'", '"', '`'))
+                    or previous in (')', ']', '}', '++', '--')
+                    or previous[:1].isdigit())
 
     def _arm_word(self, token):
         """Remember identifiers that may need the next token to be judged:

@@ -28,6 +28,11 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     _non_ternary_question_operators = r"|(?:\?\?=)|(?:\?\?)|(?:\?->)|(?:\?:)"
 
     @staticmethod
+    def precedes_operand(word):
+        return word.lower() in ('and', 'or', 'xor', 'return', 'throw', 'yield',
+                                'echo', 'print', 'else', 'do')
+
+    @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         addition += r"|(?:\$\w+)"
         addition += (

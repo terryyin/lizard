@@ -17,6 +17,11 @@ class LuaReader(RubylikeReader):
     _control_flow_keywords = {'if', 'elseif', 'until', 'for', 'while'}
 
     @staticmethod
+    def precedes_operand(word):
+        return word in ('and', 'or', 'not', 'return', 'then', 'else', 'do',
+                        'if', 'elseif', 'while', 'until', 'in', 'repeat')
+
+    @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         lua_patterns = r"|--(?:\[\[.*?\]\]|[^\n]+)|\[\[.*?\]\]"
         if "[=" in source_code:
