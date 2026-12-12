@@ -735,6 +735,20 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("match", 3, ["event"]), ("next", 4, [])],
                          [(f.name, f.end_line, f.parameters) for f in result])
 
+    def test_type_projection_preserves_decisions_in_the_string_body(self):
+        source = '''trait Status {
+          type Event
+          def label(event: Status#Event, ok: Boolean): String = s"${if (ok) 1 else 0}"
+          def next(): Int = 0
+        }'''
+
+        result = get_scala_function_list(source)
+        control = get_scala_function_list(source.replace('Status#Event', 'Event'))
+
+        self.assertEqual(["label", "next"], [f.name for f in result])
+        self.assertEqual([f.cyclomatic_complexity for f in control],
+                         [f.cyclomatic_complexity for f in result])
+
     def test_type_projection_in_a_parameter_list(self):
         result = get_scala_function_list('''
             trait EventBus {
