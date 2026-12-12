@@ -161,13 +161,21 @@ def _read_attribute(tokens):
             break
         parts.append(token)
 
+    if token_type is _AttributePart:
+        if 'doc' in parts or 'r#doc' in parts:
+            _mask_doc_values(parts)
+        if 'fn' in parts and '{' in parts:
+            # A procedural attribute can run a block with local functions.
+            # Keep its opening braces visible even on the first line.
+            yield _AttributePart('#')
+            yield from parts
+            return tail
+
     # Keep the original metric tokens across line breaks.
     remaining = iter(parts)
     first, following = _read_hash_line(remaining)
     yield token_type(first)
     if following is not None:
-        if token_type is _AttributePart and ('doc' in parts or 'r#doc' in parts):
-            _mask_doc_values(parts)
         yield token_type(following)
         yield from map(token_type, remaining)
     return tail
