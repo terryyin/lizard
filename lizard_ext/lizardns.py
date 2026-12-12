@@ -227,7 +227,11 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _block_ending(self, token):
         # A callback or initializer can end in a brace before the call
         # and its statement end. Keep the matching if until then.
-        if token in (';', ')', ']'):
+        if token == ';':
+            return
+        if self._open_ifs and token in (')', ']', ',', '.', '?.'):
+            self._state = self._state_global
+            self._state(token)
             return
         # `} finally(e) {` in a class starts a method, not a clause.
         decrement = (token in self._matching_structure_keywords
