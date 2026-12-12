@@ -28,6 +28,8 @@ class LizardExtension(object):  # pylint: disable=R0903
 
     def __call__(self, tokens, reader, l_depth=0):
         reader.context.has_expression_blocks = getattr(reader, 'has_expression_blocks', False)
+        if reader.context.has_expression_blocks:
+            reader.save_branch_depth = reader.context.save_branch_depth
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -147,6 +149,25 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.block_levels = []
         self.current_function.prev_was_else = False
         self.reset_condition_tracking()
+
+    def save_branch_depth(self):
+        """A split condition can open or close the same parentheses in each branch."""
+        function = self.current_function
+        depth = function.nesting_depth
+        pending = function.levels_awaiting_body
+        condition = function.condition_depth
+        blocks = function.block_levels.copy()
+        after_else = function.prev_was_else
+
+        def restore():
+            if self.current_function is function and function.condition_depth != condition:
+                function.nesting_depth = depth
+                function.levels_awaiting_body = pending
+                function.condition_depth = condition
+                function.block_levels = blocks.copy()
+                function.prev_was_else = after_else
+
+        return restore
 
     def open_level(self):
         """A structure opens a level that its body will close."""

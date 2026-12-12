@@ -62,6 +62,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
     def preprocess(self, tokens):
         tilde = False
+        save_depth = getattr(self, 'save_branch_depth', None)
+        branches = []
         for token in tokens:
             if token == '~':
                 tilde = True
@@ -71,15 +73,27 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
             elif not token.isspace() or token == '\n':
                 macro = self.macro_pattern.match(token)
                 if macro:
-                    if macro.group(1) in ('if', 'ifdef', 'elif'):
+                    directive = macro.group(1)
+                    if save_depth:
+                        _conditional_branch(directive, branches, save_depth)
+                    if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
-                    elif macro.group(1) == 'include':
+                    elif directive == 'include':
                         yield "#include"
                         yield macro.group(2) or "\"\""
                     for _ in macro.group(2).split('\n')[1:]:
                         yield '\n'
                 else:
                     yield token
+
+
+def _conditional_branch(directive, branches, save_depth):
+    if directive in ('if', 'ifdef', 'ifndef'):
+        branches.append(save_depth())
+    elif branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
+        branches[-1]()
+    elif branches and directive == 'endif':
+        branches.pop()
 
 
 class CppRValueRefStates(CodeStateMachine):
