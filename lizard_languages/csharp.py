@@ -245,20 +245,28 @@ def _mark_hole_questions(tokens):
     The scanner has already removed top-level format colons.
     """
     tokens = list(tokens)
-    groups = [[]]
+    groups = [([], [])]
     previous = None
     for index, token in enumerate(tokens):
         if token.isspace() or token.startswith(('//', '/*')):
             continue
+        direct, indexed = groups[-1]
         if token == '?':
             tokens[index] = _OPTIONAL_QUESTION
-            groups[-1].append(index)
-        elif token in ('.', '[') and previous == '?':
-            groups[-1].pop()
-        elif token == ':' and groups[-1]:
-            tokens[groups[-1].pop()] = _InterpolationPart('?')
+            direct.append(index)
+        elif token == '.' and previous == '?':
+            direct.pop()
+        elif token == '[' and previous == '?':
+            # A collection can start a ternary arm. Prefer the outer '?'
+            # in expressions such as ready ? rows?[0] : null.
+            indexed.append(direct.pop())
+        elif token == ',':
+            # A named argument can supply its own colon after an index.
+            indexed.clear()
+        elif token == ':' and (direct or indexed):
+            tokens[(direct or indexed).pop()] = _InterpolationPart('?')
         if token in ('(', '[', '{'):
-            groups.append([])
+            groups.append(([], []))
         elif token in (')', ']', '}') and len(groups) > 1:
             groups.pop()
         previous = token
