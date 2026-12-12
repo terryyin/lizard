@@ -296,7 +296,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     if not js_family and (ruby_append or may_have_documentation(source)):
         from .ruby import _PERCENT_LITERAL
         percent_literal = re.compile(_PERCENT_LITERAL, re.S)
-        heredoc_end = 0
+        heredoc_start = heredoc_end = 0
         while i < n:
             char = source[i]
             if char in '=%_':
@@ -314,11 +314,16 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             elif char == '\\' and ruby_append and expect_property and source.startswith(('\n', '\r\n'), i + 1):
                 i += 1
                 continue
-            elif char == '<' and ruby_append and not expect_property and i >= heredoc_end:
+            elif char == '<' and ruby_append and not expect_property and not heredoc_start <= i < heredoc_end:
                 # Keep keyword marks in generated code, but leave append
                 # examples in a possible heredoc body as text.
                 if heredoc := _RUBY_HEREDOC.match(source, i):
-                    heredoc_end = heredoc.end()
+                    # Bodies start on the next line, in opening order.
+                    body = source.find('\n', heredoc.end()) + 1
+                    indent = r'[ \t]*' if heredoc['indent'] else ''
+                    terminator = re.compile('^' + indent + heredoc['label'] + r'\r?$', re.M)
+                    if body and (end := terminator.search(source, max(body, heredoc_end))):
+                        heredoc_start, heredoc_end = body, end.end()
                 elif matched := _ruby_append_literal(source, i):
                     marks.append(matched.start())
                     i = matched.end()
@@ -333,8 +338,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
 
 _RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
 _RUBY_HEREDOC = re.compile(
-    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)[^\n]*\n"""
-    r".*?^(?(indent)[ \t]*)(?P=label)\r?$", re.M | re.S)
+    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
 
 
 def _ruby_append_literal(source, start):
