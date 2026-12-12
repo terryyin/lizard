@@ -859,3 +859,27 @@ class TestScala(unittest.TestCase):
             }
             ''')
         self.assertEqual(["next"], [f.name for f in result])
+
+    def test_abstract_result_ends_before_an_assignment_or_given(self):
+        result = get_scala_function_list('''
+            trait Cache {
+              var capacity: Int = 0
+              def read(path: String): Int
+              capacity = 10
+              def format(id: Int): String
+              given prefix: String = "cached"
+              def size(): Int = capacity
+            }
+            ''')
+        self.assertEqual([("size", 8, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_anonymous_context_parameter_with_a_refinement(self):
+        result = get_scala_function_list('''
+            trait Context {
+              def accept(using AnyRef { def read: String }): String = "value"
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual([("accept", 1, []), ("next", 0, [])],
+                         [(f.name, f.parameter_count, f.parameters) for f in result])
