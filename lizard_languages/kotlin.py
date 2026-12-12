@@ -88,7 +88,9 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             # In `mask and bits`, only `and` needs another operand.
             needs_operand = (not needs_operand and not context.newline
                              and token.isidentifier() and self._is_infix_receiver(previous))
-            if token in ('(', '['):
+            if token == 'do':
+                context.open_expression('do')
+            elif token in ('(', '['):
                 context.open_expression(previous if previous in self._control_flow_keywords else None)
             elif token in (')', ']'):
                 header = context.close_expression()
@@ -96,6 +98,9 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 if header == 'if':
                     # A braced and a braceless arm have the same enclosing if.
                     context.open_expression('branch')
+                elif header == 'while' and context.close_expression('do'):
+                    # The condition ends a do-while loop instead of starting a body.
+                    needs_operand = False
             previous = token
             yield token
 
