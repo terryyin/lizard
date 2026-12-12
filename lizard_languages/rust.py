@@ -47,7 +47,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
         # Read an interpolation as a unit so the hash cannot start a directive.
         interpolation = ''
         if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
-            interpolation = r'|(?<![r"#])' + _INTERPOLATION.pattern
+            interpolation = '|' + _INTERPOLATION.pattern
         addition = (
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
@@ -72,17 +72,21 @@ class RustReader(CodeReader, CCppCommentsMixin):
                 continue
             if token == '||' and last in openers:
                 yield '|'
-            else:
-                if token[0] == '#' and _INTERPOLATION.fullmatch(token):
+            elif token[0] in '/#':
+                if token[0] == '/':  # comments do not end an expression
+                    yield token
+                    continue
+                if _INTERPOLATION.fullmatch(token):
                     # Keep fn #name intact, but expose a repetition's parenthesis.
                     if token.endswith('('):
                         yield '#'
                         token = '('
-                    else:
+                    elif token[1].isspace():
                         token = '#' + token[1:].lstrip()
                 yield token
-            if token[0] != '/':  # comments do not end an expression
-                last = token
+            else:
+                yield token
+            last = token
 
 
 def _rust_token_text(match):
@@ -206,8 +210,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self.next(self._state_global)
 
 
-# Match a name or repetition opener, leaving raw strings to the literal rule.
-_INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
+# Start with a literal hash so the file scan can skip to it. Exclude raw
+# identifiers and string delimiters in both the scan and the tokenizer.
+_INTERPOLATION = re.compile(r'#(?<![r"#]#)[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
