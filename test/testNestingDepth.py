@@ -16,6 +16,36 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 
 class TestCppNestingDepth(unittest.TestCase):
 
+    def test_do_while_keeps_the_depth_of_a_braceless_if(self):
+        for suffix in ('c', 'cpp', 'java', 'cs', 'dart'):
+            for body in ('value++;', '{ value++; }'):
+                with self.subTest(suffix=suffix, body=body):
+                    source = f"""
+                    void advance(int value, int limit) {{
+                        if (limit > 0) do {body} while (value < limit);
+                    }}
+                    void done() {{}}
+                    """
+                    if suffix in ('java', 'cs'):
+                        source = 'class Meter {' + source + '}'
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                    functions = analyzer.analyze_source_code('Meter.' + suffix, source).function_list
+
+                    self.assertEqual([(2, 2, 4), (0, 5, 5)],
+                                     [(f.max_nesting_depth, f.start_line, f.end_line) for f in functions])
+
+    def test_while_inside_a_do_block_does_not_close_the_do(self):
+        functions = get_cpp_with_nestdepth("""
+        void advance(int value, int limit) {
+            if (limit > 0) do {
+                while (value < 0) value++;
+                value++;
+            } while (value < (limit > 10 ? 10 : limit));
+        }
+        """)
+        self.assertEqual(3, functions[0].max_nesting_depth)
+
     def test_one_function_with_no_nd_condition(self):
         result = get_cpp_with_nestdepth("int fun(){}")
         self.assertEqual(0, result[0].max_nesting_depth)
