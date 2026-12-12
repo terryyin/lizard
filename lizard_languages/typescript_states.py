@@ -110,6 +110,12 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 if isinstance(token, ReturnTypeColon):
                     self._consume_type_annotation(return_annotation=True)
                     return
+                if token == 'new' and getattr(token, 'is_member_name', False):
+                    if self._in_prop_value:
+                        self._end_statement()
+                    self.last_tokens = token
+                    self._prev_token = ''
+                    return
                 if token == 'static':
                     # Hot path: most `static`/`async` tokens are not inside an
                     # open field value; avoid the helper call overhead there.

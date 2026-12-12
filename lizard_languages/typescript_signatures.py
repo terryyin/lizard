@@ -38,6 +38,16 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
         and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
 
 
+def is_generator_method(tokens, ternary_depth):
+    """Distinguish *new(params) {} from multiplication by new (Ctor)."""
+    code = _signature_tokens(tokens)
+    opening = next(code, '')
+    if opening != '(':
+        return opening.startswith('<')
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '{' or follower == ':' and not ternary_depth
+
+
 def arrow_type_parameter_bounds(tokens, ternary_depth):
     """Find the type close and formal open of a confirmed generic arrow."""
     has_comma = False

@@ -12,7 +12,7 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
-    arrow_type_parameter_bounds, is_arrow_parameter_group,
+    arrow_type_parameter_bounds, is_arrow_parameter_group, is_generator_method,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
@@ -316,6 +316,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
+                    if token == 'new' and state.last_token == '*':
+                        active = active_js_state(state)
+                        if active.as_class:
+                            tokens, lookahead = tee(tokens)
+                            if is_generator_method(lookahead, active._ternary_depth):
+                                token = _MemberName(token)
+                            del lookahead
+                            yield token
+                            break
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
