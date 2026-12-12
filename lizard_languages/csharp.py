@@ -113,7 +113,7 @@ class _ExpressionBody:
                     self.branches.append(self.depth)
                 elif self.branches and directive in ('else', 'elif'):
                     # Wait for code. An #error branch has no braces to read.
-                    alternate = True
+                    alternate = self.branches[-1] is not None
                 elif self.branches and directive == 'endif':
                     self.branches.pop()
                     alternate = False
@@ -200,9 +200,11 @@ class CSharpStates(CLikeStates):
         if self.expression.method:
             self.context.pop_nesting()
         self.expression.pending_end = False
-        # An outer #if can span several members. Each starts at depth zero.
+        # An outer #if still starts at zero. Keep inner entries only to
+        # match their #endif, since their braces belonged to this body.
         if self.expression.branches:
-            self.expression.branches[:] = [0] * len(self.expression.branches)
+            self.expression.branches[:] = [
+                0 if depth == 0 else None for depth in self.expression.branches]
         self.next(self._state_global, token)
 
     def _state_global(self, token):
