@@ -178,6 +178,11 @@ class NDFileInfoAddition(FileInfoBuilder):
     def open_expression(self, header):
         _open_expression_brace(self.current_function, header)
 
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
+        levels = self.current_function.block_levels
+        return bool(levels and isinstance(levels[-1], _ExpressionBrace) and levels[-1].header is None)
+
     def close_expression(self, header=None):
         """Close a group, or just the matching body at the top of the stack."""
         levels = self.current_function.block_levels
@@ -187,12 +192,6 @@ class NDFileInfoAddition(FileInfoBuilder):
                 self.close_block()
                 return current
         return None
-
-    def end_argument(self):
-        """Close pending levels only inside an argument group."""
-        levels = self.current_function.block_levels
-        if levels and isinstance(levels[-1], _ExpressionBrace) and levels[-1].header is None:
-            self.end_statement()
 
     def end_statement(self):
         """A statement ends the levels of a braceless body."""

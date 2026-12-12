@@ -80,14 +80,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 if after_braced_if and token == '{':
                     context.close_level()
             when_entry = previous == 'else' and token == '->'
+            # A comma in mapOf<K, V> does not end the enclosing branch.
+            ends_group = token in ('}', ')', ']', ';') or (token == ',' and context.in_argument_group())
             boundary = context.newline or token == 'while'
             if token == 'else':
                 # Keep the decision until we can distinguish "else if" from "else {".
                 after_braced_if = context.close_expression('branch') and previous == '}'
-            elif token == ',':
-                # A comma in mapOf<K, V> does not end the enclosing branch.
-                context.end_argument()
-            elif (when_entry or token in ('}', ')', ']', ';')
+            elif (when_entry or ends_group
                   or (boundary and not needs_operand and self._starts_statement(previous, token))):
                 while context.close_expression('branch'):
                     pass
@@ -126,7 +125,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
                                  '>=', 'in', 'is', 'as', '->', 'throw', ',', ':', '@')
-                and token not in ('.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
+                and token not in (',', '.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
