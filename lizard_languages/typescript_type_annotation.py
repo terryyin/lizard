@@ -204,15 +204,16 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         if self._brackets or self._expect_type:
             return False
         if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
-            return self.can_end_constructor_field
+            return self.can_end_class_field
         if self.runtime_assertion and (
                 self._qualified_type or self.last_token == 'abstract' and token == 'new'):
             return False
         return starts_statement(token)
 
     @property
-    def can_end_constructor_field(self):
-        return self._constructor_field and not self._brackets and self.has_complete_type()
+    def can_end_class_field(self):
+        return ((self._constructor_field or self.runtime_assertion)
+                and not self._brackets and self.has_complete_type())
 
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type
