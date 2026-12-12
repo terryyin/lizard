@@ -80,6 +80,7 @@ class CSharpStates(CLikeStates):
         self._enclosing_classes = []
         self._open_braces = 0
         self._expression_braces = 0
+        self._expression_method = False
 
     def try_new_function(self, name):
         if not self.in_primary_constructor:
@@ -92,14 +93,16 @@ class CSharpStates(CLikeStates):
             self._constraint_tokens = [token]
             self._state = self._state_constraints
         elif token == '=>':
-            # Expression-bodied member: confirm function and enter expression body
-            self.context.confirm_new_function()
-            # Claim the function's nesting so no later "{" adopts it.
-            self.context.add_bare_nesting()
-            self._expression_braces = 0
-            self._state = self._state_expression_body
+            self._start_expression_body(method=True)
         else:
             super(CSharpStates, self)._state_dec_to_imp(token)
+
+    def _state_initialization_list(self, token):
+        # A constructor can have an expression body after base(...) or this(...).
+        if token == '=>':
+            self._state_dec_to_imp(token)
+        else:
+            super()._state_initialization_list(token)
 
     def _state_constraints(self, token):
         tokens = self._constraint_tokens
@@ -117,16 +120,31 @@ class CSharpStates(CLikeStates):
             self._constraint_tokens = []
             self.next(self._state_dec_to_imp, token)
 
+    def _start_expression_body(self, method):
+        if method:
+            self.context.confirm_new_function()
+            # Claim the function's nesting so no later "{" adopts it.
+            self.context.add_bare_nesting()
+        self._expression_method = method
+        self._state = self._state_expression_body
+
     def _state_expression_body(self, token):
-        """Read the expression body until semicolon, processing tokens for complexity"""
-        if token in ('{', '}'):
-            self._expression_braces += 1 if token == '{' else -1
-        elif token == ';' and self._expression_braces == 0:
-            # End of expression-bodied method, finalize function and return to global state
-            self.context.pop_nesting()
+        if token == '{':
+            self._expression_braces += 1
+        elif token == '}' and self._expression_braces:
+            self._expression_braces -= 1
+        elif token == ';' and not self._expression_braces:
+            if self._expression_method:
+                self.context.pop_nesting()
             self._state = self._state_global
+        elif token == '}' and not self._expression_method:
+            # A lambda inside a field initializer can end at its enclosing brace.
+            self.next(self._state_global, token)
 
     def _state_global(self, token):
+        if token == '=>':
+            self._start_expression_body(method=False)
+            return
         if token == '{':
             self._open_braces += 1
         elif token == '}':
