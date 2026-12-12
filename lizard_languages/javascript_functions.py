@@ -424,13 +424,7 @@ class JavaScriptFunctionsMixin:
         context.newline = False
         context.expression_arrows = []
         context.ended_signatures = []
-        state = cls(context)
-        for token in tokens:
-            if token == ':':
-                token = state.conditional_colon(token)
-            state(token)
-            if context.current_function is context.global_pseudo_function:
-                yield token
+        yield from _outer_tokens(cls(context), tokens)
 
     def conditional_colon(self, token):
         """Mark the runtime colon and whether it ends an expression arrow."""
@@ -468,3 +462,13 @@ def _without_conditional_types(tokens):
                 continue
             annotation = None
         yield token
+
+
+def _outer_tokens(state, tokens):
+    context = state.context
+    for token in tokens:
+        if token == ':':
+            token = state.conditional_colon(token)
+        state(token)
+        if context.current_function is context.global_pseudo_function:
+            yield token
