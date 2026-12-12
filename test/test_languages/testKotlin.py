@@ -255,3 +255,4 @@ fun render(): String {
 ''')
         self.assertEqual([["number", "label"], []], [f.parameters for f in functions])
         self.assertEqual([2, 0], [f.parameter_count for f in functions])
+        self.assertEqual(' @ Tuning description = "value" number , label : String ,', functions[0].long_name)
