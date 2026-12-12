@@ -283,6 +283,27 @@ end
         ('publish', 1), ('retry_limit', 1)]
 
 
+def test_nested_decisions_in_a_default_have_the_same_depth_as_in_the_body():
+    source = '''
+def retry_limit(limit = if busy? then urgent? ? 1 : 2 else 3 end)
+  limit
+end
+
+def current_limit
+  if busy? then urgent? ? 1 : 2 else 3 end
+end
+
+def override(limit = (if busy? then 1 else 3 end if urgent?))
+  limit
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('retry_limit', 2), ('current_limit', 2), ('override', 2)]
+
+
 def test_independent_defaults_do_not_nest_the_method_body():
     source = '''
 def publish(draft, channel = draft ? :preview : :live, notify = draft ? false : true)
