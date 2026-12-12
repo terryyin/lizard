@@ -61,6 +61,10 @@ end
     def test_append_examples_in_heredocs_stay_text(self):
         for example in ("<<~'RUBY'\n  rules << /#/ if enabled\nRUBY",
                         "`cat <<'RUBY'\nrules << /#/ if enabled\nRUBY\n`",
+                        "expect_offense(<<~RUBY)\n  rules << /#/ if enabled\nRUBY",
+                        "<<~SQL.squish\n  rules << /#/ if enabled\nSQL",
+                        "foo(<<~EOS, 1)\n  rules << /#/ if enabled\nEOS",
+                        "x = <<~EOS.strip\n  rules << /#/ if enabled\nEOS",
                         "render <<DOC\nrules << /#/ if enabled\nDOC"):
             with self.subTest(example=example):
                 source = f"""
