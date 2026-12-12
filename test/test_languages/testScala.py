@@ -382,6 +382,22 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("def", 3, 1), ("format", 4, 1), ("after", 5, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
 
+    def test_backtick_type_in_interpolation_keeps_both_methods(self):
+        source = '''\
+            case class Event(`type`: String)
+            object Events {
+              def describe(e: Event): String = {
+                s"Unknown event ${e.`type`}"
+              }
+              def next(): Int = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("describe", 3, 5), ("next", 6, 6)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
     def test_backtick_name_in_interpolation_is_not_a_condition(self):
         result = get_scala_function_list('''
             object Labels {
@@ -432,15 +448,15 @@ class TestScala(unittest.TestCase):
 
     def test_interpolated_decisions_inherit_only_enclosing_bodies(self):
         cases = (
-            ('if condition', 4,
+            ('if condition', (1, 4),
              '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''),
-            ('while condition', 3,
+            ('while condition', (1, 3),
              '''{
                 var n = id
                 while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
                 n.toString
              }'''),
-            ('while condition inside an if body', 6,
+            ('while condition inside an if body', (2, 6),
              '''{
                 var n = id
                 if (verbose) {
@@ -448,12 +464,12 @@ class TestScala(unittest.TestCase):
                 }
                 n.toString
              }'''),
-            ('if body', 4,
+            ('if body', (2, 4),
              '''{
                 if (verbose) { println(s"${if (ok) "+" else ""}$id") }
                 id.toString
              }'''),
-            ('while body inside an if body', 7,
+            ('while body inside an if body', (3, 7),
              '''{
                 var n = id
                 if (verbose) {
@@ -467,8 +483,8 @@ class TestScala(unittest.TestCase):
         )
         for name, expected, expression in cases:
             with self.subTest(name):
-                _, _, _, cognitive = self._status_metrics(expression)
-                self.assertEqual(expected, cognitive)
+                _, _, structures, cognitive = self._status_metrics(expression)
+                self.assertEqual(expected, (structures, cognitive))
 
     def _status_metrics(self, expression):
         analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
