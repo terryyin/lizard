@@ -101,6 +101,21 @@ class Registry {
                 self.assertEqual([('is', line, line, 2), ('next', line + 1, line + 1, 1)], [
                     (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
+    def test_keyword_method_after_a_constructor_field(self):
+        for field in ('factory!: abstract new () => Registry',
+                      'factory = Registry as abstract new () => Registry'):
+            for name in ('is', 'catch'):
+                with self.subTest(field=field, name=name):
+                    code = """class Registry {
+  %s
+  %s(n: number) { return n ? n : 0; }
+  next() { return 1; }
+}
+""" % (field, name)
+                    functions = get_ts_function_list(code)
+                    self.assertEqual([(name, 3, 3, 2), ('next', 4, 4, 1)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_new_method_after_a_qualified_type_ending_in_abstract(self):
         code = '''
 const defaults = { abstract: new Map<string, string>() };
