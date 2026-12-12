@@ -111,6 +111,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._consume_type_annotation(return_annotation=True)
                     return
                 if token == 'new' and getattr(token, 'is_member_name', False):
+                    if self._in_prop_value:
+                        self._end_statement()
                     self.last_tokens = token
                     self._prev_token = ''
                     return
