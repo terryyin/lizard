@@ -199,6 +199,19 @@ function after() {}
                 ], [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
                     for f in functions])
 
+    def test_generic_arrow_constraints_do_not_create_method_rows(self):
+        code = """const items = [<T extends { f(): void }>(x: T) => x];
+function make() { return <T extends { f(): void }>(x: T) => x; }
+const left = flag ? <T extends { f(): void }>(x: T) => x : null;
+const right = flag ? null : <T extends { f(): void }>(x: T) => x;
+use(<T = { m(): void }>(x: T) => x);
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([1, 2, 3, 4, 5],
+                         [f.start_line for f in functions if f.parameters == ['x']])
+        self.assertEqual(['make'], [f.name for f in functions if not f.parameters])
+
     def test_generic_arrows_in_defaults_and_conditionals_stay_anonymous(self):
         code = """declare const enabled: boolean;
 const read = enabled ? <T,>(value: T) => value : undefined;
