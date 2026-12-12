@@ -60,7 +60,7 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
         for body in ("{ if (cached) return 1 }", "if (cached) return 1"):
             with self.subTest(body=body):
                 self.check_depth(3, f"""if (ready) do {body} while (retry)
-                    if (offline) return 2""")
+                    if (offline) if (stale) return 2""")
 
     def test_while_condition_still_needs_a_body(self):
         self.check_depth(3, """if (ready) while (retry)
