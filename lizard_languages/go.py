@@ -6,9 +6,19 @@ from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
 from .go_function import (
-    CompositeLiteralBrace, GoToken, composite_literal_braces, composite_literal_starts,
+    CompositeLiteralBrace, GoToken, composite_literal_braces,
     function_signature, starts_declaration, variable_declaration)
 from .token_pattern import compiled_token_pattern
+
+
+# A bracket after an operand can index it. After these tokens a new
+# operand can start with an explicit array, slice, map or struct type.
+_OPERAND_STARTS = frozenset((
+    'if', ';', '(', '[', '{', ',', ':', '=', ':=',
+    '&&', '||', '==', '!=', '<', '<=', '>', '>=',
+    '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
+))
+_LOOKAHEAD_TOKENS = frozenset(('func', 'var', '[', 'map', 'struct'))
 
 
 class GoReader(CodeReader, CCppCommentsMixin):
@@ -23,33 +33,42 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        addition += r"|`[^`]*`"
+        # Match common delimiters and whitespace before the shared operator list.
+        addition += r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+"
         pattern = compiled_token_pattern(addition)
 
         literal_braces = set()
         last_token = None
         for match in pattern.finditer(source_code):
-            token = token_class(match) if token_class else match.group(0)
-            if token == 'func':
-                if not starts_declaration(source_code, match.end()):
-                    signature = function_signature(
+            token = token_class(match) if token_class else match[0]
+            if token.isspace():
+                # A line break can separate the initializer from the test.
+                if token == '\n':
+                    last_token = ';'
+                yield token
+                continue
+            if token and token[0] == '/' and token.startswith(('//', '/*')):
+                if '\n' in token:
+                    last_token = ';'
+                yield token
+                continue
+            if token in _LOOKAHEAD_TOKENS:
+                if token == 'func':
+                    if not starts_declaration(source_code, match.end()):
+                        signature = function_signature(
+                            pattern.finditer(source_code, match.end()))
+                        token = GoToken(token, signature)
+                elif token == 'var':
+                    declaration = variable_declaration(
                         pattern.finditer(source_code, match.end()))
-                    token = GoToken(token, signature)
-            elif token == 'var':
-                declaration = variable_declaration(
-                    pattern.finditer(source_code, match.end()))
-                token = GoToken(token, declaration)
-            elif composite_literal_starts(token, last_token):
-                literal_braces.update(composite_literal_braces(
-                    pattern.finditer(source_code, match.start())))
+                    token = GoToken(token, declaration)
+                elif last_token in _OPERAND_STARTS:
+                    literal_braces.update(composite_literal_braces(
+                        pattern.finditer(source_code, match.start())))
             elif token == '{' and match.start() in literal_braces:
                 literal_braces.remove(match.start())
                 token = CompositeLiteralBrace(token)
-            if token == '\n' or (token.startswith('/*') and '\n' in token):
-                # A line break can separate the initializer from the test.
-                last_token = ';'
-            elif not token.isspace() and not token.startswith(('//', '/*')):
-                last_token = token
+            last_token = token
             yield token
 
     def handle_nesting_boundary(self, token):
@@ -61,7 +80,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
             braces = getattr(function, 'go_if_braces', None)
             if braces is None:
                 # A case can end at a closing brace without a semicolon.
-                if token == '}' and not function.condition_depth:
+                if token == '}' and function.levels_awaiting_body and not function.condition_depth:
                     self.context.end_statement()
             elif token == ';':
                 return True
