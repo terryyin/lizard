@@ -15,16 +15,16 @@ __author__ = 'David Baum'
 _CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
 _CONTINUES_AT_LINE_END = frozenset((
-    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
+    '&&', '||', '#&&', '#||', '#::', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 
 # A type operator can contain '='. An identifier can end in an operator
-# after an underscore, as in `is_<:`.
+# after an underscore, as in `is_<:`. Keep hash operators such as #&& whole.
 _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
-    r'|[^\W\d][\w$]*_(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
+    r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 
 
@@ -43,7 +43,7 @@ def _with_signature_tokens(generate):
             return map(token_class if token_class is not None else itemgetter(0), matches)
         # Only a lone '#' starts a preprocessor line. Escape each hash as
         # one token so projections keep the normal string lexer active.
-        tokens = generate(source_code.replace('#', '##'), addition + r'|##')
+        tokens = generate(source_code.replace('#', '##'), addition)
         return (type(t)(t.replace('##', '#')) if '##' in t else t for t in tokens)
 
     return generate_tokens
@@ -120,7 +120,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._named = False
         self._type_complete = False
         self._parameter = []
-        self._signature_forgiven = False
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
         # The keyword whose condition the last ')' closed, or None.
@@ -175,7 +174,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._finish_parameter()
             if token == ')':
                 self._brackets = 0
-                self._signature_forgiven = self.context.forgive
                 self._state = self._expect_function_impl
             return
         if token == ':' and self._brackets == 1:
@@ -228,8 +226,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _end_signature(self, token):
         self.open_bodies.pop()
-        if self._signature_forgiven and not self.context.current_function.defined_in_function:
-            self.context.forgive = False
         self._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
