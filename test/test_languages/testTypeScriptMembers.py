@@ -6,25 +6,6 @@ from .testTypeScript import get_ts_function_list
 
 
 class Test_TypeScript_members(unittest.TestCase):
-    def test_braced_escape_in_assertion_subject_keeps_the_method_body(self):
-        code = """class Validator {
-  check(value: unknown): asserts %s
-    is string {
-      if (typeof value !== "string") throw new TypeError();
-    }
-  next() { return 1; }
-}
-"""
-        for name in ('value', r'\u0076alue', r'\u{76}alue', r'v\u{61}lue',
-                     r'\u{76}\u{61}lue', r'valu\u{65}'):
-            for suffix in ('ts', 'tsx'):
-                with self.subTest(name=name, suffix=suffix):
-                    functions = analyze_file.analyze_source_code(
-                        'validator.' + suffix, code % name).function_list
-                    self.assertEqual([('check', 2, 5, 2), ('next', 6, 6, 1)], [
-                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                        for f in functions])
-
     def test_object_method(self):
         functions = get_ts_function_list("""
         const x = {
@@ -160,6 +141,25 @@ class Test_TypeScript_members(unittest.TestCase):
         )
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
+
+    def test_braced_escape_in_assertion_subject_keeps_the_method_body(self):
+        code = """class Validator {
+  check(value: unknown): asserts %s
+    is string {
+      if (typeof value !== "string") throw new TypeError();
+    }
+  next() { return 1; }
+}
+"""
+        for name in ('value', r'\u0076alue', r'\u{76}alue', r'v\u{61}lue',
+                     r'\u{76}\u{61}lue', r'valu\u{65}'):
+            for suffix in ('ts', 'tsx'):
+                with self.subTest(name=name, suffix=suffix):
+                    functions = analyze_file.analyze_source_code(
+                        'validator.' + suffix, code % name).function_list
+                    self.assertEqual([('check', 2, 5, 2), ('next', 6, 6, 1)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                        for f in functions])
 
     def test_grouped_method_assertion_does_not_report_the_type_signature(self):
         for extension in ('ts', 'tsx'):
