@@ -1,5 +1,5 @@
 import unittest
-from lizard import analyze_file
+from lizard import FileAnalyzer, analyze_file, get_extensions
 
 
 def get_ruby_function_list(source_code):
@@ -135,3 +135,92 @@ class Test_parser_for_Ruby_if_while_for(unittest.TestCase):
             end
                 ''')
         self.assertEqual(0, len(result))
+
+
+def test_nesting_depth_closes_each_ruby_control_structure():
+    source = '''
+def render(ready, cached)
+  if ready
+    show_current
+  end
+  if cached
+    show_saved
+  end
+end
+
+def dispatch(jobs, paused)
+  if jobs.any? { |job| job.pending? }
+    queue_jobs(jobs) if paused
+  else
+    if jobs.empty?
+      notify_workers
+    end
+  end
+end
+
+def save_valid
+  while (item = next_item) do
+    save(item) if item.valid?
+  end
+  for job in pending
+    if job.valid?
+      job.save
+    end
+  end
+end
+
+def status(active, cached)
+  if active && available?
+    return cached ? :saved : :new
+  end
+  :offline
+end
+
+def finish
+  flush
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('render', 1), ('dispatch', 2), ('save_valid', 2), ('status', 2), ('finish', 0)]
+    assert (functions[-1].start_line, functions[-1].end_line) == (39, 41)
+
+
+def test_nesting_depth_of_postfix_guards_is_local_to_the_statement():
+    source = '''
+def rendered_jobs(jobs, ready)
+  (jobs.map do |job|
+    job.render if job.active?
+  end.compact) if ready
+end
+
+def retry_jobs(left, right, enabled)
+  begin
+    return true if left.empty? && right.empty?
+  end while left == right if enabled
+end
+
+def later_guard(jobs, ready)
+  jobs.map do |job|
+    job.render if job.active?
+  end.compact
+  @result ||= read_cache if ready
+end
+
+def validate_cache(ready, expired)
+  if ready || expired
+    validate
+  end
+end
+'''
+
+    functions = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [
+        ('rendered_jobs', 2), ('retry_jobs', 3), ('later_guard', 1), ('validate_cache', 1)]
+
+
+def createTestContext():
+    return FileAnalyzer(get_extensions(['nd']))
