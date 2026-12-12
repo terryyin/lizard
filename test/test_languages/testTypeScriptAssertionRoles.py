@@ -56,14 +56,26 @@ function runtime(ready: boolean) {
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
-@pytest.mark.parametrize('limit', ['limit', '(limit)'])
-def test_constructor_comparison_keeps_a_runtime_arrow(suffix, limit):
-    source = """function isLater(limit: any) {
-  return new Date < (() => new Date())() > %s
+def test_constructor_without_parentheses_keeps_the_next_function(suffix):
+    source = """const jobs = new Map<string, () => void>
+function size() { return jobs.size }
+"""
+    assert summaries(functions(source, suffix)) == [('size', 1, 2, 2, [])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('comparison', [
+    '(() => new Date())() > limit',
+    '(() => new Date())() > (limit)',
+    'readDate(() => new Date()) > (limit)'])
+def test_constructor_comparison_keeps_a_runtime_arrow(suffix, comparison):
+    source = """declare function readDate(clock: () => Date): Date;
+function isLater(limit: any) {
+  return new Date < %s
 }
-""" % limit
+""" % comparison
     assert summaries(functions(source, suffix)) == [
-        ('(anonymous)', 1, 2, 2, []), ('isLater', 1, 1, 3, ['limit'])]
+        ('(anonymous)', 1, 3, 3, []), ('isLater', 1, 2, 4, ['limit'])]
 
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
