@@ -45,9 +45,36 @@ class GoReader(CodeReader, CCppCommentsMixin):
             elif token == '{' and match.start() in literal_braces:
                 literal_braces.remove(match.start())
                 token = CompositeLiteralBrace(token)
-            if not token.isspace() and not token.startswith(('//', '/*')):
+            if token == '\n' or (token.startswith('/*') and '\n' in token):
+                # A line break can separate the initializer from the test.
+                last_token = ';'
+            elif not token.isspace() and not token.startswith(('//', '/*')):
                 last_token = token
             yield token
+
+    def handle_nesting_boundary(self, token):
+        """Keep initializer semicolons and literal braces inside the if header."""
+        function = self.context.current_function
+        if token == 'if':
+            function.go_if_braces = 0
+        elif token in ('{', '}', ';'):
+            braces = getattr(function, 'go_if_braces', None)
+            if braces is None:
+                # A case can end at a closing brace without a semicolon.
+                if token == '}' and not function.condition_depth:
+                    self.context.end_statement()
+            elif token == ';':
+                return True
+            elif token == '}':
+                function.go_if_braces -= 1
+                return True
+            elif braces or function.condition_depth or getattr(token, 'is_composite_literal_brace', False):
+                function.go_if_braces += 1
+                return True
+            else:
+                # The body brace takes ownership of the pending if level.
+                function.go_if_braces = None
+        return False
 
     def __call__(self, tokens, reader):
         self.context = reader.context

@@ -40,6 +40,7 @@ class LizardExtension(object):  # pylint: disable=R0903
             loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
             if '?' in getattr(reader, 'ternary_operators', ('?',)):
                 loops.add('?')
+        handle_boundary = getattr(reader, 'handle_nesting_boundary', None)
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
         if hasattr(reader, "indent_indicator"):
@@ -51,11 +52,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
-        go_if = 'go' in getattr(reader, 'language_names', ())
-        if go_if:
-            from .nd_go import go_nesting_tokens, opens_header_expression
-
-            tokens = go_nesting_tokens(tokens, context)
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -66,7 +62,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens:
+            if token in depth_tokens and not (handle_boundary and handle_boundary(token)):
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
@@ -101,16 +97,14 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is not None:
-                        _open_expression_brace(owner)
-                    elif go_if and opens_header_expression(context.current_function, token):
-                        _open_expression_brace(context.current_function)
-                    else:
+                    if owner is None:
                         context.open_block()
+                    else:
+                        _open_expression_brace(owner)
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
-                if (token == indent_indicator and context.get_condition_depth() == 0
-                        and not (go_if and getattr(context.current_function, 'go_if_header', False))):
+                if token == indent_indicator and \
+                        context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if l_depth < 0:
                 l_depth = 0
