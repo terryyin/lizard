@@ -245,11 +245,12 @@ fun build(
     enabled: Boolean = limit < 3,
     sum: (left: Int, right: Int) -> Int = { x: Int, y: Int -> x + y },
     listener: Runnable = object : Runnable { override fun run() {} },
-    name: String = "out"
+    ids: List<Int> = listOf(1, 2,)
 ) {}
 ''')
-        self.assertEqual(["labels", "limit", "enabled", "sum", "listener", "name"], functions[0].parameters)
+        self.assertEqual(["labels", "limit", "enabled", "sum", "listener", "ids"], functions[0].parameters)
         self.assertEqual(6, functions[0].parameter_count)
+        self.assertEqual("ids : List < Int > = listOf 1 , 2 ,", functions[0].full_parameters[-1])
 
     def test_named_annotation_on_an_inferred_anonymous_parameter(self):
         functions = get_kotlin_function_list('''\
