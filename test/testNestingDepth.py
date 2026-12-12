@@ -50,6 +50,26 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
             else if (stale) return 3
             if (retry) return 4""")
 
+    def test_compound_assignment_continues_on_the_next_line(self):
+        for operator in ("+=", "-=", "*=", "/=", "%="):
+            with self.subTest(operator=operator):
+                self.check_depth(2, f"""var total = 10
+                    if (ready) total {operator}
+                        if (cached) 2 else 1
+                    println(total)""")
+
+    def test_infix_call_continues_on_the_next_line(self):
+        for call in ("readln().toInt() and", "mask or", "1 shl"):
+            with self.subTest(call=call):
+                self.check_depth(2, f"""val mask = 7
+                    if (ready) return {call}
+                        if (cached) 3 else 1""")
+
+    def test_returned_name_ends_before_a_sibling_if(self):
+        self.check_depth(1, """val and = 1
+            if (ready) return and
+            if (cached) return 2""")
+
     def test_else_entry_in_when_starts_at_the_same_depth(self):
         for branch, depth in (
                 ("if (cached) return 1", 1),
