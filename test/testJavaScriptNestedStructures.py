@@ -87,12 +87,15 @@ class TestJavaScriptNestedStructures(unittest.TestCase):
 
     def test_callback_in_a_braceless_if_keeps_the_else_at_the_same_depth(self):
         for filename in ('jobs.js', 'jobs.ts'):
-            for callback in ('job => { job() }', 'function (job) { job() }'):
+            for call in ('forEach(job => { job() })',
+                         'forEach(function (job) { job() })',
+                         'forEach(function (job) { job() }, this)',
+                         'map(job => { return job() }).reverse()'):
                 for end in ('', ';'):
-                    with self.subTest(filename=filename, callback=callback, end=end):
+                    with self.subTest(filename=filename, call=call, end=end):
                         code = f"""
                         function run(ready, jobs) {{
-                          if (ready) jobs.forEach({callback}){end}
+                          if (ready) jobs.{call}{end}
                           else for (const job of jobs) job()
                         }}
                         function next() {{}}
