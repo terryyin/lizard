@@ -187,7 +187,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         self._interpolation_observer = observer
 
     @staticmethod
-    def starts_statement_after_template(previous, token):
+    def starts_new_logical_sequence(previous, token):
         return previous and previous.endswith('`') and starts_statement(token)
 
     def _count_interpolation_conditions(self, token, in_expression):

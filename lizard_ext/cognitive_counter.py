@@ -115,10 +115,6 @@ class _Counter(_FunctionCandidates):
             if not self._in_body(function):
                 return
             state.body_started = True
-        if line != state.line and state.logical and not state.pdepth:
-            starts = getattr(self.reader, 'starts_statement_after_template', None)
-            if starts and starts(state.prev, token):
-                state.logical.pop(0, None)
         if self.profile.case_insensitive:
             token = token.lower()
         self._process(token)

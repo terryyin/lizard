@@ -123,11 +123,11 @@ class _GoCounter(_BraceCounter):
             state.prev2, state.prev = state.prev, '}'
             state.line = previous_state.line
 
-    def _new_line(self, line):
+    def _new_line(self, line, token):
         state = self.state
         if state.logical and self._inserts_semicolon(state.prev, state.prev2):
             state.logical.pop(state.pdepth, None)
-        super()._new_line(line)
+        super()._new_line(line, token)
 
     @classmethod
     def _inserts_semicolon(cls, token, previous):
