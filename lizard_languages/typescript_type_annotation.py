@@ -97,7 +97,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             return
         if (newline and not self._expect_type
                 and token not in ('extends', 'is', 'in', 'as')
-                and starts_statement(token)):
+                and (starts_statement(token)
+                     or token == '\\' and not self._qualified_type)):
             self.saved_token = token
             self.statemachine_return()
             return
