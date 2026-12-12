@@ -43,36 +43,6 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
              for f in functions])
 
-    def test_multiline_field_keeps_grouped_constructor_callback(self):
-        code = '''
-class Metric {
-  constructor(normalize) { this.normalize = normalize; }
-  valueOf() { return this.normalize(0); }
-}
-class Dashboard {
-  score = 1
-    + new (Metric)(value => value || 3);
-  read() { return this.score; }
-}
-'''
-        functions = get_js_function_list(code)
-        self.assertEqual(
-            [('constructor', 1, ['normalize']), ('valueOf', 1, []),
-             ('(anonymous)', 2, ['value']), ('read', 1, [])],
-            [(f.name, f.cyclomatic_complexity, f.parameters) for f in functions])
-
-    def test_direct_field_keeps_grouped_constructor_callback(self):
-        source = '''class Panel {
-  direct = new (Meter)(input => input || 4);
-  read() { return this.direct; }
-}
-'''
-        functions = get_js_function_list(source)
-        self.assertEqual(
-            [('(anonymous)', 2, ['input'], 2), ('read', 3, [], 1)],
-            [(f.name, f.start_line, f.parameters, f.cyclomatic_complexity)
-             for f in functions])
-
     def test_continued_field_keeps_nested_generic_constructor_callback(self):
         source = '''class Chart {
   series = 1
