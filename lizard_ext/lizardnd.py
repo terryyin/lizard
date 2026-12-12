@@ -61,7 +61,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens and not getattr(token, 'is_type_argument', False):
+            if type(token) is not str and getattr(token, 'is_type_argument', False):
+                yield token
+                continue
+            if token in depth_tokens:
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:

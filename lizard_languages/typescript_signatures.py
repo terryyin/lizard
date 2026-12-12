@@ -6,6 +6,12 @@ from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 
 
+class CallTypeArgument(str):
+    """Keep the original token for line and token counts."""
+
+    is_type_argument = True
+
+
 class ReturnTypeColon(str):
     """A colon confirmed to belong to an arrow's return annotation."""
 
