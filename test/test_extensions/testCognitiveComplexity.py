@@ -947,6 +947,18 @@ class TestJavaScriptTemplateLiterals(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([1, 1, 0], cogc(filename, source))
 
+    def test_interface_template_type_and_runtime_template(self):
+        code = """
+            function label<T extends boolean>(enabled: T) {
+              interface Labels { state: `${T extends true ? 'yes' : 'no'}`; }
+              return `${enabled ? 'yes' : 'no'}` as Labels['state'];
+            }
+            function next() {}
+        """
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([1, 0], cogc(filename, code))
+
     def test_interpolation_comment_does_not_stop_either_metric(self):
         code = """
             function label(ready) {
