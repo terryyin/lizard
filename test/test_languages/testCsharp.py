@@ -529,3 +529,23 @@ class Labels
             ('Labels::Next', 1, 0, 0, []),
         ], [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
              f.cognitive_complexity, f.complex_tags) for f in functions])
+
+    def test_interpolation_distinguishes_collection_arms_from_conditional_access(self):
+        source = """
+class Labels
+{
+    int Count(int[] values, int offset) => values.Length + offset;
+    string Render(bool ready, int[][] rows)
+    {
+        return $"{Count(ready ? [1] : [], 0)} " +
+               $"{Count(rows?[0], offset: 1)}";
+    }
+    int Next() => 1;
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'complextags']))
+        _, render, following = analyzer.analyze_source_code('labels.cs', source).function_list
+
+        self.assertEqual((2, 1, [['?', 7]]), (
+            render.cyclomatic_complexity, render.max_nesting_depth, render.complex_tags))
+        self.assertEqual(('Labels::Next', 10, 10), (following.name, following.start_line, following.end_line))
