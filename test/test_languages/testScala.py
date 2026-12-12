@@ -407,10 +407,45 @@ class TestScala(unittest.TestCase):
                 result = self._status_metrics(interpolation)
                 self.assertEqual(self._status_metrics(control), result)
 
-    def test_interpolated_condition_counts_nested_decisions(self):
-        expression = '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''
-        _, _, _, cognitive = self._status_metrics(expression)
-        self.assertEqual(5, cognitive)
+    def test_interpolated_decisions_inherit_only_enclosing_bodies(self):
+        cases = (
+            ('if condition', 4,
+             '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''),
+            ('while condition', 3,
+             '''{
+                var n = id
+                while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                n.toString
+             }'''),
+            ('while condition inside an if body', 6,
+             '''{
+                var n = id
+                if (verbose) {
+                  while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                }
+                n.toString
+             }'''),
+            ('if body', 4,
+             '''{
+                if (verbose) { println(s"${if (ok) "+" else ""}$id") }
+                id.toString
+             }'''),
+            ('while body inside an if body', 7,
+             '''{
+                var n = id
+                if (verbose) {
+                  while (n > 0) {
+                    println(s"${if (ok) "+" else ""}$n")
+                    n /= 10
+                  }
+                }
+                n.toString
+             }'''),
+        )
+        for name, expected, expression in cases:
+            with self.subTest(name):
+                _, _, _, cognitive = self._status_metrics(expression)
+                self.assertEqual(expected, cognitive)
 
     def _status_metrics(self, expression):
         analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
