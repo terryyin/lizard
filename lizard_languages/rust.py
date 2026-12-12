@@ -161,7 +161,10 @@ def _read_attribute(tokens):
             break
         parts.append(token)
 
-    if token_type is _AttributePart:
+    # Group the first line before masking any documentation for metrics.
+    remaining = iter(parts)
+    first, following = _read_hash_line(remaining)
+    if token_type is _AttributePart and (following is not None or 'fn' in parts):
         if 'doc' in parts or 'r#doc' in parts:
             _mask_doc_values(parts)
         if 'fn' in parts and '{' in parts:
@@ -171,9 +174,6 @@ def _read_attribute(tokens):
             yield from parts
             return tail
 
-    # Keep the original metric tokens across line breaks.
-    remaining = iter(parts)
-    first, following = _read_hash_line(remaining)
     yield token_type(first)
     if following is not None:
         yield token_type(following)
