@@ -323,8 +323,8 @@ function copyExample(text) {
     def test_interpolation_resumes_after_v_pre(self):
         functions = get_vue_function_list('''\
 <template>
-  <code v-pre>{{ raw }}</code>
-  <textarea>{{ '</textarea></template><script>function phantom() {}</script>' }}</textarea>
+  <template v-pre><code>{{</code></template>
+  <p>{{ '</template><script>function phantom() {}</script>' }}</p>
 </template>
 <script setup>
 function actual() { return 1 }
@@ -332,6 +332,31 @@ function actual() { return 1 }
 ''')
         self.assertEqual([('actual', 6, 6, 1)],
                          [s[:4] for s in function_summaries(functions)])
+
+    def test_unrelated_v_pre_does_not_change_interpolation(self):
+        for name in ('textarea', 'title'):
+            source = '''\
+<template>
+  <p>Example</p>
+  <textarea>{{ '</textarea></template><script>function phantom() {}</script>' }}</textarea>
+</template>
+<script setup>function actual() { return 1 }</script>
+'''.replace('textarea', name)
+            expected = function_summaries(get_vue_function_list(source))
+            for prefix in ('<p>Use v-pre here</p>', '<p title="use v-pre here"/>',
+                           '<p v-pre>Example</p>'):
+                with self.subTest(name=name, prefix=prefix):
+                    functions = get_vue_function_list(source.replace('<p>Example</p>', prefix))
+                    self.assertEqual(expected, function_summaries(functions))
+
+    def test_v_pre_component_name_is_not_a_directive(self):
+        functions = get_vue_function_list('''\
+<template>
+  <v-pre title="Use v-pre here">{{ '</v-pre></template><script>function phantom() {}</script>' }}</v-pre>
+</template>
+<script setup>function actual() { return 1 }</script>
+''')
+        self.assertEqual(['actual'], [f.name for f in functions])
 
     def test_v_pre_skips_cdata_in_a_foreign_title(self):
         functions = get_vue_function_list('''
