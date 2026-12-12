@@ -260,6 +260,20 @@ def test_greater_than_comparison_can_continue_on_next_line(suffix):
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_comparison_after_primitive_assertion_keeps_right_operand(suffix):
+    source = """function check(value: unknown, limit: number, enabled: boolean) {
+  const passes = () => value as number < limit >
+    !enabled
+  return passes
+}
+"""
+
+    arrow, outer = analyze(suffix, source)
+    assert (arrow.name, arrow.start_line, arrow.end_line) == ('passes', 2, 3)
+    assert (outer.name, outer.start_line, outer.end_line) == ('check', 1, 5)
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 def test_right_shift_keeps_its_operand_after_a_line_break(suffix):
     source = """function isWithinLimit(count: number, limit: number, scale: number) {
   const withinLimit = () => count < limit >>
