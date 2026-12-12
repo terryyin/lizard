@@ -50,6 +50,16 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
             else if (stale) return 3
             if (retry) return 4""")
 
+    def test_do_while_ends_before_a_sibling_if(self):
+        for body in ("{ println(1) }", "println(1)"):
+            for loop in (f"do {body} while (retry)\n", f"do {body}\nwhile (retry); "):
+                with self.subTest(loop=loop):
+                    self.check_depth(2, f"if (ready) {loop}if (cached) return 1")
+
+    def test_while_condition_still_needs_a_body(self):
+        self.check_depth(3, """if (ready) while (retry)
+            if (cached) return 1""")
+
     def test_compound_assignment_continues_on_the_next_line(self):
         for operator in ("+=", "-=", "*=", "/=", "%="):
             with self.subTest(operator=operator):
