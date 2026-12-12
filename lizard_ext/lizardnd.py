@@ -28,10 +28,11 @@ class LizardExtension(object):  # pylint: disable=R0903
 
     def __call__(self, tokens, reader, l_depth=0):
         implied_semicolons = None
-        if hasattr(reader, "implied_semicolons"):
-            tokens, implied_semicolons = reader.implied_semicolons(tokens)
+        # A reader that handles its own statement boundaries already matches branches.
         if hasattr(reader, 'nesting_depth_tokens'):
             tokens = reader.nesting_depth_tokens(tokens)
+        elif hasattr(reader, "implied_semicolons"):
+            tokens, implied_semicolons = reader.implied_semicolons(tokens)
         return self._nesting_depth(tokens, reader, l_depth, implied_semicolons)
 
     @staticmethod
