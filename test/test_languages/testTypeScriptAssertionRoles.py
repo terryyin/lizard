@@ -108,6 +108,25 @@ function after() {}
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('initializer,modifier', [
+    ('new Set<number>', 'static'),
+    ('{} as Record<string, number>', 'async'),
+])
+def test_method_modifier_after_field_type_arguments(suffix, initializer, modifier):
+    source = """class Store {
+  cache = %s
+  %s load(item: number) {
+    if (item) return item;
+  }
+  clear() {}
+}
+""" % (initializer, modifier)
+
+    assert summaries(functions(source, suffix)) == [
+        ('load', 2, 3, 5, ['item']), ('clear', 1, 6, 6, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 @pytest.mark.parametrize('name', ['extends', 'catch'])
 def test_field_arrow_ends_before_keyword_method_after_wrapped_assertion(suffix, name):
     source = """class Registry {
