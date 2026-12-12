@@ -48,6 +48,52 @@ class TestCppNestingDepth(unittest.TestCase):
                     self.assertEqual([(2, 2, 4), (0, 5, 5)],
                                      [(f.max_nesting_depth, f.start_line, f.end_line) for f in functions])
 
+    def test_do_while_keeps_the_if_depth_with_lookahead_after_nd(self):
+        def lookahead(tokens, reader):
+            held = None
+            for token in tokens:
+                if held is not None:
+                    yield held
+                held = token
+            if held is not None:
+                yield held
+
+        analyzer = FileAnalyzer(get_extensions([NestDepth(), lookahead]))
+        source = """
+        void advance(int value, int limit) {
+            if (limit > 0) do value++; while (value < limit);
+        }
+        void done(void) {}
+        """
+
+        functions = analyzer.analyze_source_code('meter.c', source).function_list
+
+        self.assertEqual([('advance', 2), ('done', 0)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_while_as_an_if_body_does_not_close_the_do(self):
+        functions = get_cpp_with_nestdepth("""
+        void advance(int value, int limit) {
+            do
+                if (limit > 0) while (value < 0) value++;
+            while (++value < limit);
+        }
+        """)
+        self.assertEqual(2, functions[0].max_nesting_depth)
+
+    def test_while_after_a_statement_in_a_nested_block_does_not_close_the_do(self):
+        functions = get_cpp_with_nestdepth("""
+        void advance(int value, int limit) {
+            do
+                if (value < limit) {
+                    value++;
+                    while (value < 0) value++;
+                }
+            while (value < limit);
+        }
+        """)
+        self.assertEqual(2, functions[0].max_nesting_depth)
+
     def test_while_inside_a_do_block_does_not_close_the_do(self):
         functions = get_cpp_with_nestdepth("""
         void advance(int value, int limit) {
