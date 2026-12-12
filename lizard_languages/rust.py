@@ -47,7 +47,8 @@ class RustReader(CodeReader, CCppCommentsMixin):
         # Read an interpolation as a unit so the hash cannot start a directive.
         interpolation = ''
         if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
-            interpolation = '|' + _INTERPOLATION.pattern
+            # Match a raw lifetime before its hash can start an interpolation.
+            interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
         addition = (
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
