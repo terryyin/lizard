@@ -21,24 +21,31 @@ _INTERPOLATED_START = (
     rf"""|(?P<interpolated>(?i:{'|'.join(sorted(INTERPOLATED_PREFIXES))}))(?=['"])"""
 )
 _CRLF_JOIN = r"|(?P<crlf_join>\\\r\n)"
+# Match common separators before the shared operator rules.
+_SOURCE_ADDITION = r"|[()[\]{},\n]|[^\S\n]+" + PYTHON_TOKEN_ADDITION + _CRLF_JOIN
 _FIELD_ADDITION = (
     r"|\#[^\r\n]*|(?P<field_newline>\r\n?)|[^\S\r\n]+"
     + PYTHON_LITERAL_ADDITION + _INTERPOLATED_START + _CRLF_JOIN
 )
 _CLOSERS = {'(': ')', '[': ']', '{': '}'}
+_SPECIAL_TOKENS = _CASED_STRING_PREFIXES.union(_CLOSERS, _CLOSERS.values(), ('\n', '\\\r\n', 'def', 'class'))
 
 
 class ContinuedLineToken(str):
     """A physical newline inside a grouping delimiter."""
 
+    __slots__ = ()
     is_continuation = True
+
+
+_CONTINUED_NEWLINE = ContinuedLineToken('\n')
 
 
 def generate_tokens(source_code, addition='', token_class=None, *, interpolate=True):
     # Custom patterns and factories use the legacy regex match boundaries.
     if not interpolate or addition or token_class is not None:
         return generate_legacy_tokens(source_code, addition, token_class, interpolate)
-    pattern = compiled_token_pattern(PYTHON_TOKEN_ADDITION + _CRLF_JOIN)
+    pattern = compiled_token_pattern(_SOURCE_ADDITION)
     return _source_tokens(source_code, pattern)
 
 
@@ -49,19 +56,17 @@ def _source_tokens(source, pattern):
         matches = pattern.finditer(source, start)
         for match in matches:
             token = match[0]
+            if token not in _SPECIAL_TOKENS:
+                yield token
+                continue
             if token not in _CASED_STRING_PREFIXES:
-                if token in _CLOSERS:
-                    depth += 1
-                elif depth:
-                    if token in (')', ']', '}'):
-                        depth -= 1
-                    elif token in ('def', 'class'):
-                        # Recover at a declaration after an unclosed expression.
-                        depth = 0
-                    elif token == '\n':
-                        yield ContinuedLineToken(token)
-                        continue
-                yield '\\\n' if token == '\\\r\n' else token
+                if token == '\n':
+                    yield _CONTINUED_NEWLINE if depth else token
+                elif token == '\\\r\n':
+                    yield '\\\n'
+                else:
+                    depth = _grouping_depth(depth, token)
+                    yield token
                 continue
             quote_start = match.end()
             if source[quote_start:quote_start + 1] not in ('"', "'"):
@@ -82,6 +87,15 @@ def _source_tokens(source, pattern):
             yield PrefixedStringToken(quoted)
         else:
             return
+
+
+def _grouping_depth(depth, token):
+    if token in _CLOSERS:
+        return depth + 1
+    if token in ('def', 'class'):
+        # Recover at a declaration after an unclosed expression.
+        return 0
+    return depth - 1 if depth else 0
 
 
 def _read_string(source, start, prefix, pattern):
