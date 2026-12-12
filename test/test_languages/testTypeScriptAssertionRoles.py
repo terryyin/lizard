@@ -96,6 +96,21 @@ def test_arrow_ends_after_instantiation_expression(suffix, factory):
         ('empty', 2, 2, 1), ('build', 1, 4, 2)]
 
 
+@pytest.mark.parametrize('script', ['lang="ts"', 'setup lang="ts"', 'lang="tsx"'])
+def test_vue_typescript_block_ends_statements_after_type_arguments(script):
+    source = """<script %s>
+function build(cached: boolean, value: unknown) {
+  const empty = () => Array<string>
+  if (cached) return value as Array<string>
+  if (value) return empty()
+}
+</script>""" % script
+    arrow, build = analyze('vue', source)
+    assert (arrow.name, arrow.end_line, arrow.cyclomatic_complexity) == ('empty', 3, 1)
+    assert (build.name, build.end_line, build.cyclomatic_complexity) == ('build', 6, 3)
+    assert (build.max_nesting_depth, build.max_nested_structures) == (1, 1)
+
+
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 def test_arrow_ends_after_instantiation_with_type_named_type(suffix):
     source = """type type = string;
