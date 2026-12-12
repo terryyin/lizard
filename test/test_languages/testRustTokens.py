@@ -211,8 +211,27 @@ class TestRustTokens(unittest.TestCase):
             [('fields', 4, 7), ('after', 8, 8)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_quoted_function_name_keeps_the_enclosing_function(self):
+        for name in ('#name', '# name'):
+            with self.subTest(name=name):
+                result = get_rust_function_list('''fn generate(name: &Ident, flag: bool) -> TokenStream {
+                    quote! {
+                        fn %s() -> u8 {
+                            if #flag { 1 } else { 2 }
+                        }
+                    }
+                }
+                fn after() {}
+                ''' % name)
+                self.assertEqual(
+                    [('#name', 3, 5, 17, 2), ('generate', 1, 7, 21, 1),
+                     ('after', 8, 8, 6, 1)],
+                    [(f.name, f.start_line, f.end_line, f.token_count,
+                      f.cyclomatic_complexity) for f in result])
+
     def test_repeated_macro_interpolation_keeps_the_enclosing_range(self):
-        for repetition, count in (('#( #fields ),*', 21), ('# ( || # r#type ),*', 22)):
+        # A name is one token. The repetition starts with two tokens, # and (.
+        for repetition, count in (('#( #fields ),*', 20), ('# ( || # r#type ),*', 21)):
             with self.subTest(repetition=repetition):
                 result = get_rust_function_list('''macro_rules! capture {
                     ($($tokens:tt)*) => { stringify!($($tokens)*) };
