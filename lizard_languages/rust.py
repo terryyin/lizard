@@ -44,8 +44,12 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
+        # Read an interpolation as a unit so the hash cannot start a directive.
+        interpolation = ''
+        if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
+            interpolation = r'|(?<![r"#])' + _INTERPOLATION.pattern
         addition = (
-            (_MACRO_HASH_TOKEN if '#' in source_code else '') +
+            interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
@@ -58,7 +62,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             _flatten_nested_comments(source_code), addition, token_class)
 
     def preprocess(self, tokens):
-        """Normalize an empty closure's `||` to one non-logical pipe token."""
+        """Separate interpolation tokens and normalize empty closure openers."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -69,6 +73,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token == '||' and last in openers:
                 yield '|'
             else:
+                # Count the hash separately and expose the opening parenthesis.
+                if token[0] == '#' and _INTERPOLATION.fullmatch(token):
+                    yield '#'
+                    token = token[1:].lstrip()
                 yield token
             if token[0] != '/':  # comments do not end an expression
                 last = token
@@ -195,6 +203,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self.next(self._state_global)
 
 
+# Match a name or repetition opener, leaving raw strings to the literal rule.
+_INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
@@ -254,11 +264,3 @@ def _flatten_nested_comments(source):
         out.append(source[i:end])
         i = end
     return ''.join(out)
-
-
-# A hash followed by a name or repetition can be a standalone macro token.
-# Keep the tokenizer's fallback around raw identifiers and raw strings.
-_MACRO_HASH_TOKEN = (
-    r"""|(?<![r"#])(?P<standalone_hash>#)"""
-    r"""(?=[^\S\n]*(?!(?:b|c)?r#*")(?:\(|[^\W\d]))"""
-)
