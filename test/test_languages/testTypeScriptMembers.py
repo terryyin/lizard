@@ -142,6 +142,36 @@ class Test_TypeScript_members(unittest.TestCase):
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
 
+    def test_braced_escape_in_return_type_keeps_the_method_body(self):
+        code = r"""type Score = number;
+class Rating {
+  score(value: number): Scor\u{65} {
+    if (value < 0) return 0;
+    return value;
+  }
+  next() { return 1; }
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('score', 3, 6, 2), ('next', 7, 7, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
+    def test_escaped_method_after_property_without_semicolon(self):
+        code = r"""class Counter {
+  count: number
+  \u{61}dd(n: number) { if (n > 0) this.count += n; }
+  constructor() { this.count = 0; }
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([(3, 3, 2), (4, 4, 1)], [
+            (f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+        self.assertEqual('constructor', functions[1].name)
+
     def test_braced_escape_in_assertion_subject_keeps_the_method_body(self):
         code = """class Validator {
   check(value: unknown): asserts %s
