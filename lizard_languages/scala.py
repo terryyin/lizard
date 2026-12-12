@@ -30,16 +30,21 @@ _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 
 def _with_signature_tokens(generate):
     def generate_tokens(source_code, addition='', token_class=None):
+        custom = token_class is not None or addition
         # Quoted macro arguments such as `'input` do not start character literals.
         if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
         addition = _SIGNATURE_TOKENS + addition
         if '#' not in source_code:
             return generate(source_code, addition, token_class)
-        # Keep matches until after tokenization so the '#' of EventBus#Event
-        # cannot start a preprocessor line. Preserve the caller's source spans.
-        matches = generate(source_code, addition, lambda match: match)
-        return map(token_class or itemgetter(0), matches)
+        if custom:
+            # Give callbacks the original matches, including the span of '#'.
+            matches = generate(source_code, addition, lambda match: match)
+            return map(token_class if token_class is not None else itemgetter(0), matches)
+        # Only a lone '#' starts a preprocessor line. Escape each hash as
+        # one token so projections keep the normal string lexer active.
+        tokens = generate(source_code.replace('#', '##'), addition + r'|##')
+        return (type(t)(t.replace('##', '#')) if '##' in t else t for t in tokens)
 
     return generate_tokens
 
