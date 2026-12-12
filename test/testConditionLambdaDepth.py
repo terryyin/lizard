@@ -167,6 +167,41 @@ class TestCppNestingDepthCondition(unittest.TestCase):
         self.assertEqual(2, functions[0].max_nesting_depth)
 
 
+class TestConditionBlocks(unittest.TestCase):
+
+    def test_objective_c_block_argument_keeps_the_condition_level(self):
+        source = """
+        int verify(int (^predicate)(int));
+        int allowed(int ready) {
+            if (verify(^int(int value) { return value > 0; })) {
+                if (ready) return 1;
+            }
+            return 0;
+        }
+        int next(void) { return 0; }
+        """
+        for filename in ('check.m', 'check.mm'):
+            with self.subTest(filename=filename):
+                functions = createTestContext().analyze_source_code(filename, source).function_list
+                self.assertEqual([('allowed', 2), ('next', 0)],
+                                 [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_csharp_nullable_type_does_not_add_a_level_in_foreach(self):
+        source = """
+        class Probe {
+            static int Read(int n) {
+                foreach (int i in new[] {n}) {
+                    int? saved = i;
+                    return saved.Value;
+                }
+                return 0;
+            }
+        }
+        """
+        functions = createTestContext().analyze_source_code('Probe.cs', source).function_list
+        self.assertEqual(1, functions[0].max_nesting_depth)
+
+
 class TestJavaNestingDepth(unittest.TestCase):
 
     def test_java_condition_lambda_starts_a_separate_statement_scope(self):
