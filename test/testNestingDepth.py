@@ -50,6 +50,18 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
             else if (stale) return 3
             if (retry) return 4""")
 
+    def test_else_entry_in_when_starts_at_the_same_depth(self):
+        for branch, depth in (
+                ("if (cached) return 1", 1),
+                ("if (cached) return 1 else if (stale) return 2", 1),
+                ("if (cached) { return 1 } else if (stale) return 2", 1),
+                ("if (cached) { return 1 } else if (stale) if (retry) return 2", 2)):
+            with self.subTest(branch=branch):
+                self.check_depth(depth, f"""when {{
+                    offline -> {branch}
+                    else -> if (ready) return 3
+                }}""")
+
     def check_depth(self, depth, branch):
         source = f"""fun refresh(offline: Boolean, cached: Boolean, stale: Boolean,
                        retry: Boolean, ready: Boolean): Int {{
