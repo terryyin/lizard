@@ -80,7 +80,9 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         for token in tokens:
             if token not in _BODY_TOKENS and previous not in ('else', 'do') and not context.newline:
                 # No boundary or group: only the operand state can change.
-                needs_operand = (token.isidentifier() and not needs_operand
+                # A name after a separator cannot be an infix operator.
+                needs_operand = (previous not in {'.', '::', '(', '[', '{', ',', ':', '=', '->'}
+                                 and token.isidentifier() and not needs_operand
                                  and self._is_infix_receiver(previous))
                 previous = token
                 yield token
