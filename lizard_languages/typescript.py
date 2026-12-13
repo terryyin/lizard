@@ -312,6 +312,12 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                           and can_start_call_type_arguments(state.last_token)):
                         tokens, lookahead = tee(tokens)
                         type_argument_span = call_type_argument_span(lookahead)
+                        if type_argument_span and state.last_token == 'async':
+                            # Distinguish a generic arrow from a call to a function named async.
+                            tokens, lookahead = tee(tokens)
+                            depth = active_js_state(state)._ternary_depth
+                            if arrow_type_parameter_bounds(lookahead, depth):
+                                type_argument_span = 0
                         del lookahead
                         replay_arguments = True
                     if signatures and not token.startswith(('//', '/*')):

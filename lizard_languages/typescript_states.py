@@ -300,7 +300,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             elif token == ',':
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
-                if self.as_object:
+                if self.as_object and not getattr(token, 'is_type_argument_comma', False):
                     self._in_prop_value = self._default_value = False
         if token == '<':
             self._generic_prefix = self._prev_token
