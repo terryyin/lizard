@@ -51,11 +51,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
-        branch_ends = getattr(reader, 'else_if_prefixes', ())
-        if branch_ends:
-            depth_tokens = depth_tokens.union(branch_ends)
-        after_body = False
-        branch_word = None
+        branch_prefixes = getattr(reader, 'else_if_prefixes', None)
+        before_word = branch_word = None
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -79,7 +76,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.clear_prev_was_else()
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
-                    if (branch_word and reader.is_else_if(branch_word)
+                    if (branch_prefixes is not None and before_word in branch_prefixes
+                            and reader.is_else_if(branch_word)
                             and not context.current_function.levels_awaiting_body):
                         l_depth = context.open_level()
                     context.open_condition()
@@ -113,13 +111,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-                if branch_ends:
-                    after_body = token in branch_ends
-                    branch_word = None
-            elif branch_ends:
-                # A single keyword must separate the prior body and the "(".
-                branch_word = token if after_body else None
-                after_body = False
+            if branch_prefixes is not None:
+                # Check the prefix and keyword only when a condition opens.
+                before_word, branch_word = branch_word, token
             if l_depth < 0:
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)
