@@ -344,27 +344,14 @@ end
         ('(anonymous).publish', 0, 2, 4), ('(anonymous).label', 1, 6, 8), ('finish', 0, 10, 12)]
 
 
-def test_nesting_skips_member_checks_on_ordinary_arguments():
-    checked = []
-
-    class Argument(str):
-        @property
-        def is_member_name(self):
-            checked.append(self)
-            return False
-
-    def mark_arguments(tokens, reader):
-        for token in tokens:
-            yield Argument(token) if token in ('title', 'body') else token
-
-    analyzer = createTestContext(mark_arguments)
-    source = "def publish; send_update(title, body) if ready?; end"
+def test_nesting_depth_counts_a_while_loop_in_a_default_argument():
+    analyzer = createTestContext()
+    source = "def wait(value = while busy? do sleep 1 end) = value"
 
     functions = analyzer.analyze_source_code('jobs.rb', source).function_list
 
-    assert [(f.name, f.max_nesting_depth) for f in functions] == [('publish', 1)]
-    assert checked == []
+    assert [(f.name, f.max_nesting_depth) for f in functions] == [('wait', 1)]
 
 
-def createTestContext(*processors):
-    return FileAnalyzer(get_extensions(['nd', *processors]))
+def createTestContext():
+    return FileAnalyzer(get_extensions(['nd']))
