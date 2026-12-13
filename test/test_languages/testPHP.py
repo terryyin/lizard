@@ -16,6 +16,10 @@ class Test_tokenizing_PHP(unittest.TestCase):
     def test_empty(self):
         self.check_tokens([], '')
 
+    def test_custom_token_factory_without_attributes(self):
+        tokens = PHPReader.generate_tokens('<?php $name;', token_class=lambda match: match.group().upper())
+        self.assertEqual([' ', '$NAME', ';'], list(tokens))
+
     def test_no_code_block(self):
         self.check_tokens(['"<html></html>"'], '<html></html>')
 
