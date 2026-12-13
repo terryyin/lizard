@@ -50,6 +50,9 @@ def _flatten_nested_comments(source):
     return ''.join(pieces)
 
 
+_BODY_TOKENS = frozenset(('else', 'do', 'while', '(', ')', '[', ']', '}', ';', ','))
+
+
 class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     # pylint: disable=R0903
 
@@ -75,6 +78,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         matched_if = False
         needs_operand = False
         for token in tokens:
+            if token not in _BODY_TOKENS and previous not in ('else', 'do') and not context.newline:
+                # No boundary or group: only the operand state can change.
+                needs_operand = (token.isidentifier() and not needs_operand
+                                 and self._is_infix_receiver(previous))
+                previous = token
+                yield token
+                continue
             if previous == 'else' and token != 'if':
                 context.clear_prev_was_else()
                 if matched_if:
@@ -82,7 +92,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             if token == 'else':
                 # Only an "else if" reuses the matched decision.
                 matched_if = bool(context.close_expression('branch'))
-            elif context.current_function.nesting_depth and self._ends_body(previous, token, needs_operand):
+            elif self._ends_body(previous, token, needs_operand):
                 while context.close_expression('branch'):
                     pass
                 if context.current_function.levels_awaiting_body:
