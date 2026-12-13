@@ -1,10 +1,11 @@
 """Control heads and their transition into bodies in brace languages."""
 
-from .cognitive_counter import (
-    BODY, BODY_ATTRIBUTE, BODY_PENDING, BODY_PREFIX, BRACE_HEAD, HEAD,
-    PAREN_HEAD, _ATTRIBUTE_END, _INTERPOLATION_END, _ROUTED_ATTRIBUTE_END,
-    _is_markup, _markup_opens_jsx_attribute)
 from .cognitive_profile import _is_word
+from .cognitive_counter import (
+    BODY_ATTRIBUTE, BODY_PREFIX,
+    BODY, BODY_PENDING, BRACE_HEAD, HEAD, PAREN_HEAD, _ATTRIBUTE_END,
+    _INTERPOLATION_END, _ROUTED_ATTRIBUTE_END, _is_markup,
+    _markup_opens_jsx_attribute)
 
 
 class _BraceHeads(object):
