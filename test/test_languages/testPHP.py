@@ -94,6 +94,14 @@ class TestPHPOperatorNestingDepth(unittest.TestCase):
 
 class Test_parser_for_PHP(unittest.TestCase):
 
+    def test_trailing_spaces_preserve_function_lines(self):
+        source = "<?php\nfunction first() {  \n    return 1;\n}\nfunction nextPage() {}"
+
+        functions = get_php_function_list(source)
+
+        self.assertEqual([('first', 2, 4, 3), ('nextPage', 5, 5, 1)], [
+            (f.name, f.start_line, f.end_line, f.nloc) for f in functions])
+
     def test_closing_tag_in_string_preserves_later_methods(self):
         for literal in ('"?>"', "'?>'", r'"escaped \" ?>"', "\"first\n?>last\""):
             with self.subTest(literal=literal):
