@@ -412,6 +412,14 @@ class CLikeNestingStackStates(CodeStateMachine):
     _TYPE_KEYWORDS = ("struct", "class", "namespace", "union")
     _reads_cpp_templates = True
 
+    @classmethod
+    def _global_state_tokens(cls):
+        """Return the tokens that can change nesting or leave _state_global."""
+        tokens = {*cls._TYPE_KEYWORDS, ".", "{", "}"}
+        if cls._reads_cpp_templates:
+            tokens.add("template")
+        return tokens
+
     def _state_global(self, token):
         """Dual-purpose state for global and structure bodies."""
         if token == "template" and self._reads_cpp_templates:
