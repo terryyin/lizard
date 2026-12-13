@@ -301,6 +301,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             keyword = _MemberName(keyword)
                         yield self._type_member_name(state, keyword)
                         keyword = None
+                    if line_start and not token.startswith(_COMMENT_STARTS):
+                        line_start = False
+                        end_before_line_token(state, arrows, token)
                     if type_argument_span:
                         type_argument_span -= 1
                         if token == ',':
@@ -311,9 +314,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         type_argument_span = call_type_argument_span(lookahead)
                         del lookahead
                         replay_arguments = True
-                    if line_start and not token.startswith(_COMMENT_STARTS):
-                        line_start = False
-                        end_before_line_token(state, arrows, token)
                     if signatures and not token.startswith(('//', '/*')):
                         if token == '?' and self.context.class_field_annotations:
                             signature = state.pending_async_parameter()

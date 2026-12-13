@@ -25,14 +25,15 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             self._process = self._process_flat
 
     def _process(self, token):  # pylint: disable=E0202
-        if token is _ROUTED_ATTRIBUTE_END:
-            top = self._top_structure()
-            if top is not None and top.phase in (PAREN_HEAD, BRACE_HEAD):
-                self._in_head_expression(top, token)
-            return
-        if (token == '?' and getattr(token, 'is_optional', False)
-                or token == ',' and getattr(token, 'is_type_argument_comma', False)):
-            return
+        if type(token) is not str:
+            if token is _ROUTED_ATTRIBUTE_END:
+                top = self._top_structure()
+                if top is not None and top.phase in (PAREN_HEAD, BRACE_HEAD):
+                    self._in_head_expression(top, token)
+                return
+            if (token == '?' and getattr(token, 'is_optional', False)
+                    or token == ',' and getattr(token, 'is_type_argument_comma', False)):
+                return
         state = self.state
         line = self.line
         if line != state.line:
