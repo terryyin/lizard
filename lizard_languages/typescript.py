@@ -304,6 +304,22 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     if line_start and not token.startswith(_COMMENT_STARTS):
                         line_start = False
                         end_before_line_token(state, arrows, token)
+                    if signatures and not token.startswith(('//', '/*')):
+                        if token == '?' and self.context.class_field_annotations:
+                            signature = state.pending_async_parameter()
+                            if signature is not None:
+                                signatures.pop()
+                                member_access = False
+                                tokens, lookahead = tee(tokens)
+                                follower = next((item for item in lookahead if not (
+                                    item.isspace() or item.startswith(_COMMENT_STARTS))), None)
+                                del lookahead
+                                if follower in (':', ',', ')'):
+                                    token = _NON_RUNTIME_QUESTION
+                                else:
+                                    signature._begin_grouped_async_expression()
+                                yield token
+                                break
                     if type_argument_span:
                         type_argument_span -= 1
                         if token == ',':
@@ -321,22 +337,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 type_argument_span = 0
                         del lookahead
                         replay_arguments = True
-                    if signatures and not token.startswith(('//', '/*')):
-                        if token == '?' and self.context.class_field_annotations:
-                            signature = state.pending_async_parameter()
-                            if signature is not None:
-                                signatures.pop()
-                                member_access = False
-                                tokens, lookahead = tee(tokens)
-                                follower = next((item for item in lookahead if not (
-                                    item.isspace() or item.startswith(_COMMENT_STARTS))), None)
-                                del lookahead
-                                if follower in (':', ',', ')'):
-                                    token = _NON_RUNTIME_QUESTION
-                                else:
-                                    signature._begin_grouped_async_expression()
-                                yield token
-                                break
+                    if signatures and not token.startswith(_COMMENT_STARTS):
                         signatures.pop().end_signature_before(token)
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
