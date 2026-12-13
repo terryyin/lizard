@@ -185,6 +185,13 @@ class NDFileInfoAddition(FileInfoBuilder):
         levels = self.current_function.block_levels
         return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
 
+    def has_pending_body(self, header):
+        """A matching expression can still own a body at depth zero."""
+        function = self.current_function
+        levels = function.block_levels
+        return bool(function.levels_awaiting_body or (
+            levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header))
+
     def close_expression(self, header=None):
         """Close a group, or just the matching body at the top of the stack."""
         levels = self.current_function.block_levels
