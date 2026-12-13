@@ -146,3 +146,25 @@ def test_call_named_async_keeps_the_outer_conditional_open(extension):
         }
     """
     assert cogc("report." + extension, source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_call_named_async_in_parameter_default(extension):
+    source = """
+        declare function async<K, V>(key: K): V;
+        function select(p: boolean, q: boolean, v = p ? async<string, number>("t") : q ? 1 : 2) {
+            return v;
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_call_named_async_in_property_value(extension):
+    source = """
+        declare function async<K, V>(key: K): V;
+        function select(p: boolean, q: boolean) {
+            return { value: p ? async<string, number>("t") : q ? 1 : 2 };
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
