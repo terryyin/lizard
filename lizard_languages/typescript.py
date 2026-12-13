@@ -290,7 +290,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
         while True:
-            replay_arguments = False
+            # Peek at call type arguments without replacing the loop iterator.
+            tokens, = tee(tokens, 1)
             for token in tokens:
                 if not token.isspace():
                     if keyword is not None:
@@ -326,18 +327,17 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             token = _TYPE_ARGUMENT_COMMA
                     elif (token == '<' and self.context.class_field_annotations
                           and can_start_call_type_arguments(state.last_token)):
-                        tokens, lookahead = tee(tokens)
+                        lookahead, = tee(tokens, 1)
                         type_argument_span = call_type_argument_span(lookahead)
                         if type_argument_span and state.last_token == 'async':
                             # Distinguish a generic arrow from a call to a function named async.
-                            tokens, lookahead = tee(tokens)
+                            lookahead, = tee(tokens, 1)
                             expression = active_js_state(state)
                             while expression._initializer_reader is not None:
                                 expression = active_js_state(expression._initializer_reader)
                             if arrow_type_parameter_bounds(lookahead, expression._ternary_depth):
                                 type_argument_span = 0
                         del lookahead
-                        replay_arguments = True
                     if signatures and not token.startswith(_COMMENT_STARTS):
                         signatures.pop().end_signature_before(token)
                     if member_access and token in structure_keywords:
@@ -422,8 +422,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             keyword = token
                             continue
                     yield token
-                    if replay_arguments:
-                        break
                 elif token == '\n':
                     if keyword is not None:
                         yield self._type_member_name(state, keyword)
