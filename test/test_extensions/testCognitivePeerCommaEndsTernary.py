@@ -133,8 +133,11 @@ def test_generic_async_arrow_keeps_its_parameters(extension):
         return { run: async <T, U>(x: T, y: U) => x || y };
     }"""
     functions = analyze_file.analyze_source_code("report." + extension, source).function_list
-    assert [(f.name, f.start_line, f.end_line, f.token_count) for f in functions] == [
-        ("(anonymous)", 2, 2, 14), ("build", 1, 3, 16)]
+    arrow, build = functions
+    assert (arrow.parameters, arrow.start_line, arrow.end_line, arrow.token_count) == (
+        ["x", "y"], 2, 2, 14)
+    assert (build.name, build.start_line, build.end_line, build.token_count) == (
+        "build", 1, 3, 16)
 
 
 @pytest.mark.parametrize("extension", ["ts", "tsx"])
