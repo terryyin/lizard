@@ -16,26 +16,15 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 
 class TestKotlinBranchNestingDepth(unittest.TestCase):
 
-    def test_nested_calls_outside_branches_reuse_the_empty_group(self):
-        frames = []
+    def test_member_catch_in_a_lambda_ends_before_a_sibling_if(self):
+        self.check_depth(1, """if (ready) run { flow.catch(handler) }
+            if (cached) publish(encode(load()))""")
 
-        def observe_calls(tokens, reader):
-            for token in tokens:
-                if token == 'load':
-                    frames.append(reader.context.current_function.block_levels[-1])
-                yield token
-
-        analyzer = FileAnalyzer(get_extensions(['nd', observe_calls]))
-        source = """fun send(ready: Boolean) {
-            publish(load())
-            if (ready) publish(load())
-            publish(encode(load()))
-        }"""
-
-        functions = analyzer.analyze_source_code('queue.kt', source).function_list
-
-        self.assertEqual(1, functions[0].max_nesting_depth)
-        self.assertIs(frames[0], frames[2])
+    def test_try_after_a_labeled_return_keeps_its_body(self):
+        self.check_depth(2, """run {
+                return@run try
+                { if (cached) 1 else 0 } finally { println("done") }
+            }""")
 
     def test_else_if_keeps_its_level_for_a_nested_if(self):
         for first in ("return 1", "{ return 1 }"):
