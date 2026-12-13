@@ -50,17 +50,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
-    macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
     bracket_digraphs = BRACKET_DIGRAPHS
     bracket_digraph_spelling = staticmethod(bracket_digraph_spelling)
     # These tokens cannot start a C operand after a comma.
     operator_comma_followers = frozenset(('?', '==', '!='))
-
-    @property
-    def cpp_operator_names(self):
-        filename = self.context.fileinfo.filename
-        return filename.endswith('.C') or filename.lower().endswith(
-            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
+    macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
@@ -68,6 +62,12 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CLikeStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
+
+    @property
+    def cpp_operator_names(self):
+        filename = self.context.fileinfo.filename
+        return filename.endswith('.C') or filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
