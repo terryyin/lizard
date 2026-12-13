@@ -1,3 +1,4 @@
+import sys
 import unittest
 
 from lizard_languages import KotlinReader
@@ -12,6 +13,33 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
 
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
+
+    def test_plain_calls_need_only_one_generator_resume_per_token(self):
+        source = 'send(user!!.id, item?.name ?: "none")\n'
+        tokens = KotlinReader.generate_tokens(source * 100)
+        calls = []
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(lambda frame, event, arg: calls.append(event))
+            result = list(tokens)
+        finally:
+            sys.setprofile(previous)
+
+        self.assertEqual(['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name',
+                          ' ', '?:', ' ', '"none"', ')', '\n'] * 100, result)
+        # Allow a final resume at EOF, but no extra Python call for every match.
+        self.assertLessEqual(calls.count('call'), len(result) + 1)
+
+    def test_plain_tokens_support_send_and_close(self):
+        tokens = KotlinReader.generate_tokens('load(items[0])')
+        self.assertEqual('load', tokens.send(None))
+        self.assertEqual('(', tokens.send(None))
+        tokens.close()
+        self.assertEqual([], list(tokens))
+
+    def test_custom_pattern_and_macro_keep_their_priority(self):
+        tokens = KotlinReader.generate_tokens('call() #line 4\n', r'|\(\)')
+        self.assertEqual(['call', '()', ' ', '#line 4', '\n'], list(tokens))
 
 
 class Test_parser_for_Kotlin(unittest.TestCase):
