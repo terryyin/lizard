@@ -115,6 +115,22 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.cyclomatic_complexity,
                            f.max_nesting_depth, f.cognitive_complexity) for f in result])
 
+    def test_preprocessing_streams_method_names(self):
+        reader = ScalaReader(FileInfoBuilder("steps.scala"))
+        seen = []
+
+        def record(match):
+            seen.append(match.group())
+            return match.group()
+
+        tokens = reader.generate_tokens("def /* step */ foreach(run: Int => Unit) = run(1)",
+                                        token_class=record)
+        result = reader.preprocess(tokens)
+        self.assertEqual("def", next(result))
+        self.assertEqual("/* step */", next(result))
+        self.assertTrue(next(result).is_member_name)
+        self.assertEqual("foreach", seen[-1])
+
     def test_preprocessing_preserves_positioned_tokens(self):
         class PositionedToken(str):
             def __new__(cls, match):
