@@ -195,3 +195,8 @@ def test_async_member_call_in_nested_parameter_default(extension):
         }
     """
     assert cogc("report." + extension, source) == [3, 0]
+
+
+def test_call_lookahead_preserves_a_comparison_and_its_conditional():
+    source = "function f(x: number, y: number) { return x < y ? 1 : 0; }"
+    assert cogc("report.ts", source) == [1]
