@@ -35,6 +35,9 @@ def _with_signature_tokens(generate):
         if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
         addition = _SIGNATURE_TOKENS + addition
+        if not custom:
+            # Match common separators before trying the signature patterns.
+            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
         if '#' not in source_code:
             return generate(source_code, addition, token_class)
         if custom:
