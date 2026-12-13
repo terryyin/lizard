@@ -7,6 +7,8 @@ import unittest
 
 import pytest
 
+from lizard import analyze_file
+
 from .testCognitiveComplexity import cogc, cpp
 
 
@@ -100,3 +102,47 @@ def test_type_query_can_qualify_this_in_call_arguments():
         }
     """
     assert cogc("limits.ts", source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_property_call_chain_counts_each_argument_condition(extension):
+    source = """
+        declare function lookup<K, V>(key: K, value: V): V;
+        function label(a: string, b: string) {
+            return { text: a || lookup<number, string>(0, b || "New")
+                             || lookup<number, string>(1, a || "Untitled") };
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_property_call_keeps_the_outer_conditional_open(extension):
+    source = """
+        declare function make<K, V>(key: K): V;
+        function select(p: boolean, q: boolean) {
+            return { value: p ? make<string, number>("t") : q ? 1 : 2 };
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_generic_async_arrow_keeps_its_parameters(extension):
+    source = """function build() {
+        return { run: async <T, U>(x: T, y: U) => x || y };
+    }"""
+    functions = analyze_file.analyze_source_code("report." + extension, source).function_list
+    assert [(f.name, f.start_line, f.end_line, f.token_count) for f in functions] == [
+        ("(anonymous)", 2, 2, 14), ("build", 1, 3, 16)]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_call_named_async_keeps_the_outer_conditional_open(extension):
+    source = """
+        declare function async<K, V>(key: K): V;
+        function select(p: boolean, q: boolean) {
+            return p ? async<string, number>("t") : q ? 1 : 2;
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
