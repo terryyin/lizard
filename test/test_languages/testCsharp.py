@@ -1,5 +1,6 @@
 import unittest
-from lizard import analyze_file, FileAnalyzer, get_extensions
+from lizard import analyze_file, FileAnalyzer, FileInfoBuilder, get_extensions
+from lizard_languages.csharp import _CSharpNestingStackStates
 
 
 def get_csharp_fileinfo(source_code):
@@ -11,6 +12,28 @@ def get_csharp_function_list(source_code):
 
 
 class TestCsharp(unittest.TestCase):
+
+    def test_long_name_includes_namespace_and_enclosing_types(self):
+        functions = get_csharp_function_list('''namespace Storage {
+            class Cache {
+                struct Entry { void Read() {} }
+                void Clear() {}
+            }
+        }''')
+
+        self.assertEqual(['Storage::Cache::Entry::Read()', 'Storage::Cache::Clear()'],
+                         [f.long_name for f in functions])
+
+    def test_nesting_respects_subclass_type_keywords(self):
+        class InterfaceNesting(_CSharpNestingStackStates):
+            _TYPE_KEYWORDS = _CSharpNestingStackStates._TYPE_KEYWORDS + ('interface',)
+
+        context = FileInfoBuilder('cache.cs')
+        nesting = InterfaceNesting(context)
+        for token in ('interface', 'ICache', '{'):
+            nesting(token)
+
+        self.assertEqual('ICache::Clear', context.with_namespace('Clear'))
 
     def test_query_where_does_not_confirm_the_range_call(self):
         for predicate, projection in (
