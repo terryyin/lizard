@@ -97,13 +97,17 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 context.clear_prev_was_else()
                 if matched_if:
                     context.close_level()
+            function = context.current_function
+            levels = function.block_levels
+            # After a semicolon, an else-if can own a branch at depth zero.
+            pending = function.levels_awaiting_body or (levels and getattr(levels[-1], 'header', None) == 'branch')
             if token == 'else':
                 # Only an "else if" reuses the matched decision.
                 matched_if = bool(context.close_expression('branch'))
-            elif self._ends_body(previous, token, needs_operand):
+            elif pending and self._ends_body(previous, token, needs_operand):
                 while context.close_expression('branch'):
                     pass
-                if context.current_function.levels_awaiting_body:
+                if function.levels_awaiting_body:
                     context.end_statement()
             if previous == 'do' and token != 'while':
                 # Count the body until its closing brace or the trailing while.
