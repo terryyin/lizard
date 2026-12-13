@@ -99,7 +99,13 @@ def _name(token):
 class _CSharpNestingStackStates(TemplateIdentifierNestingStackStates):
     # pylint: disable=too-few-public-methods
 
+    # The shared global state only acts on type keywords, member access and braces.
+    _NESTING_TOKENS = frozenset((*TemplateIdentifierNestingStackStates._TYPE_KEYWORDS, '.', '{', '}'))
+
     def _state_global(self, token):
+        # A custom token factory can return unhashable strings.
+        if token.__class__ is str and token not in self._NESTING_TOKENS:
+            return
         # In "where T : class", the keyword is a constraint, not a type.
         if token not in ("class", "struct") or self.last_token != ':':
             super(_CSharpNestingStackStates, self)._state_global(token)
