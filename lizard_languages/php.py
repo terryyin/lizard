@@ -49,6 +49,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         special_tokens = token_class is not None or '#[' in source_code
+        if addition == '' and token_class is None:
+            # Match delimiters and whitespace before trying PHP-specific rules.
+            addition = r"|[()\[\]{},;\n]|[^\S\n]+"
         addition += r"|(?:\$\w+)"
         addition += (
             r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
