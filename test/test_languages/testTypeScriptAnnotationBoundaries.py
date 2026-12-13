@@ -294,6 +294,22 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
         ('label', 1, 3, 3, 2, 0, 0), ('after', 4, 4, 2, 1, 1, 0)]
 
 
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_multiline_call_types_keep_the_property_ternary_open(suffix):
+    source = """declare function load<K, V>(key: K): V;
+function report(ready: boolean, cached: boolean) {
+  return { value: ready ? load<string,
+    number>("key") : cached ? 1 : 2, next: cached ? 3 : 4 };
+}
+function after(flag: boolean) { return flag ? 1 : 0; }"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
+            for f in result.function_list] == [('report', 2, 5, 4), ('after', 6, 6, 1)]
+
+
 def test_call_type_brace_keeps_the_enclosing_conditional_open():
     source = """function label(active: boolean, fallback: boolean, load: () => { label: string }) {
   return { text: active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : "" };
