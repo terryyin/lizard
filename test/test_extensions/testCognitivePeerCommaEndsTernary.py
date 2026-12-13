@@ -140,34 +140,35 @@ def test_generic_async_arrow_keeps_its_parameters(extension):
         "build", 1, 3, 16)
 
 
-@pytest.mark.parametrize("extension", ["ts", "tsx"])
-def test_call_named_async_keeps_the_outer_conditional_open(extension):
+# TSX parses async<string, number> as an arrow prefix. A literal type makes the call unambiguous.
+@pytest.mark.parametrize("extension, key_type", [("ts", "string"), ("tsx", '"t"')])
+def test_call_named_async_keeps_the_outer_conditional_open(extension, key_type):
     source = """
         declare function async<K, V>(key: K): V;
         function select(p: boolean, q: boolean) {
-            return p ? async<string, number>("t") : q ? 1 : 2;
+            return p ? async<KEY, number>("t") : q ? 1 : 2;
         }
     """
-    assert cogc("report." + extension, source) == [3]
+    assert cogc("report." + extension, source.replace("KEY", key_type)) == [3]
 
 
-@pytest.mark.parametrize("extension", ["ts", "tsx"])
-def test_call_named_async_in_parameter_default(extension):
+@pytest.mark.parametrize("extension, key_type", [("ts", "string"), ("tsx", '"t"')])
+def test_call_named_async_in_parameter_default(extension, key_type):
     source = """
         declare function async<K, V>(key: K): V;
-        function select(p: boolean, q: boolean, v = p ? async<string, number>("t") : q ? 1 : 2) {
+        function select(p: boolean, q: boolean, v = p ? async<KEY, number>("t") : q ? 1 : 2) {
             return v;
         }
     """
-    assert cogc("report." + extension, source) == [3]
+    assert cogc("report." + extension, source.replace("KEY", key_type)) == [3]
 
 
-@pytest.mark.parametrize("extension", ["ts", "tsx"])
-def test_call_named_async_in_property_value(extension):
+@pytest.mark.parametrize("extension, key_type", [("ts", "string"), ("tsx", '"t"')])
+def test_call_named_async_in_property_value(extension, key_type):
     source = """
         declare function async<K, V>(key: K): V;
         function select(p: boolean, q: boolean) {
-            return { value: p ? async<string, number>("t") : q ? 1 : 2 };
+            return { value: p ? async<KEY, number>("t") : q ? 1 : 2 };
         }
     """
-    assert cogc("report." + extension, source) == [3]
+    assert cogc("report." + extension, source.replace("KEY", key_type)) == [3]
