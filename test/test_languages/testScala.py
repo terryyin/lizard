@@ -350,6 +350,16 @@ class TestScala(unittest.TestCase):
         self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
                          [t for t in tokens if not t.isspace()])
 
+    def test_signature_tokens_take_priority_over_custom_separators(self):
+        source = "def is_<:() = x.##"
+
+        tokens = ScalaReader.generate_tokens(
+            source, r'|\(\)|is_|#', lambda match: (match[0], match.start()))
+
+        self.assertEqual([("def", 0), ("is_<:", 4), ("()", 9), ("=", 12),
+                          ("x", 14), (".", 15), ("##", 16)],
+                         [(t, pos) for t, pos in tokens if not t.isspace()])
+
     def test_hash_code_call_in_expression_body(self):
         result = get_scala_function_list('''
             class Key(name: String) {
