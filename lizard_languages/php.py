@@ -16,10 +16,14 @@ _COMMENT_STARTS = ('//', '/*', '#')
 
 
 def _adjacent_php_code(tokens, index, step):
+    end = -1 if step < 0 else len(tokens)
     index += step
-    while 0 <= index < len(tokens) and (tokens[index] == '\n' or tokens[index].startswith(_COMMENT_STARTS)):
+    while index != end:
+        token = tokens[index]
+        if token != '\n' and not token.startswith(_COMMENT_STARTS):
+            return token
         index += step
-    return index
+    return None
 
 
 class _AttributeStart(str):
@@ -44,6 +48,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
+        special_tokens = token_class is not None or '#[' in source_code
         addition += r"|(?:\$\w+)"
         addition += (
             r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
@@ -65,12 +70,14 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                 if token_match.group(0) == '?>':
                     current_pos = token_match.end()
                     break
-                if token_class:
-                    yield token_class(token_match)
-                elif token_match.lastgroup == 'attribute_start':
-                    yield _AttributeStart(token_match.group(0))
-                else:
-                    yield token_match.group(0)
+                if special_tokens:
+                    if token_class:
+                        yield token_class(token_match)
+                        continue
+                    if token_match.lastgroup == 'attribute_start':
+                        yield _AttributeStart(token_match[0])
+                        continue
+                yield token_match[0]
             else:
                 return
         if source_code[current_pos:]:
@@ -84,14 +91,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         tokens = [token for token in tokens if not token.isspace() or token == '\n']
         keywords = _STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | self.control_flow_keywords | self.case_keywords
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
-            before = _adjacent_php_code(tokens, index, -1)
-            if before < 0:
-                continue
-            prefix = tokens[before]
-            if prefix in _BEFORE_MEMBER_NAME:
+            prefix = _adjacent_php_code(tokens, index, -1)
+            if prefix in _BEFORE_MEMBER_NAME or (
+                    prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(tokens[index])
-            elif prefix in ('(', ','):
-                after = _adjacent_php_code(tokens, index, 1)
-                if after < len(tokens) and tokens[after] == ':':
-                    tokens[index] = MemberName(tokens[index])
         return tokens
