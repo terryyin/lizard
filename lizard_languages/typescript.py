@@ -327,11 +327,12 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             token = _TYPE_ARGUMENT_COMMA
                     elif (token == '<' and self.context.class_field_annotations
                           and can_start_call_type_arguments(state.last_token)):
-                        lookahead, = tee(tokens, 1)
+                        # On Python 3.8 the first iterator can be the original.
+                        lookahead = tee(tokens)[1]
                         type_argument_span = call_type_argument_span(lookahead)
                         if type_argument_span and state.last_token == 'async':
                             # Distinguish a generic arrow from a call to a function named async.
-                            lookahead, = tee(tokens, 1)
+                            lookahead = tee(tokens)[1]
                             expression = active_js_state(state)
                             while expression._initializer_reader is not None:
                                 expression = active_js_state(expression._initializer_reader)
