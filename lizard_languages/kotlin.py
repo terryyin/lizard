@@ -162,8 +162,11 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         source = _flatten_nested_comments(source_code)
-        if addition or '#' in source:
-            return CodeReader.generate_tokens(source, _KOTLIN_TOKENS + addition)
-        # Without directives or custom patterns each match is one token.
-        pattern = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS)
-        return (match[0] for match in pattern.finditer(source))
+        if not addition and '#' not in source:
+            # Without directives or custom patterns each match is one token.
+            pattern = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS)
+            return (match[0] for match in pattern.finditer(source))
+        return CodeReader.generate_tokens(
+            source,
+            _KOTLIN_TOKENS + addition
+        )

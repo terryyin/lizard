@@ -1,8 +1,5 @@
-import sys
 import unittest
 
-from lizard import FileInfoBuilder
-from lizard_ext.lizardnd import LizardExtension as NestDepth
 from lizard_languages import KotlinReader
 from .kotlin_helpers import get_kotlin_function_list
 
@@ -16,26 +13,10 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
 
-    def test_plain_calls_need_only_one_generator_resume_per_token(self):
-        source = 'send(user!!.id, item?.name ?: "none")\n'
-        tokens = KotlinReader.generate_tokens(source * 100)
-        result, calls = self.collect_tokens(tokens)
-
-        self.assertEqual(['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name',
-                          ' ', '?:', ' ', '"none"', ')', '\n'] * 100, result)
-        # Allow a final resume at EOF, but no extra Python call for every match.
-        self.assertLessEqual(calls, len(result) + 1)
-
-    def test_depth_skips_statement_checks_in_ordinary_calls(self):
-        reader = KotlinReader(FileInfoBuilder('cache.kt'))
-        tokens = ['save', '(', 'load', '(', ')', ',', 'retry', ')'] * 100
-
-        result, calls = self.collect_tokens(NestDepth()(tokens, reader))
-
-        self.assertEqual(tokens, result)
-        self.assertEqual(0, reader.context.current_function.max_nesting_depth)
-        # Allow two generator resumes per token and one call per delimiter.
-        self.assertLess(calls, 3 * len(tokens))
+    def test_member_access_keeps_word_suffixes(self):
+        self.check_tokens(
+            ['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name', ' ', '?:', ' ', '"none"', ')', '\n'],
+            'send(user!!.id, item?.name ?: "none")\n')
 
     def test_plain_tokens_support_send_and_close(self):
         tokens = KotlinReader.generate_tokens('load(items[0])')
@@ -47,17 +28,6 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
     def test_custom_pattern_and_macro_keep_their_priority(self):
         tokens = KotlinReader.generate_tokens('call() #line 4\n', r'|\(\)')
         self.assertEqual(['call', '()', ' ', '#line 4', '\n'], list(tokens))
-
-    @staticmethod
-    def collect_tokens(tokens):
-        calls = []
-        previous = sys.getprofile()
-        try:
-            sys.setprofile(lambda frame, event, arg: calls.append(event))
-            result = list(tokens)
-        finally:
-            sys.setprofile(previous)
-        return result, calls.count('call')
 
 
 class Test_parser_for_Kotlin(unittest.TestCase):

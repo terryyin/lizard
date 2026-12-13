@@ -16,6 +16,9 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 
 class TestKotlinBranchNestingDepth(unittest.TestCase):
 
+    def test_nested_calls_do_not_add_depth(self):
+        self.check_depth(0, "save(load(), retry)")
+
     def test_else_if_after_semicolon_ends_before_do_while_condition(self):
         self.check_depth(2, """do if (ready) send(); else if (cached) reuse() while (retry)
             if (ready) { if (cached) log() }""")
