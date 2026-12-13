@@ -172,3 +172,15 @@ def test_call_named_async_in_property_value(extension, key_type):
         }
     """
     assert cogc("report." + extension, source.replace("KEY", key_type)) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+@pytest.mark.parametrize("access", [".", "?."])
+def test_async_member_call_in_parameter_default(extension, access):
+    source = """
+        declare const client: { async<K, V>(key: K): V };
+        function report(p: boolean, q: boolean, v = p ? clientACCESSasync<string, number>("k") : q ? 1 : 2) {
+            return v;
+        }
+    """
+    assert cogc("report." + extension, source.replace("ACCESS", access)) == [3]
