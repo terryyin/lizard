@@ -184,3 +184,14 @@ def test_async_member_call_in_parameter_default(extension, access):
         }
     """
     assert cogc("report." + extension, source.replace("ACCESS", access)) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_async_member_call_in_nested_parameter_default(extension):
+    source = """
+        declare const client: { async<K, V>(key: K): V };
+        function report(p: boolean, q: boolean, v = (w = p ? client.async<string, number>("k") : q ? 1 : 2) => w) {
+            return v;
+        }
+    """
+    assert cogc("report." + extension, source) == [3, 0]
