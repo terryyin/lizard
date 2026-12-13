@@ -16,6 +16,28 @@ def get_js_nesting_depth(code, filename="a.js", function_index=0):
 
 class TestKotlinBranchNestingDepth(unittest.TestCase):
 
+    def test_calls_outside_branches_need_no_extra_nesting_frames(self):
+        frames = []
+
+        def observe_calls(tokens, reader):
+            for token in tokens:
+                if token in ('publish', 'encode', 'load'):
+                    frames.append(len(reader.context.current_function.block_levels))
+                yield token
+
+        analyzer = FileAnalyzer(get_extensions(['nd', observe_calls]))
+        source = """fun send(ready: Boolean) {
+            publish(encode(load()))
+            if (ready) publish(encode(load()))
+            publish(encode(load()))
+        }"""
+
+        functions = analyzer.analyze_source_code('queue.kt', source).function_list
+
+        self.assertEqual(1, functions[0].max_nesting_depth)
+        self.assertEqual([frames[0]] * 3, frames[:3])
+        self.assertEqual(frames[:3], frames[-3:])
+
     def test_else_if_keeps_its_level_for_a_nested_if(self):
         for first in ("return 1", "{ return 1 }"):
             for branch in ("if (stale) return 2", "if (stale) { return 2 }", "{ if (stale) return 2 }"):
