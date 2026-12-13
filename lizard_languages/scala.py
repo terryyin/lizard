@@ -17,6 +17,7 @@ _CONTINUES_AT_LINE_END = frozenset((
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_COMMENT_STARTS = ('//', '/*')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -52,12 +53,20 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
-        for token in self.mark_member_names(tokens, ('def',)):
-            if token == '?' and type(token) is str:
-                token = self._question_mark
-            if token != '\n':
+        keywords = self._member_name_keywords()
+        after_def = False
+        for token in tokens:
+            if not token.isspace():
+                if after_def and not token.startswith(_COMMENT_STARTS):
+                    if token in keywords:
+                        token = code_reader.MemberName(token)
+                    after_def = False
+                if token == 'def':
+                    after_def = True
+                elif token == '?' and type(token) is str:
+                    token = self._question_mark
                 if line_start:
-                    if not token.startswith(('//', '/*')):
+                    if not token.startswith(_COMMENT_STARTS):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
@@ -67,9 +76,10 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
-            else:
+                yield token
+            elif token == '\n':
                 line_start = after_line_break[line_start]
-            yield token
+                yield token
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
