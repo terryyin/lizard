@@ -27,6 +27,21 @@ from .ruby_documentation import match_opaque_span, may_have_documentation
 _WORD = re.compile(r'[\w$]+')
 
 
+_RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
+_RUBY_HEREDOC = re.compile(
+    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
+
+
+def _ruby_append_literal(source, start):
+    append = _RUBY_APPEND.match(source, start)
+    if append:
+        literal = _REGEX_LITERAL_RE.match(source, append.end() - 1)
+        # A slash inside executable interpolation can end this match early.
+        if literal and '#{' not in literal[0]:
+            return literal
+    return None
+
+
 def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     """Full forward context when of/await/for/async structure matters."""
     n = len(source)
@@ -334,18 +349,3 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         while i < n:
             advance()
     return _apply_marks(source, marks)
-
-
-_RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
-_RUBY_HEREDOC = re.compile(
-    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
-
-
-def _ruby_append_literal(source, start):
-    append = _RUBY_APPEND.match(source, start)
-    if append:
-        literal = _REGEX_LITERAL_RE.match(source, append.end() - 1)
-        # A slash inside executable interpolation can end this match early.
-        if literal and '#{' not in literal[0]:
-            return literal
-    return None
