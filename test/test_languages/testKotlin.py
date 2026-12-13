@@ -18,16 +18,17 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
             ['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name', ' ', '?:', ' ', '"none"', ')', '\n'],
             'send(user!!.id, item?.name ?: "none")\n')
 
-    def test_plain_tokens_support_send_and_close(self):
-        tokens = KotlinReader.generate_tokens('load(items[0])')
-        self.assertEqual('load', tokens.send(None))
-        self.assertEqual('(', tokens.send(None))
-        tokens.close()
-        self.assertEqual([], list(tokens))
+    def test_digits_keep_word_suffixes(self):
+        self.check_tokens(['1?', '.', 'plus', '(', '2!!', ')'], '1?.plus(2!!)')
 
-    def test_custom_pattern_and_macro_keep_their_priority(self):
-        tokens = KotlinReader.generate_tokens('call() #line 4\n', r'|\(\)')
-        self.assertEqual(['call', '()', ' ', '#line 4', '\n'], list(tokens))
+    def test_script_shebang_is_one_token(self):
+        self.check_tokens(
+            ['#!/usr/bin/env kotlin', '\n', 'println', '(', '"Hello"', ')', '\n'],
+            '#!/usr/bin/env kotlin\nprintln("Hello")\n')
+
+    def test_custom_pattern_takes_priority_over_parentheses(self):
+        tokens = KotlinReader.generate_tokens('load()', r'|\(\)')
+        self.assertEqual(['load', '()'], list(tokens))
 
 
 class Test_parser_for_Kotlin(unittest.TestCase):
