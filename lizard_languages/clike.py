@@ -52,13 +52,13 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
 
-    @property
-    def has_expression_blocks(self):
-        return 'cpp' in self.language_names
-
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         return clike_tokens(source_code, addition + _C_LINE_COMMENT, token_class)
+
+    @property
+    def has_expression_blocks(self):
+        return 'cpp' in self.language_names
 
     def preprocess(self, tokens):
         tilde = False
