@@ -103,8 +103,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             elif context.has_pending_body('branch') and self._ends_body(previous, token, needs_operand):
                 while context.close_expression('branch'):
                     pass
-                if context.current_function.levels_awaiting_body:
-                    context.end_statement()
+                context.end_statement()
             if previous == 'do' and token != 'while':
                 # Count the body until its closing brace or the trailing while.
                 context.open_level()
