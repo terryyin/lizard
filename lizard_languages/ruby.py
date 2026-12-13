@@ -40,21 +40,23 @@ _NAME_BEFORE = frozenset(('.', 'def'))
 class _Nesting:
     """One block of a Ruby nesting metric, owned by its parser state."""
 
-    def __init__(self, attribute, keywords, function, depth=0, parent=None):
-        self.attribute = attribute
-        self.keywords = keywords
+    keywords = frozenset(('if', 'while', 'for', 'case', '?'))
+
+    def __init__(self, function, depth=0, parent=None):
         self.function = function
         self.depth = self.peak = self.statement_peak = depth
         self.parent = parent
         self.pending = 0
 
     def read(self, state, token):
+        # A new statement only matters after a decision in this one.
+        if self.statement_peak == self.depth and token not in self.keywords:
+            return
         if getattr(token, 'is_member_name', False):
             return
-        if state.starts_statement(token):
+        if self.statement_peak > self.depth and state.starts_statement(token):
             self.start_statement()
-        if token in self.keywords and (token == '?' or (
-                token in ('if', 'while') and state.follows_value())):
+        if token == '?' or (token in ('if', 'while') and state.follows_value()):
             # A modifier encloses the whole preceding expression, including
             # any blocks that have already closed, as in end.compact if ready.
             self.pending += 1
@@ -72,14 +74,15 @@ class _Nesting:
     def block(self, function, opener):
         parent = self if function is self.function else None
         depth = self.depth + self.pending if parent else 0
-        child = _Nesting(self.attribute, self.keywords, function,
-                         depth + (opener in self.keywords), parent)
-        child.record(child.depth)
-        return child
+        if opener in self.keywords:
+            depth += 1
+            function.max_nesting_depth = max(function.max_nesting_depth, depth)
+        return _Nesting(function, depth, parent)
 
     def finish(self):
         if self.parent is not None:
-            self.parent.record(self.peak)
+            if self.peak > self.parent.statement_peak:
+                self.parent.record(self.peak)
             return self.parent
         return self
 
@@ -93,8 +96,7 @@ class _Nesting:
     def record(self, depth):
         self.statement_peak = max(self.statement_peak, depth)
         self.peak = max(self.peak, depth)
-        if depth > getattr(self.function, self.attribute):
-            setattr(self.function, self.attribute, depth)
+        self.function.max_nesting_depth = max(self.function.max_nesting_depth, depth)
 
 
 def _paired(opening, closing):
@@ -169,8 +171,7 @@ class RubyReader(RubylikeReader):
             context.at_line_end()
 
     def track_nesting_depth(self):
-        self.parallel_states[0].nesting += (
-            _Nesting('max_nesting_depth', ('if', 'while', 'for', 'case', '?'), self.context.current_function),)
+        self.parallel_states[0].nesting = _Nesting(self.context.current_function)
 
     def _after_line_end(self, tokens):
         """Find the next token after blank and comment lines.  Unless it

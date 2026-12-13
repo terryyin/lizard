@@ -17,6 +17,10 @@ _EXPRESSION_KEYWORDS = frozenset((
     'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
     'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
 
+_STATEMENT_BOUNDARIES = frozenset((';', 'then', 'else', 'elsif', 'when', 'in', 'ensure'))
+_INLINE_DECISIONS = frozenset(('if', 'while', '?'))
+_NESTING_TOKENS = _STATEMENT_BOUNDARIES | _INLINE_DECISIONS
+
 
 def _ends_value(token):
     if getattr(token, 'is_member_name', False):
@@ -37,7 +41,7 @@ class RubylikeStateMachine(CodeStateMachine):
     # Each of these opens a block that ends at its own `end` or `}`.
     BLOCK_KEYWORDS = ("begin", "do", "class", "module", "case", "{", "${")
     LOOP_KEYWORDS = ("while", "until", "for")
-    nesting = ()
+    nesting = None
 
     def __init__(self, context):
         super(RubylikeStateMachine, self).__init__(context)
@@ -45,9 +49,8 @@ class RubylikeStateMachine(CodeStateMachine):
         self.loop_br_count = 0
 
     def _state_global(self, token):
-        if self.nesting:
-            for metric in self.nesting:
-                metric.read(self, token)
+        if self.nesting and (self.context.newline or token in _NESTING_TOKENS):
+            self.nesting.read(self, token)
         # A keyword that the reader marks as a method name, `m.end(0)`,
         # changes no state.
         if token in ("end", "}"):
@@ -62,7 +65,7 @@ class RubylikeStateMachine(CodeStateMachine):
                     self.is_newline() or self.last_token is None):
                 self._state = self._it
         elif token in self.BLOCK_KEYWORDS and self.last_token != ".":
-            self.sub_state(self.statemachine_clone(), opener=token)
+            self.sub_state(self._block(token))
         elif token in self.LOOP_KEYWORDS:
             if not getattr(token, 'is_member_name', False) and \
                     not self.follows_value():
@@ -74,28 +77,23 @@ class RubylikeStateMachine(CodeStateMachine):
             elif self.follows_value():
                 self.next(self._if)
             else:
-                self.sub_state(self.statemachine_clone(), opener=token)
+                self.sub_state(self._block(token))
         elif token == "=begin":
             self.sub_state(state_embedded_doc)
 
-    def sub_state(self, state, callback=None, token=None, opener=None):
-        if self.nesting and isinstance(state, RubylikeStateMachine):
-            # A block may start on the token after its opening keyword.
-            opening = self.last_token if opener is None else opener
-            state.nesting = self._block_nesting(opening)
-        super().sub_state(state, callback, token)
-
-    def _block_nesting(self, opener):
-        return tuple(metric.block(self.context.current_function, opener)
-                     for metric in self.nesting)
+    def _block(self, opener):
+        state = self.statemachine_clone()
+        if self.nesting:
+            state.nesting = self.nesting.block(self.context.current_function, opener)
+        return state
 
     def statemachine_before_return(self):
-        for metric in self.nesting:
-            metric.finish()
+        if self.nesting:
+            self.nesting.finish()
 
     def starts_statement(self, token):
-        return token in (';', 'then', 'else', 'elsif', 'when', 'in', 'ensure') or (
-            self.is_newline() and self.last_token is not None
+        return token in _STATEMENT_BOUNDARIES or (
+            self.context.newline and self.last_token is not None
             and _ends_value(self.last_token) and token not in ('.', '&', ')', ']', '}'))
 
     def is_newline(self):
@@ -115,7 +113,7 @@ class RubylikeStateMachine(CodeStateMachine):
 
     def _start_function_nesting(self):
         self.enclosing_nesting = self.nesting
-        self.nesting = self._block_nesting('def')
+        self.nesting = self.nesting.block(self.context.current_function, 'def')
 
     def _def(self, token):
         if token == '(':
@@ -171,15 +169,15 @@ class RubylikeStateMachine(CodeStateMachine):
         # A default can contain a whole block. Keep its depth local to
         # the expression while the parameter parser reads every token.
         if not self.br_count and token in (',', ')'):
-            self.nesting = tuple(metric.end_default() for metric in self.nesting)
+            self.nesting = self.nesting.end_default()
         elif not getattr(token, 'is_member_name', False):
-            for metric in self.nesting:
-                metric.read(self, token)
+            if self.context.newline or token in _NESTING_TOKENS:
+                self.nesting.read(self, token)
             if token == 'end':
-                self.nesting = tuple(metric.finish() for metric in self.nesting)
+                self.nesting = self.nesting.finish()
             elif token in ('begin', 'case', 'do', 'for') or (
                     token in ('if', 'unless', 'while', 'until') and not self.follows_value()):
-                self.nesting = self._block_nesting(token)
+                self.nesting = self.nesting.block(self.context.current_function, token)
         self._def_parameters(token)
 
     def _touches_name(self, token):
@@ -192,7 +190,7 @@ class RubylikeStateMachine(CodeStateMachine):
             token, 'begin', None)
 
     def _def_body(self, token):
-        self.sub_state(self.statemachine_clone(), self._end_def, token, opener='def')
+        self.sub_state(self._block('def'), self._end_def, token)
 
     def _end_def(self):
         if self.nesting:
@@ -203,9 +201,8 @@ class RubylikeStateMachine(CodeStateMachine):
     def _endless(self, token):
         """The body of `def f(x) = x + 1` is one expression.  It ends with
         its line, unless a bracket, a block or an operator goes on."""
-        if self.nesting:
-            for metric in self.nesting:
-                metric.read(self, token)
+        if self.nesting and (self.context.newline or token in _NESTING_TOKENS):
+            self.nesting.read(self, token)
         if token in ("(", "["):
             self.br_count += 1
         elif token in (")", "]"):
@@ -214,7 +211,7 @@ class RubylikeStateMachine(CodeStateMachine):
                 token in ("if", "unless") and not self.follows_value() and
                 not getattr(token, 'is_member_name', False)):
             self.context.at_line_end = None
-            self.sub_state(self.statemachine_clone(), self._endless_value, opener=token)
+            self.sub_state(self._block(token), self._endless_value)
             return
         elif token in self.LOOP_KEYWORDS and not self.follows_value() and \
                 not getattr(token, 'is_member_name', False):
@@ -264,15 +261,14 @@ class RubylikeStateMachine(CodeStateMachine):
         if self.is_newline() or token == "}" and not self.br_count:
             self.br_count = 0
             self.next(self._state_global, token)
-        elif self.nesting and token in ('if', 'while', '?'):
-            for metric in self.nesting:
-                if self.br_count:
-                    metric.condition(token)
-                else:
-                    metric.read(self, token)
+        elif self.nesting and token in _INLINE_DECISIONS:
+            if self.br_count:
+                self.nesting.condition(token)
+            else:
+                self.nesting.read(self, token)
         elif token == "then" and not getattr(token, 'is_member_name', False):
             self.next(self._state_global)
-            self.sub_state(self.statemachine_clone())
+            self.sub_state(self._block(self.last_token))
         elif token in ("{", "${"):
             self.br_count += 1
         elif token == "}":
@@ -289,15 +285,14 @@ class RubylikeStateMachine(CodeStateMachine):
             if token == "do" and \
                     not getattr(token, 'is_member_name', False):
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback, opener=self.loop_keyword)
+                self.sub_state(self._block(self.loop_keyword), callback)
                 return
             if self.is_newline():
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback, token, opener=self.loop_keyword)
+                self.sub_state(self._block(self.loop_keyword), callback, token)
                 return
-        if self.nesting and token in ('if', 'while', '?'):
-            for metric in self.nesting:
-                metric.condition(token, self.loop_keyword)
+        if self.nesting and token in _INLINE_DECISIONS:
+            self.nesting.condition(token, self.loop_keyword)
         if token in ("(", "[", "${") or (
                 token == "{" and self.last_token != ")"):
             self.loop_br_count += 1
