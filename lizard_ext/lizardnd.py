@@ -7,15 +7,6 @@ from lizard import FileInfoBuilder, FunctionInfo
 DEFAULT_ND_THRESHOLD = 7
 
 
-def _loops(reader):
-    if hasattr(reader, 'loops'):
-        return reader.loops
-    loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
-    if '?' in getattr(reader, 'ternary_operators', ('?',)):
-        loops.add('?')
-    return loops
-
-
 class LizardExtension(object):  # pylint: disable=R0903
 
     FUNCTION_INFO = {
@@ -37,15 +28,18 @@ class LizardExtension(object):  # pylint: disable=R0903
 
     def __call__(self, tokens, reader, l_depth=0):
         implied_semicolons = None
-        if hasattr(reader, 'nesting_depth_tokens'):
-            return reader.nesting_depth_tokens(tokens, _loops(reader))
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
         return self._nesting_depth(tokens, reader, l_depth, implied_semicolons)
 
     @staticmethod
     def _nesting_depth(tokens, reader, l_depth, implied_semicolons):  # pylint: disable=R0912
-        loops = _loops(reader)
+        if hasattr(reader, "loops"):
+            loops = reader.loops
+        else:
+            loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
+            if '?' in getattr(reader, 'ternary_operators', ('?',)):
+                loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
         if hasattr(reader, "indent_indicator"):
@@ -56,6 +50,10 @@ class LizardExtension(object):  # pylint: disable=R0903
         depth_tokens = frozenset(
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            # The reader tracks groups and statement boundaries together.
+            tokens = reader.nesting_depth_tokens(tokens)
+            depth_tokens = depth_tokens.difference(('(', ')'))
         context = reader.context
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
@@ -182,10 +180,10 @@ class NDFileInfoAddition(FileInfoBuilder):
         function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
         function.levels_awaiting_body = 0
 
-    def in_expression(self, header):
-        """Check which expression owns the current token."""
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
         levels = self.current_function.block_levels
-        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header)
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
 
     def close_expression(self, header=None):
         """Close a group, or just the matching body at the top of the stack."""

@@ -68,64 +68,45 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     _MEMBER_ACCESS_SPANS_LINES = True
     _TYPE_PARAMETERS_BEFORE_NAME = True
 
-    def nesting_depth_tokens(self, tokens, loops):
-        """An if body lasts until its else or the end of the statement."""
+    def nesting_depth_tokens(self, tokens):
+        """Track groups and braceless bodies before shared depth handling."""
         context = self.context
         previous = None
         matched_if = False
         needs_operand = False
-        delimiters = loops | {'do', 'else', '(', ')', '[', ']', '{', '}'}
-        # Skip statement checks only while the same function has no pending body.
-        idle = context.current_function
         for token in tokens:
-            if context.current_function is idle and token not in delimiters:
-                previous = token
-                yield token
-                continue
-            function = context.current_function
+            if previous == 'else' and token != 'if':
+                context.clear_prev_was_else()
+                if matched_if:
+                    context.close_level()
             if token == 'else':
                 # Only an "else if" reuses the matched decision.
                 matched_if = bool(context.close_expression('branch'))
-            elif function is not idle:
-                if previous == 'else' and token != 'if' and matched_if:
-                    context.close_level()
-                if self._ends_body(previous, token, needs_operand):
-                    while context.close_expression('branch'):
-                        pass
-                    if function.levels_awaiting_body:
-                        context.end_statement()
-                if previous == 'do' and token != 'while':
-                    context.open_level()
-                # In `mask and bits`, only `and` needs another operand.
-                needs_operand = (not needs_operand and not context.newline
-                                 and token.isidentifier() and self._is_infix_receiver(previous))
+            elif context.current_function.nesting_depth and self._ends_body(previous, token, needs_operand):
+                while context.close_expression('branch'):
+                    pass
+                if context.current_function.levels_awaiting_body:
+                    context.end_statement()
+            if previous == 'do' and token != 'while':
+                # Count the body until its closing brace or the trailing while.
+                context.open_level()
             if token in ('(', '['):
                 context.open_expression(previous if previous in self._control_flow_keywords else None)
-                idle = function
-            elif token == '{':
-                context.open_block()
-                idle = function
-            elif token == 'do':
-                context.open_expression('do')
-                idle = None
-            elif token in loops and not getattr(token, 'is_member_name', False):
-                if token != 'if' or previous != 'else':
-                    context.open_level()
-                idle = None
+                needs_operand = False
+            elif token in (')', ']'):
+                header = context.close_expression()
+                needs_operand = bool(header)
+                if header == 'if':
+                    context.open_expression('branch')
+                elif header == 'while' and context.close_expression('do'):
+                    needs_operand = False
             else:
-                if token in (')', ']'):
-                    header = context.close_expression()
-                    needs_operand = bool(header)
-                    if header == 'if':
-                        context.open_expression('branch')
-                    elif header == 'while' and context.close_expression('do'):
-                        needs_operand = False
-                elif token == '}' and context.close_block() < 0:
-                    context.reset_nd_complexity()
-                if function.nesting_depth and (function.levels_awaiting_body or context.in_expression('branch')):
-                    idle = None
-                else:
-                    idle = function
+                if token == 'do':
+                    context.open_expression('do')
+                # A word can start a body, as in `return@run try`.
+                # In `mask and bits`, only `and` needs another operand.
+                needs_operand = (token.isidentifier() and not needs_operand and not context.newline
+                                 and self._is_infix_receiver(previous))
             previous = token
             yield token
 
@@ -134,7 +115,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             return True
         # A comma in mapOf<K, V> does not end the enclosing branch.
         if token == ',':
-            return self.context.in_expression(None)
+            return self.context.in_argument_group()
         return ((self.context.newline or token == 'while') and not needs_operand
                 and self._starts_statement(previous, token))
 
