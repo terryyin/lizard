@@ -8,11 +8,17 @@ from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
 from .kotlin_states import KotlinStates
 from .swift import SwiftReplaceLabel
+from .token_pattern import compiled_token_pattern
 
 
 # Raw strings may end in extra quotes: `"""a""""` holds `a"`.
 _RAW_STRING = r'""".*?""""*'
 _QUOTED_NAME = r"`[^`\r\n]+`"
+_WORD_SUFFIX = r'(?:\?|!!)'
+_KOTLIN_TOKENS = '|' + _RAW_STRING + '|' + _QUOTED_NAME + r'|\w+' + _WORD_SUFFIX + r'|\?\?|\?:'
+# Leave numbers and compound operators to the shared pattern. A name can
+# include a nullable or non-null suffix, even before a member access.
+_COMMON_TOKENS = r'|[(){}\[\],;\n]|[^\S\n]+|[^\W\d]\w*' + _WORD_SUFFIX + '?'
 _KOTLIN_TRIVIA = re.compile(
     r'//[^\n]*|' + _RAW_STRING + r'|"(?:\\.|[^"\\])*"|'
     r"'(?:\\.|[^'\\])*'|" + _QUOTED_NAME + r"|/\*", re.S)
@@ -151,13 +157,9 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return CodeReader.generate_tokens(
-            _flatten_nested_comments(source_code),
-            "|" + _RAW_STRING +
-            "|" + _QUOTED_NAME +
-            r"|\w+\?" +
-            r"|\w+\!!" +
-            r"|\?\?" +
-            r"|\?:" +
-            addition
-        )
+        source = _flatten_nested_comments(source_code)
+        if addition or '#' in source:
+            return CodeReader.generate_tokens(source, _KOTLIN_TOKENS + addition)
+        # Without directives or custom patterns each match is one token.
+        pattern = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS)
+        return (match[0] for match in pattern.finditer(source))
