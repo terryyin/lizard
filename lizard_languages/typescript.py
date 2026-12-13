@@ -332,7 +332,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             # Distinguish a generic arrow from a call to a function named async.
                             tokens, lookahead = tee(tokens)
                             expression = active_js_state(state)
-                            if expression._initializer_reader is not None:
+                            while expression._initializer_reader is not None:
                                 expression = active_js_state(expression._initializer_reader)
                             if arrow_type_parameter_bounds(lookahead, expression._ternary_depth):
                                 type_argument_span = 0
