@@ -131,6 +131,7 @@ def _ends_a_number(token):
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
+    has_do_while = True
     ext = ['ts']
     language_names = ['typescript', 'ts']
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
@@ -143,7 +144,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _logical_operators = {'&&', '||', '??'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
-    has_do_while = True
 
     def __init__(self, context):
         super().__init__(context)
