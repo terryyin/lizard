@@ -163,6 +163,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
+    @staticmethod
+    def handle_nesting_boundary(token):
+        """Braces and conditions in call type arguments have no runtime depth."""
+        return isinstance(token, CallTypeArgument)
+
     def grouped_logical_object_owner(self):
         """Return the enclosing function when this brace ends a provisional signature."""
         context = self.context

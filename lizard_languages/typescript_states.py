@@ -92,16 +92,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if self.started_function:
             self._pop_function_from_stack()
 
-    def read_call_type_arguments(self):
-        """Keep the callee until the first token after the marked types."""
-        def consume(token):
-            if getattr(token, 'is_type_argument', False):
-                self.last_tokens = token
-            else:
-                self.next(self._state_global, token)
-
-        self.next(consume)
-
     def _state_global(self, token):
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
@@ -318,6 +308,16 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
             self._prev_token = token
+
+    def read_call_type_arguments(self):
+        """Keep the callee until the first token after the marked types."""
+        def consume(token):
+            if getattr(token, 'is_type_argument', False):
+                self.last_tokens = token
+            else:
+                self.next(self._state_global, token)
+
+        self.next(consume)
 
     def _end_function_body(self):
         self.context.last_closed_function_body = self.context.current_function
