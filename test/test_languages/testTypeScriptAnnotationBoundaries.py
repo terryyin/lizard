@@ -310,6 +310,23 @@ function after(flag: boolean) { return flag ? 1 : 0; }"""
             for f in result.function_list] == [('report', 2, 5, 4), ('after', 6, 6, 1)]
 
 
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_line_break_between_type_members_keeps_the_outer_conditional_open(suffix):
+    source = """declare function lookup<K, V>(key: K, fallback: V): V;
+function label(active: boolean, fallback: boolean, load: () => { label: string, value: string }) {
+  return { text: active ? lookup<() => {
+    label: string
+    value: string
+  }, string>(load, fallback ? "Yes" : "No") : "" }
+}
+function after(flag: boolean) { return flag ? 1 : 0 }"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.max_nesting_depth) for f in result.function_list] == [('label', 2), ('after', 1)]
+
+
 def test_call_type_brace_keeps_the_enclosing_conditional_open():
     source = """function label(active: boolean, fallback: boolean, load: () => { label: string }) {
   return { text: active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : "" };
