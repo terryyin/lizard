@@ -92,10 +92,17 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if self.started_function:
             self._pop_function_from_stack()
 
+    def read_call_type_arguments(self):
+        """Keep the callee until the first token after the marked types."""
+        def consume(token):
+            if getattr(token, 'is_type_argument', False):
+                self.last_tokens = token
+            else:
+                self.next(self._state_global, token)
+
+        self.next(consume)
+
     def _state_global(self, token):
-        if type(token) is not str and getattr(token, 'is_type_argument', False):
-            self.last_tokens = token
-            return
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
         if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):

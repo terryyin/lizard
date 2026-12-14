@@ -56,15 +56,15 @@ class LizardExtension(object):  # pylint: disable=R0903
         if grouped_owner:
             depth_tokens = depth_tokens.union(('${',))
         for token in tokens:
-            if type(token) is not str and getattr(token, 'is_type_argument', False):
-                yield token
-                continue
-            if implied_semicolons and implied_semicolons.before_token:
+            # A line break inside a type can precede even an ordinary name.
+            if (implied_semicolons and implied_semicolons.before_token
+                    and not getattr(token, 'is_type_argument', False)):
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens:
+            if token in depth_tokens and (
+                    type(token) is str or not getattr(token, 'is_type_argument', False)):
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:

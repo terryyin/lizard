@@ -298,6 +298,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         span = property_call_type_span(lookahead)
                         del lookahead
                         if span:
+                            active_js_state(state).read_call_type_arguments()
                             yield CallTypeArgument(token)
                             for part in islice(tokens, span):
                                 if part == '\n' or part.startswith(_COMMENT_STARTS):
