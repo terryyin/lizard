@@ -112,6 +112,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         initials = frozenset(reader.branch_initials + ':')
         watched = self._global_tokens
         previous = None
+        # Update pending after each dispatch, including translated branches.
         after_condition = continuation = pending = False
         for token in tokens:
             if context.current_function is global_function:
@@ -134,7 +135,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                     previous = word
                     yield token
                     continue
-            # Outside the watched set, only pending transitions and condition parentheses matter.
             after_condition = False
             if word in watched:
                 # Keep the branch open when a braced expression ends in '};'.
@@ -142,6 +142,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                     continuation = continuation and word not in self._structure_keywords
                     self._state(word)
                     pending = self._state != global_state
+            # Outside the watched set, only pending transitions and condition parentheses matter.
             elif pending and (not self.br_count or word in ('(', ')')):
                 after_condition = word == ')' and self.br_count == 1
                 self._state(word)
