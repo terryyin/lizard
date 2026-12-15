@@ -36,8 +36,10 @@ def _ruby_append_literal(source, start):
     append = _RUBY_APPEND.match(source, start)
     if append:
         literal = _REGEX_LITERAL_RE.match(source, append.end() - 1)
-        # A slash inside executable interpolation can end this match early.
-        if literal and '#{' not in literal[0]:
+        # A slash inside executable interpolation can end this match early,
+        # leaving an interpolation unclosed.
+        if literal and ('#{' not in literal[0]
+                        or literal[0].count('{') == literal[0].count('}')):
             return literal
     return None
 

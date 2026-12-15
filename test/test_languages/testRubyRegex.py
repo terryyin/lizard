@@ -186,6 +186,17 @@ end
             [('strip_end', 2, 7), ('last', 9, 11)],
             [(f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_interpolated_regex_after_an_append_keeps_its_guard(self):
+        functions = get_ruby_function_list(r'''
+def append_pattern(rules, value)
+  rules << /a#{value}b/ if value && rules
+end
+def next_method; end
+''')
+        self.assertEqual(
+            [('append_pattern', 4, 3), ('next_method', 5, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_question_marks_in_a_regex_after_a_keyword_add_no_complexity(self):
         functions = get_ruby_function_list(r'''
 def check(a, b)
