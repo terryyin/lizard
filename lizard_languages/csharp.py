@@ -220,10 +220,10 @@ def _literal_tokens(source):
         # Keep the separate dollar token for regular interpolation.
         if opening.group() == '$"':
             start += 1
-        yield from tokens_in_span(pattern, source, pos, start)
+        yield from tokens_in_span(pattern, source, pos, start, re.Match.group)
         yield from _emit_literal(source, pattern, start, end, parts)
         pos = end
-    yield from tokens_in_span(pattern, source, pos, len(source))
+    yield from tokens_in_span(pattern, source, pos, len(source), re.Match.group)
 
 
 def _emit_literal(source, pattern, start, end, parts):
@@ -233,7 +233,7 @@ def _emit_literal(source, pattern, start, end, parts):
             fragment = source[start:begin]
             yield fragment if first else _InterpolationPart(fragment)
             first = False
-        for token in tokens_in_span(pattern, source, begin, stop):
+        for token in tokens_in_span(pattern, source, begin, stop, re.Match.group):
             yield _InterpolationPart(token)
         start = stop
 
