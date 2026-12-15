@@ -1,6 +1,7 @@
 """Function recognition shared by C-like language readers."""
 
 from .code_reader import CodeStateMachine
+from .clike_brackets import bracket_spelling
 
 
 # pylint: disable=R0903
@@ -65,9 +66,10 @@ class CLikeStates(CodeStateMachine):
 
     @CodeStateMachine.read_inside_brackets_then("()", "_state_dec_to_imp")
     def _state_dec(self, token):
-        if token in self.parameter_bracket_open:
+        digraph = bracket_spelling(token)
+        if token in self.parameter_bracket_open or digraph == '[':
             self.bracket_stack.append(token)
-        elif token in self.parameter_bracket_close:
+        elif token in self.parameter_bracket_close or digraph == ']':
             if self.bracket_stack:
                 self.bracket_stack.pop()
             else:
@@ -101,8 +103,8 @@ class CLikeStates(CodeStateMachine):
             self._state = self._state_attribute
             self._state(token)
         elif not (token[0].isalpha() or token[0] == '_'):
-            self._state = self._state_global
-            self._state(token)
+            self.context.abandon_declaration()
+            self.next(self._state_global, token)
         else:
             self._state = self._state_old_c_params
             self._saved_tokens = [token]
@@ -130,18 +132,16 @@ class CLikeStates(CodeStateMachine):
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
-        if token == ';':
+        if len(self._saved_tokens) == 2 and token in (';', '=', '{'):
+            self._saved_tokens = []  # one trailing specifier, e.g. override
+            self._state_dec_to_imp(token)
+        elif token == ';':
             self._saved_tokens = []
             self._state = self._state_dec_to_imp
-        elif token == '{':
-            if len(self._saved_tokens) == 2:
-                self._saved_tokens = []
-                self._state_dec_to_imp(token)
-                return
-            self._state = self._state_global
-            for tkn in self._saved_tokens:
-                self._state(tkn)
-        elif token == '(':
+        elif token == '(' and len(self._saved_tokens) == 2 and self._saved_tokens[0] == 'requires':
+            self._saved_tokens = []
+            self.next(self._state_throw, token)
+        elif token in ('{', '('):
             self._state = self._state_global
             for tkn in self._saved_tokens:
                 self._state(tkn)

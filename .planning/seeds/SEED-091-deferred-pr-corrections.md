@@ -1,0 +1,256 @@
+---
+id: SEED-091
+status: active
+scope: corrections deferred from the SEED-089 weekly PR review
+---
+
+# SEED-091 — Corrections deferred from the December 15 PR review
+
+Each story below comes from a pull request that
+SEED-089#ad-hoc-work reviewed and left
+open. Each PR stays open for one of three reasons: its correction needs more
+than the batch's 15-minute limit, it measurably slowed analysis, or its
+performance measurement was inconclusive.
+**Beneficiary:** Lizard users of the named language and metric, and the
+contributor, who needs a merged or closed outcome for the PR. Each outcome
+can be evaluated through `analyze_file` or the CLI. The correction may land
+on the contributor's branch or as a replacement.
+
+<a id="pr-800-ts-call-type-arguments"></a>
+
+### Count TypeScript call type arguments without losing keyword-named methods
+
+**Identity:** SEED-091#pr-800-ts-call-type-arguments
+
+**Source:** [PR #800](https://github.com/terryyin/lizard/pull/800) at
+`9aaffa7a`.
+
+**Outcome:** `primary ? make<string, number>(a) : fallback ? 1 : 2` has
+cognitive complexity 3 (master gives 2). Keyword-named class methods after a
+field without a semicolon are still reported: for
+`class K { n = new Map<string, number>()\n catch(e) { if (e) {} } }`,
+`catch` has CCN 2. Master reports it; the PR loses it. No `tee` wrapper on
+every JS/TS token.
+
+**Remaining work:** fix the underlying defect on master first:
+`n = 1\n catch(e){}` already loses `catch`. Then replace the per-token
+`tokens, = tee(tokens, 1)` with the existing lookahead-and-break pattern.
+Then measure plain `api` and `api-parameters`, not only `-Ecognitive`.
+
+<a id="pr-770-kotlin-expression-bodies"></a>
+
+### End Kotlin expression bodies through the existing continuation pattern
+
+**Identity:** SEED-091#pr-770-kotlin-expression-bodies
+
+**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770) at
+`f0d65df4`.
+
+**Outcome:** the reported example: `receive` spans lines 2–2 and
+`tryReceive` spans 6–10. Expression bodies that use `when`, `try`, `if`/`else`,
+`?:`, `.` and infix continuations end at the next statement. The change
+reaches this through a line-continuation owner like Scala's
+`preprocess` / `end_body_before_line` / `_continues_on`, not through a second
+mechanism.
+
+**Remaining work:** the PR's behavior passed about 45 probes without a
+regression. Its design does not fit: `kotlin_states.py` grows from 267 to
+601 lines, overrides the per-token `__call__`, adds lookahead scans and
+naming heuristics, and accesses the protected `swift._next_significant`
+(9× W0212). Rewrite it smaller, keeping the PR's tests. Estimate: 2–4 hours.
+
+<a id="pr-703-rust-braced-return-types"></a>
+
+### Find Rust function bodies after braced return types without a per-token filter
+
+**Identity:** SEED-091#pr-703-rust-braced-return-types
+
+**Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
+`15289e4d`.
+
+**Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
+`-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
+keep their bodies. Ordinary Rust files gain no extra per-token pass.
+
+**Remaining work:** the signature delimiter pairing is the core fix. The PR
+also adds an `_AttributePart` token type that a `RustReader.__call__`
+override filters out of every Rust token, and a second hash-grouping path,
+`_group_rust_hashes`, beside the shared tokenizer grouping. Keep the pairing.
+Move attribute handling onto the shared grouping, or justify it separately
+with a paired benchmark.
+
+<a id="pr-667-csharp-interpolation"></a>
+
+### Count C# interpolation holes like other C# code
+
+**Identity:** SEED-091#pr-667-csharp-interpolation
+
+**Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
+`aa668577`.
+
+**Outcome:** the PR example reports `Join` at lines 3–6 and `Count` at
+line 8. An expression has the same CCN inside an interpolation hole as
+outside it. `string H(Item i){ return $"{i?.Name}"; }` and
+`string M(Item i){ return i?.Name; }` both have CCN 2 on master's rule.
+
+**Remaining work:** the PR adds a `?` rule that applies only inside holes
+(`_mark_hole_questions`, `_OPTIONAL_QUESTION`, `add_condition(-1)`). Drop it,
+or move the null-conditional exclusion into the C# reader for all code. Then
+update the two PR tests that pin the split. Developers decide which.
+
+<a id="pr-822-condition-block-nesting"></a>
+
+### Keep nesting depth through condition blocks with one branch-directive owner
+
+**Identity:** SEED-091#pr-822-condition-block-nesting
+
+**Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
+`07cfa244`.
+
+**Outcome:** with `-END`, a lambda, block, compound literal or statement
+expression inside an `if`/`while` condition keeps the branch nesting (1→2 in
+the PR's C++, Java and ObjC examples). Exactly one hook tracks `#if` branches,
+shared with the C#-only tracker that
+[PR #719](https://github.com/terryyin/lizard/pull/719) adds.
+
+**Remaining work:** the PR's behavior is correct, and 8 corpus changes in
+Java are all corrections. But the ND extension writes `reader.save_branch_depth`
+and `context.has_expression_blocks` at runtime, and `CLikeReader.preprocess`
+reads them back. It also adds a second `#if` tracker. Merge these into one
+reader-owned branch-directive hook.
+
+<a id="pr-752-php-word-operators"></a>
+
+### Count PHP `and` / `or` with less tokenizer machinery
+
+**Identity:** SEED-091#pr-752-php-word-operators
+
+**Source:** [PR #752](https://github.com/terryyin/lizard/pull/752) at
+`5e00fd48`.
+
+**Outcome:** `return $ready and $reviewed;` has CCN 2, and `xor` is not
+counted. Case-insensitive forms count; member, constant and named-argument
+uses do not. In
+`function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
+`shortTag` has CCN 3. The PR gives 2.
+
+**Remaining work:** fix the short-tag case. Decide whether the roughly 100
+lines of PHP tokenizer and preprocess handling should shrink toward adding
+`'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
+PR's edge tests. Coordinate with #753, which rewrites the same PHP
+`generate_tokens` / `preprocess`.
+
+<a id="pr-729-receiver-recursion"></a>
+
+### Detect recursion through each language's receiver syntax via the existing owner
+
+**Identity:** SEED-091#pr-729-receiver-recursion
+
+**Source:** [PR #729](https://github.com/terryyin/lizard/pull/729) at
+`8a9c8d90`.
+
+**Outcome:** with `-Ecognitive`, `$this->run()` recursion counts and
+`$fallback?->refresh()` does not. Groovy `o?.g()` and `l*.h()` do not count,
+and Kotlin `this?.i()` counts. Lua `self:b()` counts for both
+`M.b = function(self) ... end` and `function M.d(self) ... end`. The PR gives
+`M.d` 0.
+
+**Remaining work:** the PR adds about 100 lines of grouped-receiver tracking,
+language-named state on the shared context (`context.lua_member_assignments`)
+and `precedes_operand` hooks. Try the existing owner first: add `$this` to
+`_SELF_REFERENCES`, set `optional_chaining` for Groovy and Kotlin, and treat
+Lua `:` with `self`. Also update the PR's
+`test_php_grouped_receiver_after_word_operators` expectation if #752 lands.
+
+<a id="pr-781-ruby-nesting-depth"></a>
+
+### End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis
+
+**Identity:** SEED-091#pr-781-ruby-nesting-depth
+
+**Source:** [PR #781](https://github.com/terryyin/lizard/pull/781) at
+`12c81fa4`.
+
+**Outcome:** with `-END`, `render` and `delay` in the PR example have
+nesting depth 1, and `retry_limit` keeps 2. Sequential `if`s, modifiers,
+blocks containing `if`, and `begin`/`rescue` no longer stack, while nested
+`if`/`while`/`if` still reports 3. Paired API measurements on Ruby, with and
+without `-END`, have a 95% upper slowdown bound below 3%.
+
+**Remaining work:** the behavior is correct across the reviewed controls. The
+PR's 4-second paired runs against master showed Ruby API slowdowns of
+[1.37%, 3.35%] by default and [3.79%, 5.07%] with `-END`. The cost comes from
+a `self.nesting` check on every token in `_state_global` for Ruby and Lua,
+even without `-END`, plus the reader-owned `_Nesting` counter. Make the
+counter cost nothing when nesting depth is off, then measure again.
+
+<a id="pr-820-go-if-initializers"></a>
+
+### Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis
+
+**Identity:** SEED-091#pr-820-go-if-initializers
+
+**Source:** [PR #820](https://github.com/terryyin/lizard/pull/820) at
+`8ba1042a`.
+
+**Outcome:** with `-END`, `if n := len(q); n > 0 { if … }` has nesting depth
+2 (master gives 1), and so do `if v, ok := m[k]; ok`, slice literals and
+struct literals in the initializer. Function lists, NLOC, CCN, tokens, NS and
+CogC stay identical on the Go standard library corpus. Paired Go API
+measurements, with and without `-END`, have a 95% upper slowdown bound below
+3%.
+
+**Remaining work:** the review sampled 276 ND changes in the Go standard
+library, and all were corrections. #820 is the only accepted change that
+affects Go. The combined 4-second paired runs against master gave
+[0.75%, 4.93%] for the API and [3.13%, 7.72%] with `-END`. The PR adds
+whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
+literal-brace lookup and `last_token` tracking to every Go token. Move that
+work out of the per-token path, then measure again.
+
+<a id="pr-batch-performance-qualification"></a>
+
+### Qualify the performance of eleven reviewed PRs on a quiet host
+
+**Identity:** SEED-091#pr-batch-performance-qualification
+
+**Source:** SEED-089 review of
+[#743](https://github.com/terryyin/lizard/pull/743) `d04105fd`,
+[#745](https://github.com/terryyin/lizard/pull/745) `e2f99334`,
+[#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`,
+[#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`,
+[#838](https://github.com/terryyin/lizard/pull/838) `215d4283`,
+[#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341`,
+[#845](https://github.com/terryyin/lizard/pull/845) `6b7d3c1a`,
+[#823](https://github.com/terryyin/lizard/pull/823) `10e11898`,
+[#826](https://github.com/terryyin/lizard/pull/826) `0ae4221f` (with the
+batch's tokenizer correction),
+[#858](https://github.com/terryyin/lizard/pull/858) `5ef71dfe` (with the
+batch's tuple-field correction) and
+[#861](https://github.com/terryyin/lizard/pull/861) `f0d14aac`.
+
+**Outcome:** each PR is merged or deferred based on a conclusive paired
+measurement against the master it would merge into. The required workloads:
+
+- #743 and #745: TS/JS API with `-Ecognitive`.
+- #745, #811, #818, #838, #841 and #845: TS/JS API.
+- #845: also `-ENS` and `-END`.
+- #823 and #826: Scala API and api-parameters.
+- #858: Rust API.
+- #861: Rust `-ENS`.
+
+**Remaining work:** the review found the correct behavior in all eleven,
+including the corrections the batch pushed for #826 and #858. Every
+simulated merge passed `make`, and so did the combined 34-PR candidate
+(4770 passed). But other projects' browser tests loaded the host throughout
+the session, so the single-PR measurements stayed inconclusive (95% intervals
+up to ±18%). The combined TS/JS (API [0.09%, 5.35%], `-ENS` [2.87%, 9.88%]),
+Rust and Scala measurements missed the 3% bound. Re-measure on a quiet host,
+one PR at a time against the current master. Then also settle the
+cumulative cost of the 22 PRs SEED-089 merged. Trunk `8830a9b3` against the
+starting master `426fee21` passed for TS/JS API ([-1.09%, 2.02%]). It missed
+the bound for TS/JS `-Ecognitive` ([1.53%, 4.07%]) and Rust API
+([1.15%, 13.69%]). Ruby API was inconclusive ([-1.28%, 3.55%]). Each merged
+PR passed on its own. If a quiet host confirms the cumulative cost, profile
+it and correct the owner. When #823 and #826 both merge,
+keep #823's backtick token rule in #826's rewritten `generate_tokens`.

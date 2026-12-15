@@ -5,7 +5,8 @@
 //   fragment  converts one job's test report into one fragment per proof
 //             entry it ran, in the report's unit (ci-proof-fragments.mjs),
 //             and with `--by-file` breaks each down by test file
-//             (ci-proof-figures.mjs, "File breakdown").
+//             (ci-proof-figures.mjs, "File breakdown"), with `--by-case`
+//             each file by case line (ci-proof-cases.mjs).
 //   summarize collects the current attempt's fragments against the
 //             declared entries, parts and units into the attempt's summary
 //             (ci-proof-collect.mjs).
@@ -49,16 +50,16 @@ export * from "./ci-proof-fragments.mjs";
 // What the command line says when given no command it knows.
 const USAGE = `usage: ci-proof-summary.mjs fragment
          (--outcomes <report> --unit case|file [--times <times>] | --playwright-record <record>)
-         [--by-file] --entry <entry>... --part <part> --of <parts>
+         [--by-file | --by-case] --entry <entry>... --part <part> --of <parts>
          (--attempt <run attempt> | --attempt-id <attempt id>) --revision <revision> --out <dir>
        ci-proof-summary.mjs summarize --fragments <dir> --expect <entry>=<parts>:case|file...
          --repository <owner/repo> (--run-id <run id> --attempt <run attempt> | --attempt-id <attempt id>)
          --revision <revision> --out <summary file>
 A Playwright record's tests are test cases. --unit file counts each outcomes line as one
 test file's aggregate outcome, however many cases the file holds; --unit case as one test
-case. Declare each entry once per unit it reports, with that unit's part count. Outcomes
-without --unit are legacy test results; a declaration without :<unit> takes whichever
-one unit its entry's fragments report.`;
+case. Outcomes reports require --unit. --by-case implies --by-file and names each case by its
+line: a record test's location.line, an outcomes label's <path>:<line>. Every --expect declares one entry, its part count
+and its unit. Repeat --expect for an entry that reports both units.`;
 
 function jsonFiles(directory) {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -91,9 +92,12 @@ function runFragment(argv) {
       "unit",
     ],
     multiple: ["entry"],
-    flags: ["by-file"],
+    flags: ["by-file", "by-case"],
   });
-  const byFile = { byFile: values["by-file"] === true };
+  const byFile = {
+    byFile: values["by-file"] === true,
+    byCase: values["by-case"] === true,
+  };
   const identity = {
     entries: values.entry,
     part: positive("part", values.part),
@@ -113,6 +117,10 @@ function runFragment(argv) {
     );
     fragments = fragmentFromPlaywrightRecord(record, identity, byFile);
   } else if (values.outcomes !== undefined) {
+    if (values.unit === undefined) {
+      throw new Error("--unit is required with --outcomes");
+    }
+    const unit = declaredUnit("unit", values.unit);
     const text = readFileSync(values.outcomes, "utf8");
     const times =
       values.times === undefined
@@ -120,9 +128,7 @@ function runFragment(argv) {
         : readFileSync(values.times, "utf8");
     fragments = fragmentsFromOutcomes(text, identity, times, {
       ...byFile,
-      ...(values.unit === undefined
-        ? {}
-        : { unit: declaredUnit("unit", values.unit) }),
+      unit,
     });
   } else {
     throw new Error("--playwright-record or --outcomes is required");
@@ -145,9 +151,10 @@ function runSummarize(argv) {
     optional: ["run-id", "attempt", "attempt-id"],
     multiple: ["expect"],
   });
+  const expect = values.expect.map(parseExpect);
   const { summary, notes } = summarize({
     fragments: readFragments(values.fragments),
-    expect: values.expect.map(parseExpect),
+    expect,
     run: {
       repository: values.repository,
       ...attemptIdentity("summarize", values, {
@@ -170,8 +177,8 @@ function runSummarize(argv) {
     process.stdout.write(`${line}\n`);
 }
 
-// As dough-execute-plan's isDirectCliEntry, repeated so the copied collector
-// needs no installed skill: a symlinked spelling of argv still runs the CLI.
+// The standalone collector uses the same realpath check as isDirectCliEntry
+// so a platform path alias such as macOS `/tmp` still invokes the CLI.
 function isDirectEntry() {
   if (!process.argv[1]) return false;
   if (import.meta.url === pathToFileURL(process.argv[1]).href) return true;

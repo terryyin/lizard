@@ -303,6 +303,90 @@ function real() {
                          [(f.name, f.start_line, f.end_line)
                           for f in functions])
 
+    def test_braces_under_v_pre_keep_the_following_script(self):
+        for template in (
+                '<template v-pre><code>{{</code></template>',
+                '<template><template v-pre><code>{{</code></template></template>',
+                '<template><div v-pre><div>Syntax</div><code>{{</code></div></template>',
+                '<template><svg><text v-pre>{{</text></svg></template>'):
+            with self.subTest(template=template):
+                functions = get_vue_function_list(template + '''
+<script setup>
+function copyExample(text) {
+  return '<template>{{ ' + text + ' }}</template>'
+}
+</script>
+''')
+                self.assertEqual([('copyExample', 3, 5, 1)],
+                                 [s[:4] for s in function_summaries(functions)])
+
+    def test_interpolation_resumes_after_v_pre(self):
+        functions = get_vue_function_list('''\
+<template>
+  <template v-pre><code>{{</code></template>
+  <p>{{ '</template><script>function phantom() {}</script>' }}</p>
+</template>
+<script setup>
+function actual() { return 1 }
+</script>
+''')
+        self.assertEqual([('actual', 6, 6, 1)],
+                         [s[:4] for s in function_summaries(functions)])
+
+    def test_unrelated_v_pre_does_not_change_interpolation(self):
+        for name in ('textarea', 'title'):
+            source = '''\
+<template>
+  <p>Example</p>
+  <textarea>{{ '</textarea></template><script>function phantom() {}</script>' }}</textarea>
+</template>
+<script setup>function actual() { return 1 }</script>
+'''.replace('textarea', name)
+            expected = function_summaries(get_vue_function_list(source))
+            for prefix in ('<p>Use v-pre here</p>', '<p title="use v-pre here"/>',
+                           '<p v-pre>Example</p>'):
+                with self.subTest(name=name, prefix=prefix):
+                    functions = get_vue_function_list(source.replace('<p>Example</p>', prefix))
+                    self.assertEqual(expected, function_summaries(functions))
+
+    def test_v_pre_component_name_is_not_a_directive(self):
+        functions = get_vue_function_list('''\
+<template>
+  <v-pre title="Use v-pre here">{{ '</v-pre></template><script>function phantom() {}</script>' }}</v-pre>
+</template>
+<script setup>function actual() { return 1 }</script>
+''')
+        self.assertEqual(['actual'], [f.name for f in functions])
+
+    def test_v_pre_skips_cdata_in_svg_desc(self):
+        functions = get_vue_function_list('''
+<template>
+  <svg>
+    <desc v-pre><![CDATA[</desc></svg></template><script>function example() {}</script>]]></desc>
+  </svg>
+</template>
+<script setup>
+function formatExample(value) {
+  return '{{ ' + value + ' }}</template>'
+}
+</script>
+''')
+        self.assertEqual([('formatExample', 8, 10, 1)],
+                         [s[:4] for s in function_summaries(functions)])
+
+    def test_mixed_case_text_elements_keep_script_like_text_out_of_the_file(self):
+        for prefix in ('<p v-pre>Example</p>', '<p title="v-pre">Example</p>'):
+            for name in ('texTarea', 'titLe'):
+                with self.subTest(prefix=prefix, name=name):
+                    source = (
+                        f'<template>{prefix}<{name}>literal '
+                        '</template><script>function phantom() { return 2 }</script>'
+                        f'</{name}></template>\n'
+                        '<script setup>\nfunction actual() { return 1 }\n</script>\n')
+                    functions = get_vue_function_list(source)
+                    self.assertEqual([('actual', 3, 3, 1)],
+                                     [s[:4] for s in function_summaries(functions)])
+
     def test_lang_is_not_read_from_other_attributes(self):
         functions = get_vue_function_list('''\
 <script data-lang="js" lang="ts">
@@ -364,6 +448,20 @@ function reset() {
                          function_summaries(info.function_list))
         self.assertEqual(script.nloc, info.nloc)
 
+    def test_script_end_in_line_comment(self):
+        info = get_vue_file_info('''\
+<script setup>
+function format(value) {
+  return value ?? ''
+}
+// end</script>
+<template>
+  <textarea>Use </script> to close the script block.</textarea>
+</template>
+''')
+        self.assertEqual(3, info.nloc)
+        self.assertEqual(11, info.token_count)
+
     def test_lang_text_in_another_attribute_value(self):
         functions = get_vue_function_list('''\
 <script data-help=" lang='js' " lang="ts">
@@ -412,6 +510,59 @@ class Store {
 </script>
 ''')
         self.assertEqual(['clear'], [f.name for f in functions])
+
+    def test_mixed_case_script_end(self):
+        info = analyze_file.analyze_source_code('a.vue', '''\
+<script setup>
+function format(value) {
+  return value ?? ''
+}
+</ScRiPt >
+<template>
+  {{ [1].map(value => format(value)) }}
+</template>
+''')
+        self.assertEqual(['format'], [f.name for f in info.function_list])
+        self.assertEqual(3, info.nloc)
+
+    def test_script_end_tag_delimiter(self):
+        for delimiter in ('/', '\xa0'):
+            with self.subTest(delimiter=delimiter):
+                functions = get_vue_function_list('''\
+<script setup>
+const closingTag = '</SCRIPT@>'
+function repair() { return closingTag.replace('@', '') }
+const openingTag = '<script>'
+</script>
+<template>{{ repair() }}</template>
+'''.replace('@', delimiter))
+                self.assertEqual(['repair'], [f.name for f in functions])
+
+    def test_script_end_case_is_ascii(self):
+        functions = get_vue_function_list('''\
+<script setup lang="tsx">
+function component() {
+  return <scrıpt>Example</scrıpt>
+}
+const answer = () => 42
+</script>
+<template>{{ answer() }}</template>
+''')
+        self.assertEqual(['component', 'answer'], [f.name for f in functions])
+
+    def test_script_end_before_comment(self):
+        info = analyze_file.analyze_source_code('a.vue', '''\
+<script setup>
+const nums = [1, 2]
+const scale = n => n * 2
+// end of setup</script>
+<template>
+  <p>{{ nums.map(n => scale(n)) }}</p>
+  <!-- Keep the closing tag </SCRIPT> beside generated code. -->
+</template>
+''')
+        self.assertEqual(['scale'], [f.name for f in info.function_list])
+        self.assertEqual(2, info.nloc)
 
     def test_unclosed_template_markup_keeps_the_script(self):
         for template in (

@@ -9,7 +9,7 @@ The coordinator owns one bounded completion operation whenever applicable CI
 evidence is required: execution/review handoff, wrap-up closure on the authorized
 target, and Story Branch trunk integration.
 Use that target's observer and last accepted registered SHA; exclude newer tips,
-other writers' revisions, unpublished candidates and other targets' green. Coverage follows ignored-only revisions to their basis.
+other writers' revisions, unpublished candidates and other targets' green.
 Local-only work and intermediate closure publications create no wait; report unavailable bridges.
 
 When automatic retrospective is enabled, begin it as soon as implementation is
@@ -18,8 +18,8 @@ and pending state. After review — or with `--skip-retro` or another explicit
 review omission — publish the plan's [execution-complete record](finish-or-stop.md#record-execution-completion),
 then invoke exactly one completion action. Wrap-up uses it after registering the
 final accepted SHA: the closure or integrated SHA, or the last consumer
-publication. Follow [completion mechanics](#completion-command-and-receipt-mechanics),
-including its live-Claude Story Branch background handoff; handle delivered failures at safe boundaries.
+publication. Follow [completion mechanics](#completion-command-and-receipt-mechanics);
+handle delivered failures at safe boundaries.
 
 Success with confirmed shutdown ends observation; report `integrated_state` under
 completion mechanics.
@@ -39,11 +39,6 @@ no repair, commit, push, backlog or observer authority.
 
 ## Completion command and receipt mechanics
 
-At a final managed Story Branch execution/review handoff, the same live
-interactive Claude coordinator may choose the bounded
-[background handoff](ci-background-handoff.md). All other completion paths
-below retain this operation.
-
 Invoke the completion action with the exact retained mailbox and accepted
 revision:
 
@@ -52,7 +47,7 @@ node '/ABSOLUTE/RESOLVED/SKILL/scripts/ci-mailbox.mjs' complete-revision '/EXACT
 ```
 
 When the observer ended before a receipt, follow
-[managed completion recovery](ci-completion-recovery.md).
+[managed completion recovery](#managed-completion-recovery).
 
 On Codex, await the original command through the
 [foreground wait](wait-for-proof.md#codex-foreground-waits).
@@ -79,9 +74,7 @@ distinct from shutdown facts:
 - `effectiveEvidence.source: "integrated_state"` is that success under this
   project's declared [integrated-state policy](runtime-setup.md#select-ci): the
   accepted revision had no successful run of its own (`accepted` keeps its own
-  state; an ignored-only `not_required` revision also keeps its basis, whose
-  applicable attempt was replaced or is still pending), and a successful
-  current attempt at a later same-target snapshot
+  state), and a successful current attempt at a later same-target snapshot
   that contains it (`validated`: SHA, run, attempt, URL, check, context and
   any required jobs; `ancestry`) validated the integrated state. Retain both
   revisions as evidence. When details are requested or needed for an action, say
@@ -89,6 +82,13 @@ distinct from shutdown facts:
   never that the accepted revision passed. This evidence requires no routine
   success recap. Keep the accepted SHA as the publication receipt for any
   closure, rebase or merge.
+- `effectiveEvidence.source: "excluded_closure_parent"` is that success for a
+  Trunk Mode final closure whose every changed path (`exclusion`) the published
+  workflow's push trigger excludes, so CI started no run for it: the selected
+  workflow's current successful push attempt at its direct parent (`parent`:
+  SHA, run, attempt, URL) stands in, and `exact` keeps the closure's own
+  undiscovered state. Report it as "<accepted SHA> published; CI skipped it,
+  parent validated at <parent SHA>", never that the closure passed.
 - `verdict: "failure"` with `shutdown.status: "retained"` ends the wait without
   waiving the failure and keeps the observer available for diagnosis and
   authorized repair. Return to failure handling; do not claim completion or run
@@ -121,6 +121,9 @@ distinct from shutdown facts:
   missing-registration cause and its detail alongside the closed cap; worker
   loss remains explicitly `observation_unavailable`, never replacement coverage. A successful receipt already recorded within budget can be
   repeated while the same applicable successful evidence still holds.
+- `effectiveEvidence.source: "exact"` with `revision.state: "undiscovered"` on
+  an unresolved receipt means the requested SHA has no CI run of its own; it is
+  no verdict. Report "no CI run at <SHA>" with the unresolved reason.
 - Other `unresolvedReason` values are `timeout`, `observation_unavailable`,
   `wait_cancelled`, `incomplete`, `evidence_unreadable`, or
   `missing_registration`. Stale, withdrawn, unsupported, foreign or unreadable
@@ -139,3 +142,18 @@ human-judgment stops still use the host adapter's stop command.
 
 Return that complete receipt to the owning procedure. Do not interpret a
 successful local command exit as a successful CI verdict.
+
+## Managed completion recovery
+
+When this coordinator's observer for the target has ended before the accepted
+SHA has a completion receipt, run `execution-completion-recovery.mjs complete`
+once. This also applies when a budget-expiry notice names that command.
+Supply the same owner inputs as `resume` (`--workspace`, `--accepted-sha`,
+`--target-ref`, `--repo`, `--host`, and the host session or Codex stream flags).
+The command re-establishes this coordinator's observation of that SHA on its
+authorized target and returns the ordinary `CI_OBSERVER` completion receipt
+under [completion mechanics](#completion-command-and-receipt-mechanics).
+
+On Codex, arm a fresh yielded stream for the same target and coordinator first
+using the [Codex adapter](ci-notify-codex.md). Pass its `--coordinator` and
+`--observer-directory` to the recovery command.
