@@ -233,7 +233,7 @@ variant with overridden hooks would gather them.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Paired qualification of `bbe20fb1` against trunk `fa0bfe04`
 gave cognitive API medians of 1.777 and 1.883 seconds, with a 95%
@@ -264,8 +264,10 @@ developer authorized one more round. Round 2, at 1-minute load 8–10:
 cognitive API [-4.89%, +0.96%] passed; cognitive CLI medians 5.588 and
 5.674 seconds (+1.53%) with [-5.59%, +9.19%] missed. The remaining
 49k calls come from the reader's `_state_dec`. Evidence is in
-`open-dough/evidence/slice5-report.md` and `perf/slice5*`. The CLI
-residual awaits the developer's decision.
+`open-dough/evidence/slice5-report.md` and `perf/slice5*`. On
+2026-12-15 the developer accepted the cognitive CLI residual, about
+1.5% at the median on C-family input. That settles this slice without
+a further reader change in `_state_dec`.
 
 ## Verification and delivery
 
