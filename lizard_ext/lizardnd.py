@@ -42,6 +42,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
+        interpolation = getattr(reader, 'interpolation_braces', None)
         if hasattr(reader, "indent_indicator"):
             indent_indicator = reader.indent_indicator
         else:
@@ -51,7 +52,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
         ).union(block_ends, block_starts, loops)
         context = reader.context
-        interpolation = getattr(reader, 'interpolation_braces', None)
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
