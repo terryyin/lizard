@@ -375,3 +375,44 @@ class TestRust(unittest.TestCase):
         }
         ''')
         self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_loop_has_the_ccn_of_the_equivalent_while(self):
+        result = get_rust_function_list('''
+        fn with_loop(n: i32) -> i32 {
+            let mut total = 0;
+            loop {
+                if total > n {
+                    break;
+                }
+                total += 1;
+            }
+            total
+        }
+        fn with_while(n: i32) -> i32 {
+            let mut total = 0;
+            while true {
+                if total > n {
+                    break;
+                }
+                total += 1;
+            }
+            total
+        }
+        ''')
+        self.assertEqual([('with_loop', 3), ('with_while', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_labeled_loop_is_counted(self):
+        result = get_rust_function_list('''
+        fn find(rows: &[Vec<i32>]) -> Option<i32> {
+            'rows: loop {
+                for row in rows {
+                    if row.is_empty() {
+                        break 'rows;
+                    }
+                }
+            }
+            None
+        }
+        ''')
+        self.assertEqual(4, result[0].cyclomatic_complexity)
