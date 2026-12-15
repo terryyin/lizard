@@ -63,8 +63,6 @@ class CSharpReader(CLikeReader):
             if not isinstance(token, _InterpolationPart):
                 for consume in consumers:
                     consume(token)
-            elif token is _OPTIONAL_QUESTION:
-                self.context.add_condition(-1)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
@@ -195,13 +193,6 @@ class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
 
-class _OptionalHoleQuestion(_InterpolationPart):
-    is_optional = True
-
-
-_OPTIONAL_QUESTION = _OptionalHoleQuestion('?')
-
-
 def _literal_tokens(source):
     """Split only interpolated strings, skipping comments and plain literals."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
@@ -221,10 +212,7 @@ def _literal_tokens(source):
         if opening.group() == '$"':
             start += 1
         yield from tokens_in_span(pattern, source, pos, start)
-        tokens = _emit_literal(source, pattern, start, end, parts)
-        if source.find('?', start, end) != -1:
-            tokens = _mark_hole_questions(tokens)
-        yield from tokens
+        yield from _emit_literal(source, pattern, start, end, parts)
         pos = end
     yield from tokens_in_span(pattern, source, pos, len(source))
 
@@ -239,39 +227,6 @@ def _emit_literal(source, pattern, start, end, parts):
         for token in tokens_in_span(pattern, source, begin, stop):
             yield _InterpolationPart(token)
         start = stop
-
-
-def _mark_hole_questions(tokens):
-    """Only a matching colon in a group makes a hole's '?' a decision.
-    The scanner has already removed top-level format colons.
-    """
-    tokens = list(tokens)
-    groups = [([], [])]
-    previous = None
-    for index, token in enumerate(tokens):
-        if token.isspace() or token.startswith(('//', '/*')):
-            continue
-        direct, indexed = groups[-1]
-        if token == '?':
-            tokens[index] = _OPTIONAL_QUESTION
-            direct.append(index)
-        elif token == '.' and previous == '?':
-            direct.pop()
-        elif token == '[' and previous == '?':
-            # A collection can start a ternary arm. Prefer the outer '?'
-            # in expressions such as ready ? rows?[0] : null.
-            indexed.append(direct.pop())
-        elif token == ',':
-            # A named argument can supply its own colon after an index.
-            indexed.clear()
-        elif token == ':' and (direct or indexed):
-            tokens[(direct or indexed).pop()] = _InterpolationPart('?')
-        if token in ('(', '[', '{'):
-            groups.append(([], []))
-        elif token in (')', ']', '}') and len(groups) > 1:
-            groups.pop()
-        previous = token
-    return tokens
 
 
 def _read_literal(source, opening, parts):
