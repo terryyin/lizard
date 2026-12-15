@@ -89,6 +89,34 @@ def test_elseif_body_ignores_method_named_if():
     assert php_nested_structures(source) == {'render': 1}
 
 
+def test_colon_if_keeps_its_level_after_the_first_statement():
+    source = """<?php
+    function renderRows($rows, $show) {
+        if ($show):
+            echo '<table>';
+            foreach ($rows as $row):
+                echo $row;
+            endforeach;
+        endif;
+    }
+    """
+
+    assert php_nested_structures(source) == {'renderRows': 2}
+
+
+def test_unbraced_else_keeps_its_level_inside_a_callback():
+    source = """<?php
+    function names($items, $strict) {
+        if ($strict) return [];
+        else return array_map(function ($item) {
+            if ($item) return $item->name;
+        }, $items);
+    }
+    """
+
+    assert php_nested_structures(source) == {'names': 2}
+
+
 def php_nested_structures(source):
     analyzer = FileAnalyzer(get_extensions(['ns']))
     functions = analyzer.analyze_source_code('shipping.php', source).function_list
