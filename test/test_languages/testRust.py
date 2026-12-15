@@ -466,3 +466,45 @@ class TestRust(unittest.TestCase):
         }
         ''')
         self.assertEqual(4, result[0].cyclomatic_complexity)
+
+    def test_match_with_a_block_in_its_subject(self):
+        result = get_rust_function_list('''
+            fn a(x: i32) -> i32 {
+                match unsafe { get(x) } {
+                    0 => 0,
+                    _ => 1,
+                }
+            }
+            fn b(x: i32) -> i32 {
+                match if x > 0 { 1 } else { 2 } {
+                    1 => 10,
+                    2 => 20,
+                    _ => 30,
+                }
+            }
+            fn c(x: i32) -> i32 {
+                match (if x > 0 { 1 } else { 2 }) {
+                    1 => 10,
+                    _ => 30,
+                }
+            }
+        ''')
+        # b: 1, the `if` and two arms after the first
+        self.assertEqual([('a', 2), ('b', 4), ('c', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_match_without_arms_in_a_macro(self):
+        result = get_rust_function_list('''
+            fn keyword() -> TokenStream {
+                quote!(match value)
+            }
+            fn after(x: i32) -> i32 {
+                if x > 0 { 1 } else { 0 }
+            }
+            fn statement() -> TokenStream {
+                tokens! { match value; }
+            }
+            fn last() {}
+        ''')
+        self.assertEqual([('keyword', 2, 4), ('after', 5, 7), ('statement', 8, 10), ('last', 11, 11)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
