@@ -1,6 +1,6 @@
 """Tokens that increment cognitive complexity in brace languages."""
 
-from .cognitive_counter import BODY, BODY_PENDING, HEAD, _IF_LIKE
+from .cognitive_frames import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
     _is_word)
@@ -66,7 +66,8 @@ class _BraceActions(object):
 
     def _question(self):
         state = self.state
-        if state.prev not in ('<', ',', '?'):
+        if state.prev not in ('<', ',', '?') or (
+                state.prev != '?' and self._after_operator_name()):
             state.pending_ternary = 1
             state.pending_ternary_line = self.line
 
@@ -76,8 +77,9 @@ class _BraceActions(object):
         state = self.state
         if state.pending_ternary == 1:
             state.pending_ternary = 0
-            if token in _NOT_TERNARY_NEXT:
-                return
+            if token in _NOT_TERNARY_NEXT and not (
+                    token == '&&' and self.profile.track_ternary_arms):
+                return  # A C-family ``? &&label`` still starts a ternary.
             if self.profile.nullable_types:
                 if self.line != state.pending_ternary_line:
                     return

@@ -37,6 +37,12 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     # `$obj->and()` / `Package::and()` name a member, not a decision.
     _BEFORE_MEMBER_NAME = frozenset(('->', '::'))
 
+    else_if_prefixes = ('}',)
+
+    @staticmethod
+    def is_else_if(word):
+        return word == 'elsif'
+
     def __init__(self, context):
         super(PerlReader, self).__init__(context)
         self.parallel_states = [PerlStates(context)]
