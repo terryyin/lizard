@@ -66,6 +66,17 @@ def test_elseif_after_unbraced_match_return():
     assert php_nested_structures(source) == {'deliveryLabel': 2}
 
 
+def test_elseif_body_ignores_method_named_if():
+    source = """<?php
+    function render($view, $ready, $pending) {
+        if ($ready) return "Ready";
+        elseif ($pending) return $view->IF($pending, "Pending");
+    }
+    """
+
+    assert php_nested_structures(source) == {'render': 1}
+
+
 def php_nested_structures(source):
     analyzer = FileAnalyzer(get_extensions(['ns']))
     functions = analyzer.analyze_source_code('shipping.php', source).function_list
