@@ -508,7 +508,22 @@ class Labels
         self.assertEqual([('Labels::Render', 3), ('Labels::Next', 1)], [
             (f.name, f.cyclomatic_complexity) for f in functions])
 
-    def test_interpolation_only_counts_decisions_in_the_expression(self):
+    def test_conditional_access_counts_the_same_inside_and_outside_interpolation(self):
+        source = """
+class Item
+{
+    public string Name { get; set; }
+    string Label(Item i) { return $"{i?.Name}"; }
+    string Read(Item i) { return i?.Name; }
+    int Next() => 1;
+}
+"""
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Item::Label', 2), ('Item::Read', 2), ('Item::Next', 1)], [
+            (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_interpolation_counts_question_marks_in_code_but_skips_format_text(self):
         source = """
 class Labels
 {
@@ -525,12 +540,12 @@ class Labels
 
         self.assertEqual([
             ('Labels::Format', 1, 0, 0, []),
-            ('Labels::Items', 3, 1, 1, [['?', 7], ['??', 7]]),
+            ('Labels::Items', 7, 5, 3, [['?', 7]] * 5 + [['??', 7]]),
             ('Labels::Next', 1, 0, 0, []),
         ], [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
              f.cognitive_complexity, f.complex_tags) for f in functions])
 
-    def test_interpolation_distinguishes_collection_arms_from_conditional_access(self):
+    def test_interpolation_counts_both_collection_ternary_and_conditional_access(self):
         source = """
 class Labels
 {
@@ -546,6 +561,6 @@ class Labels
         analyzer = FileAnalyzer(get_extensions(['nd', 'complextags']))
         _, render, following = analyzer.analyze_source_code('labels.cs', source).function_list
 
-        self.assertEqual((2, 1, [['?', 7]]), (
+        self.assertEqual((3, 2, [['?', 7], ['?', 8]]), (
             render.cyclomatic_complexity, render.max_nesting_depth, render.complex_tags))
         self.assertEqual(('Labels::Next', 10, 10), (following.name, following.start_line, following.end_line))
