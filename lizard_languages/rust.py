@@ -44,7 +44,13 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
+        # Read an interpolation as a unit so the hash cannot start a directive.
+        interpolation = ''
+        if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
+            # Match a raw lifetime before its hash can start an interpolation.
+            interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
         addition = (
+            interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
@@ -57,7 +63,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             _flatten_nested_comments(source_code), addition, token_class)
 
     def preprocess(self, tokens):
-        """Normalize an empty closure's `||` to one non-logical pipe token."""
+        """Normalize macro interpolations and empty closure openers."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -67,10 +73,21 @@ class RustReader(CodeReader, CCppCommentsMixin):
                 continue
             if token == '||' and last in openers:
                 yield '|'
+            elif token[0] in '/#':
+                if token[0] == '/':  # comments do not end an expression
+                    yield token
+                    continue
+                if _INTERPOLATION.fullmatch(token):
+                    # Keep fn #name intact, but expose a repetition's parenthesis.
+                    if token.endswith('('):
+                        yield '#'
+                        token = '('
+                    elif token[1].isspace():
+                        token = '#' + token[1:].lstrip()
+                yield token
             else:
                 yield token
-            if token[0] != '/':  # comments do not end an expression
-                last = token
+            last = token
 
 
 def _rust_token_text(match):
@@ -194,6 +211,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self.next(self._state_global)
 
 
+# Raw identifiers and strings match at their prefix, before the hash.
+# A hash immediately after a string can start an interpolation.
+_INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
