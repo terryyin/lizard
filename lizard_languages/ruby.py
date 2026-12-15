@@ -78,6 +78,7 @@ _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 class RubyReader(RubylikeReader):
     # pylint: disable=R0903
 
+    _control_flow_keywords = RubylikeReader._control_flow_keywords | {'unless'}
     ext = ['rb']
     language_names = ['ruby']
 

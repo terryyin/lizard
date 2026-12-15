@@ -1545,7 +1545,7 @@ sub f { unless ($a) { x(); } until ($b) { y(); } if ($c) { } elsif ($d) { } }
 function f($a) { if ($a) { } elseif ($b) { } foreach ($x as $y) { } $z = match($a) { 1 => 2 }; }
 """))
 
-    def test_ruby_unless_is_added_to_what_the_reader_lists(self):
+    def test_ruby_unless_comes_from_its_reader(self):
         self.assertEqual([1], cogc("a.rb", """
 def f(a)
   unless a
