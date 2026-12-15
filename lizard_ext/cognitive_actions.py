@@ -1,11 +1,10 @@
 """Tokens that increment cognitive complexity in brace languages."""
 
-from lizard_languages.typescript import TypeScriptReader
-
 from .cognitive_counter import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
     _is_word)
+from lizard_languages.typescript import TypeScriptReader
 
 
 class _BraceActions(object):
