@@ -150,6 +150,13 @@ class TestRustTokens(unittest.TestCase):
 
                 self.assertEqual(source.splitlines()[0], first)
 
+    def test_multiline_attribute_keeps_its_tokens_and_the_following_code(self):
+        source = '#[cfg(\n    unix\n)] fn run() {}'
+
+        tokens = RustReader.generate_tokens(source)
+
+        self.assertEqual(source, ''.join(tokens))
+
     def test_doc_example_does_not_add_complexity_to_the_outer_function(self):
         for attribute in ('doc = %s', 'cfg_attr(all(), r#doc = %s)'):
             with self.subTest(attribute=attribute):
