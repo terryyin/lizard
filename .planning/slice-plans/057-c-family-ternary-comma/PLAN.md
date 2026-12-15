@@ -296,3 +296,25 @@ Delimiter safety, arm lifetime and operator disambiguation have distinct
 failure signals and share one nesting rule. Each fits the 15 active
 minutes with the observed proposal and focused tests. No remaining
 slice-specific concern was identified.
+
+## Execution complete
+
+Product advice: Keep the delivered C-family behavior. Consider two
+follow-ups during wrap-up:
+
+- Java and C# still nest a lambda body's second braceless `if` when the
+  lambda is a call argument. A lambda returning through two `if`
+  statements scores 5 there, where C++ now scores 4. Baseline `fa0bfe04`
+  also gave 5, so this is a gap, not a regression. Applying the
+  bracket-depth statement rule to all brace languages would close it and
+  remove several `track_ternary_arms` checks.
+- `profile.track_ternary_arms` is checked at about 17 sites in five
+  `cognitive_*` modules. A C-family brace counter variant could gather
+  them.
+
+PR #734 remains open. Its hosted disposition and acknowledgement need
+merge and comment authority under Lizard Process PR. Performance on
+`fa0bfe04` versus the delivered candidate: default API and public
+parameters pass the 3% screen, and so does cognitive API in its final round. The
+developer accepted the cognitive CLI residual of about 1.5% at the
+median. The process finding is recorded as DD-502 in `DearDough.md`.
