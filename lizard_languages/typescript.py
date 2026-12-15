@@ -161,6 +161,7 @@ def _read_type_alias(alias, token):
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
+    has_do_while = True
     ext = ['ts']
     language_names = ['typescript', 'ts']
     semicolon_terminated_branches = True  # Includes implied semicolons.

@@ -17,6 +17,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     ext = ['php']
     semicolon_terminated_branches = True
     language_names = ['php']
+    has_do_while = True
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
 

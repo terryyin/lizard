@@ -12,6 +12,7 @@ class SolidityReader(CodeReader, CCppCommentsMixin):
     ext = ['sol']
     semicolon_terminated_branches = True
     language_names = ['solidity']
+    has_do_while = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while'}
