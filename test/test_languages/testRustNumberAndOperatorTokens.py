@@ -25,6 +25,10 @@ class TestRustNumberAndOperatorTokens(unittest.TestCase):
                           '1', '.', 'max', '0.5', '..', '1.5'],
                          rust_tokens('0..2 t.0 t.0.1 f().0.1 1.max 0.5..1.5'))
 
+    def test_tuple_fields_after_try_and_block_are_not_float_literals(self):
+        self.assertEqual(['x', '?', '.', '1', '.', '0', '}', '.', '1', '.', '0'],
+                         rust_tokens('x?.1.0 }.1.0'))
+
     def test_compound_assignments_are_one_token(self):
         self.assertEqual(['*=', '/=', '%=', '+=', '-='],
                          rust_tokens('*= /= %= += -='))
