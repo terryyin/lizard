@@ -496,6 +496,20 @@ class TestRust(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
+    def test_literal_hash_keeps_the_end_of_a_type_macro(self):
+        result = get_rust_function_list('''macro_rules! bytes {
+            (# $size:literal) => { [u8; $size] };
+        }
+        fn tag(flag: bool) -> bytes!{# 4} {
+            if flag { *b"RIFF" } else { *b"DATA" }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('tag', 4, 6, 2), ('after', 7, 7, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
     def test_standalone_attribute_keeps_metrics(self):
         result = get_rust_function_list('''fn describe(verbose: bool) -> usize {
             #[allow(
