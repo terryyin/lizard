@@ -166,7 +166,7 @@ extracts its lambda states.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: At a comma, close only completed conditionals at that expression
 depth. Respect enclosing initializer braces, matching colons and closing
@@ -179,6 +179,20 @@ complexity 0. Check the PR's C compound literal and C++ initializer
 examples (3), control header (4), case label (8) and Objective-C message
 (4). Retain the peer-comma, control-header and dual-arm suites across
 languages. A subsequent argument or function must start at its own depth.
+
+Delivered: `_pop_expression_frames` keeps an unfinished true arm open at
+a C-family comma and the comma pops only frames in the same brace depth.
+`_conditional_alternate` now drops unmatched completed frames, needed for
+the case label (8) and Objective-C message (4). The GNU label-address
+`&&` hunk was needed in both `_process` and `_resolve_pending_ternary`.
+`testCognitiveTernaryComma.py` covers rows 1–3, the function boundary,
+initializers, control header, case label, Objective-C message and label
+address; 9 failed first. The full suite passed 4,467 with 6 skips. The
+refactor pass was skipped: the gated transitions reuse existing frame
+state, add no representation and keep files under 250 lines.
+`cognitive_brace.py` is at 231 lines, so slice 4 moves operator
+handling into its own module. Its pending operator comma uses the same
+`_pop_expression_frames(peer_separator=True, same_brace=...)` call.
 
 ### 4. Distinguish C++ operator names from C separators in shared headers
 

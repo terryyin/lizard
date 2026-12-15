@@ -76,8 +76,9 @@ class _BraceActions(object):
         state = self.state
         if state.pending_ternary == 1:
             state.pending_ternary = 0
-            if token in _NOT_TERNARY_NEXT:
-                return
+            if token in _NOT_TERNARY_NEXT and not (
+                    token == '&&' and self.profile.track_ternary_arms):
+                return  # A C-family ``? &&label`` still starts a ternary.
             if self.profile.nullable_types:
                 if self.line != state.pending_ternary_line:
                     return

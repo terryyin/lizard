@@ -18,12 +18,15 @@ class _ExpressionFrames(object):
         """End ternaries at a closing bracket or a separator at their depth."""
         state = self.state
         frames = state.frames
+        # A C-family comma keeps an unfinished true arm open.
+        keep_true_arm = peer_separator and self.profile.track_ternary_arms
         while frames and frames[-1].kind == 'ternary':
             frame = frames[-1]
             if same_brace and frame.depth != state.depth:
                 break
             if frame.pdepth > state.pdepth or (
-                    peer_separator and frame.pdepth == state.pdepth):
+                    peer_separator and frame.pdepth == state.pdepth
+                    and (frame.conditional_alternate or not keep_true_arm)):
                 frames.pop()
             else:
                 break
@@ -39,12 +42,17 @@ class _ExpressionFrames(object):
         """Close complete conditionals in the current true arm."""
         state = self.state
         frames = state.frames
-        for index in range(len(frames) - 1, -1, -1):
-            frame = frames[index]
+        keep = len(frames)
+        while keep:
+            frame = frames[keep - 1]
             if (frame.kind != 'ternary' or frame.pdepth != state.pdepth
                     or frame.depth != state.depth):
-                return
+                break
             if not frame.conditional_alternate:
-                del frames[index + 1:]
+                del frames[keep:]
                 frame.conditional_alternate = True
                 return
+            keep -= 1
+        if self.profile.track_ternary_arms:
+            # A case label or Objective-C selector can end a false arm.
+            del frames[keep:]

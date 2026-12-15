@@ -61,6 +61,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
             self._conditional_alternate()
         if token in self.logical_ops:
             if token == '&&' and self.profile.rvalue_refs:
+                if self.profile.track_ternary_arms and (
+                        state.prev in ('?', ':') or state.prev == '=' and
+                        state.prev2 != 'operator'):
+                    return  # GNU label address at the start of an operand.
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
                     state.pending_logical = token
                     state.pending_logical_word = False
@@ -86,7 +90,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
                     self._in_head(top, bracket):
                 return
         if token == ',':
-            self._pop_expression_frames(peer_separator=True)
+            self._pop_expression_frames(
+                peer_separator=True,
+                same_brace=self.profile.track_ternary_arms)
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
