@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-089_ad-hoc-work.json",
+      "identity": "SEED-089#ad-hoc-work",
+      "completedAt": "2026-12-15T14:32:45.593Z",
+      "blob": "32e4b85000d5efe404aad655d7cb620a88d57d6b"
+    },
+    {
       "fileName": "SEED-088_c-family-ternary-comma.json",
       "identity": "SEED-088#c-family-ternary-comma",
       "completedAt": "2026-12-15T13:03:16.964Z",

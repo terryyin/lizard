@@ -7,7 +7,7 @@ scope: corrections deferred from the SEED-089 weekly PR review
 # SEED-091 — Corrections deferred from the December 15 PR review
 
 Each story below comes from a pull request that
-[SEED-089#ad-hoc-work](SEED-089-ad-hoc-work.md#ad-hoc-work) reviewed and left
+SEED-089#ad-hoc-work reviewed and left
 open. Each PR stays open for one of three reasons: its correction needs more
 than the batch's 15-minute limit, it measurably slowed analysis, or its
 performance measurement was inconclusive.
