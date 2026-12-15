@@ -27,7 +27,7 @@ class TypeScriptDeclarationsMixin:
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)
               and self._assertion_operand()):
-            self._consume_type_annotation()
+            self._consume_type_annotation(runtime_assertion=True)
             return True
         if token == 'declare':
             self._ts_declare = True
@@ -193,10 +193,11 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self, chained_assertions=False,
+    def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
                                  property_arrow_return=False, return_annotation=False):
         typeStates = TypeScriptTypeAnnotationStates(
             self.context, chained_assertions=chained_assertions,
+            runtime_assertion=runtime_assertion,
             property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
         def callback():

@@ -8,16 +8,22 @@ from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
-from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import (
+    TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
+    packed_type_arguments)
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
+from .javascript_expression import (
+    TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
 from .javascript_statements import ImpliedSemicolons
 
+# Match whitespace and single delimiters before trying names and operators.
+# Custom patterns and regex literals can include spaces, so they go first.
+_SIMPLE_TOKENS = r"|[(){}\[\],;\n]|[^\S\n]+"
 # One token, so each ? in ?? is not its own ternary decision.
 NULLISH_COALESCING = r"|(?:\?\?)"
 OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
@@ -126,6 +132,23 @@ def _ends_a_number(token):
     """Whether a '.' after this token is a decimal point, `1_000.`."""
     return bool(token) and token[0].isdigit() and token.replace(
         '_', '').isdigit()
+
+
+def _read_type_arguments(arguments, token, state):
+    if arguments is not None:
+        remaining, closed = arguments(token)
+        return remaining, closed, arguments.simple
+    if token == '<':
+        return (TypeArguments() if state.type_argument_context() else None), False, False
+    return None, packed_type_arguments(token) and state.type_argument_context(), True
+
+
+def _read_type_alias(alias, token):
+    if token.startswith(_COMMENT_STARTS):
+        if '\n' not in token:
+            return alias
+        token = '\n'
+    return None if alias(token) else alias
 
 
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
@@ -285,8 +308,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         before_dot = ''
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
+        type_alias = None
+        type_arguments = None
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         while True:
             for token in tokens:
+                if type_alias is not None:
+                    # Keep type-only angles out of statement detection even
+                    # when the runtime reader has left a multiline alias.
+                    type_alias = _read_type_alias(type_alias, token)
                 if not token.isspace():
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
@@ -316,6 +346,27 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
+                    # Only TSX can pack '<Name>' into a single token.
+                    # Ordinary tokens need neither type nor member dispatch.
+                    if (type_arguments is None and not member_access
+                            and token not in special_tokens and token[0] != '<'):
+                        yield token
+                        continue
+                    if type_alias is not None and type_alias.in_body:
+                        type_arguments = None
+                    elif self.context.class_field_annotations:
+                        if token == 'type' and type_alias is None:
+                            type_alias = TypeAliasContext()
+                        if type_arguments is not None or token[0] == '<':
+                            type_arguments, closes_arguments, simple_arguments = _read_type_arguments(
+                                type_arguments, token, state)
+                            if closes_arguments:
+                                tokens, lookahead = tee(tokens)
+                                line_start = followed_by_new_statement(lookahead, simple_arguments)
+                                del lookahead
+                                member_access = False
+                                yield TypeArgumentEnd(token) if line_start else token
+                                break
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
@@ -424,10 +475,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         # Line comment, private method (#), optional name (?), dollar
         # identifiers, nullish (??).
-        addition = (addition + "|" + LINE_COMMENT + r"|(?:#\w+)"
+        addition = (addition + _SIMPLE_TOKENS + "|" + LINE_COMMENT + r"|(?:#\w+)"
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
-        yield from template_tokens(source_code, addition, token_class)
+        return template_tokens(source_code, addition, token_class)
 
 
 def _mapped_type_modifier(tokens):
