@@ -202,7 +202,8 @@ class JavaScriptObjectsMixin:
             # unless it can still open the parameters of an arrow.
             confirmed_arrow = isinstance(token, ArrowParameterOpen)
             if (self._in_prop_value and not confirmed_arrow and self.last_tokens != '='
-                    and (not self.function_name
+                    and (self.as_class and self.last_token != ':'
+                         or not self.function_name
                          or self.last_tokens != self.function_name)):
                 self._read_parenthesis_group()
                 self._prev_token = token
