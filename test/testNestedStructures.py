@@ -46,6 +46,18 @@ def test_elseif_excludes_finished_loops_and_file_guard():
     assert php_nested_structures(source) == {'shippingLabel': 2}
 
 
+def test_elseif_does_not_nest_under_the_previous_unbraced_loop():
+    source = """<?php
+    function wrapIndex($index, $size) {
+        if ($index >= $size) while ($index >= $size) $index -= $size;
+        elseif ($index < 0) while ($index < 0) $index += $size;
+        return $index;
+    }
+    """
+
+    assert php_nested_structures(source) == {'wrapIndex': 2}
+
+
 def test_elseif_after_unbraced_match_return():
     source = '''<?php
     function deliveryLabel($ready, $pending, $backordered, $method) {
