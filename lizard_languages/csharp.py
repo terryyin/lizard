@@ -57,12 +57,20 @@ class CSharpReader(CLikeReader):
 
     def __call__(self, tokens, reader):
         consumers = tuple(state.__call__ for state in self.parallel_states)
+        # Call the usual two states directly, but allow custom state lists.
+        pair = len(consumers) == 2
+        if pair:
+            declaration, nesting = consumers
         # Interpolation code belongs to metrics, but cannot start or end
         # a function or class in the surrounding source.
         for token in tokens:
             if not isinstance(token, _InterpolationPart):
-                for consume in consumers:
-                    consume(token)
+                if pair:
+                    declaration(token)
+                    nesting(token)
+                else:
+                    for consume in consumers:
+                        consume(token)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
@@ -179,9 +187,10 @@ class CSharpStates(CLikeStates):
 _CODE_UNITS = (
     r'(?P<literal>\$+"{3,}|\$@"|@\$"|\$")'
     + _PLAIN_STRINGS
-    + r'|#[^\n]*|//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+    + r'|#[^\n]*|//[^\n]*|/\*.*?\*/|"[^"\\]*(?:\\.[^"\\]*)*"|\'(?:\\.|[^\'\\])*\''
 )
-_LITERAL = re.compile(_CODE_UNITS, re.S)
+# Skip runs of code up to a possible string, comment or directive.
+_LITERAL = re.compile(r"""[^$@#/"']+|""" + _CODE_UNITS, re.S)
 _HOLE = re.compile(_CODE_UNITS + r'|[()\[\]{}:]', re.S)
 _REGULAR_TEXT = re.compile(r'\\.|\{\{|\}\}|["{]', re.S)
 _VERBATIM_TEXT = re.compile(r'""|\{\{|\}\}|["{]')
@@ -197,10 +206,10 @@ def _literal_tokens(source):
     """Split only interpolated strings, skipping comments and plain literals."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
     pos = 0
-    while True:
-        opening = _LITERAL.search(source, pos)
-        while opening and opening.lastgroup != 'literal':
-            opening = _LITERAL.search(source, opening.end())
+    last_dollar = source.rfind('$')
+    while pos <= last_dollar:
+        matches = _LITERAL.finditer(source, pos)
+        opening = next((m for m in matches if m.lastgroup == 'literal'), None)
         if opening is None:
             break
         start = opening.start()
