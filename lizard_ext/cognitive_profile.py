@@ -123,7 +123,7 @@ _PROFILES = {
                      gotos=('goto',), jumps=('last', 'next', 'redo')),
     'r': _Profile(ternary=False),               # ``switch()`` is a function
     'zig': _Profile(switches=('switch',), ternary=False),
-    'ruby': _Profile(ifs=('unless',), switches=('case',), **_FLAT),
+    'ruby': _Profile(switches=('case',), **_FLAT),
     'lua': _Profile(do_likes=('repeat',), gotos=('goto',), ignore=('until',),
                     **_FLAT),
     'erlang': _Profile(switches=('case', 'receive'), **_FLAT),
