@@ -366,7 +366,19 @@ abstract class Vault {
         self.assertEqual([('Vault::rotate', 5, 5), ('Vault::getPath', 6, 6)],
                          [(f.name, f.start_line, f.end_line) for f in functions])
 
-    def test_bodyless_method_consumes_its_forgive_comment(self):
+    def test_forgive_before_bodyless_method_ends_at_semicolon(self):
+        for attribute in ('', '#[SensitiveParameter] '):
+            with self.subTest(attribute=attribute):
+                functions = get_php_function_list(f"""<?php
+interface Consumer {{
+    // #lizard forgive
+    public function accept({attribute}string $value): void;
+}}
+function normalize(string $value): string {{ return trim($value); }}
+""")
+                self.assertEqual(['normalize'], [f.name for f in functions])
+
+    def test_forgive_inside_bodyless_signature_applies_to_next_function(self):
         functions = get_php_function_list("""<?php
 interface Consumer {
     public function accept(
@@ -374,12 +386,33 @@ interface Consumer {
         string $value
     ): void;
 }
+function normalize(string $value): string { return trim($value); }
+function encode(string $value): string { return urlencode($value); }
+""")
+        self.assertEqual(['encode'], [f.name for f in functions])
 
-function normalize(string $value): string {
-    return trim($value);
+    def test_forgive_after_bodyless_method_applies_to_next_method(self):
+        functions = get_php_function_list("""<?php
+abstract class Consumer {
+    abstract public function accept($value);
+    // #lizard forgive
+    public function normalize(string $value): string { return trim($value); }
+    public function encode(string $value): string { return urlencode($value); }
 }
 """)
-        self.assertEqual([('normalize', 9, 11)],
+        self.assertEqual(['Consumer::encode'], [f.name for f in functions])
+
+    def test_bodyless_method_preserves_enclosing_function_forgiveness(self):
+        functions = get_php_function_list("""<?php
+// #lizard forgive
+function registerCacheContract(): void {
+    if (!interface_exists(Cache::class)) {
+        interface Cache { public function get(string $key): ?string; }
+    }
+}
+function normalizeKey(string $key): string { return strtolower($key); }
+""")
+        self.assertEqual([('normalizeKey', 8, 8)],
                          [(f.name, f.start_line, f.end_line) for f in functions])
 
     def test_foreach_is_not_a_function(self):
