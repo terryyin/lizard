@@ -62,8 +62,14 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         if source_code[current_pos:]:
             yield '"' + source_code[current_pos:] + '"'
 
-    def branch_tokens(self, previous, word):
-        """A closing tag can also end the preceding statement."""
+    def branch_tokens(self, previous, word, continuation):
+        """Translate an alternative branch for the nesting counter."""
+        if word == ':':
+            # All arms of a colon-delimited if share one scope.
+            return (';',) if continuation else ('{', ';')
+        if word in self.alternative_ends:
+            return ('}',)
+        # A closing tag can also end the preceding statement.
         branch = self.branch_continuations[word]
         return branch if previous in (';', '}', ':') else (';',) + branch
 
