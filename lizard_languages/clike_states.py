@@ -1,6 +1,7 @@
 """Function recognition shared by C-like language readers."""
 
 from .code_reader import CodeStateMachine
+from .clike_brackets import bracket_spelling
 
 
 # pylint: disable=R0903
@@ -65,9 +66,10 @@ class CLikeStates(CodeStateMachine):
 
     @CodeStateMachine.read_inside_brackets_then("()", "_state_dec_to_imp")
     def _state_dec(self, token):
-        if token in self.parameter_bracket_open:
+        digraph = bracket_spelling(token)
+        if token in self.parameter_bracket_open or digraph == '[':
             self.bracket_stack.append(token)
-        elif token in self.parameter_bracket_close:
+        elif token in self.parameter_bracket_close or digraph == ']':
             if self.bracket_stack:
                 self.bracket_stack.pop()
             else:

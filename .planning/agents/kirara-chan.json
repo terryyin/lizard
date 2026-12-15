@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Kirara-chan",
+  "email": "kirara-chan@example.org",
+  "identity": "SEED-088#c-family-ternary-comma",
+  "mode": "story-branch",
+  "branch": "claude/count-c-family-ternary-arms-across-commas",
+  "host": "claude",
+  "model": "opus"
+}

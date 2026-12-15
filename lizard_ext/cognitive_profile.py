@@ -31,7 +31,8 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  nullable_types=False, rvalue_refs=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
                  nested_functions=False, reserved_structures=False,
-                 optional_chaining=False, tagged_colons=False):
+                 optional_chaining=False, tagged_colons=False,
+                 track_ternary_arms=False):
         # Structures the reader does not list; completed in ``for_reader``.
         self.ifs = frozenset(ifs)
         self.else_ifs = frozenset(else_ifs)
@@ -67,6 +68,9 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.reserved_structures = reserved_structures
         self.optional_chaining = optional_chaining
         self.tagged_colons = tagged_colons    # reader marks ternary ``:``
+        # C-family ternary arms end at their own bracket depth, where a
+        # bracket may be a digraph and a body may follow a label or attribute.
+        self.track_ternary_arms = track_ternary_arms
 
     def for_reader(self, reader):
         """A copy with the roles of the reader's control-flow keywords added."""
@@ -94,8 +98,10 @@ _JS_LIKE = {'switches': ('switch',), 'do_likes': ('do',),
 
 _PROFILES = {
     'cpp': _Profile(loops=('foreach',),         # Qt
-                    rvalue_refs=True, lambda_style='cpp', **_C_LIKE),
-    'objectivec': _Profile(loops=('foreach',), rvalue_refs=True, **_C_LIKE),
+                    rvalue_refs=True, lambda_style='cpp',
+                    track_ternary_arms=True, **_C_LIKE),
+    'objectivec': _Profile(loops=('foreach',), rvalue_refs=True,
+                           track_ternary_arms=True, **_C_LIKE),
     'java': _Profile(lambda_style='arrow', **_C_LIKE),
     'csharp': _Profile(loops=('foreach',), lambda_style='arrow',
                        nullable_types=True, **_C_LIKE),
