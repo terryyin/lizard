@@ -133,6 +133,19 @@ def test_unbraced_else_keeps_its_level_inside_a_callback():
     assert php_nested_structures(source) == {'names': 2}
 
 
+def test_elseif_after_closing_tag_keeps_its_level_with_a_match_condition():
+    source = """<?php
+function label($ready, $status, $show) {
+    if ($ready) echo "Ready" ?>
+<?php elseif (match ($status) { "pending" => true, default => false }) {
+        if ($show) echo "Pending";
+    }
+}
+"""
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
 def php_nested_structures(source):
     analyzer = FileAnalyzer(get_extensions(['ns']))
     functions = analyzer.analyze_source_code('shipping.php', source).function_list
