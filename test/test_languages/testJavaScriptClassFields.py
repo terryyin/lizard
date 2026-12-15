@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import analyze_file
+
 from .testJavaScript import get_js_function_list
 
 
@@ -53,3 +55,36 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
             (f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
             for f in functions
         ])
+
+    def test_modifier_after_a_regex_property_or_non_null_assertion(self):
+        for filename, field in [('feed.js', 'pattern = /news/'),
+                                ('feed.ts', 'pattern = /news/'),
+                                ('feed.js', 'factory = this.options?.new'),
+                                ('feed.ts', 'root = document.body!')]:
+            for modifier in ('static', 'async'):
+                with self.subTest(filename=filename, field=field, modifier=modifier):
+                    code = f"""class Feed {{
+  {field}
+  {modifier} load(item) {{
+    if (item) return item;
+  }}
+  clear() {{}}
+}}
+"""
+                    functions = analyze_file.analyze_source_code(filename, code).function_list
+
+                    self.assertEqual([('load', 3, 5, 2), ('clear', 6, 6, 1)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                        for f in functions])
+
+    def test_prefix_negation_keeps_the_call_in_the_field_value(self):
+        code = """class Feed {
+  empty = !
+    async(item => item || 1);
+  clear() {}
+}
+"""
+        functions = get_js_function_list(code)
+
+        self.assertEqual([('(anonymous)', 3, 2), ('clear', 4, 1)], [
+            (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])

@@ -53,9 +53,12 @@ def followed_by_new_statement(tokens, simple_type_arguments):
 
 
 class TypeScriptTypeAnnotationStates(CodeStateMachine):
+    abstract_constructor_prefix = False
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
+
+    abstract_member = False
 
     @property
     def in_type_literal(self):
@@ -102,12 +105,27 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         newline = self._line_break or self.context is not None and self.context.newline
         self._line_break = False
         brackets = self._brackets
+        if (token == 'new' and not brackets and self.last_token == 'abstract'
+                and self.abstract_constructor_prefix):
+            # For a bodyless declaration, use the same parameter handling
+            # as a bare new signature. A field initializer owns the arrow.
+            self.abstract_constructor_prefix = False
+            self._expect_type = not self.abstract_member
+            return
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
                      or self._return_annotation and (brackets or self._conditional_type))
                 and not getattr(token, 'is_member_name', False)):
             # Undo the charge only for type punctuation counted by condition_counter.
             self.context.add_condition(-1)
+        # A field type cannot use a predicate across a line break.
+        if (newline and not brackets and not self._return_annotation
+                and token in ('is', 'as', 'extends', '[') and getattr(self, 'class_member', False)
+                and not self._expect_type and not self._qualified_type
+                and not self._conditional_type and not self._conditional_questions):
+            self.saved_token = token
+            self.statemachine_return()
+            return
         if brackets:
             if len(brackets) == 1:
                 if self._parenthesis_first is None:
@@ -186,6 +204,9 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._parenthesis_parameter_type = False
             self._function_arrow = False
         else:
+            if token == 'abstract':
+                self.abstract_constructor_prefix = (
+                    self._expect_type and self.last_token not in ('typeof', 'keyof', 'readonly', 'unique', 'infer'))
             first = token[:1]
             self._closed_type = not self._qualified_type and (
                 token in self.NON_GENERIC_TYPES
