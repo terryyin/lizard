@@ -6,11 +6,13 @@ from .cognitive_expression import _ExpressionFrames
 from .cognitive_frames import (
     BODY, BODY_PENDING, BRACE_HEAD, PAREN_HEAD, _Frame, _IF_LIKE)
 from .cognitive_heads import _BraceHeads
+from .cognitive_operator import _OperatorNames
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
 from lizard_languages.clike_brackets import bracket_spelling
 
 
-class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  # pylint: disable=R0904
+class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: disable=R0904
+                    _OperatorNames, _Counter):
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
     A structure is a frame: its *head* (``if (...)``) is followed by a body
@@ -23,6 +25,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
         super(_BraceCounter, self).__init__(reader, profile, gated)
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
+        self._init_operator_names(reader, profile)
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -39,6 +42,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
         if line != state.line:
             self._new_line(line)
         if state.pending:
+            if state.pending_operator_comma:
+                self._resolve_operator_comma(token)
             self._resolve_pending(token)
         bracket = token  # The lambda scan keeps the original spelling.
         if _is_word(token):
@@ -63,7 +68,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
             if token == '&&' and self.profile.rvalue_refs:
                 if self.profile.track_ternary_arms and (
                         state.prev in ('?', ':') or state.prev == '=' and
-                        state.prev2 != 'operator'):
+                        not self._after_operator_name()):
                     return  # GNU label address at the start of an operand.
                 if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
                     state.pending_logical = token
@@ -71,6 +76,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
                 return
             self._logical_operator(token)
         elif token in _EXPRESSION_BREAKERS:
+            if self._operator_punctuation(token):
+                return
             state.logical.pop(state.pdepth, None)
         if bracket in ('(', '['):
             self._open_bracket()
@@ -90,9 +97,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
                     self._in_head(top, bracket):
                 return
         if token == ',':
-            self._pop_expression_frames(
-                peer_separator=True,
-                same_brace=self.profile.track_ternary_arms)
+            self._separate_peers()
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):

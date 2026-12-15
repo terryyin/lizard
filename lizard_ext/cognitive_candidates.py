@@ -33,6 +33,7 @@ class _FunctionState(object):  # pylint: disable=R0902,R0903
         self.pending = 0        # number of armed one-token lookaheads
         self.pending_ternary = 0
         self.pending_ternary_line = None
+        self.pending_operator_comma = False
         self.pending_logical = None
         self.pending_logical_word = False
         self.pending_jump_line = None

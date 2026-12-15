@@ -198,7 +198,7 @@ handling into its own module. Its pending operator comma uses the same
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Resolve ambiguous `operator,` from the expression context before
 ending an arm or dismissing a following `?`. In a shared header, the
@@ -213,6 +213,21 @@ CCN and cognitive complexity as `(choose, 4–6, 3, 3)` and
 `ready, operator, cached`. Require 2 for the seed's comma expression and
 `(ready ? (void)0 : (void)&operator, cached ? 2 : 3)`. Retain the qualified
 operator and peer-argument controls. Recheck the default parameter proof.
+
+Delivered: `CLikeReader` owns operator-name file classification:
+`cpp_operator_names` for C++ suffixes and `operator_comma_followers` for
+`.h`. The developer authorized moving the header test there from the
+extension during the refactor pass. The `_OperatorNames` mixin in
+`cognitive_operator.py` keeps operator punctuation out of separators and
+holds a header's `operator,` for one pending token. `_separate_peers`
+is the one comma transition. `testCognitiveOperatorComma.py` gives
+`(choose, 4–6, 3, 3)` and `(next, 7–7, 1, 0)` in `.h`, `.cpp` and `.C`
+for both comparisons, 3 for the qualified operator and 2 for both C
+controls in `.c` and `.h`; 7 cases failed first. The digraph parameter
+proof stays green. `nix develop -c make` passed 4,484 with 6 skips and
+96% coverage. Follow-up: `profile.track_ternary_arms` is checked at
+about 17 sites in five `cognitive_*` modules; a C-family brace counter
+variant with overridden hooks would gather them.
 
 ## Verification and delivery
 

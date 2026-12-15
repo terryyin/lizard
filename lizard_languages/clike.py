@@ -16,6 +16,7 @@ _CPP_RAW_STRING_TOKEN = (
     r'\(.*?\)(?P=cpp_raw_delimiter)"')
 # In C and C++, a backslash at the end of a line continues a // comment on the next line.
 _C_LINE_COMMENT = r"|\/\/(?:\\\n|[^\n])*"
+_HEADER_OPERATOR_COMMA_FOLLOWERS = frozenset(('?', '==', '!='))
 
 
 class CCppCommentsMixin(object):  # pylint: disable=R0903
@@ -53,6 +54,21 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CLikeStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
+
+    @property
+    def cpp_operator_names(self):
+        """Whether ``operator`` names a C++ operator rather than a C identifier."""
+        filename = self.context.fileinfo.filename
+        return filename.endswith('.C') or filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
+
+    @property
+    def operator_comma_followers(self):
+        """Tokens after ``operator,`` that make it a C++ operator name in a
+        header shared by C and C++: they cannot start a C operand."""
+        if self.context.fileinfo.filename.lower().endswith('.h'):
+            return _HEADER_OPERATOR_COMMA_FOLLOWERS
+        return frozenset()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

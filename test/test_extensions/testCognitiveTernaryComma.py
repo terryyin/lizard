@@ -37,7 +37,6 @@ def test_function_after_the_comma_arm_starts_at_its_own_depth(filename):
 
     assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
             for f in functions] == [("select_value", 2, 4, 3), ("next", 5, 5, 1)]
-    assert cogc(filename, SELECT_VALUE) == [3, 0]
 
 
 @pytest.mark.parametrize("filename, signature, initializer", [

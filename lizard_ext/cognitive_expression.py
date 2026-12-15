@@ -31,6 +31,11 @@ class _ExpressionFrames(object):
             else:
                 break
 
+    def _separate_peers(self):
+        """An expression comma ends the completed ternaries of its operand."""
+        self._pop_expression_frames(
+            peer_separator=True, same_brace=self.profile.track_ternary_arms)
+
     def _pop_ternaries(self, same_statement=False):
         frames = self.state.frames
         while frames and frames[-1].kind == 'ternary':

@@ -66,7 +66,8 @@ class _BraceActions(object):
 
     def _question(self):
         state = self.state
-        if state.prev not in ('<', ',', '?'):
+        if state.prev not in ('<', ',', '?') or (
+                state.prev != '?' and self._after_operator_name()):
             state.pending_ternary = 1
             state.pending_ternary_line = self.line
 
