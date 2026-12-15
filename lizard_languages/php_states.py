@@ -110,7 +110,7 @@ class PHPLanguageStates(CodeStateMachine):
 
     def _state_use(self, token):
         """Skip imports and trait use statements."""
-        if token in (';', ':'):  # "use:" names an argument.
+        if token == ';':
             self._state = self._state_global
         elif token == '{' and (self.in_class or self.in_trait):
             self._state = self._state_use_block
@@ -121,11 +121,8 @@ class PHPLanguageStates(CodeStateMachine):
             self._state = self._state_global
 
     def _trait_declaration(self, token):
-        if token in ('{', '}'):
-            self._state = self._state_global
-            self._state_global(token)
-        elif token and not token.isspace():
-            # "trait" can also name a constant, enum case or named argument.
+        if token and not token.isspace():
+            # "trait" can also name a constant or enum case.
             first = token[0]
             if first.isalpha() or first == '_' or not first.isascii():
                 self.trait_name = token
@@ -134,9 +131,7 @@ class PHPLanguageStates(CodeStateMachine):
             self._state = self._state_global
 
     def _class_declaration(self, token):
-        if token == ':':  # "class:" names an argument.
-            self._state = self._state_global
-        elif token and not token.isspace() and token not in ['{', '(', 'extends', 'implements']:
+        if token and not token.isspace() and token not in ['{', '(', 'extends', 'implements']:
             self.class_name = token
             self.in_class = True
             self.type_brace_level = self.brace_level
