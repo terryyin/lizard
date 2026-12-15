@@ -122,7 +122,7 @@ spelling tables `_CLOSER_OF` and `_BRACKETS` remain in `cognitive_counter.py`
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a conditional contains `cached<:0:>` or `read<::Policy>()`,
 its punctuation must survive analysis without changing arms. Share
@@ -144,6 +144,23 @@ range 1–1, NLOC 1 and CCN 2. With digraph tokenization expect 23 tokens
 as for square brackets, since each bracket is one token. Check names
 directly. Both revisions expose only `count` for ordinary `array[2]`,
 so that spelling supplies a metric comparison only.
+
+Delivered: `clike_brackets.py` holds the digraph spellings, the colon
+token rule with line splices and `bracket_spelling`, used by the reader,
+`_state_dec` and the brace counter. The profile flag
+`track_ternary_arms` (C, C++ and Objective-C) gates the new transitions;
+slices 3 and 4 read `self.profile.track_ternary_arms`. The conditional
+colon is applied after the lambda scan for those languages. Label and
+attribute body prefixes use `BODY_PREFIX` and `BODY_ATTRIBUTE` in
+`_BraceHeads`. `testCognitiveBracketPunctuation.py` adds 43 cases; 9
+failed first. The digraph and qualified-template examples already scored
+3 and 4 on the slice 1 tree, so they guard the new tokenization. The
+declaration now gives `array, count`, 23 tokens, CCN 2 and lines 1–1.
+The full suite passed 4,448 with 6 skips after the refactor pass.
+The unmatched-colon deletion in `_conditional_alternate` was not needed
+here and moves to slice 3 with its case-label and Objective-C proofs.
+`clike_states.py` is exactly 250 lines, so a later edit there first
+extracts its lambda states.
 
 ### 3. Keep the enclosing true arm open across expression commas
 

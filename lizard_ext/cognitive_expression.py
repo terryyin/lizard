@@ -28,9 +28,11 @@ class _ExpressionFrames(object):
             else:
                 break
 
-    def _pop_ternaries(self):
+    def _pop_ternaries(self, same_statement=False):
         frames = self.state.frames
         while frames and frames[-1].kind == 'ternary':
+            if same_statement and not self._at_statement_depth(frames[-1]):
+                break
             frames.pop()
 
     def _conditional_alternate(self):

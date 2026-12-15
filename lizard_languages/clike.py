@@ -7,6 +7,7 @@ import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CLikeStates
+from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
@@ -55,7 +56,9 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return clike_tokens(source_code, addition + _C_LINE_COMMENT, token_class)
+        return clike_tokens(
+            source_code, addition + _C_LINE_COMMENT + COLON_PUNCTUATION,
+            token_class)
 
     def preprocess(self, tokens):
         tilde = False

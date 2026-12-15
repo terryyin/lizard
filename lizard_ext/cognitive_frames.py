@@ -1,6 +1,7 @@
 """Control frames and the phases a structure passes through."""
 
-HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
+(HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY_PREFIX, BODY_ATTRIBUTE,
+ BODY) = range(7)
 
 _IF_LIKE = ('if', 'else if')
 _EXPRESSION_FRAMES = ('ternary', 'lambda')
