@@ -15,3 +15,12 @@ class TestRustNumberAndOperatorTokens(unittest.TestCase):
     def test_range_operators_are_one_token(self):
         self.assertEqual(['0', '..', 'n', ',', 'a', '..=', 'b', ',', '..', 'c', '...'],
                          rust_tokens('0..n, a..=b, ..c ...'))
+
+    def test_float_literals_are_one_token(self):
+        self.assertEqual(['100.0', '1.5e3', '2.0e-3', '1.0f64'],
+                         rust_tokens('100.0 1.5e3 2.0e-3 1.0f64'))
+
+    def test_ranges_and_tuple_fields_are_not_float_literals(self):
+        self.assertEqual(['0', '..', '2', 't', '.', '0', 't', '.', '0', '.', '1', 'f', '(', ')', '.', '0', '.', '1',
+                          '1', '.', 'max', '0.5', '..', '1.5'],
+                         rust_tokens('0..2 t.0 t.0.1 f().0.1 1.max 0.5..1.5'))
