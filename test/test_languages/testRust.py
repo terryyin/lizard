@@ -478,6 +478,24 @@ class TestRust(unittest.TestCase):
             [('visit', 6, 10), ('emit', 4, 12), ('after', 13, 13)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_interpolated_const_argument_keeps_the_quoted_body(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { stringify!($($token)*) };
+        }
+        fn emit() -> &'static str {
+            quote! {
+                fn #name() -> Option<Tag<{ #tag }>> {
+                    if #flag { Some(Tag) } else { None }
+                }
+            }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('#name', 6, 8, 2), ('emit', 4, 10, 1), ('after', 11, 11, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
     def test_standalone_attribute_keeps_metrics(self):
         result = get_rust_function_list('''fn describe(verbose: bool) -> usize {
             #[allow(
