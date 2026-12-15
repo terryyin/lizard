@@ -109,46 +109,43 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         context = self.context
         global_function = context.global_pseudo_function
         global_state = self._state
-        initials = reader.branch_initials + ':'
+        initials = frozenset(reader.branch_initials + ':')
         watched = self._global_tokens
         previous = None
-        after_condition = continuation = False
+        after_condition = continuation = pending = False
         for token in tokens:
             if context.current_function is global_function:
                 yield token
                 continue
-            if token[:1] not in initials:
-                # Only a pending transition or a parenthesis in a condition
-                # needs a token outside the global state's set.
-                after_condition = False
-                if token not in watched:
-                    if self._state != global_state and (not self.br_count or token in ('(', ')')):
-                        after_condition = token == ')' and self.br_count == 1
-                        self._state(token)
-                elif token != ';' or previous != '}':
-                    # Keep the branch open when a braced expression ends in '};'.
-                    continuation = continuation and token not in self._structure_keywords
-                    self._state(token)
-                previous = token
-                yield token
-                continue
             word = token
-            if token[:1] != ':':
-                if previous in reader.branch_name_prefixes or getattr(token, 'is_member_name', False):
+            # Empty tokens from extensions follow the same prefix rules as words.
+            if not token or token[0] in initials:
+                if not token.startswith(':'):
+                    if previous in reader.branch_name_prefixes or getattr(token, 'is_member_name', False):
+                        yield token
+                        continue
+                    word = token.lower()
+                if (word in reader.branch_continuations or word in reader.alternative_ends
+                        or (word == ':' and (after_condition or previous == 'else'))):
+                    for part in reader.branch_tokens(previous, word, continuation):
+                        self._state(part)
+                    pending = self._state != global_state
+                    continuation = continuation or word in reader.branch_continuations
+                    previous = word
                     yield token
                     continue
-                word = token.lower()
-            branch = word in reader.branch_continuations
-            if (branch or word in reader.alternative_ends
-                    or (word == ':' and (after_condition or previous == 'else'))):
-                for part in reader.branch_tokens(previous, word, continuation):
-                    self._state(part)
-                continuation = continuation or branch
-            else:
-                continuation = continuation and word not in self._structure_keywords
-                after_condition = False
-                if word in watched or (self._state != global_state and not self.br_count):
+            # Outside the watched set, only pending transitions and condition parentheses matter.
+            after_condition = False
+            if word in watched:
+                # Keep the branch open when a braced expression ends in '};'.
+                if word != ';' or previous != '}':
+                    continuation = continuation and word not in self._structure_keywords
                     self._state(word)
+                    pending = self._state != global_state
+            elif pending and (not self.br_count or word in ('(', ')')):
+                after_condition = word == ')' and self.br_count == 1
+                self._state(word)
+                pending = self._state != global_state
             previous = word
             yield token
 
