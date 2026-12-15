@@ -173,6 +173,25 @@ class TestRustTokens(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
                       f.max_nesting_depth, f.cognitive_complexity) for f in result])
 
+    def test_doc_expression_keeps_decisions_out_of_the_enclosing_function(self):
+        source = '''fn outer(flag: bool) {
+            #[doc = stringify!(
+                if true { loop { break; } }
+            )]
+            fn actual() {}
+            if flag { actual(); }
+        }
+        fn after() {}
+        '''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        result = analyzer.analyze_source_code('docs.rs', source).function_list
+
+        self.assertEqual(
+            [('actual', 1, 0), ('outer', 2, 1), ('after', 1, 0)],
+            [(f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+             for f in result])
+
     def test_procedural_attribute_keeps_its_local_function(self):
         for opener in ('#', '# // [doc = example\n'):
             with self.subTest(opener=opener):
