@@ -2,9 +2,9 @@
 Language parser for Scala
 '''
 import re
-from operator import itemgetter
 
 from .code_reader import CodeReader
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .golike import GoLikeStates
@@ -26,30 +26,6 @@ _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
-
-
-def _with_signature_tokens(generate):
-    def generate_tokens(source_code, addition='', token_class=None):
-        custom = token_class is not None or addition
-        # Quoted macro arguments such as `'input` do not start character literals.
-        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
-            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
-        addition = _SIGNATURE_TOKENS + addition
-        if not custom:
-            # Match common separators before trying the signature patterns.
-            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
-        if '#' not in source_code:
-            return generate(source_code, addition, token_class)
-        if custom:
-            # Give callbacks the original matches, including the span of '#'.
-            matches = generate(source_code, addition, lambda match: match)
-            return map(token_class if token_class is not None else itemgetter(0), matches)
-        # Only a lone '#' starts a preprocessor line. Escape each hash as
-        # one token so projections keep the normal string lexer active.
-        tokens = generate(source_code.replace('#', '##'), addition)
-        return (type(t)(t.replace('##', '#')) if '##' in t else t for t in tokens)
-
-    return generate_tokens
 
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
@@ -76,10 +52,19 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [ScalaStates(context)]
 
     @staticmethod
-    @_with_signature_tokens
     def generate_tokens(source_code, addition='', token_class=None):
-        return CodeReader.generate_tokens(
-            source_code, r'|""".*?"""(?!")' + addition, token_class)
+        custom = token_class is not None or addition
+        # Quoted macro arguments such as `'input` do not start character literals.
+        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        addition = _SIGNATURE_TOKENS + addition
+        if not custom:
+            # Match common separators before trying the signature patterns.
+            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+        # Scala has no preprocessor: '#' is a type projection or an operator.
+        return tokens_in_span(pattern, source_code, 0, len(source_code),
+                              token_class, macros=False)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
