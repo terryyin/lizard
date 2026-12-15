@@ -2,13 +2,13 @@
 Language parser for Rust lang
 '''
 
-from itertools import filterfalse
+from itertools import islice
 import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
-from .token_pattern import compiled_token_pattern
+from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
@@ -69,18 +69,12 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if raw_strings:
             addition += _RAW_STRING_TOKEN
         source_code = _flatten_nested_comments(source_code)
-        if token_class is None:
-            if '#' in source_code:
-                pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
-                return _group_rust_hashes(pattern.finditer(source_code))
-            if raw_strings:
-                token_class = _rust_token_text
+        if token_class is None and '#' in source_code:
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+            return _rust_tokens(pattern.finditer(source_code))
+        if token_class is None and raw_strings:
+            token_class = _rust_token_text
         return CodeReader.generate_tokens(source_code, addition, token_class)
-
-    def __call__(self, tokens, reader):
-        # The metric processors keep the existing attribute tokens.
-        syntax_tokens = filterfalse(_AttributePart.__instancecheck__, tokens)
-        return super().__call__(syntax_tokens, reader)
 
     def preprocess(self, tokens):
         """Normalize macro interpolations and empty closure openers."""
@@ -91,8 +85,16 @@ class RustReader(CodeReader, CCppCommentsMixin):
                 if token == '\n':
                     yield token
                 continue
-            if isinstance(token, _AttributePart):
-                yield token
+            if token[0] == '#' and isinstance(token, _Attribute):
+                # Metrics see the attribute, but it is not part of a parameter.
+                states, self.parallel_states = self.parallel_states, ()
+                try:
+                    yield token
+                    for part in islice(tokens, token.remaining):
+                        if part == '\n' or not part.isspace():
+                            yield part
+                finally:
+                    self.parallel_states = states
                 continue
             if token == '||' and last in openers:
                 yield '|'
@@ -118,84 +120,59 @@ def _rust_token_text(match):
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
-    if match.lastgroup == 'rust_attribute_hash':
-        return _AttributePart(token)
     return token
 
 
-class _AttributePart(str):
-    """An attribute token for metrics that the parser does not read."""
+class _Attribute(str):
+    """The first line of an attribute and the count of its remaining tokens."""
+
+    remaining = 0
 
 
-def _group_rust_hashes(matches):
-    # The hash handlers consume from the same iterator as the ordinary path.
-    tokens = map(_rust_token_text, matches)
+def _rust_tokens(matches):
     for match in matches:
-        token = match.group(0) if match.lastindex is None else _rust_token_text(match)
-        if token != '#':
-            yield token
-            continue
-        while token == '#':
-            if isinstance(token, _AttributePart):
-                token = yield from _read_attribute(tokens)
-            else:
-                grouped, token = _read_hash_line(tokens)
-                yield grouped
-        if token is not None:
-            yield token
+        if match.lastgroup == 'rust_attribute_hash':
+            yield from _read_attribute(match, matches)
+        else:
+            yield match[0] if match.lastindex is None else _rust_token_text(match)
 
 
-def _read_hash_line(tokens):
-    # Use the shared lexer's existing line boundaries for hash tokens.
-    parts = ['#']
-    for token in tokens:
-        if '\n' in token and '\\\n' not in token:
-            return ''.join(parts), token
-        parts.append(token)
-    return ''.join(parts), None
-
-
-def _read_attribute(tokens):
-    parts = []
+def _read_attribute(opener, matches):
+    # Limit the shared hash grouping to the attribute. Code can follow its
+    # closing bracket on the same line.
+    group = [opener]
     depth = 0
-    token_type = _AttributePart
-    for token in tokens:
-        parts.append(token)
-        if token == '[':
+    for match in matches:
+        group.append(match)
+        if match[0] == '[':
             depth += 1
-        elif token == ']':
+        elif match[0] == ']':
             depth -= 1
             if not depth:
                 break
     else:
-        # Keep the analyzer's recovery for an unfinished attribute.
-        token_type = str
+        yield from tokens_from_matches(group, _rust_token_text)
+        return
 
-    tail = None
-    for token in tokens:
-        if '\n' in token or not (token.isspace() or token.startswith(('//', '/*'))):
-            tail = token
-            break
-        parts.append(token)
+    first = _Attribute(next(tokens_from_matches(group)))
+    end = opener.start() + len(first)
+    if end == group[-1].end() and 'fn' not in first:
+        yield first
+        return
 
-    # Group the first line before masking any documentation for metrics.
-    remaining = iter(parts)
-    first, following = _read_hash_line(remaining)
-    if token_type is _AttributePart and (following is not None or 'fn' in parts):
-        if 'doc' in parts or 'r#doc' in parts:
-            _mask_doc_values(parts)
-        if 'fn' in parts and '{' in parts:
-            # A procedural attribute can run a block with local functions.
-            # Keep its opening braces visible even on the first line.
-            yield _AttributePart('#')
-            yield from parts
-            return tail
+    parts = list(map(_rust_token_text, group))
+    if 'doc' in parts or 'r#doc' in parts:
+        _mask_doc_values(parts)
+    if 'fn' in parts and '{' in parts:
+        # A procedural attribute can run a block with local functions.
+        yield from parts
+        return
 
-    yield token_type(first)
-    if following is not None:
-        yield token_type(following)
-        yield from map(token_type, remaining)
-    return tail
+    # Use source offsets because masking documentation changes token lengths.
+    first.remaining = sum(match.start() >= end for match in group)
+    yield first
+    if first.remaining:
+        yield from parts[-first.remaining:]
 
 
 def _mask_doc_values(parts):
