@@ -28,6 +28,7 @@ class PHPLanguageStates(CodeStateMachine):
         self.bracket_level = 0
         self.attribute_bracket_level = 0
         self.attribute_forgive = False
+        self.signature_forgive = False
         self.brace_level = 0
         self.function_brace_level = 0
         self.started_function = False
@@ -172,6 +173,7 @@ class PHPLanguageStates(CodeStateMachine):
     def _function_args(self, token):
         if token == '(':
             self.bracket_level = 1
+            self.signature_forgive = self.context.forgive
             # Compatibility handling for old tests
             if self.in_class and self.class_name and not self.is_function_declaration:
                 self.context.push_new_function(self.short_function_name)
@@ -184,7 +186,8 @@ class PHPLanguageStates(CodeStateMachine):
         if token == '#' and getattr(token, 'starts_attribute', False):
             # An attribute can contain its own closure and parameters.
             self.attribute_forgive = self.context.forgive
-            self.context.forgive = False
+            # The temporary function must preserve the method's pending directive.
+            self.context.forgive = self.signature_forgive
             self.context.push_new_function('')
             # The tokenizer already counted the opening marker in the method.
             attribute = self.context.current_function
@@ -208,8 +211,8 @@ class PHPLanguageStates(CodeStateMachine):
             self._enter_function_body()
         elif token == ';':
             # Interface and abstract methods declare a signature without a body.
+            self.context.abandon_declaration()
             self.fold_into_enclosing_function()
-            self.context.forgive = False
             self.started_function = False
             self._state = self._state_global
 
