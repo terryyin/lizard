@@ -104,6 +104,22 @@ def test_colon_if_keeps_its_level_after_the_first_statement():
     assert php_nested_structures(source) == {'renderRows': 2}
 
 
+def test_colon_foreach_inside_elseif_adds_its_own_level():
+    source = """<?php
+    function rows($rows, $show, $compact) {
+        if ($show):
+            echo '<table>';
+        elseif ($compact):
+            foreach ($rows as $row):
+                if ($row) echo $row;
+            endforeach;
+        endif;
+    }
+    """
+
+    assert php_nested_structures(source) == {'rows': 3}
+
+
 def test_unbraced_else_keeps_its_level_inside_a_callback():
     source = """<?php
     function names($items, $strict) {
