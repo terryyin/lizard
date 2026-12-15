@@ -147,8 +147,8 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def _starts_statement(previous, token):
         return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
-                                 '>=', 'in', 'is', 'as', '->', 'throw', ',', ':', '@')
-                and token not in (',', '.', '?', '?:', '&&', '||', 'as', 'catch', 'finally'))
+                                 '>=', 'in', 'is', 'as', 'as?', '->', 'throw', ',', ':', '@')
+                and token not in (',', '.', '?', '?:', '&&', '||', 'as', 'as?', 'catch', 'finally'))
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
