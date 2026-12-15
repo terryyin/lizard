@@ -3,7 +3,8 @@
 from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
-from .cognitive_counter import BODY, _Counter, _EXPRESSION_FRAMES, _Frame
+from .cognitive_counter import _Counter
+from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)

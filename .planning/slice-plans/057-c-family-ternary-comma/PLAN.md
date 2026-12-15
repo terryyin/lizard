@@ -86,7 +86,7 @@ needed to preserve nesting through bracket recognition.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Make room for slice 2's punctuation work in
 `lizard_languages/clike.py` (461 lines). Move `CppRValueRefStates` and
@@ -105,6 +105,18 @@ within the [file-size check](../../../.agents/skills/dough-post-change-refactor/
 Proof: Run the focused command below before and after. Preserve lambda
 and rvalue-reference recognition, names, ranges, CCN, cognitive complexity,
 parameter lists and the baseline digraph observation.
+
+Delivered: `CppRValueRefStates` now lives in `clike_rvalue_ref.py` (207
+lines) and `_LambdaHeader` in `clike_lambda_header.py`; `clike.py` re-exports
+the former. Frames and phases moved to `cognitive_frames.py` and the
+expression-frame operations to the `_ExpressionFrames` mixin in
+`cognitive_expression.py`, which slice 3 changes. All moves are verbatim.
+The focused command gave 3,564 passes and 4 skips before and after. The
+full suite on this tree gives 4,405 passes and 6 skips; the plan's 4,432
+included the proposal's added tests. The digraph declaration still gives
+`array, count`, 27 tokens and CCN 2 in all three suffixes. Bracket
+spelling tables `_CLOSER_OF` and `_BRACKETS` remain in `cognitive_counter.py`
+(245 lines), so slice 2 puts shared recognition in a new module.
 
 ### 2. Keep bracket and scope punctuation out of ternary delimiters
 

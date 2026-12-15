@@ -1,14 +1,15 @@
 """Brace, parenthesis, and semicolon nesting for cognitive complexity."""
 
 from .cognitive_actions import _BraceActions
-from .cognitive_counter import (
-    BODY, BODY_PENDING, BRACE_HEAD, PAREN_HEAD, _Counter, _Frame, _IF_LIKE,
-    _ROUTED_ATTRIBUTE_END)
+from .cognitive_counter import _Counter, _ROUTED_ATTRIBUTE_END
+from .cognitive_expression import _ExpressionFrames
+from .cognitive_frames import (
+    BODY, BODY_PENDING, BRACE_HEAD, PAREN_HEAD, _Frame, _IF_LIKE)
 from .cognitive_heads import _BraceHeads
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
 
 
-class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0904
+class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  # pylint: disable=R0904
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
     A structure is a frame: its *head* (``if (...)``) is followed by a body
@@ -109,33 +110,6 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         top = self._top_structure()
         return top is not None and top.phase in phases
 
-    def _start_ternary(self):
-        if self._head_phase(PAREN_HEAD, BRACE_HEAD):
-            # The header's structure only adds to nesting once its body begins.
-            self._add(len(self.state.frames))
-        else:
-            self._structural()
-        self._push('ternary', BODY)
-
-    def _pop_expression_frames(self, peer_separator=False, same_brace=False):
-        """End ternaries at a closing bracket or a separator at their depth."""
-        state = self.state
-        frames = state.frames
-        while frames and frames[-1].kind == 'ternary':
-            frame = frames[-1]
-            if same_brace and frame.depth != state.depth:
-                break
-            if frame.pdepth > state.pdepth or (
-                    peer_separator and frame.pdepth == state.pdepth):
-                frames.pop()
-            else:
-                break
-
-    def _pop_ternaries(self):
-        frames = self.state.frames
-        while frames and frames[-1].kind == 'ternary':
-            frames.pop()
-
     def _statement_end(self):
         """A ';' at bracket depth 0 finishes the braceless bodies around it."""
         self._pop_ternaries()
@@ -199,20 +173,6 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             self._push('else', BODY_PENDING)
             return True
         return False
-
-    def _conditional_alternate(self):
-        """Close complete conditionals in the current true arm."""
-        state = self.state
-        frames = state.frames
-        for index in range(len(frames) - 1, -1, -1):
-            frame = frames[index]
-            if (frame.kind != 'ternary' or frame.pdepth != state.pdepth
-                    or frame.depth != state.depth):
-                return
-            if not frame.conditional_alternate:
-                del frames[index + 1:]
-                frame.conditional_alternate = True
-                return
 
     def _bind(self, kinds):
         """Pop the innermost finished frame of the given kinds, and the

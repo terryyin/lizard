@@ -1,15 +1,11 @@
-"""Bracket routing, control frames, and shared cognitive increments."""
+"""Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
     _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
 
-HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
-
-_IF_LIKE = ('if', 'else if')
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
-_EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
@@ -44,23 +40,6 @@ def _is_markup(token):
 def _markup_opens_jsx_attribute(markup):
     """The reader includes an attribute's opening brace in its tag text."""
     return markup.endswith('{')
-
-
-class _Frame(object):  # pylint: disable=R0903
-    """An open control structure (or lambda / ternary) nesting its body."""
-
-    __slots__ = ('kind', 'phase', 'braced', 'depth', 'pdepth', 'level',
-                 'closing', 'conditional_alternate')
-
-    def __init__(self, kind, phase, depth=0, pdepth=0, level=0):
-        self.kind = kind
-        self.phase = phase
-        self.braced = False
-        self.depth = depth      # brace depth of the body tokens
-        self.pdepth = pdepth    # bracket depth where the frame was opened
-        self.level = level      # lizard nesting level (indentation engine)
-        self.closing = False    # body finished; waiting for else/catch/...
-        self.conditional_alternate = False
 
 
 class _Counter(_FunctionCandidates):

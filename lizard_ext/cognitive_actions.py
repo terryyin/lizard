@@ -1,6 +1,6 @@
 """Tokens that increment cognitive complexity in brace languages."""
 
-from .cognitive_counter import BODY, BODY_PENDING, HEAD, _IF_LIKE
+from .cognitive_frames import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
     _is_word)
