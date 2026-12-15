@@ -267,7 +267,7 @@ Other — Slice 4's plan named the reader's punctuation role but not where opera
   - Tool: Claude Code
   - Model: claude-opus-5-5
   - Open Dough release: 0.3.120
-  - Evidence: `.planning/slice-plans/057-c-family-ternary-comma/PLAN.md` slice 4 and "Current decisions"; commit `bbe20fb1` (`CLikeReader.operator_comma_followers`, `_OperatorNames._init_operator_names`); first refactor pass ended `## REFACTOR JIDOKA STOP` on 2026-12-15.
+  - Evidence: `ea22fbda:.planning/slice-plans/057-c-family-ternary-comma/PLAN.md` slice 4 and "Current decisions"; commit `bbe20fb1` (`CLikeReader.operator_comma_followers`, `_OperatorNames._init_operator_names`); first refactor pass ended `## REFACTOR JIDOKA STOP` on 2026-12-15.
   - Observed effect: a background execution waited on one developer question, then ran a second refactor round before the slice 4 commit.
   - Inference: when a slice adds rules spanning a reader and an extension, planning that names the owning subsystem would let the implementer place them there and avoid the stop.
 
