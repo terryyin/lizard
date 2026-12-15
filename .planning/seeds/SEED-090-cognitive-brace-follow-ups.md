@@ -17,26 +17,40 @@ queued.
 
 **Identity:** SEED-090#lambda-argument-statement-depth
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/058-lambda-statement-bracket-depth/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c5ae88ff58927ca8d564cea7c53390f9645fcd1eba56ab643f9842e11677a9a6","plan":"fb9483957c8d3848d7a6e5b7efcc9cd68e23120465f9d654c9eee011351e9f51"}}
 ```
 
 **Goal:** Give Java and C# users a cognitive complexity score that nests
 each `if` in a lambda body by its real structure when the lambda is a
 call argument.
 
-**Scope:** Inside a bracketed lambda body, a statement ends its braceless
-`if` body at the lambda's own bracket depth. SEED-088 made this rule hold
-for C, C++ and Objective-C behind the `track_ternary_arms` profile flag.
-Java, C# and the other brace languages still let one braceless `if` nest
-the next. Preserve function boundaries, CCN and existing scores
-elsewhere.
+**Scope:** A braceless body or a ternary ends only at a statement or block
+boundary at its own bracket depth. SEED-088 made this rule hold for C, C++
+and Objective-C behind the `track_ternary_arms` profile flag. Apply it to
+every brace language, with no exception per language. In the same way, the
+`}` of an object literal or initializer does not end a ternary that
+continues after it.
+
+The developer decided on 2026-12-16 to include JavaScript, TypeScript and
+JSX. Their callbacks already score correctly, but some of their ternary
+scores change, up or down, to the correct value. Preserve function
+boundaries, CCN and all other scores.
+
+Not included: newlines as statement ends inside brackets (Kotlin, Scala,
+Groovy, Swift), commas between object properties inside a ternary arm,
+and the other `track_ternary_arms` checks, which belong to the next story.
 
 **Key examples**
 
 - In Java, `return pick(() -> { if (low) return 1; if (high) return 2; return 0; });`
-  scores 4, as the C++ subscript lambda now does. Trunk `fa0bfe04` and the
-  SEED-088 candidate both score it 5.
-- The same expression with `=>` in C# scores 4.
+  scores 4 instead of 5, as in C++. With `=>` in C# it also scores 4.
+- In the same lambda, `if (low) for (...) { go(x); } if (high) return 2;`
+  scores 7 instead of 8.
+- `if (low) if (high) return 2;` in the lambda still nests and scores 5.
+- In TSX, `return (<g a={x ? 1 : 2}><h b={y ? 1 : 2} /></g>);` scores 2
+  instead of 3, as it does without the outer parentheses.
+- In JavaScript, `return x ? 1 : y ? { a: 1 } : z ? 2 : 3;` scores 6
+  instead of 4.
 
 <a id="c-family-brace-counter"></a>
 
