@@ -155,7 +155,10 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         if token == '(' and self.br_count == 1:
             self._parameter_nesting = 0
             return
-        if token in self._PARAMETER_OPENERS:
+        if token in self._PARAMETER_OPENERS and (
+                # Generic arguments follow a name: Vec<T>, for<'a>.
+                # Otherwise `<` compares, as in [u8; (1 < 2) as usize].
+                token != '<' or self.last_token.isidentifier()):
             self._parameter_nesting += 1
         elif token in self._PARAMETER_CLOSERS and self._parameter_nesting:
             self._parameter_nesting -= 1

@@ -113,6 +113,14 @@ class TestRust(unittest.TestCase):
         self.assertEqual([('add', 2), ('norm', 1), ('first', 1)],
                          [(f.name, f.parameter_count) for f in result])
 
+    def test_comparison_in_array_length_does_not_join_parameters(self):
+        result = get_rust_function_list('''
+        fn flags(bits: [u8; (1 < 2) as usize], extra: u8) {}
+        fn path(out: <T as Tr>::Out, extra: u8) {}
+        ''')
+        self.assertEqual([('flags', 2), ('path', 2)],
+                         [(f.name, f.parameter_count) for f in result])
+
     def test_trait_declarations_leave_default_method(self):
         result = get_rust_function_list('''
         use std::path::Path;
