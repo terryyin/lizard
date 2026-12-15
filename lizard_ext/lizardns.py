@@ -78,9 +78,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             return self._indented_structures(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
-        if hasattr(reader, 'read_nested_structures'):
-            self._start_file(reader)
-            return reader.read_nested_structures(tokens, self._read_structure_token)
+        if hasattr(reader, 'alternative_ends'):
+            return self._alternative_structures(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
@@ -94,17 +93,59 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
 
-    def _read_structure_token(self, token):
-        closes_condition = token == ')' and self.br_count == 1
-        self._state(token)
-        return closes_condition
-
     def _set_structure_keywords(self, structures):
         self._structure_keywords = structures
         self._matching_structure_keywords = self.matching_structures & structures
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
             '{', ';', '}', 'else', '.', '?.'))
+
+    def _alternative_structures(self, tokens, reader):
+        """Read colon-delimited branches in functions, ignoring file guards."""
+        self._start_file(reader)
+        context = self.context
+        global_function = context.global_pseudo_function
+        global_state = self._state
+        initials = reader.branch_initials
+        branches = reader.branch_continuations
+        watched = self._global_tokens.union(reader.alternative_ends, branches, (':',))
+        previous = None
+        after_condition = continuation = False
+        for token in tokens:
+            if context.current_function is global_function:
+                yield token
+                continue
+            word = token
+            if not token or token[0] in initials:
+                if previous in reader.branch_name_prefixes or getattr(token, 'is_member_name', False):
+                    yield token
+                    continue
+                word = token.lower()
+            if word not in watched:
+                # The global state ignores ordinary tokens. Inside a condition
+                # only parentheses can change the bracket count.
+                after_condition = False
+                if self._state != global_state and (not self.br_count or word in ('(', ')')):
+                    after_condition = word == ')' and self.br_count == 1
+                    self._state(word)
+            elif word in branches:
+                for part in reader.branch_tokens(previous, word):
+                    self._state(part)
+                continuation = True
+            elif word == ':' and (after_condition or previous == 'else'):
+                # All arms of a colon-delimited if share one scope.
+                if not continuation:
+                    self._state('{')
+                self._state(';')
+            elif word in reader.alternative_ends:
+                self._state('}')
+            elif word != ';' or previous != '}':
+                # Keep the branch open when a braced expression ends in '};'.
+                continuation = continuation and word not in self._structure_keywords
+                after_condition = False
+                self._state(word)
+            previous = word
+            yield token
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
