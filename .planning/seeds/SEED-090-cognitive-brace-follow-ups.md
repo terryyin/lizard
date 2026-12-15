@@ -58,22 +58,31 @@ and the other `track_ternary_arms` checks, which belong to the next story.
 
 **Identity:** SEED-090#c-family-brace-counter
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/059-c-family-brace-counter/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"355e20bb93a2d02432ee43c79691fb2c7f9c60b8ec5837ece6584b42425af275","plan":"2d6c9bf38d528f491fcc4b0599a6f6846a4897beee66bb3e38b9801a519b79ab"}}
 ```
 
 **Goal:** Let Lizard maintainers change the brace counter's statement and
 ternary rules in one place for each language family.
 
-**Scope:** `profile.track_ternary_arms` is checked at about 17 sites in
+**Scope:** `profile.track_ternary_arms` is checked at 17 sites in
 `cognitive_brace.py`, `cognitive_actions.py`, `cognitive_expression.py`,
-`cognitive_heads.py` and `cognitive_operator.py`. Give the C-family rules
-one home, for example a brace counter variant with overridden hooks.
-Every score, name, boundary and the per-token cost measured in SEED-088
-stays unchanged. Settle the lambda story above first when both are taken,
-because it may remove some of these checks.
+`cognitive_heads.py` and `cognitive_operator.py`. Give the rules of C, C++
+and Objective-C one home, and choose it once per file instead of testing a
+flag at each site. Every score, name and boundary stays unchanged, and
+cognitive analysis gets no slower.
+
+The lambda story above makes five of the 17 checks general. Take it first
+when both are waiting. This story does not need to wait for it.
+
+Not included: new scoring rules, and the checks for other language
+families, such as `paren_heads` or `tagged_colons`.
 
 **Key examples**
 
-- After the change, the existing cognitive test modules pass unchanged,
-  and the C-family checks no longer repeat the profile flag test at each
-  site.
+- A maintainer who looks for how a C comma treats a ternary arm finds that
+  rule with the other C-family rules. No shared module tests for the C
+  family.
+- The existing cognitive tests pass unchanged.
+- In C++, `return low ? Pair{0, 0} : Pair{1, high ? 2 : 3};` still scores 3.
+  No existing test notices when this rule is lost, so it gains one.
+- Java, JavaScript, Go and the other brace languages keep their scores.
