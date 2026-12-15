@@ -78,6 +78,9 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             return self._indented_structures(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
+        # This hook selects all PHP alternative syntax rules. It skips file
+        # guards, folds branch keywords and treats a colon as a block opener.
+        # A braced expression can end in '};' before the next branch.
         if hasattr(reader, 'alternative_ends'):
             return self._alternative_structures(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
