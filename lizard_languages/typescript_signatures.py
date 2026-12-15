@@ -50,6 +50,16 @@ def is_grouped_property_value(tokens):
     return _parenthesis_follower(first, code) not in (None, '=>', ':')
 
 
+def is_generator_method(tokens, ternary_depth):
+    """Distinguish *new(params) {} from multiplication by new (Ctor)."""
+    code = _signature_tokens(tokens)
+    opening = next(code, '')
+    if opening != '(':
+        return opening.startswith('<')
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '{' or follower == ':' and not ternary_depth
+
+
 def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
     """Check the token after a possible arrow's parameters."""
     code = _signature_tokens(tokens)

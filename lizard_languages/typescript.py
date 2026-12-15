@@ -13,6 +13,7 @@ from .typescript_type_annotation import (
     packed_type_arguments)
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
+    is_generator_method,
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, constructor_has_function_type, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
@@ -335,6 +336,17 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             keyword = _MemberName(keyword)
                         yield self._type_member_name(state, keyword)
                         keyword = None
+                    if token == 'new' and state.last_token == '*':
+                        active = active_js_state(state)
+                        if active.as_class:
+                            # Neither a generator nor a product ends at the star.
+                            line_start = False
+                            tokens, lookahead = tee(tokens)
+                            if is_generator_method(lookahead, active._ternary_depth):
+                                token = _MemberName(token)
+                            del lookahead
+                            yield token
+                            break
                     if line_start and not token.startswith(_COMMENT_STARTS):
                         line_start = False
                         end_before_line_token(state, arrows, token)
