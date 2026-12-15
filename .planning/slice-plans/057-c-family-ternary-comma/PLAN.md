@@ -229,6 +229,44 @@ proof stays green. `nix develop -c make` passed 4,484 with 6 skips and
 about 17 sites in five `cognitive_*` modules; a C-family brace counter
 variant with overridden hooks would gather them.
 
+### 5. Keep the cognitive counter's per-token cost within the screen
+
+Type: Structure
+
+Status: planned
+
+Structure: Paired qualification of `bbe20fb1` against trunk `fa0bfe04`
+gave cognitive API medians of 1.777 and 1.883 seconds, with a 95%
+interval of [+2.79%, +11.64%]. Cognitive CLI gave 5.290 and 5.350
+seconds, with [+0.72%, +9.30%]. Default API (+0.31% upper bound in its
+3-second retry) and public parameters (+2.50%) passed. Profiling showed
+783k more calls (+6.4%). `bracket_spelling` ran on all 188,798 non-word
+tokens in `_BraceCounter._process`, about 3% of time. The new branch
+checks and `_operator_punctuation` added more. The developer chose a
+correction over accepting the slowdown. Reach the new per-token work only
+for tokens that can need it, keeping every score, name and boundary.
+
+Proof: Keep the full suite and `nix develop -c make` green with no test
+changes. Re-measure cognitive API and cognitive CLI on the frozen
+corpora in `open-dough/evidence/perf` with the same runner and options.
+Both 95% upper bounds must fall below 3%. If either misses, profile the
+result and return it to the developer rather than extending the slice.
+
+Progress: `_process` now calls `bracket_spelling` only for an exact
+digraph or a token of at least `SPLICED_DIGRAPH_LENGTH` characters
+starting with `<` or `:`, and checks the profile flag last.
+`_operator_punctuation` checks `prev == 'operator'` first. On the
+affected corpus, calls from `_process` fell from 139,472 to 418. The
+full suite (4,484 passed) and `make` passed with no test changes.
+Round 1 used a first-character guard: cognitive API
+[-1.78%, +2.84%] passed and cognitive CLI [+2.13%, +5.00%] missed. The
+developer authorized one more round. Round 2, at 1-minute load 8–10:
+cognitive API [-4.89%, +0.96%] passed; cognitive CLI medians 5.588 and
+5.674 seconds (+1.53%) with [-5.59%, +9.19%] missed. The remaining
+49k calls come from the reader's `_state_dec`. Evidence is in
+`open-dough/evidence/slice5-report.md` and `perf/slice5*`. The CLI
+residual awaits the developer's decision.
+
 ## Verification and delivery
 
 For each slice run `nix develop -c python -m pytest test/test_extensions/testCognitive*.py test/test_languages`

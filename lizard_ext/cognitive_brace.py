@@ -8,7 +8,9 @@ from .cognitive_frames import (
 from .cognitive_heads import _BraceHeads
 from .cognitive_operator import _OperatorNames
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
-from lizard_languages.clike_brackets import bracket_spelling
+from lizard_languages.clike_brackets import (
+    BRACKET_DIGRAPHS, BRACKET_DIGRAPH_STARTS, SPLICED_DIGRAPH_LENGTH,
+    bracket_spelling)
 
 
 class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: disable=R0904
@@ -48,7 +50,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         bracket = token  # The lambda scan keeps the original spelling.
         if _is_word(token):
             self._arm_word(token)
-        elif self.profile.track_ternary_arms:
+        elif (token in BRACKET_DIGRAPHS or
+              len(token) >= SPLICED_DIGRAPH_LENGTH and
+              token[0] in BRACKET_DIGRAPH_STARTS) and \
+                self.profile.track_ternary_arms:
             bracket = bracket_spelling(token) or token
         if state.pending_logical is not None:
             if self._resolve_pending_logical(token):

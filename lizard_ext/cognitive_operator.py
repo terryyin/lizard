@@ -24,8 +24,8 @@ class _OperatorNames(object):
     def _operator_punctuation(self, token):
         """Whether *token* belongs to, or may belong to, an operator name."""
         state = self.state
-        if not (self.profile.track_ternary_arms and token in (',', '=')
-                and state.prev == 'operator'):
+        if not (state.prev == 'operator' and token in (',', '=')
+                and self.profile.track_ternary_arms):
             return False
         if self.cpp_operator_names or state.prev2 == '::':
             return True
