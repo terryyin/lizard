@@ -162,6 +162,34 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self._forgive_enclosing = False
         super()._function_impl(token)
 
+    # Brackets that group the type or pattern of one parameter.
+    _PARAMETER_OPENERS = frozenset(('(', '[', '{', '<'))
+    _PARAMETER_CLOSERS = frozenset((')', ']', '}', '>'))
+    _parameter_nesting = 0
+
+    @GoLikeStates.read_inside_brackets_then("()", '_expect_function_impl')
+    def _function_dec(self, token):
+        if token == '(' and self.br_count == 1:
+            self._parameter_nesting = 0
+            return
+        if token in self._PARAMETER_OPENERS and (
+                # Generic arguments follow a name: Vec<T>, for<'a>.
+                # Otherwise `<` compares, as in [u8; (1 < 2) as usize].
+                token != '<' or self.last_token.isidentifier()):
+            self._parameter_nesting += 1
+        elif token in self._PARAMETER_CLOSERS and self._parameter_nesting:
+            self._parameter_nesting -= 1
+        function = self.context.current_function
+        if token in ('(', ')'):
+            return
+        if token == ',' and self._parameter_nesting and function.full_parameters:
+            # A comma inside one parameter, as in HashMap<K, V>,
+            # Fn(i32, i32) or (a, b): (u8, u8), does not start another.
+            function.full_parameters[-1] += " ,"
+            self.context.add_to_long_function_name(" ,")
+        else:
+            self.context.parameter(token)
+
     def _count_let_else(self, token):
         """Count `let ... else`. The `else` of an `if` is not another condition.
 
