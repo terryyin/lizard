@@ -24,3 +24,17 @@ class TestRustNumberAndOperatorTokens(unittest.TestCase):
         self.assertEqual(['0', '..', '2', 't', '.', '0', 't', '.', '0', '.', '1', 'f', '(', ')', '.', '0', '.', '1',
                           '1', '.', 'max', '0.5', '..', '1.5'],
                          rust_tokens('0..2 t.0 t.0.1 f().0.1 1.max 0.5..1.5'))
+
+    def test_compound_assignments_are_one_token(self):
+        self.assertEqual(['*=', '/=', '%=', '+=', '-='],
+                         rust_tokens('*= /= %= += -='))
+
+    def test_function_token_count_with_ranges_floats_and_assignments(self):
+        result = get_rust_function_list('''fn scale(mut a: f64, n: usize) -> f64 {
+            for _ in 0..=n {
+                a *= 1.5;
+            }
+            a
+        }
+        ''')
+        self.assertEqual(29, result[0].token_count)
