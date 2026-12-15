@@ -15,9 +15,13 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
     ext = ['php']
+    semicolon_terminated_branches = True
     language_names = ['php']
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
+
+    _before_name = _BEFORE_MEMBER_NAME | {'(', ','}
+    _alternative_ends = frozenset(('endif', 'endfor', 'endforeach', 'endwhile', 'endswitch'))
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'foreach', 'while', 'catch', 'match'}
@@ -54,6 +58,44 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                 return
         if source_code[current_pos:]:
             yield '"' + source_code[current_pos:] + '"'
+
+    def read_nested_structures(self, tokens, read):
+        """Present PHP branch and block spellings only to the NS counter."""
+        previous = None
+        after_condition = continuation = False
+        for token in tokens:
+            # PHP reports only functions. Ignore guards around declarations.
+            if self.context.current_function is self.context.global_pseudo_function:
+                yield token
+                continue
+            word = token
+            if token[:1] in 'eEfFiIsSwW':
+                if previous in self._before_name or getattr(token, 'is_member_name', False):
+                    yield token
+                    continue
+                word = token.lower()
+            if word in ('elseif', 'else'):
+                # A PHP closing tag can also end the preceding statement.
+                if previous not in (';', '}', ':'):
+                    read(';')
+                read('else')
+                continuation = True
+                if word == 'elseif':
+                    read('if')
+            elif word == ':' and (after_condition or previous == 'else'):
+                # All arms of a colon-delimited if share one scope.
+                if not continuation:
+                    read('{')
+                read(';')
+            elif word in self._alternative_ends:
+                read('}')
+            elif word != ';' or previous != '}':
+                # Keep the branch open across the end of "return match (...) {...};".
+                if word in self.nested_structure_keywords:
+                    continuation = False
+                after_condition = read(word)
+            previous = word
+            yield token
 
     def __init__(self, context):
         super(PHPReader, self).__init__(context)
