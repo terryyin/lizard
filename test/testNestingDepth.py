@@ -145,6 +145,12 @@ class TestKotlinBranchNestingDepth(unittest.TestCase):
                     else -> if (ready) return 3
                 }}""")
 
+    def test_safe_cast_continues_the_branch_across_a_line_break(self):
+        for cast in ("value\n as? Int", "value as?\n Int"):
+            with self.subTest(cast=cast):
+                self.check_depth(2, f"""val value: Any = 1
+                    if (ready) return {cast} ?: if (cached) 1 else 2""")
+
     def check_depth(self, depth, branch):
         source = f"""fun refresh(offline: Boolean, cached: Boolean, stale: Boolean,
                        retry: Boolean, ready: Boolean): Int {{
