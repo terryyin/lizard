@@ -267,3 +267,69 @@ class TestCppNestingDepth(unittest.TestCase):
         }
         """)
         self.assertEqual(2, result[0].max_nesting_depth)
+
+
+class TestPHPNestingDepth(unittest.TestCase):
+
+    def test_alternate_branch_keeps_its_level(self):
+        for first_body in ("{ return 0; }", "return 0;"):
+            with self.subTest(first_body=first_body):
+                source = f"""<?php
+                function deliveryFee($trial, $discount, $active) {{
+                    if ($trial) {first_body}
+                    elseif ($discount) {{
+                        if ($active) {{ return 2; }}
+                    }}
+                    return 1;
+                }}
+                """
+                analyzer = FileAnalyzer(get_extensions(['nd']))
+                function, = analyzer.analyze_source_code('delivery.php', source).function_list
+                self.assertEqual(2, function.max_nesting_depth)
+
+    def test_elseif_branch_accepts_php_keyword_casing(self):
+        for keyword in ("ELSEIF", "eLsEiF"):
+            with self.subTest(keyword=keyword):
+                source = f"""<?php
+                function deliveryFee($trial, $discount, $active) {{
+                    if ($trial) {{ return 0; }}
+                    {keyword} ($discount) {{
+                        if ($active) {{ return 2; }}
+                    }}
+                    return 1;
+                }}
+                """
+                analyzer = FileAnalyzer(get_extensions(['nd']))
+                function, = analyzer.analyze_source_code('delivery.php', source).function_list
+                self.assertEqual(2, function.max_nesting_depth)
+
+    def test_cased_elseif_member_and_named_argument(self):
+        source = """<?php
+        function choose($pricing) {
+            return $pricing->ELSEIF(discount(eLsEiF: true));
+        }
+        """
+        analyzer = FileAnalyzer(get_extensions(['nd']))
+        function, = analyzer.analyze_source_code('delivery.php', source).function_list
+        self.assertEqual(0, function.max_nesting_depth)
+
+
+class TestPerlNestingDepth(unittest.TestCase):
+
+    def test_nested_if_in_elsif_branch(self):
+        source = """sub delivery_fee {
+            my ($trial, $discount, $active) = @_;
+            if ($trial) { return 0; }
+            elsif ($discount) {
+                if ($active) { return 2; }
+            }
+            return 1;
+        }
+        sub fallback { return $_[0]->elsif(); }
+        """
+        analyzer = FileAnalyzer(get_extensions(['nd']))
+
+        functions = analyzer.analyze_source_code('delivery.pl', source).function_list
+
+        self.assertEqual([('delivery_fee', 2), ('fallback', 0)],
+                         [(f.name, f.max_nesting_depth) for f in functions])

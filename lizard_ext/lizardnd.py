@@ -52,6 +52,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
         context = reader.context
+        branch_prefixes = getattr(reader, 'else_if_prefixes', None)
+        before_word = branch_word = None
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -76,6 +78,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     context.clear_prev_was_else()
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
+                    if (branch_prefixes is not None and before_word in branch_prefixes
+                            and reader.is_else_if(branch_word)
+                            and not context.current_function.levels_awaiting_body):
+                        l_depth = context.open_level()
                     context.open_condition()
                 # Handle closing parenthesis - end of condition
                 elif token == ')':
@@ -113,6 +119,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
+            if branch_prefixes is not None:
+                # Check the prefix and keyword only when a condition opens.
+                before_word, branch_word = branch_word, token
             if l_depth < 0:
                 l_depth = 0
                 recovered_groups.pop(context.current_function, None)

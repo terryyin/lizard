@@ -48,6 +48,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     # Operators that contain '?' but are not the ternary operator
     _non_ternary_question_operators = r"|(?:\?\?=)|(?:\?\?)|(?:\?->)|(?:\?:)"
 
+    else_if_prefixes = ('}', ';', ':')
+
+    @staticmethod
+    def is_else_if(word):
+        return word.lower() == 'elseif'
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         special_tokens = token_class is not None or '#[' in source_code
