@@ -2,83 +2,199 @@
 
 **Identity:** SEED-088#c-family-ternary-comma
 
-**Source:** [Count C-family ternary arms across commas](../../seeds/SEED-088-c-family-ternary-comma.md#c-family-ternary-comma), from [PR #734](https://github.com/terryyin/lizard/pull/734) at `15648a468c42d911422796555955e7b43ea58229` and [the author's report about shared headers](https://github.com/terryyin/lizard/pull/734#issuecomment-7482343691).
+**Source:** [Selected story and examples](../../seeds/SEED-088-c-family-ternary-comma.md#c-family-ternary-comma), [PR #734](https://github.com/terryyin/lizard/pull/734), [original header limitation](https://github.com/terryyin/lizard/pull/734#issuecomment-7482343691) and [revised comparisons and parameters](https://github.com/terryyin/lizard/pull/734#issuecomment-7652543325).
 
 ## Goal and scope
 
-Keep nested ternaries in the correct arm across commas and closing
-delimiters. Preserve C and C++ parameter names and existing expression
-boundaries in the shared reader and extension. Objective-C cases in the
-proposal are controls for the affected profile.
+Count a conditional inside a C or C++ ternary arm at its real nesting
+depth. Keep peer expressions independent, including in shared headers.
+Preserve public parameter names, CCN and function boundaries. Use Objective-C
+messages as a shared-counter control. General statement-prefix handling and
+unrelated array parameter fixes remain outside the correction.
 
 ## Decisive premises
 
-On 2026-12-12, compared `46c9bee88f216f843bba5f1f170eae226e25d851`
-with its merge tree against the reviewed PR head. Used
-`FileAnalyzer(get_extensions([Cognitive()])).analyze_source_code` for
-cognitive complexity and the default `analyze_file` entry point for
-parameter names.
+On 2026-12-15 in this preparation workspace, compared `9bad12bf` with
+scratch merges of the earlier proposal `15648a46` and the updated head
+`41b0f960009fd09ce14069112f4c26008f3342bb` (tree `ce33cea8`).
+The latter differs from that head only by the preparation assignment.
+Used source strings and real filename suffixes through
+`FileAnalyzer(get_extensions([Cognitive()])).analyze_source_code` and
+`analyze_file.analyze_source_code` in the Nix Python 3.9 environment.
 
-- `return allowed ? record_access(), cached ? saved : fresh : 0;`
-  scores 2 on trunk and 3 on the PR in both `.c` and `.cpp`. The latter
-  is expected. The following function keeps its range and metrics.
-- The following valid C++17 source scores 1 on trunk. The PR scores 3
-  when the filename ends in `.cpp` and 2 when it ends in `.h`. Expect 3
-  in both. A separate valid C control,
-  `return (ready ? 1 : operator, cached ? 2 : 3);` with integer parameters,
-  scores 2 on both revisions in both `.c` and `.h`. Expect 2.
-- For `int choose(int array<:2:>, int count) { return count > 0 && array<:0:>; }`,
-  Clang accepts the C11 source. The default analyzer reports parameter
-  names `['array', 'count']` on trunk and `['2', 'count']` on the PR.
-  The corrected candidate must report `['array', 'count']`. Review the
-  accompanying token-count change, 27 to 23, against the equivalent
-  spelling with square brackets before accepting any tokenizer change.
-- The PR's focused cognitive tests passed (218 tests). The failing
-  controls above were outside that suite.
+| Observation | Baseline | Revised proposal |
+| --- | --- | --- |
+| Seed's `select_value` return in `.c` and `.cpp` | 2 | 3 |
+| `a ? b ? 1 : 2, c ? 3 : 4 : 5` in both | 4 | 5 |
+| Peer call arguments, opposite arms, GNU `a ? b ?: 1 : c ? 2 : 3` | 2, 5, 3 | 2, 5, 3 |
+| C++ comparison below, then reversed, in `.h`, `.cpp`, `.C` | 1, 2 | 3, 3 |
+| C identifier and cast address controls below in `.c` and `.h` | 2, 2 | 2, 2 |
+| Default digraph declaration below in `.c`, `.h`, `.cpp` | `array, count`, 27 tokens | `array, count`, 23 tokens |
 
 ```cpp
 struct Cache {};
 bool operator,(Cache, Cache);
 using Compare = bool (*)(Cache, Cache);
-
 int choose(bool ready, Compare compare) {
     return ready ? 1 : compare == &operator, ? 2 : 3;
 }
+int next(void) { return 7; }
 ```
+
+With the updated tests, the earlier proposal still scored 2 in both
+header orders and returned `['2', 'count']`. Its C controls passed.
+On baseline production, the revised tests gave 12 failures and 372 passes
+with `nix develop -c python -m pytest -q test/test_extensions/testCognitive*.py test/test_languages/testCAndCPP.py --tb=no`.
+On the updated tree all 384 passed. The full scratch run
+(`python -m pytest -q --tb=short` under Nix) passed 4,432 with six skips.
+These comparisons establish feasibility. Recheck the actual delivery tree.
+
+Omitting the reader changes while retaining the proposal's unmatched-colon
+handling broke the digraph and qualified template controls. Reverting to
+the old colon handling instead left the case body and Objective-C second
+argument nested (9 and 5 instead of 8 and 4). Keep these checks together.
+
+With the revised reader and counter but baseline `cognitive_heads.py`
+and `cognitive_counter.py`, the slice checks below gave 3 failures,
+3,588 passes and 4 skips. Two standalone attribute cases already failed
+on baseline. The PR's `test_subscript_lambda_if_block_after_an_attribute_or_label`
+passed on baseline and the full proposal but scored 5 instead of 4 in
+this partial combination. Slice 2 must preserve that boundary when a
+digraph becomes a bracket. All scratch copies were removed.
 
 ## Current decisions
 
-The brace counter already tracks the active arm through
-`_Frame.conditional_alternate` and `_BraceCounter._conditional_alternate`.
-Start from that owner. The proposal adds another frame kind and a second
-colon transition. Check lexical context for the overloaded operator
-against the valid C control before carrying punctuation changes into the
-shared tokenizer. Use the domain terms in
-[ADR 0001](../../../docs/adrs/0001-ubiquitous-language-accepted.md).
+Use the contributor's corrected transitions as the reference. Keep the
+reader responsible for punctuation and declaration brackets. Reuse the
+brace counter's `_Frame.conditional_alternate`, brace depth and bracket
+depth for scoring. Both ordinary expressions and `_BraceHeads` already
+route separators through `_pop_expression_frames`. One rule can discard
+completed inner arms and stop at the first unfinished true arm. A comma
+inside a C++ operator name never enters that rule.
+
+Use [ADR 0001, Ubiquitous language for Lizard domain concepts](../../../docs/adrs/0001-ubiquitous-language-accepted.md)
+for metric and reader names. Follow [language support](../../../.agents/skills/lizard-language-support/SKILL.md)
+for reader changes. Keep the PR's relevant cases in focused test modules
+using the existing `analyze` helper and default analyzer. Leave the
+1,666-line `testCognitiveComplexity.py` and 1,580-line `testCAndCPP.py`
+as existing consumers. Keep the proposal's control-body handling where
+needed to preserve nesting through bracket recognition.
 
 ## Ordered slices
 
-### 1. Preserve ternary nesting and delimiters across commas
+### 1. Separate delimiter tracking from surrounding reader and counter logic
+
+Type: Structure
+
+Status: planned
+
+Structure: Make room for slice 2's punctuation work in
+`lizard_languages/clike.py` (461 lines). Move `CppRValueRefStates` and
+its `_LambdaHeader` scanner to separate cohesive modules. Keep reader
+wiring, tokenization and nesting in the original module and preserve
+imports for Objective-C, C#, Java, Dart and TTCN.
+
+For the same bracket transition, separate the frame and phase definitions
+from `cognitive_counter.py` (266 lines) and the expression-frame operations
+from `cognitive_brace.py` (249 lines, 293 in the proposal). Preserve the
+shared frame representation, imports for the brace, head, action and
+indentation counters, and `_BraceCounter` for `cognitive_indent.py`.
+Keep each edited file
+within the [file-size check](../../../.agents/skills/dough-post-change-refactor/references/refactor-checks.md#file-size).
+
+Proof: Run the focused command below before and after. Preserve lambda
+and rvalue-reference recognition, names, ranges, CCN, cognitive complexity,
+parameter lists and the baseline digraph observation.
+
+### 2. Keep bracket and scope punctuation out of ternary delimiters
 
 Type: Behavior
 
 Status: planned
 
-| Promise | Observable proof |
-| --- | --- |
-| True-arm commas keep the enclosing ternary open. | Assert 3 for the PR's original `.c` and `.cpp` examples and preserve the following function's identity, range, CCN, and cognitive complexity. Keep the existing dual-arm, peer-comma, control-header, initializer, GNU omitted-middle, and Objective-C message controls. |
-| C++ `.h` treats overloaded `operator,` as part of the expression, while C `.h` still recognizes an ordinary comma. | Require the C++ example to score 3 under both filenames and the C control to score 2 under both filenames. |
-| Default analysis preserves public parameter names for digraph brackets. | Compare the valid C digraph and square-bracket sources through `analyze_file`. Assert `array` and `count` and verify ranges, CCN, NLOC, and token counts against trunk and the ordinary-bracket control. |
+Behavior: When a conditional contains `cached<:0:>` or `read<::Policy>()`,
+its punctuation must survive analysis without changing arms. Share
+bracket spelling recognition between the reader and the extension. Keep
+it separate from `clike_states.py` (248 lines) and extract its lambda
+states if needed for size. In the counter, finish a block at its own
+depth even when a label or attribute precedes it inside a subscript.
+Keep control-body transitions in `_BraceHeads`.
 
-Run the focused extension and reader tests, then `nix develop -c python -m pytest`
-and `nix develop -c make`. Qualify the exact corrected revision against
-current trunk on the affected cognitive API and broad CLI workloads.
-Include the default analyzer and parameter API if tokenizer changes
-remain. Use the guarded hosted checks and merge path in Lizard Process PR.
+Proof: Use the PR's digraph and qualified-template examples, including
+line splices, for scores 3 and 4 respectively. Replay the subscript
+lambda control above for every prefix. Require `choose` on lines 1–8
+with CCN 3 and score 4, then `next` on line 9 with CCN 1 and score 0.
+Keep the PR's plain-bracket, label and attribute controls green when
+using its body transitions. Through default analysis
+of `int choose(int array<:2:>, int count) { return count > 0 && array<:0:>; }`
+assert both names and count 2 in all three profiles above. Check line
+range 1–1, NLOC 1 and CCN 2. With digraph tokenization expect 23 tokens
+as for square brackets, since each bracket is one token. Check names
+directly. Both revisions expose only `count` for ordinary `array[2]`,
+so that spelling supplies a metric comparison only.
+
+### 3. Keep the enclosing true arm open across expression commas
+
+Type: Behavior
+
+Status: planned
+
+Behavior: At a comma, close only completed conditionals at that expression
+depth. Respect enclosing initializer braces, matching colons and closing
+delimiters. Use the same frame transitions in control headers and returns.
+
+Proof: Assert the first three table rows. With `void record_access(void);`
+on line 1 and the seed's return on line 3, check `select_value` on lines
+2–4 with CCN 3 and the following `next` on line 5 with CCN 1 and cognitive
+complexity 0. Check the PR's C compound literal and C++ initializer
+examples (3), control header (4), case label (8) and Objective-C message
+(4). Retain the peer-comma, control-header and dual-arm suites across
+languages. A subsequent argument or function must start at its own depth.
+
+### 4. Distinguish C++ operator names from C separators in shared headers
+
+Type: Behavior
+
+Status: planned
+
+Behavior: Resolve ambiguous `operator,` from the expression context before
+ending an arm or dismissing a following `?`. In a shared header, the
+following `?` or equality operator cannot start the next C operand.
+An ordinary identifier after a separator can. Use the existing pending
+token handling, with no second conditional stack.
+
+Proof: Run the C++ example above in all three suffixes with
+`compare == &operator,` and `&operator, == compare`. Check name, range,
+CCN and cognitive complexity as `(choose, 4–6, 3, 3)` and
+`(next, 7–7, 1, 0)`. In C and shared headers use integer parameters
+`ready, operator, cached`. Require 2 for the seed's comma expression and
+`(ready ? (void)0 : (void)&operator, cached ? 2 : 3)`. Retain the qualified
+operator and peer-argument controls. Recheck the default parameter proof.
+
+## Verification and delivery
+
+For each slice run `nix develop -c python -m pytest test/test_extensions/testCognitive*.py test/test_languages`
+with each new case collected. Observe the relevant failure before the
+fix and keep passing controls. Apply independent post-change refactoring
+and the full suite and formatting checks from [AGENTS.md](../../../AGENTS.md)
+on the corrected revision, `nix develop -c python -m pytest` and
+`nix develop -c make`.
+
+Follow [Lizard Process PR](../../../.agents/skills/lizard-process-pr/SKILL.md)
+for contributor history, review and guarded hosted disposition. Refresh
+the exact head and base before relying on the proposal. Qualify the final
+candidate against current trunk using the paired runner on frozen affected
+sources and a broad CLI corpus. Measure cognitive API and CLI, default
+API and public parameters serially after checking host load. Recheck
+changed inputs and required hosted checks before any authorized merge.
+The proposal's additional statement changes and reported timings give
+no clearance to merge the whole PR.
 
 ## Plan review
 
-The examples and proof fit one behavior slice. A review is still needed
-of an actual candidate that distinguishes the C and C++ header cases
-without the observed default-analyzer regression. The contributor's
-current implementation leaves both checks unresolved.
+Slice-plan refinement split the original slice into four. Reader
+reorganization protects shared consumers before tokenization changes.
+Delimiter safety, arm lifetime and operator disambiguation have distinct
+failure signals and share one nesting rule. Each fits the 15 active
+minutes with the observed proposal and focused tests. No remaining
+slice-specific concern was identified.
