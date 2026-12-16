@@ -281,9 +281,10 @@ def _quote_tokens(source, addition, token_class):
     template = None
     spans = []
     shadows = []
+    import_depth = None
 
     def read_token(match):
-        nonlocal previous, before, prefix, qualifier, depth, template
+        nonlocal previous, before, prefix, qualifier, depth, template, import_depth
         token = match.group()
         if token.isspace() or token.startswith(('//', '/*')):
             return token
@@ -307,7 +308,14 @@ def _quote_tokens(source, addition, token_class):
                     spans.append(depth)
                 else:
                     template = depth - 1
-        elif token in _QUOTE_MACROS and (previous == 'as' or (before, previous) == ('macro_rules', '!')):
+        elif token == 'use':
+            import_depth = depth
+        elif token == ';' or (previous == 'use' and token == '<'):
+            import_depth = None
+        elif token in _QUOTE_MACROS and previous == 'as' and import_depth is not None:
+            # Import groups do not introduce a scope for their aliases.
+            shadows.append((import_depth, token))
+        elif token in _QUOTE_MACROS and (before, previous) == ('macro_rules', '!'):
             shadows.append((depth, token))
         elif token == '}':
             while shadows and shadows[-1][0] > depth:
