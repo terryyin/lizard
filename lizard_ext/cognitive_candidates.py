@@ -15,6 +15,13 @@ class _Candidate(object):  # pylint: disable=R0903
         self.depth = depth      # open brackets, with the ``(`` it started at
 
 
+class _ParameterEnd:
+    """Expression boundary that belongs to one function during replay."""
+
+    def __init__(self, owner):
+        self.owner = owner
+
+
 class _FunctionState(object):  # pylint: disable=R0902,R0903
     """Everything the counter remembers about one function."""
 
@@ -38,6 +45,7 @@ class _FunctionState(object):  # pylint: disable=R0902,R0903
         self.pending = 0        # number of armed one-token lookaheads
         self.pending_ternary = 0
         self.pending_ternary_line = None
+        self.pending_operator_comma = False
         self.pending_logical = None
         self.pending_logical_word = False
         self.pending_jump_line = None
@@ -114,6 +122,19 @@ class _FunctionCandidates(object):  # pylint: disable=R0902
         self.held[function][0].append(
             (self.order, token, self.context.current_line))
 
+    def _end_parameters(self, function):
+        if function in self.held or self._involved(function):
+            self._hold(function, _ParameterEnd(function))
+        else:
+            self._clear_parameter_expressions(function)
+
+    def _clear_parameter_expressions(self, function):
+        state = self.states.get(function)
+        if state is not None:
+            state.frames.clear()
+            state.logical.clear()
+            state.pending_ternary = 0
+
     def _merge(self, candidate):
         function, parent = candidate.function, candidate.parent
         lists = self.held.pop(function, None)
@@ -135,7 +156,11 @@ class _FunctionCandidates(object):  # pylint: disable=R0902
                 tokens = lists[0] if len(lists) == 1 else \
                     sorted(chain.from_iterable(lists))
                 for _, token, line in tokens:
-                    self.process(token, line, function)
+                    if isinstance(token, _ParameterEnd):
+                        if token.owner is function:
+                            self._clear_parameter_expressions(function)
+                    else:
+                        self.process(token, line, function)
 
     def _switch_function(self, function):
         self.function = function

@@ -1,4 +1,5 @@
 import unittest
+from lizard import FileAnalyzer, get_extensions
 from lizard_languages import PHPReader
 from .php_helpers import (
     get_php_function_list,
@@ -14,6 +15,10 @@ class Test_tokenizing_PHP(unittest.TestCase):
 
     def test_empty(self):
         self.check_tokens([], '')
+
+    def test_custom_token_factory_without_attributes(self):
+        tokens = PHPReader.generate_tokens('<?php $name;', token_class=lambda match: match.group().upper())
+        self.assertEqual([' ', '$NAME', ';'], list(tokens))
 
     def test_no_code_block(self):
         self.check_tokens(['"<html></html>"'], '<html></html>')
@@ -35,6 +40,13 @@ class Test_tokenizing_PHP(unittest.TestCase):
 
     def test_multiple_line_string(self):
         self.check_tokens(['"this is a string\nwith two lines"'], '<?php"this is a string\nwith two lines"?>')
+
+    def test_heredoc_token(self):
+        for opener in ('<<<NOTICE', '<<<NOTICE  ', '<<<"NOTICE"\t'):
+            with self.subTest(opener=opener):
+                literal = opener + '\nThis is a notice.\nNOTICE'
+                self.check_tokens(['\n', 'echo', ' ', literal, ';', '\n'],
+                                  '<?php\necho ' + literal + ';\n')
 
     def test_multiple_line_string_alternative(self):
         self.check_tokens(['<<<blah\nxxx\nblah'], '<?php<<<blah\nxxx\nblah?>')
@@ -82,6 +94,14 @@ class TestPHPOperatorNestingDepth(unittest.TestCase):
 
 class Test_parser_for_PHP(unittest.TestCase):
 
+    def test_trailing_spaces_preserve_function_lines(self):
+        source = "<?php\nfunction first() {  \n    return 1;\n}\nfunction nextPage() {}"
+
+        functions = get_php_function_list(source)
+
+        self.assertEqual([('first', 2, 4, 3), ('nextPage', 5, 5, 1)], [
+            (f.name, f.start_line, f.end_line, f.nloc) for f in functions])
+
     def test_closing_tag_in_string_preserves_later_methods(self):
         for literal in ('"?>"', "'?>'", r'"escaped \" ?>"', "\"first\n?>last\""):
             with self.subTest(literal=literal):
@@ -114,6 +134,78 @@ class Example {
                     ('Example::fourth', 16 + offset, 18 + offset, 1),
                 ], [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                     for f in functions])
+
+    def test_inline_attributes_keep_function_signatures(self):
+        functions = get_php_function_list("""<?php
+class TokenStore {
+    public function issue(#[SensitiveParameter] string $token): string {
+        return hash('sha256', $token);
+    }
+}
+
+#[Deprecated] function oldLimit(): int {
+    return 10;
+}
+""")
+        self.assertEqual([('TokenStore::issue', 3, 5), ('oldLimit', 8, 10)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_parameter_attribute_closure_keeps_method_metrics(self):
+        analyzer = FileAnalyzer(get_extensions(['cognitive', 'nd', 'ns']))
+        info = analyzer.analyze_source_code('store.php', """<?php
+class Store {
+    public function set(
+        #[Validate(static function (string $candidate): bool {
+            if ($candidate === '') { return false; }
+            return true;
+        })] string $name
+    ): void {}
+}
+""")
+        method, = info.function_list
+        self.assertEqual(('Store::set', 1, 0, 0, 0, ['$name']),
+                         (method.name, method.cyclomatic_complexity, method.cognitive_complexity,
+                          method.max_nesting_depth, method.max_nested_structures, method.parameters))
+        self.assertNotIn('$candidate', method.long_name)
+        self.assertEqual(6, method.nloc)
+
+    def test_parameter_attribute_forgive_does_not_hide_method(self):
+        functions = get_php_function_list("""<?php
+class Store {
+    public function set(
+        #[Validate(static function (string $candidate): bool {
+            // #lizard forgive
+            return $candidate !== '';
+        })] string $name
+    ): void {}
+}
+""")
+        self.assertEqual(['Store::set'], [f.name for f in functions])
+
+    def test_attribute_in_heredoc_interpolation_stays_in_string(self):
+        functions = get_php_function_list("""<?php
+function renderNotice($view) {
+    return <<<NOTICE
+{$view->render(#[Template] fn() => "active")}
+Check the status page if maintenance is active.
+NOTICE;
+}
+""")
+        self.assertEqual([('renderNotice', 2, 7, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
+
+    def test_attribute_markers_in_nowdoc_stay_text(self):
+        functions = get_php_function_list("""<?php
+function sample(): string {
+    return <<<'EXAMPLE'
+    #[SensitiveParameter] if this contains sensitive data.
+    EXAMPLE;
+}
+""")
+        self.assertEqual([('sample', 2, 6, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
 
     def test_real_closing_tag_still_separates_php_from_html(self):
         for closing in ('?>', '// ?>', '# ?>', '/* ?> */ ?>', 'echo $x < 1 ?>'):

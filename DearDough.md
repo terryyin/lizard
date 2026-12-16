@@ -257,9 +257,23 @@ Former local code: DD-501.
 [Account and evidence at ODF-623](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-623.md#evidence-2026-12-07-lizard-dd-501).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
+## DD-502 — Refactor subsystem gate stopped for a placement the plan left implicit
+
+Other — Slice 4's plan named the reader's punctuation role but not where operator-name file classification lives. The implementer mapped the contributor's split, so C++ suffixes sat in the reader and the `.h` test in the extension. The independent refactor pass then stopped at its cross-subsystem gate. The behavior did not change; the gate asked whether the developer would authorize the move.
+
+### Occurrences
+- Execution: SEED-088#c-family-ternary-comma
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: `ea22fbda:.planning/slice-plans/057-c-family-ternary-comma/PLAN.md` slice 4 and "Current decisions"; commit `bbe20fb1` (`CLikeReader.operator_comma_followers`, `_OperatorNames._init_operator_names`); first refactor pass ended `## REFACTOR JIDOKA STOP` on 2026-12-15.
+  - Observed effect: a background execution waited on one developer question, then ran a second refactor round before the slice 4 commit.
+  - Inference: when a slice adds rules spanning a reader and an extension, planning that names the owning subsystem would let the implementer place them there and avoid the stop.
+
 ## Retention
 
-- Highest allocated local number: 501
+- Highest allocated local number: 502
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.
