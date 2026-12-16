@@ -412,6 +412,21 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
+    def test_foreign_quote_call_keeps_its_condition_beside_a_template(self):
+        source = """use quote::quote;
+        mod other {
+            macro_rules! evaluate { ($e:expr) => { $e }; }
+            pub(crate) use evaluate as quote;
+        }
+        fn choose(flag: bool) -> i32 {
+            let _ = quote! { if generated {} };
+            other::quote!(if flag { 1 } else { 0 })
+        }"""
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('choose', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_unresolved_quote_invocations_keep_executable_conditions(self):
         for source in (
                 '''macro_rules! evaluate { ($body:expr) => { $body }; }
