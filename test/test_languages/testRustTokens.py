@@ -3,6 +3,7 @@
 import unittest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.rust import RustReader
 from .testRust import get_rust_function_list
 
 
@@ -196,6 +197,42 @@ class TestRustTokens(unittest.TestCase):
             [('run', 1, 1, 24, 3), ('next', 2, 2, 17, 2)],
             [(f.name, f.start_line, f.end_line, f.token_count,
               f.cyclomatic_complexity) for f in result])
+
+    def test_quote_repetition_keeps_the_rest_of_the_template_inside_the_macro(self):
+        for repeat in ('#(#fields)*', '# ( #fields )*'):
+            with self.subTest(repeat=repeat):
+                source = """use proc_macro2::TokenStream;
+                fn render(fields: Vec<TokenStream>) -> TokenStream {
+                    quote! { %s fn generated() {} }
+                }
+                fn after() {}
+                use quote::quote;""" % repeat
+
+                result = get_rust_function_list(source)
+
+                self.assertEqual(
+                    [('render', 2, 4), ('after', 5, 5)],
+                    [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_c_string_with_a_quote_keeps_generated_functions_hidden(self):
+        source = '''use quote::quote;
+        fn messages() -> proc_macro2::TokenStream {
+            quote! { const BANNER: &CStr = cr#"a " b"#; fn other() {} }
+        }
+        fn after() {}'''
+
+        result = get_rust_function_list(source)
+
+        self.assertEqual(
+            [('messages', 2, 4), ('after', 5, 5)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_quote_macro_preserves_custom_token_matches(self):
+        source = 'quote::quote! { if ready {} }'
+
+        matches = RustReader.generate_tokens(source, token_class=lambda match: match)
+
+        self.assertEqual([('if', 16)], [(m.group(), m.start()) for m in matches if m.group() == 'if'])
 
     def test_quote_interpolation_keeps_the_closing_brace(self):
         result = get_rust_function_list('''use proc_macro2::TokenStream;
