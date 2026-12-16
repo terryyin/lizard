@@ -3,7 +3,6 @@ Language parser for Rust lang
 '''
 
 import re
-from collections import deque
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
@@ -63,7 +62,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token_class is None:
                 token_class = _rust_token_text
         source_code = _flatten_nested_comments(source_code)
-        if custom or 'quote' not in source_code:
+        if custom or 'quote' not in source_code or not _QUOTE_PATH.search(source_code):
             return CodeReader.generate_tokens(source_code, addition, token_class)
         return _quote_tokens(source_code, addition, token_class)
 
@@ -267,296 +266,57 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 # Raw identifiers and strings match at their prefix, before the hash.
 # A hash immediately after a string can start an interpolation.
 _INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
+_QUOTE_PATH = re.compile(r'\bquote\s*::|\bextern\s+crate\s+quote\b')
 _QUOTE_MACROS = {'quote', 'quote_spanned'}
-_MIXED_QUOTE = object()
-_USE_START = re.compile(r'\buse\b(?=\s*(?:::|[^\W\d]|/))')
-_QUOTE_INTERPOLATION = re.compile(r'\s*(?:\(|[^\W\d])')
 _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 
 
-def _tree_depth_change(token):
-    # The lexer joins a repetition's opening parenthesis to its hash.
-    if token[0] == '#' and token.endswith('('):
-        return 1
-    return _TOKEN_TREE_DEPTH.get(token, 0)
-
-
 def _quote_tokens(source, addition, token_class):
-    """Keep the token count of quote input without parsing it as Rust code."""
+    """Keep macro delimiters visible and mark only the template as data."""
     matches = compiled_token_pattern(addition).finditer(source)
-    use_starts = {match.start() for match in _USE_START.finditer(source)}
-    lookahead = _QuoteLookahead(matches, use_starts) if use_starts else None
-
-    bindings = _QuoteBindings()
-    observe_macro = _quote_macro_tracker(bindings)
-    frames = []
+    previous = before = prefix = None
     depth = 0
-    pending_path = None
+    template = None
+    spans = []
+    shadows = []
 
     def read_token(match):
-        nonlocal depth, pending_path
+        nonlocal previous, before, prefix, depth, template
         token = match.group()
-        text = token if token_class is None else token_class(match)
         if token.isspace() or token.startswith(('//', '/*')):
-            return text
-
-        change = _tree_depth_change(token)
-        if frames:
-            opening_depth, mode = frames[-1]
-            if depth == opening_depth + 1 and change == -1:
-                frames.pop()
-                depth -= 1
-                if mode is not _MIXED_QUOTE:
-                    return _quote_data(text)
-                change = 0
-            elif mode == 'quote_spanned' and depth == opening_depth + 1 and token == '=>':
-                frames[-1] = (opening_depth, 'quote')
-                return _quote_data(text)
-            elif mode == 'quote':
-                depth += change
-                return _quote_data(text)
-            elif mode is _MIXED_QUOTE and token == '#' and _QUOTE_INTERPOLATION.match(match.string, match.end()):
-                # Keep every executable token and stop the hash from swallowing delimiters.
-                text = _quote_data(text)
-
-        if pending_path and change == 1:
-            bindings.index_imports(lookahead, match)
-            mode = bindings.resolve(pending_path)
-            if mode:
-                frames.append((depth, mode))
-                if mode is not _MIXED_QUOTE:
-                    depth += 1
-                    pending_path = None
-                    return _quote_data(text)
-        if frames:
-            depth += change
-        pending_path = observe_macro(token)
-        return text
-
-    return tokens_from_matches(matches if lookahead is None else lookahead, read_token)
-
-
-def _quote_macro_tracker(bindings):
-    previous = before_previous = None
-    qualifier = ()
-    use_tokens = None
-    macro_use = False
-
-    def observe(token):
-        nonlocal previous, before_previous, qualifier, use_tokens, macro_use
-        if use_tokens is not None:
-            if token == ';':
-                bindings.import_names(use_tokens)
-                use_tokens = None
-            else:
-                use_tokens.append(token)
-            return None
-
-        macro = None
-        if token == '!' and before_previous != '$':
-            macro = qualifier + (previous,)
-        elif token == 'use' and previous != '+':
-            use_tokens = []
-        elif previous == '!' and before_previous == 'macro_rules':
-            bindings.define_macro(token)
-        elif token == 'macro_use' and previous == '[' and before_previous == '#':
-            macro_use = True
-        elif token == '{':
-            bindings.open_scope(previous if before_previous == 'mod' else None, macro_use)
-        elif token == '}':
-            bindings.close_scope()
-        elif token == ';' and macro_use and previous == 'quote' and before_previous == 'crate':
-            bindings.import_quote_crate()
-        macro_use = macro_use and token not in ('{', ';')
-
-        if token == '::':
-            qualifier = qualifier + (previous,) if previous and previous.isidentifier() else ()
-        elif previous != '::':
-            qualifier = ()
-        before_previous, previous = previous, token
-        return macro
-
-    return observe
-
-
-class _QuoteBindings:
-    """Resolve quote imports visible in this file."""
-
-    def __init__(self):
-        self._imports = [{}]
-        self._local_macros = [set()]
-        self._indexed_imports = [False]
-        self._modules = []
-        self._module_paths = set()
-        self._exports = {}
-
-    def resolve(self, path, scope=None):
-        if scope is None:
-            scope = len(self._imports) - 1
-        if len(path) == 1:
-            return self._resolve_bare(path[0], scope)
-
-        current = self._module_path(scope)
-        roots = {'crate': (), 'self': current, 'super': current[:-1]}
-        if path[0] in roots:
-            return self._exports.get(roots[path[0]] + path[1:])
-        if (len(path) == 2 and path[0] == 'quote' and path[1] in _QUOTE_MACROS
-                and (current + ('quote',)) not in self._module_paths
-                and ('quote',) not in self._module_paths):
-            return path[1]
-        return self._exports.get(current + path, self._exports.get(path))
-
-    def _resolve_bare(self, name, scope):
-        if any(name in macros for macros in self._local_macros[:scope + 1]):
-            return None
-        start = next((depth for depth, _, _ in reversed(self._modules) if depth <= scope), 0)
-        for imports in reversed(self._imports[start:scope + 1]):
-            if name in imports:
-                return imports[name]
-        return None
-
-    def index_imports(self, lookahead, opener):
-        if lookahead is None or not lookahead.has_later_import(opener):
-            return
-        if all(self._indexed_imports):
-            return
-        first = self._indexed_imports.index(False)
-        for scope, tokens in lookahead.imports_after(first, len(self._imports) - 1):
-            if not self._indexed_imports[scope]:
-                self.import_names(tokens, scope)
-        self._indexed_imports[:] = [True] * len(self._imports)
-
-    def import_names(self, tokens, scope=None):
-        if scope is None:
-            scope = len(self._imports) - 1
-        for path, name in _import_paths(tokens):
-            self._bind_import(scope, name, self.resolve(path, scope))
-
-    def _bind_import(self, scope, name, macro):
-        imports = self._imports[scope]
-        if name in imports and imports[name] != macro:
-            # Source analysis has no Cargo feature selection.
-            macro = _MIXED_QUOTE
-        imports[name] = macro
-        if any(depth == scope for depth, _, _ in self._modules):
-            self._exports[self._module_path(scope) + (name,)] = macro
-
-    def define_macro(self, name):
-        self._local_macros[-1].add(name)
-
-    def import_quote_crate(self):
-        for name in _QUOTE_MACROS:
-            self._bind_import(len(self._imports) - 1, name, name)
-
-    def open_scope(self, module, macro_use):
-        self._imports.append({})
-        self._local_macros.append(set())
-        self._indexed_imports.append(False)
-        if module:
-            self._modules.append((len(self._imports) - 1, module, macro_use))
-            self._module_paths.add(self._module_path(len(self._imports) - 1))
-
-    def close_scope(self):
-        if len(self._imports) == 1:
-            return
-        macros = self._local_macros.pop()
-        self._imports.pop()
-        self._indexed_imports.pop()
-        if self._modules and self._modules[-1][0] == len(self._imports):
-            _, _, macro_use = self._modules.pop()
-            if macro_use:
-                self._local_macros[-1].update(macros)
-
-    def _module_path(self, scope):
-        return tuple(module for depth, module, _ in self._modules if depth <= scope)
-
-
-def _import_paths(tokens):
-    if '{' not in tokens:
-        prefix, entries = [], [tokens]
-    else:
-        group_start = tokens.index('{')
-        if tokens[-1] != '}' or '{' in tokens[group_start + 1:]:
-            return
-        prefix, entries = tokens[:group_start], [[]]
-        for token in tokens[group_start + 1:-1]:
-            if token == ',':
-                entries.append([])
-            else:
-                entries[-1].append(token)
-
-    for entry in entries:
-        if not entry:
-            continue
-        if 'as' in entry:
-            rename = entry.index('as')
-            name, entry = entry[-1], entry[:rename]
+            return token
+        if token[0] == '#' and token.endswith('('):
+            # The lexer joins the hash and parenthesis of a repetition.
+            depth += 1
         else:
-            name = entry[-1]
-        path = tuple(token for token in prefix + entry if token != '::')
-        if path and all(part.isidentifier() for part in path) and name != '_':
-            yield path, name
+            depth += _TOKEN_TREE_DEPTH.get(token, 0)
+        if template is not None:
+            if depth > template:
+                return '"' + token
+            template = None
+        elif spans and depth == spans[-1] and token == '=>':
+            template = spans.pop() - 1
+            return '"=>'
+        elif token in ('(', '[', '{') and previous == '!' and before in _QUOTE_MACROS:
+            if prefix != '$' and not any(name == before for _, name in shadows):
+                if before == 'quote_spanned':
+                    spans.append(depth)
+                else:
+                    template = depth - 1
+        elif token in _QUOTE_MACROS and (previous == 'as' or (before, previous) == ('macro_rules', '!')):
+            shadows.append((depth, token))
+        elif token == '}':
+            while shadows and shadows[-1][0] > depth:
+                shadows.pop()
+        prefix, before, previous = before, previous, token
+        return token if token_class is None else token_class(match)
 
-
-def _quote_data(token):
-    # Like a string token, quoted text supplies data to the macro.
-    return token if token.startswith(('"', "'")) else '"' + token
-
-
-class _QuoteLookahead:
-    """Inspect later imports without lexing the source again."""
-
-    def __init__(self, matches, use_starts):
-        self._matches = matches
-        self._pending = deque()
-        self._use_starts = use_starts
-        self._last_use_start = max(use_starts, default=-1)
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        return self._pending.popleft() if self._pending else next(self._matches)
-
-    def has_later_import(self, opener):
-        return opener.end() <= self._last_use_start
-
-    def imports_after(self, first, scope):
-        # Imports apply to their whole scope. Skip groups opened after the call.
-        depth = 1  # The call opener has already been read.
-        matches = self._peek()
-        for match in matches:
-            start = match.start()
-            if start > self._last_use_start:
-                break
-            token = match.group()
-            if depth:
-                depth += _tree_depth_change(token)
-            elif start in self._use_starts:
-                yield scope, _read_import(matches)
-            elif token == '}':
-                scope -= 1
-                if scope < first:
-                    break
-            elif _tree_depth_change(token) == 1:
-                depth += 1
-
-    def _peek(self):
-        yield from self._pending
-        for match in self._matches:
-            self._pending.append(match)
-            yield match
-
-
-def _read_import(matches):
-    tokens = []
-    for match in matches:
-        token = match.group()
-        if token == ';':
-            break
-        if not token.isspace() and not token.startswith(('//', '/*')):
-            tokens.append(token)
-    return tokens
+    for token in tokens_from_matches(matches, read_token):
+        if token.startswith('"#') and token.endswith('('):
+            yield '"#'
+            yield '"('
+        else:
+            yield token
 
 
 _CHAR_LITERAL = re.compile(
