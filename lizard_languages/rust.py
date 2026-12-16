@@ -266,7 +266,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 # Raw identifiers and strings match at their prefix, before the hash.
 # A hash immediately after a string can start an interpolation.
 _INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
-_QUOTE_PATH = re.compile(r'\bquote\s*::|\bextern\s+crate\s+quote\b')
+_QUOTE_PATH = re.compile(
+    r'\bquote\s*::\s*(?:quote(?:_spanned)?\b|\*|\{[^}]*\bquote(?:_spanned)?\b)'
+    r'|\bextern\s+crate\s+quote\b')
 _QUOTE_MACROS = {'quote', 'quote_spanned'}
 _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 
@@ -274,14 +276,14 @@ _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 def _quote_tokens(source, addition, token_class):
     """Keep macro delimiters visible and mark only the template as data."""
     matches = compiled_token_pattern(addition).finditer(source)
-    previous = before = prefix = None
+    previous = before = prefix = qualifier = None
     depth = 0
     template = None
     spans = []
     shadows = []
 
     def read_token(match):
-        nonlocal previous, before, prefix, depth, template
+        nonlocal previous, before, prefix, qualifier, depth, template
         token = match.group()
         if token.isspace() or token.startswith(('//', '/*')):
             return token
@@ -298,7 +300,9 @@ def _quote_tokens(source, addition, token_class):
             template = spans.pop() - 1
             return '"=>'
         elif token in ('(', '[', '{') and previous == '!' and before in _QUOTE_MACROS:
-            if prefix != '$' and not any(name == before for _, name in shadows):
+            direct = prefix == '::' and qualifier == 'quote'
+            bare = prefix not in ('$', '::') and not any(name == before for _, name in shadows)
+            if direct or bare:
                 if before == 'quote_spanned':
                     spans.append(depth)
                 else:
@@ -308,7 +312,7 @@ def _quote_tokens(source, addition, token_class):
         elif token == '}':
             while shadows and shadows[-1][0] > depth:
                 shadows.pop()
-        prefix, before, previous = before, previous, token
+        qualifier, prefix, before, previous = prefix, before, previous, token
         return token if token_class is None else token_class(match)
 
     for token in tokens_from_matches(matches, read_token):
