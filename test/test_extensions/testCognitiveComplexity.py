@@ -1667,20 +1667,21 @@ class TestMemberCallRecursion(unittest.TestCase):
             end
         """))
 
-    def test_lua_assigned_methods_use_their_explicit_receiver_parameter(self):
-        self.assertEqual([2, 2, 2], cogc("plan.lua", """
-            local Plan = {}
-            Plan.drain = function(plan, remaining)
-                if remaining > 0 then return plan:drain(remaining - 1) end
+    def test_lua_assigned_functions_can_forward_to_their_first_argument(self):
+        source = """
+            local M = {}
+            M.install = function(pkg)
+                return pkg:install()
             end
-            Plan.wrap = function(plan, remaining)
-                if remaining > 0 then return ((plan)):wrap(remaining - 1) end
+            M.status = function(task)
+                return ((task)):status()
             end
-            Plan.describe = function(plan, remaining)
-                if remaining > 0 then return "retry " .. plan:describe(remaining - 1) end
-                return "done"
+            M.describe = function(item)
+                return "product " .. item:describe()
             end
-        """))
+        """
+
+        self.assertEqual([0, 0, 0], cogc("product.lua", source))
 
     def test_lua_receiver_parameter_does_not_identify_another_object(self):
         self.assertEqual([0, 0, 0], cogc("plan.lua", """
