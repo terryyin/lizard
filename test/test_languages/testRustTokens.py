@@ -198,6 +198,48 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.token_count,
               f.cyclomatic_complexity) for f in result])
 
+    def test_quote_repetition_counts_the_hash_and_opening_parenthesis(self):
+        source = """use proc_macro2::TokenStream;
+        use quote::quote;
+        fn emit(xs: Vec<TokenStream>) -> TokenStream {
+            quote! { #( #xs ),* }
+        }"""
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('emit', 24)], [(f.name, f.token_count) for f in functions])
+
+    def test_quote_arm_keeps_the_guard_separate_from_the_next_if(self):
+        source = """use quote::quote;
+        fn dispatch(form: u8, flat: bool, named: bool) -> proc_macro2::TokenStream {
+            let call = match form {
+                1 if flat => quote! { map() },
+                _ => quote! { any() },
+            };
+            if named { return quote! { named(#call) }; }
+            call
+        }"""
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('dispatch.rs', source).function_list
+
+        self.assertEqual([('dispatch', 4)], [(f.name, f.cognitive_complexity) for f in functions])
+
+    def test_quote_imports_with_nested_groups_and_precise_capture(self):
+        capture = """use quote::quote;
+        fn items(v: &[u8]) -> impl use<'_> + Iterator<Item = u8> { v.iter().copied() }"""
+        for imports in ('use quote::*;', 'use {quote::quote, std::{fmt, io}};', capture):
+            with self.subTest(imports=imports):
+                source = imports + """
+                fn emit() -> proc_macro2::TokenStream { quote! { fn generated() {} } }
+                fn after() {}
+                """
+
+                functions = get_rust_function_list(source)
+
+                expected = ['items', 'emit', 'after'] if imports == capture else ['emit', 'after']
+                self.assertEqual(expected, [f.name for f in functions])
+
     def test_quote_repetition_keeps_the_rest_of_the_template_inside_the_macro(self):
         for repeat in ('#(#fields)*', '# ( #fields )*'):
             with self.subTest(repeat=repeat):
