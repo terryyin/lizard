@@ -1697,15 +1697,19 @@ class TestMemberCallRecursion(unittest.TestCase):
 
         self.assertEqual([2, 0], cogc("cache.lua", source))
 
-    def test_lua_field_named_self_is_a_different_receiver(self):
+    def test_lua_fields_named_after_receivers_are_different_objects(self):
         source = """
             local M = {}
             function M.refresh(self, conn)
                 return conn.self:refresh()
             end
+            local Cache = {}
+            Cache.count = function(self, conn)
+                return conn.Cache:count()
+            end
         """
 
-        self.assertEqual([0], cogc("connection.lua", source))
+        self.assertEqual([0, 0], cogc("connection.lua", source))
 
 
 class TestFlatLanguages(unittest.TestCase):
