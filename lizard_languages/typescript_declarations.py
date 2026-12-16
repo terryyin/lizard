@@ -17,17 +17,19 @@ _EXPRESSION_PREFIXES = (
 
 
 class TypeScriptDeclarationsMixin:
+    _annotating_class_field = False
+
     def _handle_type_declaration(self, token):
         if token in ('const', 'let', 'var'):
             self._declaration_binding = True
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):
-            self._class_body_pending = True
+            self._class_body_pending += 1
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)
               and self._assertion_operand()):
-            self._consume_type_annotation()
+            self._consume_type_annotation(runtime_assertion=True)
             return True
         if token == 'declare':
             self._ts_declare = True
@@ -176,7 +178,7 @@ class TypeScriptDeclarationsMixin:
 
         def consume(token):
             nonlocal depth, braces
-            if token == '{':
+            if token in ('{', '${'):
                 braces += 1
             elif token == '}' and braces:
                 braces -= 1
@@ -193,15 +195,27 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self, chained_assertions=False,
+    def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
                                  property_arrow_return=False, return_annotation=False):
         typeStates = TypeScriptTypeAnnotationStates(
             self.context, chained_assertions=chained_assertions,
+            runtime_assertion=runtime_assertion,
             property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
         def callback():
-            if typeStates.saved_token:
-                self._replay_token(typeStates.saved_token)
+            class_field = self._annotating_class_field
+            self._annotating_class_field = False
+            token = typeStates.saved_token
+            if (token == 'new' and self.context.newline
+                    and (class_field or self.as_class and self._in_prop_value)):
+                self._read_class_new(token, after_field_type=True)
+            elif token:
+                self._replay_token(token)
+
+        # The keyword counter sees the next method before the field type ends.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
+            typeStates.class_member = True
+        typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
 
     def _maybe_read_namespace(self):

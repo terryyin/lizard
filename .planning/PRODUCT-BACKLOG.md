@@ -8,4 +8,15 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Backlog list
 
-- [Count C-family ternary arms across commas](seeds/SEED-088-c-family-ternary-comma.md#c-family-ternary-comma) — SEED-088#c-family-ternary-comma
+- [Finish lambda statements at their bracket depth in Java and C#](seeds/SEED-090-cognitive-brace-follow-ups.md#lambda-argument-statement-depth) — SEED-090#lambda-argument-statement-depth
+- [Gather C-family ternary arm rules behind one brace counter variant](seeds/SEED-090-cognitive-brace-follow-ups.md#c-family-brace-counter) — SEED-090#c-family-brace-counter
+- [Qualify the performance of eleven reviewed PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification
+- [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments
+- [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies
+- [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types
+- [Count C# interpolation holes like other C# code](seeds/SEED-091-deferred-pr-corrections.md#pr-667-csharp-interpolation) — SEED-091#pr-667-csharp-interpolation
+- [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting
+- [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators
+- [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
+- [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
+- [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers
