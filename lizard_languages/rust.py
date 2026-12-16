@@ -57,12 +57,13 @@ class RustReader(CodeReader, CCppCommentsMixin):
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
+        custom = token_class is not None
         if 'r"' in source_code or 'r#' in source_code:
             addition += _RAW_STRING_TOKEN
             if token_class is None:
                 token_class = _rust_token_text
         source_code = _flatten_nested_comments(source_code)
-        if 'quote' not in source_code:
+        if custom or 'quote' not in source_code:
             return CodeReader.generate_tokens(source_code, addition, token_class)
         return _quote_tokens(source_code, addition, token_class)
 
@@ -271,16 +272,20 @@ _MIXED_QUOTE = object()
 _USE_START = re.compile(r'\buse\b(?=\s*(?:::|[^\W\d]|/))')
 _QUOTE_INTERPOLATION = re.compile(r'\s*(?:\(|[^\W\d])')
 _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
-# These prefixes can remain split into tokens. Their text can contain braces.
-_UNRECOGNIZED_RAW_START = re.compile(r'(?:\bcr|#b?r)#*"')
+
+
+def _tree_depth_change(token):
+    # The lexer joins a repetition's opening parenthesis to its hash.
+    if token[0] == '#' and token.endswith('('):
+        return 1
+    return _TOKEN_TREE_DEPTH.get(token, 0)
 
 
 def _quote_tokens(source, addition, token_class):
     """Keep the token count of quote input without parsing it as Rust code."""
     matches = compiled_token_pattern(addition).finditer(source)
-    raw_starts = {match.start() for match in _UNRECOGNIZED_RAW_START.finditer(source)}
     use_starts = {match.start() for match in _USE_START.finditer(source)}
-    lookahead = _QuoteLookahead(matches, raw_starts, use_starts) if raw_starts or use_starts else None
+    lookahead = _QuoteLookahead(matches, use_starts) if use_starts else None
 
     bindings = _QuoteBindings()
     observe_macro = _quote_macro_tracker(bindings)
@@ -295,7 +300,7 @@ def _quote_tokens(source, addition, token_class):
         if token.isspace() or token.startswith(('//', '/*')):
             return text
 
-        change = _TOKEN_TREE_DEPTH.get(token, 0)
+        change = _tree_depth_change(token)
         if frames:
             opening_depth, mode = frames[-1]
             if depth == opening_depth + 1 and change == -1:
@@ -317,7 +322,7 @@ def _quote_tokens(source, addition, token_class):
         if pending_path and change == 1:
             bindings.index_imports(lookahead, match)
             mode = bindings.resolve(pending_path)
-            if mode and (lookahead is None or not lookahead.has_ambiguous_raw(match)):
+            if mode:
                 frames.append((depth, mode))
                 if mode is not _MIXED_QUOTE:
                     depth += 1
@@ -499,13 +504,11 @@ def _quote_data(token):
 
 
 class _QuoteLookahead:
-    """Inspect later imports and raw literals without lexing the source again."""
+    """Inspect later imports without lexing the source again."""
 
-    def __init__(self, matches, raw_starts, use_starts):
+    def __init__(self, matches, use_starts):
         self._matches = matches
         self._pending = deque()
-        self._raw_starts = raw_starts
-        self._last_raw_start = max(raw_starts, default=-1)
         self._use_starts = use_starts
         self._last_use_start = max(use_starts, default=-1)
 
@@ -514,19 +517,6 @@ class _QuoteLookahead:
 
     def __next__(self):
         return self._pending.popleft() if self._pending else next(self._matches)
-
-    def has_ambiguous_raw(self, opener):
-        if opener.end() > self._last_raw_start:
-            return False
-        depth = 1
-        for match in self._peek():
-            start = match.start()
-            if start in self._raw_starts and not _raw_c_boundaries_agree(match.string, start):
-                return True
-            depth += _TOKEN_TREE_DEPTH.get(match.group(), 0)
-            if not depth or start >= self._last_raw_start:
-                break
-        return False
 
     def has_later_import(self, opener):
         return opener.end() <= self._last_use_start
@@ -539,18 +529,16 @@ class _QuoteLookahead:
             start = match.start()
             if start > self._last_use_start:
                 break
-            if start in self._raw_starts and not _raw_c_boundaries_agree(match.string, start):
-                break
             token = match.group()
             if depth:
-                depth += _TOKEN_TREE_DEPTH.get(token, 0)
+                depth += _tree_depth_change(token)
             elif start in self._use_starts:
                 yield scope, _read_import(matches)
             elif token == '}':
                 scope -= 1
                 if scope < first:
                     break
-            elif _TOKEN_TREE_DEPTH.get(token) == 1:
+            elif _tree_depth_change(token) == 1:
                 depth += 1
 
     def _peek(self):
@@ -569,21 +557,6 @@ def _read_import(matches):
         if not token.isspace() and not token.startswith(('//', '/*')):
             tokens.append(token)
     return tokens
-
-
-_RAW_C_PREFIX = re.compile(r'cr(#*)"')
-_COOKED_STRING = re.compile(r'"(?:\\.|[^"\\])*"', re.S)
-
-
-def _raw_c_boundaries_agree(source, start):
-    literal = _RAW_C_PREFIX.match(source, start)
-    if not literal:
-        return False
-    closing = source.find('"', literal.end())
-    if closing == -1 or not source.startswith(literal.group(1), closing + 1):
-        return False
-    cooked = _COOKED_STRING.match(source, literal.end() - 1)
-    return cooked is not None and cooked.end() == closing + 1
 
 
 _CHAR_LITERAL = re.compile(
