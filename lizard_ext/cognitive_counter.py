@@ -1,9 +1,9 @@
 """Bracket routing and shared cognitive increments."""
 
-from . import cognitive_profile
 from .cognitive_candidates import _FunctionCandidates
+from .cognitive_frames import BODY_PENDING
 from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
+    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
 
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
@@ -234,7 +234,7 @@ class _Counter(_FunctionCandidates):
         if before in _MEMBER_ACCESS or before in self.member_receivers:
             return False
         previous = previous or ''
-        if cognitive_profile._is_word(previous):
+        if _is_word(previous):
             if hasattr(self.reader, 'precedes_operand'):
                 return self.reader.precedes_operand(previous)
             return previous in ('return', 'throw', 'else', 'do', 'in')
@@ -285,9 +285,7 @@ class _Counter(_FunctionCandidates):
         elif state.prev == ':' and state.receiver_is_field:
             return False
         if state.prev == ':':
-            # A Lua table assignment declares its receiver as its first parameter.
-            return (self.function in self.context.lua_member_assignments
-                    and self.function.parameters[:1] == [receiver])
+            return receiver == getattr(self.function, 'receiver_parameter', None)
         return receiver in self.member_receivers[state.prev]
 
     def _is_structure(self, token):

@@ -43,7 +43,6 @@ class LuaReader(RubylikeReader):
             return token
 
     def __init__(self, context):
-        context.lua_member_assignments = set()
         super(LuaReader, self).__init__(context)
         self.parallel_states = [LuaStateMachine(context)]
 
@@ -96,6 +95,10 @@ class LuaStateMachine(RubylikeStateMachine):
         if token != ")":
             self.context.parameter(token)
             return
+        # Both function M.f(self) and M.f = function(self) declare a receiver.
+        function = self.context.current_function
+        if self._member_assignment or '.' in function.name:
+            function.receiver_parameter = next(iter(function.parameters), None)
         self.context.add_to_long_function_name(" " + token)
         self.next(self._def_body)
 
@@ -104,8 +107,6 @@ class LuaStateMachine(RubylikeStateMachine):
             self.next(self._def, token)
             return
         self.context.push_new_function(self.probable_function_name)
-        if self._member_assignment:
-            self.context.lua_member_assignments.add(self.context.current_function)
         self.next(self._def_parameters)
 
 
