@@ -64,11 +64,10 @@ class LuaStateMachine(RubylikeStateMachine):
         self.probable_function_name = None
 
     def _state_global(self, token):
-        if token != '=':
-            self._member_assignment = token == '.' or self.last_token == '.'
         if token == "=":
             self.next(self._assigning)
             return
+        self._member_assignment = self.last_token == '.'
         self.probable_function_name = token
         if token in self._STATE_TOKENS:
             RubylikeStateMachine._state_global(self, token)
@@ -95,10 +94,10 @@ class LuaStateMachine(RubylikeStateMachine):
         if token != ")":
             self.context.parameter(token)
             return
-        # Both function M.f(self) and M.f = function(self) declare a receiver.
+        # A table function can also take an ordinary argument, as in M.find(path).
         function = self.context.current_function
-        if self._member_assignment or '.' in function.name:
-            function.receiver_parameter = next(iter(function.parameters), None)
+        if (self._member_assignment or '.' in function.name) and function.parameters[:1] == ['self']:
+            function.receiver_parameter = 'self'
         self.context.add_to_long_function_name(" " + token)
         self.next(self._def_body)
 
