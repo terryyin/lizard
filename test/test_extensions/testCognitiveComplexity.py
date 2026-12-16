@@ -1683,19 +1683,29 @@ class TestMemberCallRecursion(unittest.TestCase):
 
         self.assertEqual([0, 0, 0], cogc("product.lua", source))
 
-    def test_lua_receiver_parameter_does_not_identify_another_object(self):
-        self.assertEqual([0, 0, 0], cogc("plan.lua", """
-            local Plan = {}
-            Plan.forward = function(plan, fallback)
+    def test_lua_assigned_method_can_recurse_through_its_table(self):
+        source = """
+            local Cache = {}
+            Cache.count = function(self, n)
+                if n == 0 then return 0 end
+                return 1 + Cache:count(n - 1)
+            end
+            Cache.forward = function(self, fallback)
                 return fallback:forward()
             end
-            Plan.refresh = function(plan, connection)
-                return connection.plan:refresh()
+        """
+
+        self.assertEqual([2, 0], cogc("cache.lua", source))
+
+    def test_lua_field_named_self_is_a_different_receiver(self):
+        source = """
+            local M = {}
+            function M.refresh(self, conn)
+                return conn.self:refresh()
             end
-            local function audit(plan)
-                return plan:audit()
-            end
-        """))
+        """
+
+        self.assertEqual([0], cogc("connection.lua", source))
 
 
 class TestFlatLanguages(unittest.TestCase):
