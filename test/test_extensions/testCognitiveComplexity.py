@@ -1588,6 +1588,19 @@ class TestMemberCallRecursion(unittest.TestCase):
             }
         """))
 
+    def test_lua_string_method_on_the_first_argument_is_not_recursion(self):
+        source = """
+            local M = {}
+            function M.find(path)
+                if path then return path:find("x") end
+            end
+            M.match = function(path)
+                return path:match("x")
+            end
+        """
+
+        self.assertEqual([1, 0], cogc("path.lua", source))
+
     def test_lua_dotted_declarations_use_the_first_parameter_as_receiver(self):
         source = """
             local Plan = {}
