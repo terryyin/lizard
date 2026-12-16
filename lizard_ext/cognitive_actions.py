@@ -149,7 +149,7 @@ class _BraceActions(object):
             self._resolve_pending(token)
         if _is_word(token):
             self._arm_word(token)
-            if token == 'self':
+            if profile.member_receivers:
                 # Lua reads concatenation as two dots. A single dot selects a field.
                 state.receiver_is_field = state.prev == '.' and state.prev2 != '.'
             if getattr(token, 'is_member_name', False):

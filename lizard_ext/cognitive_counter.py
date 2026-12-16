@@ -285,7 +285,7 @@ class _Counter(_FunctionCandidates):
         elif state.prev == ':' and state.receiver_is_field:
             return False
         if state.prev == ':':
-            return receiver == getattr(self.function, 'receiver_parameter', None)
+            return receiver in getattr(self.function, 'method_receivers', ())
         return receiver in self.member_receivers[state.prev]
 
     def _is_structure(self, token):
