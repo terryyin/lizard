@@ -1588,6 +1588,20 @@ class TestMemberCallRecursion(unittest.TestCase):
             }
         """))
 
+    def test_lua_dotted_declarations_use_the_first_parameter_as_receiver(self):
+        source = """
+            local Plan = {}
+            function Plan.retry(self, n)
+                if n > 0 then return self:retry(n - 1) end
+                return n
+            end
+            function Plan.forward(self, fallback)
+                return fallback:forward()
+            end
+        """
+
+        self.assertEqual([2, 0], cogc("plan.lua", source))
+
     def test_lua_assigned_methods_can_call_their_own_receiver(self):
         self.assertEqual([2, 2, 1], cogc("RetryPlan.lua", """
             local RetryPlan = {}
