@@ -78,7 +78,7 @@ been reverted.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: First add the three cases above, which pass before and after the
 move. Then add `_CFamilyCounter` and remove both profile fields as decided.
@@ -113,3 +113,49 @@ checks.
 Slice-plan refinement was not needed: the work is one move with one proof
 loop, and the trial applied all of it. This review identified no remaining
 slice-specific concern.
+
+## Execution
+
+- Story Branch Mode, Tsukasa-chan (`dashboard-territory.local-lizard`).
+  Checkout `/Users/terryyin/git/lizard/.worktrees/gather-c-family-ternary-arm-rules-behind-one-bra`
+  on `codex/gather-c-family-ternary-arm-rules-behind-one-bra`.
+  Integration checkout `/Users/terryyin/git/lizard`, target `origin/master`.
+  Starting revision `b0f1b74a11358030ae07542693035e70105df996`.
+  Claim `266abba6084f79cc397648a4316ccc5de43855d5` accepted on trunk
+  and published to the story branch. Trunk claim CI unobserved.
+- GitHub Actions `python-app.yml` (Python application), observer
+  `ci-watch-execution:terryyin/lizard:codex/gather-c-family-ternary-arm-rules-behind-one-bra:codex-01a28635-c774-74b0-8af8-e8affdfa9433`
+  in the execution checkout, directory `/tmp/dough-ci-501/watch-ko0EQQ`,
+  session 94645, PID 94434, cell g218:7.
+
+## Story obligations
+
+### G1. Coordinator observed an inconclusive speed comparison
+Reported: slice 1 — "The initial API measurements exceeded the planned 3% upper bound (9.42%, 6.71%, 4.94%) under variable host load."
+Story clause: "cognitive analysis gets no slower"
+Disposition: proved by slice 1: paired_benchmark.py API with cognitive on 350 C-family files, 30 pairs at --seconds 1.6, against b0f1b74a. The 95% interval was [-9.29%, +0.40%] after skipping redundant header dispatch and delimiter work. See integrated-speed.json in execution evidence.
+
+### G2. Lambda statement depth has landed during slice 1
+Reported: slice 1 — "The amended story at fe7485e7 makes the five statement-depth rules shared."
+Story clause: "Keep them in the shared counter."
+Disposition: proved by slice 1: cognitive_brace.py from the statement boundaries section onward matches fe7485e7. All cases in testCognitiveStatementDepth.py passed and the C and Objective-C statement tests observed 2 instead of 3 with same_statement disabled.
+
+## Accepted proof
+
+- Trunk integrated the lambda work in fe7485e7 (56cd34a9 and c6221062).
+  The branch fast-forwarded to that revision before delivery. Its shared
+  statement boundaries remain intact. Only the remaining 12 checks moved.
+- The two test files passed before the move (66 cases). Removing the
+  digraph and comma overrides individually and disabling same-statement
+  cleanup in isolated copies each dropped the relevant score from 3 to 2,
+  including both C and Objective-C statement expressions.
+- FileAnalyzer with the cognitive extension gave byte-identical observations
+  of names, long names, line ranges, CCN, token counts and cognitive scores
+  for 5,760 functions in 1,755 local files at b0f1b74a, fe7485e7 and the
+  final candidate. Inputs came from installed source examples and test
+  snippets and included 42 Objective-C functions. The paired API benchmark
+  used 350 C-family inputs with no other heavy work from this execution.
+- The focused suite passed (3,916 passed, 4 skipped). The retired profile
+  and module names have no matches in lizard_ext. Independent refactor
+  review found no changes needed. Full pytest and make passed under Nix
+  (4,775 passed, 6 skipped). The project runs Pylint in advisory mode.
