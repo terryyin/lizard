@@ -66,18 +66,19 @@ naming heuristics, and accesses the protected `swift._next_significant`
 **Identity:** SEED-091#pr-703-rust-braced-return-types
 
 **Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`15289e4d`.
+`418dcbee` (rechecked December 18).
 
 **Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
 `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
 keep their bodies. Ordinary Rust files gain no extra per-token pass.
 
-**Remaining work:** the signature delimiter pairing is the core fix. The PR
-also adds an `_AttributePart` token type that a `RustReader.__call__`
-override filters out of every Rust token, and a second hash-grouping path,
-`_group_rust_hashes`, beside the shared tokenizer grouping. Keep the pairing.
-Move attribute handling onto the shared grouping, or justify it separately
-with a paired benchmark.
+**Remaining work** — The revised head uses shared hash grouping and passes
+the signature, following function and attribute controls. Its parameter API
+took 2.78% to 5.34% longer in a 20-pair comparison against `6a2d7fc4`
+on the Rust examples and tests. A profile found 21,740 calls to
+`_rust_tokens` in ten corpus passes. Isolate that cost and the signature
+grouping cost, then verify ordinary Rust and attribute-heavy code with
+both API workloads and the mixed CLI before merging.
 
 <a id="pr-667-csharp-interpolation"></a>
 
@@ -86,17 +87,20 @@ with a paired benchmark.
 **Identity:** SEED-091#pr-667-csharp-interpolation
 
 **Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`aa668577`.
+`ea21f628` (rechecked December 18).
 
 **Outcome:** the PR example reports `Join` at lines 3–6 and `Count` at
 line 8. An expression has the same CCN inside an interpolation hole as
 outside it. `string H(Item i){ return $"{i?.Name}"; }` and
 `string M(Item i){ return i?.Name; }` both have CCN 2 on master's rule.
 
-**Remaining work:** the PR adds a `?` rule that applies only inside holes
-(`_mark_hole_questions`, `_OPTIONAL_QUESTION`, `add_condition(-1)`). Drop it,
-or move the null-conditional exclusion into the C# reader for all code. Then
-update the two PR tests that pin the split. Developers decide which.
+**Remaining work** — The revised head fixes the inconsistent question-mark
+count. Its recursive literal and hole readers still lose the entire file on
+deep nesting. Generate an expression in Python with
+`('$"{' * 550) + 'x' + ('}"' * 550)`, return it from `string F()` inside a
+class and follow it with `int G(){return 1;}`. Master reports F and G.
+The PR reports a RecursionError and no functions. Use an iterative scan
+and verify both methods along with the ordinary format and CCN controls.
 
 <a id="pr-822-condition-block-nesting"></a>
 
@@ -216,7 +220,8 @@ work out of the per-token path, then measure again.
 
 **Source:** SEED-089 review of
 [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd`,
-[#745](https://github.com/terryyin/lizard/pull/745) `e2f99334`,
+[#745](https://github.com/terryyin/lizard/pull/745) `e2f99334`
+(updated to `12872e2d` in the December 18 review),
 [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`,
 [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`,
 [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`,

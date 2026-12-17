@@ -12,7 +12,9 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
+- [Preserve logical AND before assignments inside calls](seeds/SEED-094-parser-review.md#and-before-assignment) — SEED-094#and-before-assignment
 - [Qualify the performance of eleven reviewed PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification
+- [Qualify the remaining parser fixes on a quiet host](seeds/SEED-094-parser-review.md#qualify-parser-prs) — SEED-094#qualify-parser-prs
 - [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies
 - [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types
