@@ -7,7 +7,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Taken
 
 - [Use the Lizard process PR and process is…](seeds/SEED-092-ad-hoc-work.md#ad-hoc-work) — SEED-092#ad-hoc-work
-- [Gather C-family ternary arm rules behind one brace counter variant](seeds/SEED-090-cognitive-brace-follow-ups.md#c-family-brace-counter) — SEED-090#c-family-brace-counter ([plan](slice-plans/059-c-family-brace-counter/PLAN.md))
 
 ## Backlog list
 

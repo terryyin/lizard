@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-090_c-family-brace-counter.json",
+      "identity": "SEED-090#c-family-brace-counter",
+      "completedAt": "2026-12-17T23:24:45.897Z",
+      "blob": "4e63c25ce73a89c2fdbb4acb35141586299eb9c2"
+    },
+    {
       "fileName": "SEED-090_lambda-argument-statement-depth.json",
       "identity": "SEED-090#lambda-argument-statement-depth",
       "completedAt": "2026-12-17T23:08:03.077Z",
