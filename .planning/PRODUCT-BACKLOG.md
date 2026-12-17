@@ -7,7 +7,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Taken
 
 - [Use the Lizard process PR and process is…](seeds/SEED-092-ad-hoc-work.md#ad-hoc-work) — SEED-092#ad-hoc-work
-- [Finish lambda statements at their bracket depth in Java and C#](seeds/SEED-090-cognitive-brace-follow-ups.md#lambda-argument-statement-depth) — SEED-090#lambda-argument-statement-depth ([plan](slice-plans/058-lambda-statement-bracket-depth/PLAN.md))
 
 ## Backlog list
 

@@ -8,7 +8,7 @@ from the SEED-088 execution retrospective.
 ## Goal and scope
 
 Maintainers change the brace counter's C, C++ and Objective-C rules in one
-module. Today 17 `track_ternary_arms` checks spread them over five. Scores,
+module. Today 12 `track_ternary_arms` checks spread them over five. Scores,
 names, boundaries and analysis speed stay. New scoring rules and the flags
 of other language families are excluded.
 
@@ -30,12 +30,10 @@ of other language families are excluded.
   changes frames for a `:`.
 - Keep the digraph test in `_process` ahead of the overridden method, so
   ordinary tokens make no extra call.
-- Statement rules depend on whether
-  [the lambda plan](../058-lambda-statement-bracket-depth/PLAN.md) has landed.
-  If it has, its five former checks are general rules: leave them in
-  `cognitive_brace.py`. If not, override them in `_CFamilyCounter`, and the
-  lambda story later moves those overrides into the shared counter.
-- `cognitive_brace.py` has 241 lines. The trial left 246 before the lambda
+- Keep the five shared statement-depth rules in `cognitive_brace.py`.
+  [The completed lambda plan](https://github.com/terryyin/lizard/blob/f7bf5770d1781365dd97485fafc0787ae51d07e4/.planning/slice-plans/058-lambda-statement-bracket-depth/PLAN.md)
+  made them general across brace languages.
+- `cognitive_brace.py` had 241 lines at the trial revision. The trial left 246 before the lambda
   change and 235 after it, within the 250-line limit.
 - Reuse: the `_GoCounter` subclass is the existing pattern for a language
   family. Names follow [ADR 0001](../../../docs/adrs/0001-ubiquitous-language-accepted.md).

@@ -225,7 +225,7 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 - Execution: SEED-090#lambda-argument-statement-depth at `56cd34a9`
   - Timestamp: unknown
   - Tool: Codex
-  - Model: GPT-6
+  - Model: gpt-6.3-astra
   - Open Dough release: 0.3.120
   - Evidence: Plan 058 at `b0f1b74a` checked the counter and test sizes but omitted the 264-line `CHANGELOG.md` from the reorganization decision required by slice planning.
   - Observed effect: Execution caught the omission before delegation. Moving release 1.19.0 intact to the existing archive kept both files within 250 lines. The version check still returned 1.26.1.
