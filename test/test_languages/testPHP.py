@@ -341,13 +341,94 @@ $format = (function ($value) { return (string) $value; }) and true;
         self.assertEqual(3, len(functions))
 
     def test_interface(self):
-        functions = get_php_function_list("<?php function a(); ?>")
-        self.assertEqual(1, len(functions))
-        self.assertEqual('a', functions[0].name)
+        functions = get_php_function_list("""<?php
+interface Cache {
+    public function clear();
+    public function get(string $key): ?string;
+}
 
-    def test_interface2(self):
-        functions = get_php_function_list("<?php function a(); class C{}?>")
-        self.assertEqual(1, len(functions))
+function normalizeKey(string $key): string {
+    return strtolower($key);
+}
+""")
+        self.assertEqual([('normalizeKey', 7, 9)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_abstract_methods_with_return_types(self):
+        functions = get_php_function_list("""<?php
+abstract class Command {
+    abstract public static function create(): static;
+    abstract protected function getCode(): int|string;
+    abstract protected function fail(): never;
+
+    public function name(): string {
+        return 'cache:clear';
+    }
+}
+""")
+        self.assertEqual([('Command::name', 7, 9)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_attributed_method_after_abstract_declaration(self):
+        functions = get_php_function_list("""<?php
+abstract class Vault {
+    abstract public function seal(string $name): void;
+
+    public function rotate(#[SensitiveParameter] array $secrets): void {}
+    public function getPath(): string { return 'vault'; }
+}
+""")
+        self.assertEqual([('Vault::rotate', 5, 5), ('Vault::getPath', 6, 6)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_forgive_before_bodyless_method_ends_at_semicolon(self):
+        for attribute in ('', '#[SensitiveParameter] '):
+            with self.subTest(attribute=attribute):
+                functions = get_php_function_list(f"""<?php
+interface Consumer {{
+    // #lizard forgive
+    public function accept({attribute}string $value): void;
+}}
+function normalize(string $value): string {{ return trim($value); }}
+""")
+                self.assertEqual(['normalize'], [f.name for f in functions])
+
+    def test_forgive_inside_bodyless_signature_applies_to_next_function(self):
+        functions = get_php_function_list("""<?php
+interface Consumer {
+    public function accept(
+        // #lizard forgive
+        string $value
+    ): void;
+}
+function normalize(string $value): string { return trim($value); }
+function encode(string $value): string { return urlencode($value); }
+""")
+        self.assertEqual(['encode'], [f.name for f in functions])
+
+    def test_forgive_after_bodyless_method_applies_to_next_method(self):
+        functions = get_php_function_list("""<?php
+abstract class Consumer {
+    abstract public function accept($value);
+    // #lizard forgive
+    public function normalize(string $value): string { return trim($value); }
+    public function encode(string $value): string { return urlencode($value); }
+}
+""")
+        self.assertEqual(['Consumer::encode'], [f.name for f in functions])
+
+    def test_bodyless_method_preserves_enclosing_function_forgiveness(self):
+        functions = get_php_function_list("""<?php
+// #lizard forgive
+function registerCacheContract(): void {
+    if (!interface_exists(Cache::class)) {
+        interface Cache { public function get(string $key): ?string; }
+    }
+}
+function normalizeKey(string $key): string { return strtolower($key); }
+""")
+        self.assertEqual([('normalizeKey', 8, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
 
     def test_foreach_is_not_a_function(self):
         functions = get_php_function_list("<?php function test() { foreach($items as $item) { echo $item; } } ?>")
