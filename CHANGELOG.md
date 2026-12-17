@@ -5,6 +5,9 @@
 ### Changes
 - Nesting depth (ND, `-END`) no longer counts the logical operators `&&` and `||`, inside or outside a condition; it counts only control structures, as ADR 0001 defines it. The ternary `?` still counts. ND values may drop, so functions may no longer exceed the `-N`/`--ND` threshold. NS (`-ENS`), CCN and cognitive complexity are unchanged (issue #693)
 
+### Bug Fixes
+- Cognitive complexity no longer counts sibling `if` statements as nested in Java and C# lambda arguments or sibling ternaries as nested in parenthesized JSX.
+
 ## 1.26.1
 
 ### Bug Fixes
@@ -241,24 +244,6 @@
 - Improved robustness of nested structures counting extension
 - Better error handling for edge cases in tokenization
 
-## 1.19.0
-
-### New Features
-- Add PL/SQL language support with comprehensive parsing for procedures, functions, and triggers
-- Add support for schema-qualified names in PL/SQL parser
-
-### Improvements
-- Enhanced JavaScript and TypeScript parsing with improved static and async method detection
-- Better method call detection to avoid false positives in JavaScript/TypeScript
-- Improved previous token context tracking for accurate function detection
-- Reorganized supported languages list in README alphabetically
-
-### Bug Fixes
-- Fix line count calculation issue when encountering empty lines after macro definition continuation markers
-
-### Documentation
-- Add contribution guidelines to README
-
 ## Earlier releases
 
-See [the changelog archive](docs/changelog-archive.md) for versions 1.18.0 and earlier.
+See [the changelog archive](docs/changelog-archive.md) for versions 1.19.0 and earlier.

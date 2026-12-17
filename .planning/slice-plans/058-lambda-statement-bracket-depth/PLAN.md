@@ -32,6 +32,9 @@ does not name (SEED-090#c-family-brace-counter).
   1,743 lines, so leave it alone. `cognitive_brace.py` has 241 lines and
   shrinks.
 - Metric names follow [ADR 0001](../../../docs/adrs/0001-ubiquitous-language-accepted.md).
+- Archive release 1.19.0 intact in `docs/changelog-archive.md` with slice 1.
+  This keeps the 264-line changelog within 250 lines while preserving the
+  first release heading that `setup.py` reads.
 
 ## Decisive premises
 
@@ -74,7 +77,7 @@ Only three C# files were in the comparison, so C# rests on the cases above.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a braceless `if` or loop inside a bracketed lambda body
 finishes, at `;` or at the `}` of its inner block, the next statement scores
@@ -115,3 +118,19 @@ checks.
 Slice-plan refinement was not needed: each slice has one outcome, its own
 failing cases and an observed edit in one file. This review identified no
 remaining slice-specific concern.
+
+## Execution
+
+GitHub Actions `python-app.yml` (Python application) on `terryyin/lizard`,
+`codex/finish-lambda-statements-at-their-bracket-depth`. The initial trunk claim
+was unobserved. Codex observer `julia-a11bf87d` in `/Users/terryyin/git/lizard/.worktrees/finish-lambda-statements-at-their-bracket-depth`,
+key `ci-watch-execution:terryyin/lizard:codex/finish-lambda-statements-at-their-bracket-depth:julia-a11bf87d`,
+cell `g217:9`, session 95390, PID 87595, `/tmp/dough-ci-501/watch-oxKQOd`.
+
+Slice 1 at `b0f1b74a` with the working changes in `testCognitiveStatementDepth.py`:
+seven failures and two passing controls before the fix. Afterward all nine
+passed through `summary` and `cogc` using `analyze`. The first seven rows
+matched the slice 1 column, including names, line ranges and CCN for both
+methods in each lambda case. The focused command above passed 3,898 tests
+with 4 skipped. The archive move preserved the release text byte for byte
+and `setup.py --version` returned 1.26.1 before and after.

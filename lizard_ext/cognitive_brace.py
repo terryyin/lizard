@@ -135,12 +135,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
 
     def _at_statement_depth(self, frame):
         state = self.state
-        return frame.depth == state.depth and (
-            not self.profile.track_ternary_arms or frame.pdepth == state.pdepth)
+        return frame.depth == state.depth and frame.pdepth == state.pdepth
 
     def _statement_end(self):
         """Finish the braceless bodies around a statement boundary."""
-        self._pop_ternaries(same_statement=self.profile.track_ternary_arms)
+        self._pop_ternaries(same_statement=True)
         frames = self.state.frames
         for frame in reversed(frames):
             if frame.braced or not self._at_statement_depth(frame) or \
@@ -162,8 +161,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
                 closed_control_body = True
                 break
             frames.pop()               # lived inside the closed block
-        if state.pdepth and not (
-                self.profile.track_ternary_arms and closed_control_body):
+        if state.pdepth and not closed_control_body:
             return
         index = len(frames) - 1
         while index >= 0 and frames[index].closing:
@@ -236,6 +234,5 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         self._block_closed()
 
     def _semicolon(self):
-        state = self.state
-        if state.frames and (not state.pdepth or self.profile.track_ternary_arms):
+        if self.state.frames:
             self._statement_end()
