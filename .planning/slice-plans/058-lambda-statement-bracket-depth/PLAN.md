@@ -142,3 +142,9 @@ three variants. The focused command passed 3,901 tests with 4 skipped.
 Both independent reviews required no edits. Full pytest and `make` each
 passed 4,760 tests with 6 skipped. Coverage reached 100% for
 `cognitive_brace.py` and 96% overall. The style check passed.
+
+## Execution complete
+
+Product advice: no change. Both fixes match the maintenance goal. The
+remaining 12 language-specific checks are already covered by the sibling
+C-family story, which accounts for this change in its plan.

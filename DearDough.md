@@ -222,6 +222,13 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-090#lambda-argument-statement-depth at `56cd34a9`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: GPT-6
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 058 at `b0f1b74a` checked the counter and test sizes but omitted the 264-line `CHANGELOG.md` from the reorganization decision required by slice planning.
+  - Observed effect: Execution caught the omission before delegation. Moving release 1.19.0 intact to the existing archive kept both files within 250 lines. The version check still returned 1.26.1.
 
 ## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
