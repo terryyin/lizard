@@ -159,3 +159,17 @@ Disposition: proved by slice 1: cognitive_brace.py from the statement boundaries
   and module names have no matches in lizard_ext. Independent refactor
   review found no changes needed. Full pytest and make passed under Nix
   (4,775 passed, 6 skipped). The project runs Pylint in advisory mode.
+
+## Execution complete
+
+Product advice: No change. The C-family rules now have one owner, the public
+metrics are preserved and the three previously unprotected cases have
+regression tests. This fits the maintenance priority without changing
+language support or the public API.
+
+The story branch accepted implementation 752c564e7179587c0bf5fcdd9f2f4e86a6c43466.
+The earlier claim is provenance. Intervening trunk work through fe7485e7
+belongs to other executions. Tests through FileAnalyzer drove this change.
+Existing CLI coverage checks script loading, column output and thresholds.
+No existing tests were removed or rewritten. Process review recorded the
+timing evidence under ODF-557 in DearDough.md.

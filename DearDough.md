@@ -216,6 +216,15 @@ Former local code: DD-497.
 [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
+- Execution: SEED-090#c-family-brace-counter at `752c564e`
+  - Timestamp: 2026-12-18T07:00:44.789+08:00
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 059 at `752c564e`, G1. Paired API timing on 350 C-family inputs gave upper bounds of +9.42%, +6.71% and +4.94% for 24, 30 and 40 pairs.
+  - Observed effect: Longer runs alone did not settle the 3% gate. After removing repeated header dispatch and empty delimiter work, the integrated code passed at +0.40% over 30 pairs.
+  - Inference: Host load also fell. These comparisons cannot isolate the effect of the code change from contention.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
