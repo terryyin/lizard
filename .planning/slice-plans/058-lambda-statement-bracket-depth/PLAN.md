@@ -95,7 +95,7 @@ Add a `CHANGELOG.md` entry under Unreleased for the changed scores.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a ternary arm is an object literal or initializer, its `}`
 leaves the ternary open, so a conditional in the following arm scores at
@@ -134,3 +134,11 @@ matched the slice 1 column, including names, line ranges and CCN for both
 methods in each lambda case. The focused command above passed 3,898 tests
 with 4 skipped. The archive move preserved the release text byte for byte
 and `setup.py --version` returned 1.26.1 before and after.
+
+Slice 2 on top of `56cd34a9` reproduced 4 instead of 6 in JavaScript,
+TypeScript and C# while all nine earlier cases passed. After the fix,
+`test_object_braces_keep_the_following_ternary_nested` observed 6 in all
+three variants. The focused command passed 3,901 tests with 4 skipped.
+Both independent reviews required no edits. Full pytest and `make` each
+passed 4,760 tests with 6 skipped. Coverage reached 100% for
+`cognitive_brace.py` and 96% overall. The style check passed.

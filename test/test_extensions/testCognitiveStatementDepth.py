@@ -54,3 +54,12 @@ def test_delegate_statements_do_not_end_the_enclosing_ternary():
 ])
 def test_ternaries_in_parenthesized_jsx_end_with_their_expression(jsx, score):
     assert cogc('a.tsx', 'function f() { return (%s); }' % jsx) == [score]
+
+
+@pytest.mark.parametrize('filename, source', [
+    ('a.js', 'function f() { return x ? 1 : y ? { a: 1 } : z ? 2 : 3; }'),
+    ('a.ts', 'function f() { return x ? 1 : y ? { a: 1 } : z ? 2 : 3; }'),
+    ('a.cs', 'object f() { return x ? 1 : y ? new B { P = 1 } : z ? 2 : 3; }'),
+])
+def test_object_braces_keep_the_following_ternary_nested(filename, source):
+    assert cogc(filename, source) == [6]

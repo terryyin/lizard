@@ -7,6 +7,7 @@
 
 ### Bug Fixes
 - Cognitive complexity no longer counts sibling `if` statements as nested in Java and C# lambda arguments or sibling ternaries as nested in parenthesized JSX.
+  In JavaScript, TypeScript and C#, it now counts nested ternaries correctly when an earlier arm contains an object literal or initializer.
 
 ## 1.26.1
 

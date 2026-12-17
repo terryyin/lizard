@@ -169,8 +169,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
             if (frame.braced or not self._at_statement_depth(frame)
-                    or frame.phase != BODY or
-                    (self.profile.track_ternary_arms and frame.kind == 'ternary')):
+                    or frame.phase != BODY or frame.kind == 'ternary'):
                 break
             frame.closing = True
             index -= 1
