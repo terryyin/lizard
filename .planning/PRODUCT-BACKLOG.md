@@ -8,10 +8,10 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Use the Lizard process PR and process is…](seeds/SEED-092-ad-hoc-work.md#ad-hoc-work) — SEED-092#ad-hoc-work
 - [Finish lambda statements at their bracket depth in Java and C#](seeds/SEED-090-cognitive-brace-follow-ups.md#lambda-argument-statement-depth) — SEED-090#lambda-argument-statement-depth ([plan](slice-plans/058-lambda-statement-bracket-depth/PLAN.md))
+- [Gather C-family ternary arm rules behind one brace counter variant](seeds/SEED-090-cognitive-brace-follow-ups.md#c-family-brace-counter) — SEED-090#c-family-brace-counter ([plan](slice-plans/059-c-family-brace-counter/PLAN.md))
 
 ## Backlog list
 
-- [Gather C-family ternary arm rules behind one brace counter variant](seeds/SEED-090-cognitive-brace-follow-ups.md#c-family-brace-counter) — SEED-090#c-family-brace-counter
 - [Qualify the performance of eleven reviewed PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification
 - [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies

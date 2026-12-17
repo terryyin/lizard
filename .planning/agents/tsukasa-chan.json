@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Tsukasa-chan",
+  "email": "tsukasa-chan@example.org",
+  "identity": "SEED-090#c-family-brace-counter",
+  "mode": "story-branch",
+  "branch": "codex/gather-c-family-ternary-arm-rules-behind-one-bra",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}
