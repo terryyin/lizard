@@ -6,8 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Gather C-family ternary arm rules behind one brace counter variant](seeds/SEED-090-cognitive-brace-follow-ups.md#c-family-brace-counter) — SEED-090#c-family-brace-counter ([plan](slice-plans/059-c-family-brace-counter/PLAN.md))
-
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
