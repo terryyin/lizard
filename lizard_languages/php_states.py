@@ -29,6 +29,7 @@ class PHPLanguageStates(CodeStateMachine):
         self.attribute_bracket_level = 0
         self.attribute_forgive = False
         self.brace_level = 0
+        self.type_brace_level = 0
         self.function_brace_level = 0
         self.started_function = False
         self.last_token = ''
@@ -66,14 +67,6 @@ class PHPLanguageStates(CodeStateMachine):
         elif token == '=>' and self.in_match:
             # Count each case in a match expression
             self.match_case_count += 1
-        elif token == '}' and self.in_match:
-            # End of match expression
-            self.in_match = False
-            # Add the match cases to complexity (subtract 1 because the 'match' keyword is already counted)
-            if self.match_case_count > 0:
-                for _ in range(self.match_case_count - 1):
-                    self.context.add_condition()
-            self.match_case_count = 0
         elif token == '=':
             self.assignment_name = self.last_tokens
             self.assignment_parens = 0
@@ -81,8 +74,14 @@ class PHPLanguageStates(CodeStateMachine):
         elif token == '{':
             self.brace_level += 1
         elif token == '}':
+            if self.in_match:
+                self.in_match = False
+                # The 'match' keyword already counted the first case.
+                for _ in range(self.match_case_count - 1):
+                    self.context.add_condition()
+                self.match_case_count = 0
             self.brace_level -= 1
-            if self.brace_level == 0:
+            if self.brace_level == self.type_brace_level:
                 if self.in_class:
                     self.in_class = False
                     self.class_name = None
@@ -110,25 +109,32 @@ class PHPLanguageStates(CodeStateMachine):
         self._state_global(token)
 
     def _state_use(self, token):
-        """Handle use statements (use function, use const, etc.)"""
+        """Skip imports and trait use statements."""
         if token == ';':
-            # End of use statement, return to global state
             self._state = self._state_global
-        # Ignore all other tokens in use statements
+        elif token == '{' and (self.in_class or self.in_trait):
+            self._state = self._state_use_block
+
+    def _state_use_block(self, token):
+        # Semicolons terminate adaptations within a trait use block.
+        if token == '}':
+            self._state = self._state_global
 
     def _trait_declaration(self, token):
-        if token and not token.isspace() and token not in ['{', '(']:
-            self.trait_name = token
-            self.in_trait = True
-            self._state = self._state_global
-        elif token == '{':
-            self.brace_level += 1
+        if token and not token.isspace():
+            # "trait" can also name a constant or enum case.
+            first = token[0]
+            if first.isalpha() or first == '_' or not first.isascii():
+                self.trait_name = token
+                self.in_trait = True
+                self.type_brace_level = self.brace_level
             self._state = self._state_global
 
     def _class_declaration(self, token):
         if token and not token.isspace() and token not in ['{', '(', 'extends', 'implements']:
             self.class_name = token
             self.in_class = True
+            self.type_brace_level = self.brace_level
             self._state = self._state_global
         elif token == '{':
             self.brace_level += 1
