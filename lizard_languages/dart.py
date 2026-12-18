@@ -160,7 +160,7 @@ def _mark_nullable_questions(tokens):
                     expression_depth += 1
                 elif token == '>' and expression_depth:
                     expression_depth -= 1
-                elif token in (';', '=', '=>', 'return'):
+                elif token in (';', '=', '=>', 'return') or (token == '{' and previous == ')'):
                     # A relational '<' has no matching '>'.
                     expression_depth = None
                 elif not expression_depth and not (
