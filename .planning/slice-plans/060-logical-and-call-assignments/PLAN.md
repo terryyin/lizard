@@ -169,3 +169,13 @@ from these elapsed timings. Logs, run records, inputs and reports are in
 Reported: slice 1 — "The coordinator observed competing builds and tests during verification."
 Story clause: "Compare C and C++ analysis time on ordinary declarations and on these examples on a quiet host."
 Disposition: proved by slice 1: Timing results above, under the developer's instruction to start now after disclosure of host activity.
+
+## Execution complete
+
+Product advice: No change to priorities. The correction fits parser maintenance.
+Keep PR #721 separate. The shared-host timings cannot establish a 3% bound.
+
+The only implementation commit is `12626996e430cbc0cf69612600742f95cd659c6f`
+on the execution branch. Public API unit tests drove the change. No existing
+test was removed or weakened. The reader owns the distinction under ADR 0001.
+No correction plan is needed. Process evidence is recorded at ODF-557.
