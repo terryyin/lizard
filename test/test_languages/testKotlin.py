@@ -93,6 +93,42 @@ fun describe(ok: Boolean, n: Int): String {
         function, = result.function_list
         self.assertEqual(1, function.max_nesting_depth)
 
+    def test_else_in_a_when_arm_does_not_hide_an_if_in_a_template(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun pick(ok: Boolean, other: Boolean) = when {
+    ok -> "yes"
+    else -> "${if (other) 1 else 2}"
+}
+""")
+        function, = result.function_list
+        self.assertEqual(1, function.max_nesting_depth)
+
+    def test_when_in_a_template_ends_each_arm_inside_a_call(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun show(other: Boolean, n: Int) {
+    println("value: ${when (n) {
+        1 -> if (other) "one" else "uno"
+        else -> "many"
+    }}")
+}
+""")
+        function, = result.function_list
+        self.assertEqual(4, function.cognitive_complexity)
+
+    def test_line_break_inside_a_template_keeps_the_outer_if_open(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun compound(ok: Boolean, other: Boolean, n: Int): String {
+    if (ok) return "a${n
+    }" + (if (other) "a" else "b")
+    return "c"
+}
+""")
+        function, = result.function_list
+        self.assertEqual(4, function.cognitive_complexity)
+
     def test_template_keeps_the_surrounding_if_and_else(self):
         analyzer = FileAnalyzer(get_extensions(["ns"]))
         result = analyzer.analyze_source_code("cookies.kt", '''\
