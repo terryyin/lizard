@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-082#forgive-remaining-bodyless-shapes",
+  "title": "Forgive directives do not leak past the remaining bodyless shapes",
+  "completedAt": "2026-12-01T00:29:59.427Z",
+  "developer": "Terry Yin",
+  "agent": "Anri-chan",
+  "host": "claude"
+}
