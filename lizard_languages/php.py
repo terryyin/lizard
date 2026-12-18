@@ -100,7 +100,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
             for token_match in pattern.finditer(source_code, match.end()):
-                if token_match.group(0) == '?>':
+                token = token_match[0]
+                if token == '?>':
                     current_pos = token_match.end()
                     break
                 if special_tokens:
@@ -108,9 +109,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                         yield token_class(token_match)
                         continue
                     if token_match.lastgroup == 'attribute_start':
-                        yield _AttributeStart(token_match[0])
+                        yield _AttributeStart(token)
                         continue
-                yield token_match[0]
+                yield token
             else:
                 return
         if source_code[current_pos:]:
