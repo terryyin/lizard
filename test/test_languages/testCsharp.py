@@ -1,5 +1,6 @@
 import unittest
-from lizard import analyze_file, FileAnalyzer, get_extensions
+from lizard import analyze_file, FileAnalyzer, FileInfoBuilder, get_extensions
+from lizard_languages.csharp import _CSharpNestingStackStates
 
 
 def get_csharp_fileinfo(source_code):
@@ -11,6 +12,28 @@ def get_csharp_function_list(source_code):
 
 
 class TestCsharp(unittest.TestCase):
+
+    def test_long_name_includes_namespace_and_enclosing_types(self):
+        functions = get_csharp_function_list('''namespace Storage {
+            class Cache {
+                struct Entry { void Read() {} }
+                void Clear() {}
+            }
+        }''')
+
+        self.assertEqual(['Storage::Cache::Entry::Read()', 'Storage::Cache::Clear()'],
+                         [f.long_name for f in functions])
+
+    def test_nesting_respects_subclass_type_keywords(self):
+        class InterfaceNesting(_CSharpNestingStackStates):
+            _TYPE_KEYWORDS = _CSharpNestingStackStates._TYPE_KEYWORDS + ('interface',)
+
+        context = FileInfoBuilder('cache.cs')
+        nesting = InterfaceNesting(context)
+        for token in ('interface', 'ICache', '{'):
+            nesting(token)
+
+        self.assertEqual('ICache::Clear', context.with_namespace('Clear'))
 
     def test_query_where_does_not_confirm_the_range_call(self):
         for predicate, projection in (
@@ -67,6 +90,241 @@ class TestCsharp(unittest.TestCase):
                 self.assertEqual(
                     ['Cache::Read', 'Cache::Live'],
                     [f.name for f in functions])
+
+    def test_expression_constructor_after_initializer_keeps_next_method(self):
+        source = '''class Job : System.Exception
+{
+    public Job(string message) : base(message.Trim()) => Source = message;
+    public Job() : this("unknown") => Source = "job";
+    public string Read() { return Source; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Job', 3, 3), ('Job::Job', 4, 4), ('Job::Read', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_expression_property_does_not_report_object_constructor_call(self):
+        source = '''class Job
+{
+    int count;
+    Job Copy => new Job() { count = count };
+    int Read() => count;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Read', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_lambda_in_field_initializer_keeps_next_method(self):
+        source = '''class Job
+{
+    public System.Func<int> Read;
+    static Job Empty = new Job { Read = () => 0 };
+    int Next() => 2;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Next', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_expression_lambda_branches_share_a_closing_brace(self):
+        source = '''using System;
+class Job
+{
+    Func<int> Build() =>
+        () =>
+#if DEBUG
+#if VERBOSE
+        { int count = 3;
+#else
+        { int count = 2;
+#endif
+#elif TRACE
+        { int count = 1;
+#else
+        { int count = 0;
+#endif
+            return count;
+        };
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 18), ('Job::Next', 19, 19)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_expression_property_keeps_outer_if_for_the_next_lambda(self):
+        source = '''using System;
+class Job
+{
+#if NET6
+    int P => 1;
+    Func<int> F => () => {
+#else
+    int P => 2;
+    Func<int> F => () => {
+#endif
+        return 0;
+    };
+    int Next() => 1;
+    int Last() { return 2; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Next', 13, 13), ('Job::Last', 14, 14)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_branch_from_finished_lambda_keeps_the_next_lambda_in_its_class(self):
+        for parameters in ('()', ''):
+            with self.subTest(parameters=parameters):
+                source = f'''using System;
+namespace N {{
+class Job
+{{
+    Func<int> F{parameters} => () => {{
+#if DEBUG
+        return 1;
+    }};
+    Func<int> G{parameters} => () => {{
+#elif TRACE
+        return 2;
+    }};
+    Func<int> G{parameters} => () => {{
+#else
+        return 3;
+    }};
+    Func<int> G{parameters} => () => {{
+#endif
+        return 4;
+    }};
+    int Next() => 5;
+    int Last() {{ return 6; }}
+}}
+class Other
+{{
+    int After() {{ return 7; }}
+}}
+}}'''
+                methods = [('Job::F', 5, 8), ('Job::G', 9, 12),
+                           ('Job::G', 13, 16), ('Job::G', 17, 20)] if parameters else []
+
+                functions = get_csharp_function_list(source)
+
+                self.assertEqual(
+                    methods + [('Job::Next', 21, 21), ('Job::Last', 22, 22), ('Other::After', 26, 26)],
+                    [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_inner_branches_end_the_lambda_before_an_alternative_method(self):
+        source = '''using System;
+class Job
+{
+#if X
+    Func<int> F() => () => {
+#if B
+        return 1;
+    };
+#else
+        return 3;
+    };
+#endif
+#else
+    int F() { if (true) return 0; return 1; }
+#endif
+    int Next() { return 3; }
+    int Mid() => 4;
+    int Last() { return 4; }
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual(
+            [('Job::F', 5, 11, 2), ('Job::F', 14, 14, 2), ('Job::Next', 16, 16, 1),
+             ('Job::Mid', 17, 17, 1), ('Job::Last', 18, 18, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_conditional_branches_can_supply_the_method_arrow(self):
+        source = '''using System;
+class Job
+{
+    Func<int> Build()
+#if DEBUG
+        => () => {
+            var count = 2;
+#else
+        => () => {
+            var count = 3;
+#endif
+            return count;
+        };
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 13), ('Job::Next', 14, 14)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_alternate_expression_terminators_keep_the_enclosing_class(self):
+        source = '''using System;
+class Job
+{
+    static Func<int> Build()
+#if DEBUG
+        => () => { int count = 10;
+#else
+        => () => { int count = 20;
+#endif
+#if DEBUG
+            return count;
+        };
+#elif TRACE
+            return count + 1;
+        };
+#else
+#error Define DEBUG or TRACE
+#endif
+    static int Next() => 1;
+    static void Main() => Console.WriteLine(Build()() + Next());
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Build', 4, 15), ('Job::Next', 19, 19), ('Job::Main', 20, 20)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_expression_closes_after_an_error_only_branch(self):
+        source = '''class Job
+{
+    System.Func<int> Build() => () => {
+#if !DEBUG
+#error Define DEBUG
+#else
+        return 1;
+    };
+#endif
+    int Next() => 1;
+}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Job::Build', 3, 8), ('Job::Next', 10, 10)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_unbraced_conditional_calls_keep_following_methods(self):
+        source = '''class Job
+{
+    int Read() =>
+#if DEBUG
+        Next();
+#elif TRACE
+        Next() + 1;
+#else
+#error Define DEBUG or TRACE
+#endif
+    int Next() => 1;
+}'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Job::Read', 3, 5), ('Job::Next', 11, 11)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
 
     def test_function_with_one(self):
         result = get_csharp_function_list('''

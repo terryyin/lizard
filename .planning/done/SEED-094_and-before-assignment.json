@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-094#and-before-assignment",
+  "title": "Preserve logical AND before assignments inside calls",
+  "completedAt": "2026-12-18T07:31:29.425Z",
+  "developer": "Terry Yin",
+  "agent": "Aino-chan",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}
