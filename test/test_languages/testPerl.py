@@ -13,6 +13,14 @@ class TestPerl(unittest.TestCase):
 
         self.assertEqual(['read', '();'], tokens)
 
+    def test_custom_pattern_can_split_comments(self):
+        reader = PerlReader(None)
+        tokens = reader.generate_tokens('# if\nrun();# end', addition=r'|\#')
+
+        result = reader.preprocess(tokens)
+
+        self.assertEqual(['# if', '\n', 'run', '(', ')', ';', '# end'], result)
+
     def test_perl_function(self):
         code = '''#!/usr/bin/perl
 
