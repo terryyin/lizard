@@ -413,8 +413,16 @@ class TestGoNestingDepth(unittest.TestCase):
                 self.assertEqual([2], [f.max_nesting_depth for f in functions])
 
     def test_literal_when_an_extension_reads_ahead(self):
-        def read_ahead(tokens, _reader):
+        def buffer_all(tokens, _reader):
             return list(tokens)
+
+        def read_ahead(tokens, _reader):
+            tokens = iter(tokens)
+            previous = next(tokens)
+            for token in tokens:
+                yield previous
+                previous = token
+            yield previous
 
         code = '''package work
         func publish(active, enabled bool) {
@@ -424,12 +432,14 @@ class TestGoNestingDepth(unittest.TestCase):
         }
         func next() {}
         '''
-        analyzer = self.createTestContext(read_ahead)
+        for processor in (buffer_all, read_ahead):
+            with self.subTest(processor=processor.__name__):
+                analyzer = self.createTestContext(processor)
 
-        functions = analyzer.analyze_source_code('work.go', code).function_list
+                functions = analyzer.analyze_source_code('work.go', code).function_list
 
-        self.assertEqual([('publish', 2), ('next', 0)],
-                         [(f.name, f.max_nesting_depth) for f in functions])
+                self.assertEqual([('publish', 2), ('next', 0)],
+                                 [(f.name, f.max_nesting_depth) for f in functions])
 
     def createTestContext(self, *extensions):
         return FileAnalyzer(get_extensions([*extensions, 'nd']))
