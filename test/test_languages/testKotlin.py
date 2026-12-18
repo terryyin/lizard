@@ -81,6 +81,18 @@ fun reportStatus(active: Boolean, audit: Boolean) {
         function, = result.function_list
         self.assertEqual((3, 1), (function.cyclomatic_complexity, function.max_nesting_depth))
 
+    def test_else_templates_in_separate_statements_do_not_stack(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun describe(ok: Boolean, n: Int): String {
+    val first = if (ok) "yes" else "value: ${n}"
+    val second = if (ok) "yes" else "next: ${n + 1}"
+    return first + second
+}
+""")
+        function, = result.function_list
+        self.assertEqual(1, function.max_nesting_depth)
+
     def test_template_keeps_the_surrounding_if_and_else(self):
         analyzer = FileAnalyzer(get_extensions(["ns"]))
         result = analyzer.analyze_source_code("cookies.kt", '''\
