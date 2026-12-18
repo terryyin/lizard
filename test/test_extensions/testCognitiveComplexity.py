@@ -1578,7 +1578,14 @@ class TestMemberCallRecursion(unittest.TestCase):
                 function run() { return $this->and($this)->run(); }
             }
         """
-        self.assertEqual([1, 1, 2, 0], cogc("plan.php", source))
+        # Compare with calls to other methods so the logical operators
+        # contribute the same complexity on both sides.
+        control = source.replace("($this)->", "($this)->other_")
+        baseline = cogc("plan.php", control)
+        scores = cogc("plan.php", source)
+
+        self.assertEqual([1, 1, 1, 0], [score - base for score, base in zip(scores, baseline)])
+        self.assertEqual(0, scores[-1])
 
     def test_groovy_grouped_foreign_receiver_is_not_recursive(self):
         self.assertEqual([0, 0], cogc("RetryPlan.groovy", """
