@@ -240,58 +240,56 @@ def _emit_literal(source, pattern, start, end, parts):
 
 def _read_literal(source, opening, parts):
     """Find a literal end and collect disjoint spans inside its holes."""
-    opener = opening.group()
-    prefix = opener.rstrip('"')
-    quotes = len(opener) - len(prefix)
-    dollars = prefix.count('$')
-    verbatim = '@' in prefix
-    if quotes >= 3:
-        special = _RAW_TEXT
-        open_braces = dollars
-    else:
-        special = _VERBATIM_TEXT if verbatim else _REGULAR_TEXT
-        open_braces = 1
+    special, quotes, braces = _literal_delimiters(opening.group())
     pos = opening.end()
-    while True:
-        match = special.search(source, pos)
-        if match is None:
-            return None
-        token = match.group()
-        pos = match.end()
-        if token[0] == '"' and len(token) == quotes:
-            return pos
-        if token[0] == '{' and (
-                len(token) >= open_braces if quotes >= 3 else token == '{'):
-            pos = _read_hole(source, pos, open_braces, verbatim, quotes >= 3, parts)
-            if pos is None:
-                return None
-
-
-def _read_hole(source, pos, braces, verbatim, raw, parts):
-    start = pos
+    parents = []
+    # A nested literal suspends a hole. Resume its code after the closing quote.
+    hole_start = None
     depth = 0
     while True:
-        match = _HOLE.search(source, pos)
+        pattern = special if hole_start is None else _HOLE
+        match = pattern.search(source, pos)
         if match is None:
             return None
         token = match.group()
         pos = match.end()
-        if match.group('literal') is not None:
-            parts.append((start, match.start()))
-            pos = _read_literal(source, match, parts)
-            if pos is None:
-                return None
-            start = pos
+        if hole_start is None:
+            if token[0] == '"' and len(token) == quotes:
+                if not parents:
+                    return pos
+                special, quotes, braces, depth = parents.pop()
+                hole_start = pos
+            elif token[0] == '{' and (
+                    len(token) >= braces if quotes >= 3 else token == '{'):
+                hole_start = pos
+                depth = 0
+        elif match.group('literal') is not None:
+            parts.append((hole_start, match.start()))
+            parents.append((special, quotes, braces, depth))
+            special, quotes, braces = _literal_delimiters(token)
+            hole_start = None
         elif token in ('(', '[', '{'):
             depth += 1
         elif depth and token in (')', ']', '}'):
             depth -= 1
         elif not depth and token == ':':
-            parts.append((start, match.start()))
-            return _read_format(source, pos, braces, verbatim or raw)
+            parts.append((hole_start, match.start()))
+            pos = _read_format(source, pos, braces, special is not _REGULAR_TEXT)
+            if pos is None:
+                return None
+            hole_start = None
         elif not depth and token == '}' and source.startswith('}' * braces, match.start()):
-            parts.append((start, match.start()))
-            return match.start() + braces
+            parts.append((hole_start, match.start()))
+            pos = match.start() + braces
+            hole_start = None
+
+
+def _literal_delimiters(opener):
+    prefix = opener.rstrip('"')
+    quotes = len(opener) - len(prefix)
+    if quotes >= 3:
+        return _RAW_TEXT, quotes, prefix.count('$')
+    return _VERBATIM_TEXT if '@' in prefix else _REGULAR_TEXT, 1, 1
 
 
 def _read_format(source, pos, braces, unescaped):
