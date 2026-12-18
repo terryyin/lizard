@@ -4,11 +4,12 @@ from .cognitive_counter import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
     _is_word)
-from lizard_languages.typescript import TypeScriptReader
 
 
 class _BraceActions(object):
     """Keyword increments, lookaheads, and languages without brace blocks."""
+
+    _not_ternary_next = _NOT_TERNARY_NEXT
 
     def _keyword_actions(self, profile):
         actions = {'{': self._open_block, '}': self._close_block,
@@ -76,16 +77,9 @@ class _BraceActions(object):
 
     def _resolve_pending_ternary(self, token):
         state = self.state
-        # A Java wildcard may use ``? super T``. In script readers,
-        # ``super`` can start the first branch of a conditional.
-        if (state.pending_ternary == 1 and token == 'super'
-                and not isinstance(self.reader, TypeScriptReader)):
-            state.pending_ternary = 0
-            return False
-
         if state.pending_ternary == 1:
             state.pending_ternary = 0
-            if token in _NOT_TERNARY_NEXT:
+            if token in self._not_ternary_next:
                 return
             if self.profile.nullable_types:
                 if self.line != state.pending_ternary_line:
@@ -169,7 +163,7 @@ class _BraceActions(object):
             self._close_bracket()
         if state.pending_ternary:
             state.pending_ternary = 0
-            if token not in _NOT_TERNARY_NEXT:
+            if token not in self._not_ternary_next:
                 self._structural()
         if token in profile.ifs:
             # ``ELSE IF`` is one hybrid increment; `m.else` is a method.

@@ -26,7 +26,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
     # pylint: disable=R0913,R0914
     def __init__(self, ifs=(), else_ifs=(), loops=(), do_likes=(),
                  switches=(), catches=(), gotos=(), ignore=(),
-                 jumps=('break', 'continue'), ternary=True,
+                 jumps=('break', 'continue'), ternary=True, not_ternary_next=None,
                  paren_heads=True, newline_ends_statement=False,
                  nullable_types=False, rvalue_refs=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
@@ -44,6 +44,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.ignore = frozenset(ignore)
         self.jumps = frozenset(jumps)             # count when followed by a label
         self.ternary = ternary
+        self.not_ternary_next = not_ternary_next
         # Heads are parenthesized (``if (...)``); otherwise a head runs until
         # the ``{`` of the body (Go, Rust, Swift).
         self.paren_heads = paren_heads
@@ -76,6 +77,12 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         return profile
 
 
+# ``?`` followed by one of these is not a ternary operator: ``?.``, ``??``,
+# ``?:``, nullable types ``T?)``, Rust's ``foo()?;``, Java's ``? extends``.
+_NOT_TERNARY_NEXT = frozenset((
+    '?', '.', ':', ')', ']', '}', ',', ';', '=', '>', '<', '&&', '||',
+    'extends', 'super'))
+
 # What no reader lists because it adds no cyclomatic complexity.
 _C_LIKE = {'switches': ('switch',), 'do_likes': ('do',), 'gotos': ('goto',)}
 # Blocks are not brace-delimited: increments without nesting penalty.
@@ -85,6 +92,7 @@ _FLAT = {'nesting': False, 'ternary': False, 'jumps': ()}
 # `page.goto(url)` is a call. reserved_structures: `{ if: a }` / method
 # names like catch are not control-flow structures.
 _JS_LIKE = {'switches': ('switch',), 'do_likes': ('do',),
+            'not_ternary_next': _NOT_TERNARY_NEXT - {'super'},
             'newline_ends_statement': True, 'nested_functions': True,
             'reserved_structures': True}
 
@@ -146,12 +154,6 @@ _UNARY_OR_COALESCING = frozenset((
 _EXPRESSION_BREAKERS = frozenset((
     ';', ',', '{', '}', '?', ':', '=', '+=', '-=', '*=', '/=', '%=',
     '&=', '|=', '^=', '<<=', '>>=', 'return', 'yield'))
-
-# ``?`` followed by one of these is not a ternary operator: ``?.``, ``??``,
-# ``?:``, nullable types ``T?)``, Rust's ``foo()?;``, Java's ``? extends``.
-_NOT_TERNARY_NEXT = frozenset((
-    '?', '.', ':', ')', ']', '}', ',', ';', '=', '>', '<', '&&', '||',
-    'extends'))
 
 # ``T? x`` followed by one of these is a nullable type, not ``c ? x : y``.
 _NULLABLE_TYPE_FOLLOWERS = frozenset((

@@ -19,6 +19,8 @@ class _BraceCounter(_BraceActions, _Counter):  # pylint: disable=R0904
         super(_BraceCounter, self).__init__(reader, profile, gated)
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
+        if profile.not_ternary_next is not None:
+            self._not_ternary_next = profile.not_ternary_next
         if not profile.nesting:
             self._process = self._process_flat
 
