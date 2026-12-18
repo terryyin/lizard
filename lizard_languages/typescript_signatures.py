@@ -3,8 +3,8 @@
 from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
-from .typescript_type_annotation import (
-    TypeArguments, TypeScriptTypeAnnotationStates, can_take_type_arguments)
+from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import TypeArguments, can_take_type_arguments
 
 
 class ReturnTypeColon(str):
@@ -125,6 +125,43 @@ def _signature_tokens(tokens):
                     or getattr(token, 'is_jsx_markup', False)))
 
 
+def _branch_punctuation(tokens):
+    """Yield top-level questions and colons up to the expression boundary."""
+    closing = JavaScriptBindings.BRACKETS
+    stack = []
+    arguments = None
+    type_comma = False
+    previous = ''
+    line_start = False
+    for token in tokens:
+        if token.isspace() or token.startswith(('//', '/*')):
+            line_start |= '\n' in token
+            continue
+        if arguments is not None:
+            arguments, closed = arguments(token)
+            if arguments is None and not closed and type_comma:
+                # A comparison followed by a declarator comma, not map<A, B>.
+                return
+        elif not stack and token == '<' and can_take_type_arguments(previous):
+            arguments = TypeArguments()
+            type_comma = False
+        if not stack:
+            if line_start and ends_expression(previous) and starts_statement(token):
+                return
+            if token in (';', ')', ']', '}') or token == ',' and arguments is None:
+                return
+            if token == ',':
+                type_comma = True
+            elif token in ('?', ':'):
+                yield token
+        if token in closing:
+            stack.append(closing[token])
+        elif stack and token == stack[-1]:
+            stack.pop()
+        previous = token
+        line_start = False
+
+
 def _parenthesis_follower(first, code):
     if first == ')':
         return next(code, None)
@@ -165,40 +202,3 @@ def _has_branch_separators(tokens, required):
             if not required:
                 return True
     return False
-
-
-def _branch_punctuation(tokens):
-    """Yield top-level questions and colons up to the expression boundary."""
-    closing = JavaScriptBindings.BRACKETS
-    stack = []
-    arguments = None
-    type_comma = False
-    previous = ''
-    line_start = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            line_start |= '\n' in token
-            continue
-        if arguments is not None:
-            arguments, closed = arguments(token)
-            if arguments is None and not closed and type_comma:
-                # A comparison followed by a declarator comma, not map<A, B>.
-                return
-        elif not stack and token == '<' and can_take_type_arguments(previous):
-            arguments = TypeArguments()
-            type_comma = False
-        if not stack:
-            if line_start and ends_expression(previous) and starts_statement(token):
-                return
-            if token in (';', ')', ']', '}') or token == ',' and arguments is None:
-                return
-            if token == ',':
-                type_comma = True
-            elif token in ('?', ':'):
-                yield token
-        if token in closing:
-            stack.append(closing[token])
-        elif stack and token == stack[-1]:
-            stack.pop()
-        previous = token
-        line_start = False
