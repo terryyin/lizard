@@ -393,6 +393,56 @@ class TestReaderNestedStructureKeywords(unittest.TestCase):
         """)
         self.assertEqual([('read_receipt', 1)], result)
 
+    def test_rust_match_is_a_structure_and_its_arms_are_not(self):
+        result = self.nested_structures('a.rs', """
+        fn name(x: i32) -> &'static str {
+            match x {
+                1 => "one",
+                2 | 3 => "few",
+                _ => "many",
+            }
+        }
+        """)
+        self.assertEqual([('name', 1)], result)
+
+    def test_rust_loop_is_a_structure(self):
+        result = self.nested_structures('a.rs', """
+        fn count(n: i32) -> i32 {
+            let mut total = 0;
+            'outer: loop {
+                for i in 0..n {
+                    if total > 100 {
+                        break 'outer;
+                    }
+                    total += i + 1;
+                }
+            }
+            total
+        }
+        """)
+        self.assertEqual([('count', 3)], result)
+
+    def test_rust_structure_inside_a_match_arm(self):
+        result = self.nested_structures('a.rs', """
+        fn pick(x: Option<i32>) -> i32 {
+            match x {
+                Some(v) => {
+                    if v > 0 { v } else { 0 }
+                }
+                None => 0,
+            }
+        }
+        """)
+        self.assertEqual([('pick', 2)], result)
+
+    def test_rust_with_call_is_not_a_structure(self):
+        result = self.nested_structures('a.rs', """
+        fn scoped(path: &str) -> usize {
+            with(path, |file| file.len())
+        }
+        """)
+        self.assertEqual([('scoped', 0)], result)
+
     def nested_structures(self, filename, source):
         result = self.analyzer.analyze_source_code(filename, source)
         return [(function.name, function.max_nested_structures)
