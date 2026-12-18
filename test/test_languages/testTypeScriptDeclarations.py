@@ -444,6 +444,18 @@ function last<T>(array: readonly T[], fallback?: T): T | undefined {
                     (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
                     for f in functions])
 
+    def test_abstract_field_without_semicolon_keeps_the_following_method(self):
+        code = """abstract class Base {
+  abstract name: string
+  static create(n: number) { return n ? n : 0 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([('create', 2)], [
+                    (f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_abstract_method_returning_constructor_type_has_no_row(self):
         code = """abstract class Base {
   abstract make(): %s () => Base%s
