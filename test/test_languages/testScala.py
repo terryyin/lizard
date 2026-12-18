@@ -1109,6 +1109,17 @@ class TestScala(unittest.TestCase):
                 self.assertEqual([('render', 2, 2), ('next', 3, 1)],
                                  [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
 
+    def test_comparison_before_xml_keeps_example_text_out_of_the_method_list(self):
+        source = """object View {
+          def smaller(a: Int, b: Int) = a<b
+          def example() = <pre>def sample() = 1</pre>
+          def next() = 0
+        }"""
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual(['smaller', 'example', 'next'], [f.name for f in functions])
+
     def test_comparison_in_a_splice_keeps_the_surrounding_xml(self):
         source = """object View {
           def render(i: Int, limit: Int) =
