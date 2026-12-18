@@ -3,14 +3,14 @@ Language parser for Apple Swift
 '''
 
 import re
-from itertools import compress
 
-from . import swift
 from .clike import CCppCommentsMixin
-from .code_reader import CodeReader, _previous_code
-from .kotlin_literals import INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText, TemplateTokens, string_tokens
-from .kotlin_states import KotlinExpressionBody, KotlinStates
+from .code_reader import CodeReader
+from .kotlin_literals import (INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText,
+                              TemplateTokens, code_tokens, string_tokens)
+from .kotlin_states import KotlinExpressionBody, KotlinStates, _code_tokens
 from .swift import SwiftReplaceLabel
+from .token_pattern import compiled_token_pattern
 
 
 # Raw strings may end in extra quotes: `"""a""""` holds `a"`.
@@ -84,49 +84,54 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         return self._read_expression_bodies(tokens)
 
     def _read_expression_bodies(self, tokens):
-        # Kotlin has optional semicolons, so the end of a line can end an
-        # expression body. Ending it here, before the next token is counted,
-        # counts that token in the enclosing scope.
-        # A body starts after `=`, never at the start of a line, so lines
-        # are tracked only while a body is open.
+        """End a body before the next statement reaches the counters."""
         bodies = self._expression_bodies
         line_start = False
         enders = KotlinExpressionBody.ENDERS
         statement_ends = self._statement_ends
-        tokens = self._mark_labels(tokens)
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
         interpolation_scopes = []
-        indexed_tokens = enumerate(tokens)
-        for index, token in indexed_tokens:
+        outer_bodies = 0
+        indexed = enumerate(tokens)
+        for index, token in indexed:
             if token is INTERPOLATION_OPEN:
-                interpolation_scopes.append((len(bodies), line_start))
+                interpolation_scopes.append((outer_bodies, line_start))
+                outer_bodies = len(bodies)
                 line_start = False
                 yield token
                 continue
             if token is INTERPOLATION_CLOSE:
-                outer_bodies, line_start = interpolation_scopes.pop()
                 while len(bodies) > outer_bodies:
                     bodies[-1].end()
+                outer_bodies, line_start = interpolation_scopes.pop()
                 yield token
                 continue
-            outer_bodies = interpolation_scopes[-1][0] if interpolation_scopes else 0
-            if len(bodies) > outer_bodies:
+            if bodies and len(bodies) > outer_bodies:
                 if token == '\n':
                     line_start = True
-                elif line_start or token in enders:
-                    if line_start and token[:2] in ('//', '/*'):
-                        if '#lizard forgive' in token:
-                            line_start = not (yield from self._read_forgiven_declaration(
-                                tokens, indexed_tokens, index, outer_bodies))
-                        else:
+                elif line_start or token in enders or token in ('@', '<'):
+                    target = index
+                    if token.startswith(('//', '/*')):
+                        target = self._forgiven_declaration(tokens, index)
+                        if target is None:
                             yield token
-                        continue
+                            continue
                     ended = False
-                    while len(bodies) > outer_bodies and bodies[-1].ends_before(token, line_start, tokens, index):
-                        bodies[-1].end()
+                    while len(bodies) > outer_bodies and bodies[-1].end_body_before(tokens, target, line_start):
                         ended = True
+                    if target != index:
+                        if not ended:
+                            yield token
+                            continue
+                        # Close the body before the directive reaches the comment counter.
+                        yield token
+                        for index, token in indexed:
+                            if index == target:
+                                break
+                            yield token
                     line_start = False
-                    # A body that ends at a bracket or a comma is part
-                    # of a statement that goes on.
+                    # A bracket or comma ends the callback, but the
+                    # enclosing statement continues.
                     if ended and statement_ends is not None and token not in enders:
                         statement_ends.before_token = True
                         yield token
@@ -138,56 +143,17 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         while bodies:
             bodies[-1].end()
 
-    def _read_forgiven_declaration(self, tokens, indexed_tokens, index, body_floor):
-        comment = (self.get_comment_from_token(tokens[index]) or '').strip()
-        following = None
-        if (comment.startswith('#lizard forgive')
-                and not comment.startswith(('#lizard forgive global', '#lizard forgives('))
-                and 'GENERATED CODE' not in comment):
-            following = swift._next_significant(tokens, index + 1)
-        ended = False
-        if following is not None and tokens[following] in KotlinStates._DECLARATION_STARTS:
-            target = tokens[following]
-            bodies = self._expression_bodies
-            # Close before the comment reaches the shared forgiveness counter.
-            while len(bodies) > body_floor and bodies[-1].ends_before(target, True, tokens, following):
-                bodies[-1].end()
-                ended = True
-        yield tokens[index]
-        if not ended:
-            return False
-
-        for position, token in indexed_tokens:
-            if position == following:
-                break
-            yield token
-        # The intervening comments and line breaks are not statement tokens.
-        statement_ends = self._statement_ends
-        if statement_ends is not None:
-            statement_ends.before_token = True
-        yield target
-        if statement_ends is not None:
-            statement_ends.before_token = False
-        return True
-
-    def _mark_labels(self, tokens):
-        tokens = self.mark_member_names(
-            tokens, self._BEFORE_MEMBER_NAME,
-            line_breaks=self._MEMBER_ACCESS_SPANS_LINES,
-            type_parameters=self._TYPE_PARAMETERS_BEFORE_NAME)
-        labels = {token for token in self.conditions if token.isalpha()}
-        labels.update(self._DECLARATION_LABELS)
-        # Keyword labels are rare. Check their neighbors only at their positions.
-        for index in compress(range(len(tokens)), map(labels.__contains__, tokens)):
-            previous = _previous_code(tokens, index, line_breaks=True)
-            if previous < 0 or tokens[previous] not in ('(', ','):
-                continue
-            colon = swift._next_significant(tokens, index + 1)
-            if colon is not None and swift.is_identifier(tokens[colon]):
-                colon = swift._next_significant(tokens, colon + 1)
-            if colon is not None and tokens[colon] == ':':
-                tokens[index] = '_' + tokens[index]
-        return tokens
+    def _forgiven_declaration(self, tokens, index):
+        token = tokens[index]
+        if '#lizard forgive' not in token:
+            return None
+        comment = (self.get_comment_from_token(token) or '').strip()
+        if (not comment.startswith('#lizard forgive')
+                or comment.startswith(('#lizard forgive global', '#lizard forgives('))
+                or 'GENERATED CODE' in comment):
+            return None
+        position, word = next(_code_tokens(tokens, index + 1), (None, None))
+        return position if word in KotlinStates._DECLARATION_STARTS else None
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
@@ -196,19 +162,18 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        addition = (
+        pattern = compiled_token_pattern(
             "|" + _QUOTED_NAME +
-            r"|\w+\?" +
-            r"|\w+\!!" +
+            r"|\w+(?:\?|!!)" +
             r"|\?\?" +
             r"|\?:" +
             addition
         )
         if '${' in source_code:
-            return TemplateTokens(string_tokens(source_code, addition))
+            return TemplateTokens(string_tokens(source_code, pattern))
         if '"""' in source_code or '$$"' in source_code:
-            return string_tokens(source_code, addition)
-        return CodeReader.generate_tokens(_flatten_nested_comments(source_code), addition)
+            return string_tokens(source_code, pattern)
+        return code_tokens(pattern, _flatten_nested_comments(source_code), 0, len(source_code))
 
 
 class _TemplateStates:

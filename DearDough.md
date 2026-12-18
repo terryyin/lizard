@@ -217,6 +217,14 @@ Former local code: DD-497.
 [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
+- Execution: SEED-091#scala-pr-qualification at `c856e81e`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 063 at `a320b1a4`, December 18. Headless browser suites restarted during three #823 API comparisons. All three upper bounds were below 3%. A suite was present in all 120 #826 preflight samples from 16:46 to 16:57 Singapore time.
+  - Observed effect: The three disrupted runs were inconclusive and #826 waited. Monitoring throughout the later quiet window let both reviews clear the timing gate.
+
 - Execution: SEED-090#c-family-brace-counter at `752c564e`
   - Timestamp: 2026-12-18T07:00:44.789+08:00
   - Tool: Codex
@@ -233,6 +241,15 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Open Dough release: unknown
   - Evidence: Plan 060 at `12626996`, Timing results. The developer requested starting with a voice worker active. The four 20-pair comparisons returned stable outputs and 95% upper bounds from +7.50% to +15.92%.
   - Observed effect: All four commands exited 1 for the tool's 3% bound. This story requested measurement only. Alternating the real scanners in one process confirmed the CCN changes and showed smaller median CPU differences than the elapsed estimates on the examples.
+
+- Execution: SEED-091#merged-batch-performance at `ed045768`
+  - Timestamp: 2026-12-19T00:38:37+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 065 at `ed045768`, slice 1 result. The same TS/JS cognitive comparison of `6207deb0` with `8830a9b3` gave [-1.91%, 0.20%] over 20 pairs, then [3.69%, 4.51%] over 40.
+  - Observed effect: Neither run could be trusted. Twelve fresh launches per comparison, read as 12 observations, gave [0.92%, 1.85%], and a same-code control gave [-0.58%, 1.00%]. All 72 launches were kept under a rule written before they started.
+  - Inference: Speed shifts between worker launches, which one launch's interval leaves out. More pairs in one launch narrow the interval without covering that shift. The cause of the shift was not established.
 
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 

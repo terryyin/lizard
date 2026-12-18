@@ -11,6 +11,21 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
         tokens = list(KotlinReader.generate_tokens(source))
         self.assertEqual(expect, tokens)
 
+    def test_custom_capture_groups_keep_the_whole_match(self):
+        tokens = KotlinReader.generate_tokens('load()', r'|(\()(\))')
+
+        self.assertEqual(['load', '()'], list(tokens))
+
+    def test_script_keeps_the_whole_shebang(self):
+        for header, body in [
+            ('#!/usr/bin/env kotlin', 'println(1)'),
+            ('#!/usr/bin/env -S kotlin "-J-Xmx256m"', 'println("${1}")'),
+        ]:
+            with self.subTest(header=header):
+                tokens = KotlinReader.generate_tokens(header + '\n' + body)
+
+                self.assertEqual(header, next(iter(tokens)))
+
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
 
@@ -57,6 +72,15 @@ fun count(names: List<String>) { println(names.size) }
         )
         self.assertEqual(29, functions[0].token_count)
 
+    def test_single_dollar_is_literal_in_a_double_dollar_string(self):
+        functions = get_kotlin_function_list('''\
+fun literal() = $$"""${if (active) 1 else 2}"""
+fun after() = 0
+''')
+
+        self.assertEqual([('literal', 1), ('after', 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_raw_template_counts_code_and_skips_literal_text(self):
         analyzer = FileAnalyzer(get_extensions(["cognitive", "nd", "ns"]))
         result = analyzer.analyze_source_code("status.kt", '''\
@@ -80,6 +104,54 @@ fun reportStatus(active: Boolean, audit: Boolean) {
 ''')
         function, = result.function_list
         self.assertEqual((3, 1), (function.cyclomatic_complexity, function.max_nesting_depth))
+
+    def test_else_templates_in_separate_statements_do_not_stack(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun describe(ok: Boolean, n: Int): String {
+    val first = if (ok) "yes" else "value: ${n}"
+    val second = if (ok) "yes" else "next: ${n + 1}"
+    return first + second
+}
+""")
+        function, = result.function_list
+        self.assertEqual(1, function.max_nesting_depth)
+
+    def test_else_in_a_when_arm_does_not_hide_an_if_in_a_template(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun pick(ok: Boolean, other: Boolean) = when {
+    ok -> "yes"
+    else -> "${if (other) 1 else 2}"
+}
+""")
+        function, = result.function_list
+        self.assertEqual(1, function.max_nesting_depth)
+
+    def test_when_in_a_template_ends_each_arm_inside_a_call(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun show(other: Boolean, n: Int) {
+    println("value: ${when (n) {
+        1 -> if (other) "one" else "uno"
+        else -> "many"
+    }}")
+}
+""")
+        function, = result.function_list
+        self.assertEqual(4, function.cognitive_complexity)
+
+    def test_line_break_inside_a_template_keeps_the_outer_if_open(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun compound(ok: Boolean, other: Boolean, n: Int): String {
+    if (ok) return "a${n
+    }" + (if (other) "a" else "b")
+    return "c"
+}
+""")
+        function, = result.function_list
+        self.assertEqual(4, function.cognitive_complexity)
 
     def test_template_keeps_the_surrounding_if_and_else(self):
         analyzer = FileAnalyzer(get_extensions(["ns"]))
@@ -139,6 +211,18 @@ fun mayOpenSharedSession(
 }
 ''')
         self.assertEqual([1, 2], [f.cognitive_complexity for f in result.function_list])
+
+    def test_interpolation_counts_branches_in_an_if_condition(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("roles.kt", '''\
+fun canRead(admin: Boolean, roles: Set<String>) =
+    if ("role:${if (admin) "admin" else "user"}" in roles) "yes" else "no"
+fun fallback() = "unknown"
+''')
+        self.assertEqual(
+            [("canRead", 4), ("fallback", 0)],
+            [(f.name, f.cognitive_complexity) for f in result.function_list],
+        )
 
     def test_interpolation_keeps_the_surrounding_if_body(self):
         analyzer = FileAnalyzer(get_extensions(["cognitive"]))
