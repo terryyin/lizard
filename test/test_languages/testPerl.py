@@ -968,6 +968,62 @@ class TestPerlCoverageGaps(unittest.TestCase):
 
 
 class TestPerlDefinedOr(unittest.TestCase):
+    def test_a_typeglob_named_s_preserves_the_next_condition(self):
+        code = """sub dispatch {
+    my $handler = *s{CODE};
+    if ($handler) {
+        return $handler->(@_);
+    }
+    return 0;
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("typeglob.pl", code).function_list
+
+        self.assertEqual(
+            [('dispatch', 7, 2), ('marker', 8, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_overload_callback_keeps_later_subroutine_names(self):
+        code = """use overload ('bool' => sub { 1 });
+sub size { return scalar(@_); }
+sub empty { return !@_; }
+sub reset { return 0; }
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("overload.pl", code).function_list
+
+        self.assertEqual(
+            [('<anonymous>', 1), ('size', 2), ('empty', 3), ('reset', 4), ('marker', 5)],
+            [(f.name, f.end_line) for f in functions])
+
+    def test_defined_or_after_a_filename_glob(self):
+        code = """sub choose {
+    return <*.log> // /[}]/ if @_;
+    return 0;
+}
+sub after { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("glob.pl", code).function_list
+
+        self.assertEqual(
+            [('choose', 4, 2), ('after', 5, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_heredoc_body_and_terminator_count_as_code(self):
+        code = """sub message {
+    return <<'TEXT';
+Log file missing
+TEXT
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("heredoc.pl", code).function_list
+
+        self.assertEqual(
+            [('message', 1, 5, 5), ('marker', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.nloc) for f in functions])
+
     def test_defined_or_keeps_the_rest_of_the_line(self):
         code = """sub retry_count {
     my ($count, $override) = @_;
