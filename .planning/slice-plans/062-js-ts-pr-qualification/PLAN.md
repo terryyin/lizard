@@ -195,10 +195,19 @@ the marker check. It does not establish which operation caused the miss.
 ### 2. Count template conditions (#745)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_extensions/testCognitiveComplexity.py` and `test/test_languages/testTypeScriptDeclarations.py`. Check JS and TS. Plain API and API with `cognitive`.
 
 Behavior: For `status`, verify that the ternary and logical AND contribute two cognitive points together while CCN stays 3.
+
+**Deferred** to [SEED-091#pr-745-template-owner](../../seeds/SEED-091-deferred-pr-corrections.md#pr-745-template-owner).
+Base `1f85cc9d`, head `12872e2d`, tree `7e4df5a6`. This existing-metric
+fix gives `status` 0 → 2 at CCN 3. On the linked direct template,
+callback and outer score [0, 0] → [0, 1] in JSX and TSX. Parentheses,
+JS and TS give [1, 0]. `nix develop -c python lizard.py -Ecognitive -Tcognitive_complexity=0 -w direct.tsx`
+warns on `outer`. See arrow745 and cli745. Focused 228, full and make
+4,866 each with 6 skips, [hosted checks](https://github.com/terryyin/lizard/actions/runs/49618685423)
+passed. Wrong warning blocks timing and delivery.
 
 ### 3. Recover the class field callback (#811)
 

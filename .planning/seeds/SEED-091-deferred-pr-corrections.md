@@ -183,6 +183,28 @@ and the reader's declaration marker. Preserve genuine recursive calls.
 Recheck both workloads on current master with upper bounds below 3%
 before resolving the PR.
 
+<a id="pr-745-template-owner"></a>
+
+### Attribute template decisions to the arrow callback in JSX and TSX
+
+**Identity:** SEED-091#pr-745-template-owner
+
+For users of [#745](https://github.com/terryyin/lizard/pull/745)
+at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
+For both JSX and TSX analyze this function with
+`-Ecognitive -Tcognitive_complexity=0 -w`.
+
+```jsx
+function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
+```
+
+Warn on the callback alone. Its cognitive score should be 1 and
+`outer` should score 0, just as when the template has parentheses.
+The candidate reverses those scores. The atomic template scan
+observes the condition before the reader establishes the callback.
+Verify CCN attribution too, then qualify plain API, cognitive API
+and mixed CLI against master before resolving the PR.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner
