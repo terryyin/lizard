@@ -438,3 +438,17 @@ remain in place. Re-arm on resume before delivery.
 Resumed December 19 in the same workspace with the same branch,
 coordinator and GitHub workflow. Cell g89:3, session 97306, PID 89470,
 /tmp/dough-ci-501/watch-RLtMJz.
+
+## Execution complete
+
+Product advice: Keep current priorities. The Scala corrections preserve the
+public API and meet both timing limits. No additional correction identified.
+
+The claim 13287037 and branch increments c856e81e and 7cebb6f4 record
+qualification. Product changes are the two verified merges 9b787973 and
+f6eda632. Exclude the intervening planning-only claim 479a9f39.
+The PRs supplied the changes. Real analyzer and CLI reproductions drove
+qualification, with focused analyzer tests for names, signatures, CCN and
+boundaries and direct generator tests for the token offsets. No redundant
+browser workflow or parallel tokenizer was added. Check the rewritten
+backtick assertion during closure, then complete the deferred process review.
