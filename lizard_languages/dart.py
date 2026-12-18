@@ -134,31 +134,37 @@ def _may_have_nullable_generic(source):
 def _mark_nullable_questions(tokens):
     pending = deque()
     previous = ''
-    after_type_operator = False
-    type_argument_depth = 0
+    # Count open '<' tokens only in a comparison operand or tear-off.
+    # None means a declaration is possible. Zero means the operand can end.
+    expression_depth = None
     while True:
         token = pending.popleft() if pending else next(tokens, None)
         if token is None:
             break
         if not (token.isspace() or token.startswith(('//', '/*'))):
             # The shared tokenizer can keep a group such as `<int?>` whole.
-            if token == '?' and not after_type_operator and (
+            if token == '?' and expression_depth != 0 and (
                     previous == '>' or _is_packed_type_arguments(previous)):
                 name = _peek_code_token(tokens, pending)
                 if name.isidentifier() and _peek_code_token(tokens, pending) in _AFTER_DECLARATION_NAME:
                     token = _NULLABLE_QUESTION
-            # After `is T<U>` or `as T<U>`, even `? name =` can start
-            # a ternary branch that assigns to the name.
-            if token in ('is', 'as') and not type_argument_depth:
-                after_type_operator = True
-            elif after_type_operator:
+            # A type literal or a generic tear-off can end a comparison.
+            # Only at the outermost '>' does '? name =' start a branch.
+            if previous in ('is', 'as', '==', '!=', '?.') or (
+                    previous in (')', ']', '!') and (
+                        token in ('.', '<') or _is_packed_type_arguments(token))):
+                expression_depth = 0
+            if expression_depth is not None:
                 if token == '<':
-                    type_argument_depth += 1
-                elif token == '>' and type_argument_depth:
-                    type_argument_depth -= 1
-                elif not type_argument_depth and not (
+                    expression_depth += 1
+                elif token == '>' and expression_depth:
+                    expression_depth -= 1
+                elif token in (';', '=', '=>'):
+                    # A relational '<' has no matching '>'.
+                    expression_depth = None
+                elif not expression_depth and not (
                         token in ('.', '!', '$') or token.isidentifier() or _is_packed_type_arguments(token)):
-                    after_type_operator = False
+                    expression_depth = None
             previous = token
         yield token
 
