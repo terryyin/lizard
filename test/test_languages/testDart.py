@@ -221,6 +221,30 @@ int? size(List<List<int>>? items) => items?.length;
                     [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
                      for f in result.function_list])
 
+    def test_generic_operands_in_separate_statements(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'version.dart', """
+int select(Version x, int b, int c, bool expected) {
+  final same = expected == b < c;
+  return x < revision<int> ? b = c : b;
+}
+
+int guarded(Version x, int b, int c, bool expected) {
+  if (expected == b < c) {
+    return x < revision<int> ? b = c : b;
+  }
+  return 0;
+}
+
+int generated(Version x, int b, int c) {
+  return x < $revision<int> ? b = c : b;
+}
+""")
+        self.assertEqual(
+            [('select', 2, 1, 1), ('guarded', 3, 3, 2), ('generated', 2, 1, 1)],
+            [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+             for f in result.function_list])
+
     def test_comparison_does_not_hide_later_nullable_declarations(self):
         result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
             'limits.dart', """
