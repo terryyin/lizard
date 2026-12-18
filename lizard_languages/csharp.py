@@ -3,6 +3,7 @@ Language parser for C Sharp
 '''
 
 import re
+from itertools import chain
 
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
@@ -85,7 +86,7 @@ class CSharpReader(CLikeReader):
     @_check_branches
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
-            return _literal_tokens(source_code)
+            return chain.from_iterable(_token_spans(source_code))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
 
     def __call__(self, tokens, reader):
@@ -321,8 +322,8 @@ class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
 
-def _literal_tokens(source):
-    """Split only interpolated strings, skipping comments and plain literals."""
+def _token_spans(source):
+    """Yield token iterators for ordinary code and interpolated strings."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
     pos = 0
     last_dollar = source.rfind('$')
@@ -339,10 +340,10 @@ def _literal_tokens(source):
         # Keep the separate dollar token for regular interpolation.
         if opening.group() == '$"':
             start += 1
-        yield from tokens_in_span(pattern, source, pos, start, re.Match.group)
-        yield from _emit_literal(source, pattern, start, end, parts)
+        yield tokens_in_span(pattern, source, pos, start, re.Match.group)
+        yield _emit_literal(source, pattern, start, end, parts)
         pos = end
-    yield from tokens_in_span(pattern, source, pos, len(source), re.Match.group)
+    yield tokens_in_span(pattern, source, pos, len(source), re.Match.group)
 
 
 def _emit_literal(source, pattern, start, end, parts):
@@ -352,8 +353,9 @@ def _emit_literal(source, pattern, start, end, parts):
             fragment = source[start:begin]
             yield fragment if first else _InterpolationPart(fragment)
             first = False
-        for token in tokens_in_span(pattern, source, begin, stop, re.Match.group):
-            yield _InterpolationPart(token)
+        if begin < stop:
+            for token in tokens_in_span(pattern, source, begin, stop, re.Match.group):
+                yield _InterpolationPart(token)
         start = stop
 
 
