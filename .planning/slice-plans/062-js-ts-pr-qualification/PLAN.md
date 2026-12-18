@@ -229,10 +229,20 @@ passed. Lost warning blocks timing and delivery.
 ### 4. Recognize awaited object methods (#818)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testTypeScriptArrowFields.py`. Plain API.
 
 Behavior: After `await` in a generic async arrow, report `catch`, `done` and `generic` at CCN 1 each.
+
+**Merged** [d154a6c3](https://github.com/terryyin/lizard/commit/d154a6c3b6d9126fdfe5e0534672e66288d3da02).
+Verified parents `1f85cc9d` and `7773eebf` and exact tree `bc732e5f`.
+TS and TSX now report all three at CCN 1. Only the reported example
+changed in the corpus. Focused 16, full and make 4,861 each with 6
+skips. [Hosted checks](https://github.com/terryyin/lizard/actions/runs/49008471003)
+passed. Playwright disrupted apiq [−4.09%, +6.35%]. After it ended,
+apiquiet [−0.249%, +0.944%] and cliq [−1.028%, +2.185%] passed.
+Both workers were stable. The preflight stderr glob was wrong, and a
+direct byte count confirmed four empty logs.
 
 ### 5. Keep escaped names in annotations (#838)
 
@@ -285,3 +295,8 @@ Disposition: proved by slice 1: December 19 full19 on 0da69376 and hosted run 49
 Reported: slice 1 — "Competing tests prevented quiet paired observations. The launch has no trunk checkpoint for a qualified merge."
 Story clause: "Compare each simulated merge with the master it would enter, one PR at a time on a quiet host."
 Disposition: proved by slice 1: cognitivequiet missed the limit, cliquiet passed and the linked #743 correction preserves the open decision.
+
+### G3. Parameter defaults
+Reported: slice 4 — "Parameter defaults retain a pre-existing parsing issue on both sides."
+Story clause: "Verify the example, nearby controls, full checks and current hosted checks."
+Disposition: no user cost "Give seven contributors a decision on their parser fixes": defaults818 shows the same missing catch inside default parameter initializers before and after, including non-generic arrows. The merge introduces no loss on that path and fixes the reported standalone arrow.
