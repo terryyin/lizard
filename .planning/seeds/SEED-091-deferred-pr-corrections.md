@@ -303,8 +303,7 @@ Keep the original batch order, starting with the seven decisions sharing
 the TS/JS corpus. The other four decisions belong to
 [Scala](#scala-pr-qualification) and the Rust corrections for
 [#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-[Already merged changes](#merged-batch-performance) have fixed historical
-endpoints. Each group can finish independently.
+Each group can finish independently.
 
 <a id="scala-pr-qualification"></a>
 
@@ -343,49 +342,6 @@ and a linked correction. Either decision can stand alone.
   complete name, parameters, range, CCN and the following `stop`.
 - A valid 3% upper bound for parameter access blocks that PR even if plain
   analysis passes. A run disrupted by competing work leaves it pending.
-
-<a id="merged-batch-performance"></a>
-
-### Settle the cumulative cost of 22 PRs merged in the December 15 review
-
-**Identity:** SEED-091#merged-batch-performance
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"592426d9231ca527bc80120670040ec5b01a5b820e8682292daed234284c152e","plan":"18511c60c8c6f5731f4818e2ae630e27b72d193dd0f8344fcc2be25f065e4719"}}
-```
-
-**Goal** — Tell Lizard users whether the 22 PRs merged in SEED-089 made
-analysis slower together, and remove any confirmed slowdown they still
-have today without losing the fixes.
-
-**Scope** — On a quiet host, compare the starting master `426fee21` with
-the landed trunk `8830a9b3` on the December corpus. The paired 95% upper
-slowdown bound must be strictly below 3%. Give a verdict for each workload
-December left open:
-
-| Workload | December interval |
-| --- | --- |
-| TS/JS API with `-Ecognitive` | [1.53%, 4.07%] |
-| Rust API | [1.15%, 13.69%] |
-| Ruby API | [−1.28%, 3.55%] |
-
-Plain TS/JS API already passed at [−1.09%, 2.02%]. The two endpoints also
-span the SEED-088 C-family work, which landed before the first merge at
-`6207deb0`. A slowdown counts against the 22 PRs only when it also appears
-from `6207deb0` to `8830a9b3`. Correct only a confirmed slowdown that
-current master still has. Open PRs, SEED-088's own cost, other languages
-and general tuning stay out.
-
-**Key examples**
-
-- Rust's upper bound is 2% on a quiet host: the December miss was noise.
-  Record the verdict and leave the reader alone.
-- Rust's interval is [4%, 6%] on a quiet host, and current master shows it
-  too: profile it, correct the responsible code and remeasure on the same
-  inputs. `HashMap<K, V>` still counts as one parameter.
-- TS/JS cognitive misses from `426fee21` but passes from `6207deb0`: the
-  22 PRs are cleared, and the rest is recorded as SEED-088's.
-- Ruby's interval is [−1%, 4%]: this is inconclusive. It justifies no
-  parser edit and leaves the verdict pending.
 
 <a id="pr-858-rust-tuple-fields"></a>
 
