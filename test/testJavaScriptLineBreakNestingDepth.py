@@ -201,3 +201,38 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
           }
         }
         """))
+
+    def test_trailing_while_after_a_callback_fallback(self):
+        for filename in ("a.js", "a.ts"):
+            for terminator in ('', ';'):
+                with self.subTest(filename=filename, terminator=terminator):
+                    code = f"""
+                    function setup(options) {{
+                      do options.run = options.run || function () {{}}{terminator}
+                      while (options.retry)
+                    }}
+                    """
+                    self.assertEqual(1, get_js_nesting_depth(code, filename, -1))
+
+    def test_do_while_after_an_arrow_callback_counts_the_if_once(self):
+        code = """
+        function drain(ready, jobs) {
+          if (ready) do jobs.forEach(job => { job() })
+          while (jobs.length)
+        }
+        """
+        for filename in ('jobs.js', 'jobs.ts'):
+            with self.subTest(filename=filename):
+                self.assertEqual(2, get_js_nesting_depth(code, filename, -1))
+
+    def test_do_while_tail_keeps_the_enclosing_if(self):
+        for terminator in ('', ';'):
+            with self.subTest(terminator=terminator):
+                code = f"""
+                function setup(enabled, options) {{
+                  if (enabled)
+                    do options.run = function () {{}}{terminator}
+                    while (options.retry && enabled)
+                }}
+                """
+                self.assertEqual(2, get_js_nesting_depth(code, "a.js", -1))
