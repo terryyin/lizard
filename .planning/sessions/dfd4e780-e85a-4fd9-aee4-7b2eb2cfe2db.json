@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "dfd4e780-e85a-4fd9-aee4-7b2eb2cfe2db",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T01:43:19.431Z",
+  "story": "SEED-091#rust-pr-qualification",
+  "ranges": [
+    {
+      "base": "d57d9e58265cd5f88116e28d5158f792fec7e417",
+      "candidate": "68b01905dd2305c0e4fa4311ae92a41284f2fa4e"
+    }
+  ]
+}
