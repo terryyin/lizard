@@ -165,7 +165,7 @@ made here. Only planning records changed, so no refactor was needed.
 ### 2. Recognize Rust match and loop structures (#861)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `TestReaderNestedStructureKeywords` in `test/testNestedStructures.py`, Rust API with NS, `-ENS` output and mixed CLI under the same procedure.
 
 Behavior: On the actual next master, require 3 for the labeled loop
@@ -174,12 +174,43 @@ arm and 0 for the `with` call. Arms alone add no level. Check NS warnings,
 plain metrics and the next file's keyword selection. If #858 landed,
 retain its token results. Record #861's decision separately.
 
+**Decision on December 18** — Leave [#861](https://github.com/terryyin/lizard/pull/861)
+open for [the local function correction](../../seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions).
+The reader override fits maintenance scope. Against unchanged `d0b4863f`,
+head `f0d14aac` gave tree `7965801c28922c02983ec58b9b6ef184d1129f55`.
+The focused command above passed 172 tests with two skips. Hosted run
+`49509406437` passed changes, Ubuntu 3.13 and CI proof, with web skipped.
+
+In the separate Nix Python 3.9.11 exports, the API and CLI gave
+`count`, `name`, `pick`, `scoped` NS 2, 0, 1, 1 → 3, 1, 2, 0.
+Only `count` warned at 2. Plain output was identical, the following
+function stayed at 1 and the next C++ file's switch and if scored 2.
+Two match guards still accumulated as observed in preparation.
+
+Rust 1.94.1 accepted the linked loop, match arm and moved declaration
+controls. On the candidate, `pile_up_within_block` included an enclosing
+structure in the local function's NS. The CLI warned at 1 for both
+nested declarations and cleared the warning when moved before the loop.
+The local function kept CCN 2, 13 tokens and nesting depth 1.
+This correctness failure stopped timing and premerge clearance.
+Only planning records changed, so no refactor was needed.
+
 ## Story obligations
 
 ### G1. Formatting a tuple access loses two tokens on #858
 Reported: slice 1 — "The candidate counts 21 instead of 23 tokens when the tuple access spans lines."
 Story clause: "Leave a confirmed failure open with a reproducer and a linked correction."
 Disposition: proved by slice 1: PR #858 remains open and SEED-091#pr-858-rust-tuple-fields records the compiler-checked reproducer, expected warning and remaining qualification.
+
+### G2. Local functions inherit a loop or match on #861
+Reported: slice 2 — "A local function containing one if scores 2 and triggers a false warning."
+Story clause: "Leave a confirmed failure open with a reproducer and a linked correction."
+Disposition: proved by slice 2: PR #861 remains open and SEED-091#pr-861-rust-local-functions records the compiler-checked reproducer, expected NS and remaining qualification.
+
+### G3. Successive match guards accumulate
+Reported: slice 2 — "Two match guards rose from 2 to 3."
+Story clause: "changes to match guard handling stay outside these decisions."
+Disposition: excluded "changes to match guard handling stay outside these decisions."
 
 ## Execution observation
 

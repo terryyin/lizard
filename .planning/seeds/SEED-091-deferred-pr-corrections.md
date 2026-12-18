@@ -415,3 +415,44 @@ and the 29-token `scale`. Recheck consumers, then qualify the corrected
 head against current master on a quiet host with the plain Rust API
 (paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
 local and applicable hosted checks before merge.
+
+<a id="pr-861-rust-local-functions"></a>
+
+### Keep enclosing Rust loops and matches out of local function metrics
+
+**Identity:** SEED-091#pr-861-rust-local-functions
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #861](https://github.com/terryyin/lizard/pull/861) at
+`f0d14aac`, deferred during SEED-091#rust-pr-qualification.
+
+**Outcome** — Rust users see only a function's own control structures in
+its NS metric. Save the following as `local.rs`.
+
+```rust
+pub fn outer() {
+    loop {
+        fn inner(x: bool) { if x {} }
+        inner(true);
+        break;
+    }
+}
+pub fn next(x: bool) { if x {} }
+```
+
+Run `python lizard.py -ENS --NS 1 -w local.rs` under Nix. Master
+`d0b4863f` gives NS 1 for `inner` but misses the loop in `outer`.
+The simulated merge counts the loop in both functions, so `inner` scores
+2 and triggers a false warning. Expect 1 for each function and no warning.
+Moving the declaration above the loop or into a match arm must leave
+`inner` at 1.
+
+**Remaining work** — Isolate the NS stack for local Rust functions and
+restore the enclosing function's structures on return. Rust reports
+`top_nesting_level` 0 for both functions here. Test these cases, the
+contributor's four examples, following files and non-NS metrics.
+Requalify against current master with the Rust NS API on a quiet host
+(paired 95% upper slowdown bound below 3%), mixed CLI, full local and
+applicable hosted checks before merge.

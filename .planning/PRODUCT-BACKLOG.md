@@ -20,6 +20,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies
 - [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types
 - [Preserve Rust tuple fields across whitespace and comments](seeds/SEED-091-deferred-pr-corrections.md#pr-858-rust-tuple-fields) — SEED-091#pr-858-rust-tuple-fields
+- [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions
 - [Count C# interpolation holes like other C# code](seeds/SEED-091-deferred-pr-corrections.md#pr-667-csharp-interpolation) — SEED-091#pr-667-csharp-interpolation
 - [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting
 - [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators
