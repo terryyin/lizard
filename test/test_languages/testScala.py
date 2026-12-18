@@ -781,6 +781,19 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.start_line, f.end_line, f.parameter_count)
                           for f in result])
 
+    def test_symbolic_method_uses_the_signature_scanner(self):
+        source = """trait Bus {
+          type Event
+          def /%(pair: (Bus#Event, Int))(limit: Int = 0): Int =
+            if (pair._2 > limit) pair._2 else limit
+          def next(): Int = 0
+        }"""
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([("/%", 4, ["pair", "limit"], 2), ("next", 5, [], 1)],
+                         [(f.name, f.end_line, f.parameters, f.cyclomatic_complexity) for f in functions])
+
     def test_abstract_symbolic_method_keeps_following_method(self):
         result = get_scala_function_list('''
             trait Output {
