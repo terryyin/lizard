@@ -13,7 +13,6 @@ class _GroupedObjectDelimiter(str):
     """Route object properties at their own expression depth."""
 
 
-_GROUPED_OBJECT_START = _GroupedObjectDelimiter('[')
 _GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
 
 
@@ -30,10 +29,6 @@ class _AttributeEnd(str):
 
 _ATTRIBUTE_END = _AttributeEnd(';')
 _ROUTED_ATTRIBUTE_END = _AttributeEnd(';')
-
-
-class _LogicalAfterObject(str):
-    """A logical sequence that spans an object operand."""
 
 
 def _is_markup(token):
@@ -143,7 +138,7 @@ class _Counter(_FunctionCandidates):
             if token == '{' and (self.previous == '?' or self.previous in self.logical_ops):
                 # Keep the outer sequence at its current expression depth.
                 openers.append((_GROUPED_OBJECT_BRACE, function))
-                return function, _GROUPED_OBJECT_START
+                return function, '['
             openers.append((token, function))
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
@@ -182,10 +177,8 @@ class _Counter(_FunctionCandidates):
             self._fundamental()
             state.logical[state.pdepth] = token
 
-    def _open_bracket(self, token=None):
+    def _open_bracket(self):
         state = self.state
-        if token is _GROUPED_OBJECT_START and not state.pdepth and 0 in state.logical:
-            state.logical[0] = _LogicalAfterObject(state.logical[0])
         state.pdepth += 1
         state.logical.pop(state.pdepth, None)
 
