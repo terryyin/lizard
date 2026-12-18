@@ -6,7 +6,7 @@ import re
 import itertools
 
 
-_PARAMETER_NAME = re.compile(r'([\w$]+)(\s=.*)?(\s:.*)?$', re.S)
+_PARAMETER_NAME = re.compile(r'([\w$]+)(?=\s[=:]|$)')
 
 
 class Nesting(object):  # pylint: disable=R0903
@@ -70,7 +70,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
     @property
     def parameter_count(self):
         if self._parameter_names is not None:
-            return len(self._parameter_names)
+            # A reader can also supply a declaration for an anonymous slot.
+            return len(self.full_parameters)
         # Binding patterns can occupy formal slots without introducing names.
         return sum(
             bool(_PARAMETER_NAME.search(parameter))
@@ -84,9 +85,7 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         # Exclude empty tokens as parameters. These can occur in languages
         # allowing a trailing comma on the last parameter in an function
         # argument list.
-        # Regex matches the parameter name, then optionally:
-        # - a default value given after an '=' sign
-        # - a type annotation given after a ':'
+        # Stop at the start of a default or type, even if it spans lines.
         matches = map(_PARAMETER_NAME.search, self.full_parameters)
         return [m.group(1) for m in matches if m]
 
@@ -112,7 +111,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
                 self.add_to_long_name(" ,")
             self.add_to_long_name(" " + token)
             self.full_parameters.append(token)
-            self._parameter_names.append(name)
+            if name:
+                self._parameter_names.append(name)
             return
         self.add_to_long_name(" " + token)
         self._append_parameter(self.full_parameters, token)
