@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agent": "Koharu-chan",
+  "email": "koharu-chan@example.org",
+  "activity": "preparation",
+  "identity": "SEED-091#pr-703-rust-braced-return-types",
+  "host": "claude"
+}
