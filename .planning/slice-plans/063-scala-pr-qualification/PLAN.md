@@ -139,7 +139,7 @@ if #826 is deferred.
 ### 2. Read all parameter lists before the body (#826)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: Run the shared procedure on [#826](https://github.com/terryyin/lizard/pull/826)
 including its December 15 tokenizer revision. Check abstract declarations
 and the following method, anonymous `using` (one slot, no name), token
@@ -353,6 +353,44 @@ b6a45cb4 and 10e11898 and the tested tree e56b5297. The only conflict
 with #826 is in ScalaReader.generate_tokens. Requalify the reconciled
 candidate against this new master before merging.
 
+### December 19, #826 merged
+
+The contributor resolved the same conflict on the fork during local
+validation. No fork push was needed. Set aside the independently reviewed
+local split and refreshed the packet, tests, observations and all timings
+on the contributor's history-preserving merge 105d34165ee9feeef9ab8d34917ebba765642180.
+That head combines the same token patterns in one expression. Its auto-merged
+tests match d30a8432. We made no reader or test edits to this head.
+
+Master 479a9f3902a08fe27f723b0a88962dc8175f198d differs from 9b787973
+only in planning records. Reused the 9b787973 baseline. The 73 baseline
+and 95 candidate focused tests passed. Full pytest and make each passed
+4,855 with 6 skips. Run 50335305782 passed changes, Ubuntu 3.13 and
+ci-proof, with web correctly skipped. The contributor's API, extension
+and CLI observations match the reviewed combination on the frozen inputs.
+Renamed returns the complete quoted name on lines 2–5 with CCN 2 and
+parameters message and options, then stop on 6. Requests and Mailbox
+also pass, as do the projection and operator controls.
+
+Under pm/final in the evidence root, final- Git run records and the
+original manifest hashes apply. Each run used 20 pairs targeting 4s.
+Host samples showed no competing build, suite or benchmark and at least
+82% free memory. The minimum batch was 3.97s. Local module paths, hashes,
+worker stability and empty stderr checked out.
+
+| Mode | Change | Paired 95% interval | Local result |
+| --- | ---: | ---: | --- |
+| api | −1.912% | −2.446% to −1.375% | combined-api1.json |
+| api-parameters | −1.160% | −1.654% to −0.663% | combined-api-parameters1.json |
+| cli | +1.362% | +0.970% to +1.756% | combined-cli1.json |
+
+The CLI reported 2,119 functions versus 2,081, with 55 warnings on
+each side and all 1,480 non-Scala rows unchanged. The increase remains
+within the screening limit. Both API upper bounds clear the strict limit.
+After exact-head and master checks GitHub accepted #826 at
+f6eda63243740627eb67c7029337ac15288870ee. Verified both parents and
+the tested tree 3b7496743e2cfc478efa5d93237e7378b07d29d3 on master.
+
 ## Story obligations
 
 ### G1. Quiet timing for #823
@@ -363,7 +401,7 @@ Disposition: proved by slice 1: December 18 evening table, 823-api2.json, 823-ap
 ### G2. Multiple parameter lists after the backtick fix
 Reported: slice 1 — "Renamed now preserves full name and stop but same signature defect."
 Story clause: "If both land, the second must preserve both fixes."
-Disposition: receiving slice 2
+Disposition: proved by slice 2: final-combined.log and head826.json match the full quoted name, both parameter lists, CCN, range and following method on the accepted merge tree.
 
 ### G3. Quiet timing for #826
 Reported: slice 2 — "Both API modes and CLI still need quiet measurements."
