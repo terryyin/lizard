@@ -154,6 +154,8 @@ class _BraceActions(object):
             state.pending_ternary = 0
             if token not in self._not_ternary_next:
                 self._structural()
+        if token not in self.actions:
+            return
         if token in profile.ifs:
             # ``ELSE IF`` is one hybrid increment; `m.else` is a method.
             if state.prev != 'else' or \
