@@ -62,6 +62,24 @@ fun classify(candidate: (Int) -> Boolean): Boolean {
 """)
         self.assertEqual([("", 4, 4, 1), ("classify", 2, 7, 2)], rows(result))
 
+    def test_when_arm_does_not_inherit_the_anonymous_condition_depth(self):
+        for separator in (" ", "\n            "):
+            with self.subTest(separator=separator):
+                code = """
+fun classify(candidate: Any, n: Int): Int {
+    return when (candidate) {
+        fun(k: Int) = if (k < n) 1 else 2BREAK-> if (n > 0) { if (n > 1) 1 else 2 } else 0
+        else -> 0
+    }
+}
+""".replace("BREAK", separator)
+                analyzer = FileAnalyzer(get_extensions(["ns"]))
+
+                functions = analyzer.analyze_source_code("case.kt", code).function_list
+
+                self.assertEqual([("", 1), ("classify", 2)],
+                                 [(f.name, f.max_nested_structures) for f in functions])
+
     def test_function_type_arrows_stay_inside_anonymous_when_cases(self):
         return_types = (
             "(Int) -> Boolean", "List<(Int) -> Boolean>",
