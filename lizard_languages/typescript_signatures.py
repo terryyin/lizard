@@ -18,6 +18,27 @@ class ArrowTypeParameter(MemberName):
     """Type parameter tokens cannot act as runtime keywords."""
 
 
+def constructor_has_function_type(tokens):
+    """Leave comparisons such as new Date < (() => now)() to the value reader."""
+    code = _signature_tokens(tokens)
+    annotation = TypeScriptTypeAnnotationStates(None)
+    has_arrow = direct_arrow = False
+    for token in code:
+        if token == '(' and ends_expression(annotation.last_token or ''):
+            return False  # A call inside a comparison.
+        if token == '=>':
+            has_arrow = True
+            direct_arrow |= not annotation._brackets
+        if annotation(token):
+            if token == ',':
+                annotation = TypeScriptTypeAnnotationStates(None)
+            else:
+                # A nested arrow can also be a grouped runtime expression.
+                return (token == '>' and has_arrow
+                        and (direct_arrow or next(code, None) in ('(', ';', ',', ')', ']', '}', None)))
+    return False
+
+
 def is_grouped_property_value(tokens):
     """Distinguish a grouped expression from the formals of a property arrow."""
     code = _signature_tokens(tokens)
@@ -27,6 +48,16 @@ def is_grouped_property_value(tokens):
         # the property name for a function created directly inside one.
         return False
     return _parenthesis_follower(first, code) not in (None, '=>', ':')
+
+
+def is_generator_method(tokens, ternary_depth):
+    """Distinguish *new(params) {} from multiplication by new (Ctor)."""
+    code = _signature_tokens(tokens)
+    opening = next(code, '')
+    if opening != '(':
+        return opening.startswith('<')
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '{' or follower == ':' and not ternary_depth
 
 
 def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):

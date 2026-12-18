@@ -20,6 +20,7 @@ _CONTINUES_AT_LINE_END = frozenset((
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_COMMENT_STARTS = ('//', '/*')
 _SIGNATURE_CONTINUES = frozenset((
     '(', '[', '{', '=', ':', '.', '@', 'with', 'match', 'case', '=>', '&', '|', '<', '>', '#'))
 _GROUP_STARTS = frozenset(('(', '[', '{'))
@@ -410,19 +411,27 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
+        keywords = self._member_name_keywords()
+        after_def = False
         for token in tokens:
-            if token == '?' and type(token) is str:
-                token = self._question_mark
             if not token.isspace():
+                if after_def and not token.startswith(_COMMENT_STARTS):
+                    if token in keywords:
+                        token = code_reader.MemberName(token)
+                    after_def = False
+                if token == 'def':
+                    after_def = True
+                elif token == '?' and type(token) is str:
+                    token = self._question_mark
                 if line_start:
-                    if not token.startswith(('//', '/*')):
+                    if not token.startswith(_COMMENT_STARTS):
                         if open_bodies:
                             open_bodies[-1].end_definition_before(
                                 token, line_start == 2)
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
                 elif (token in _DECLARATION_ENDS or token in _DECLARATION_STARTS) and open_bodies:
