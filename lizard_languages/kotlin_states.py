@@ -1,8 +1,66 @@
 """State machine for Kotlin declarations and function bodies."""
 
-from . import swift
 from .code_reader import CodeStateMachine
 from .golike import GoLikeStates
+from .swift_states import is_identifier
+
+
+class _ParameterList:
+    """Read each formal declaration once, including its annotations and default."""
+
+    _GROUPS = {'[': 1, '{': 1, ']': -1, '}': -1}
+
+    def __init__(self, context):
+        self.context = context
+        self.tokens = []
+        self.name = None
+        self.comma = None
+        self.angles = []
+        self.depth = 0
+
+    def read(self, token, previous, outer):
+        self.depth += self._GROUPS.get(token, 0)
+        if outer and not self.depth:
+            self._read_outer(token, previous)
+        self.tokens.append(token)
+
+    def finish(self, trailing_comma):
+        self._add_parameter(self.tokens[:-1] if trailing_comma else self.tokens)
+        if trailing_comma:
+            self.context.add_to_long_function_name(' ,')
+
+    def _read_outer(self, token, previous):
+        # A matched <...> hides commas. A comparison in a default, like
+        # limit < 3, leaves the comma before the next name visible.
+        if token == '<':
+            self.angles.append(self.comma)
+        elif token == '>' and self.angles:
+            self.comma = self.angles.pop()
+        elif token == ',':
+            self.comma = len(self.tokens)
+        elif token == ':':
+            # Skip annotation targets, object supertypes and anonymous return types.
+            if len(self.tokens) > 1 and self.tokens[-2] == '@':
+                return
+            if previous != 'object' and is_identifier(previous):
+                self._start_parameter(previous)
+        elif self.comma is not None and not self.angles and not self.context.current_function.name:
+            # Anonymous functions may omit the type after a parameter name.
+            self._start_parameter(None)
+
+    def _start_parameter(self, name):
+        # The next name confirms which comma ends the previous declaration.
+        if self.comma is not None:
+            self._add_parameter(self.tokens[:self.comma])
+            self.tokens = self.tokens[self.comma + 1:]
+            self.comma = None
+        self.angles.clear()
+        self.name = name
+
+    def _add_parameter(self, tokens):
+        if tokens:
+            name = self.name or tokens[-1]
+            self.context.parameter(' '.join(tokens), name=name.strip('`'))
 
 
 class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
@@ -146,13 +204,15 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _expect_function_impl(self, token):
         if token == '=':
-            self._state = self._state_global
-            self.sub_state(KotlinExpressionBody(self), self.context.end_of_function)
+            self.next(KotlinExpressionBody(self))
         elif token == '{':
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
             # `abstract fun f(): Int` or `private set` has no body.
             self._abandon_bodyless_declaration(token)
+
+    def resume_after_expression(self):
+        self.next(self._state_global)
 
     def _discard_pending_declaration(self, token):
         # The first line and token already count in the enclosing scope.
@@ -174,6 +234,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return ends
 
     def _start_header(self):
+        self._parameters = None
         self._type_depth = 0
         self._type_annotated = False
 
@@ -215,6 +276,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if not self._receiver_type_end(token):
             super()._expect_function_dec(token)
 
+    @CodeStateMachine.read_inside_brackets_then("()", "_expect_function_impl")
+    def _function_dec(self, token):
+        if self.br_count == 0:
+            self._parameters.finish(self.last_token == ',')
+            self._parameters = None
+        elif token == '(' and self.br_count == 1:
+            self._parameters = _ParameterList(self.context)
+        elif token not in ('(', ')'):
+            self._parameters.read(token, self.last_token, self.br_count == 1)
+
     def _receiver_type_end(self, token):
         # In `fun String.f()` and `fun List<T>?.f()`, the name read so far
         # is the receiver type. The function name comes after the dot.
@@ -241,361 +312,219 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
 
 class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
-    '''Reads an expression body like a block body. The body ends before a
-    bracket or a semicolon that it did not open, or at the end of a line
-    where the expression does not continue.'''
+    """Read an expression in its own scope, like a braced function."""
 
     ENDERS = {'}', ')', ']', ';', ',', 'else'}
-    # The Kotlin grammar continues an expression on the next line after
-    # these tokens...
     _CONTINUES_AT_LINE_END = {
         '=', '.', '::', ',', ':', '->', '+', '-', '*', '/', '%', '&&', '||',
         '?:', '==', '!=', '===', '!==', '<', '<=', '>=', 'in', 'is', 'as', 'as?',
         '@', 'if', 'else', 'when', 'object', 'throw',
     }
-    # ...and before these ones (`?` starts `?.`).
-    _CONTINUES_AT_LINE_START = {
-        '.', '?', '?:', '&&', '||', 'as', 'as?', 'catch', 'finally',
-    }
-    # A block can follow these keywords across a line break.
-    _TAKES_BLOCK_ON_NEXT_LINE = {'when', 'try', 'finally', 'do'}
-    # Tokens that can follow a `<` in type arguments, `Map<K, List<V>?>`.
-    _TYPE_ARGUMENT_TOKENS = {'<', '>', '.', ',', '?', '*', '@', ':', '->', '&', 'in', 'out'}
-    _TYPE_GROUP_PREFIXES = {'<', ',', '(', '->', ':', '.', '&', 'in', 'out', 'suspend', 'context'}
-    _TYPE_OPERATORS = {'as', 'as?', 'is'}
-    _TYPE_PREFIXES = _TYPE_OPERATORS | {'.'}
-    # Words that are not operands, so a name after them is not an infix call.
-    _KEYWORDS = {
+    _CONTINUES_AT_LINE_START = {'.', '?', '?:', '&&', '||', 'as', 'as?', 'catch', 'finally'}
+    _NON_OPERANDS = {
         'if', 'else', 'when', 'try', 'catch', 'finally', 'return', 'throw',
         'is', 'as', 'as?', 'in', 'out', 'by', 'where', 'val', 'var', 'fun',
         'object', 'class', 'interface', 'typealias',
     }
-    _BRACKET_CHANGES = {'(': 1, '[': 1, ')': -1, ']': -1}
-    _type_argument_end = -1
+    _BRACKETS = {'(': 1, '[': 1, ')': -1, ']': -1}
 
     def __init__(self, parent):
         super().__init__(parent.context, expression_bodies=parent._expression_bodies)
         self._parent = parent
         self._function = parent.context.current_function
-        # Only an anonymous function can be an argument: `f(fun() = 1, 2)`.
-        self._anonymous = not self._function.name
-        self._depth = 0
-        self._condition = False
-        self._closes_condition = False
-        self._open_types = 0
-        self._closes_type = False
-        self._type_operand = False
-        # What can come next in a type argument: 'type' right after `<`,
-        # and 'dot' after a package name, `List<java.time.Instant>`.
-        self._type_part = None
-        self._open_ifs = 0
-        # Between `object` and the `{` of its body: `object : Runnable`.
-        self._object_header = False
-        self._token_before_last = None
-        # The body can start with annotations: `= @Suppress("X")`.
-        self._annotation = '@'
-        self._infix = False
-        self._trailing_lambda_start = -1
         self.last_token = '='
+        self._depth = self._ifs = self._angles = 0
+        self._condition = self._needs_operand = self._cast = False
+        self._previous = '='
+        self._type_start = self._type_end = self._prefix_end = -1
         self._expression_bodies.append(self)
 
-    def __call__(self, token, reader=None):
-        state = self._state
-        if isinstance(state, CodeStateMachine):
-            return super().__call__(token, reader)
+    def _state_global(self, token):
+        # Only the outer level can end at a line break. Let the usual
+        # declaration and brace states read nested functions and blocks.
         if self._depth:
-            self._depth += self._BRACKET_CHANGES.get(token, 0)
-            self._closes_condition = self._depth == 0 and self._condition
+            self._depth += self._BRACKETS.get(token, 0)
         else:
-            self._track_top_level(token)
-        state(token)
-        self.last_token = token
-        if self.to_exit:
-            return True
+            self._read_operand(token)
+        # As in a block, a comma puts the reader in a name position.
+        if token in ('when', 'object', '{') or token == 'fun' and self.last_token != ',':
+            super()._state_global(token)
 
-    def next(self, state, token=None):
-        # A state that passes its token on to the next state must not count
-        # that token's brackets twice.
-        self._state = state
-        if token is not None:
-            return CodeStateMachine.__call__(self, token)
-        return None
-
-    def _function_type_result(self, token):
-        if self._open_types:
-            # An arrow inside type arguments belongs to the type, so it
-            # cannot introduce a lambda initializer elsewhere in the body.
-            self.next(self._state_global, token)
-        else:
-            super()._function_type_result(token)
-
-    def _track_top_level(self, token):
-        if self._annotation is not None or token == '@':
-            self._track_annotation(token)
-        # An infix name can take its argument across a line break.
-        previous = self.last_token
-        self._infix = self._is_name(token) and not self._infix and (
-            self._is_name(previous)
-            or previous[0] in '"\'0123456789'
-            or previous in (']', '}')
-            or previous == ')' and not self._closes_condition
-            or previous == '!' and self._token_before_last == '!')
-        self._closes_condition = False
-        self._closes_type = False
-        # A trailing lambda can attach to a generic call, such as
-        # `run<Int>`. A type after a cast or type check accepts no lambda.
-        first = token[0]
-        if token in self._TYPE_OPERATORS:
-            self._type_operand = True
-        elif (self._type_operand and not self._open_types
-              and first != '<' and token != '.'
-              and self.last_token not in self._TYPE_PREFIXES):
-            self._type_operand = False
-        if first in '<>' or self._open_types:
-            self._track_types(token)
+    def _read_operand(self, token):
+        last = self.last_token
+        # In `a and b or`, only `and` and `or` need a right operand.
+        self._needs_operand = (
+            not self._needs_operand and not self._condition and self._is_name(token)
+            and (self._is_name(last) or last[0] in '"\'0123456789'
+                 or last in (')', ']', '}') or last == '!' and self._previous == '!'))
+        self._condition = last == 'if' and token == '('
+        # A call such as limit() cannot be the last type in <...>.
+        if token == '>' and last == ')' and self._is_name(self._previous):
+            self._angles = 0
+        self._previous = last
         if token in ('(', '['):
-            # `if (ready)` needs its branch, even with a line break.
-            self._condition = self.last_token == 'if'
             self._depth = 1
-        elif token in ('object', '{'):
-            self._object_header = token == 'object'
         elif token == 'if':
-            self._open_ifs += 1
-        elif token == 'else' and self._open_ifs:
-            self._open_ifs -= 1
-        self._token_before_last = self.last_token
-
-    def _track_annotation(self, token):
-        # A line of annotations, like `@Suppress("UNCHECKED_CAST")`, annotates
-        # the expression on the next line. `_annotation` holds what the line
-        # can take next while it has only annotations, and None otherwise.
-        if self.context.newline:
-            self._annotation = '@'
-        if self._annotation is None:
-            return
-        if token == '@' and self._annotation in ('@', 'more', 'args'):
-            self._annotation = 'name'
-        elif self._annotation == 'name' and token == '[':
-            # A group such as `@[A B]` also annotates the next expression.
-            self._annotation = 'args'
-        elif self._annotation == 'name' and (token[0].isalpha() or token[0] in '_`'):
-            self._annotation = 'more'
-        elif self._annotation == 'more' and token in ('.', ':'):
-            self._annotation = 'name'
-        elif self._annotation == 'more' and token == '(':
-            # The arguments of the annotation. A `(` after them starts the
-            # expression: `@Suppress("X") (x as T)`.
-            self._annotation = 'args'
-        else:
-            self._annotation = None
+            self._ifs += 1
+        elif token == 'else':
+            self._ifs -= 1
+        # A cast cannot take a trailing lambda. An unmatched > compares.
+        if token in ('as', 'as?', 'is'):
+            self._cast = True
+        elif not self._angles and token[0] != '<' and token != '.' and last not in ('as', 'as?', 'is', '.'):
+            self._cast = False
+        if token == '<':
+            self._angles += 1
+        elif token == '>':
+            if self._angles:
+                self._angles -= 1
+            else:
+                self._needs_operand = True
+        elif self._angles and not _type_token(token):
+            self._angles = 0
 
     def _is_name(self, token):
-        return (token[0].isalpha() or token[0] in '_`') and token not in self._KEYWORDS
+        return (token[0].isalpha() or token[0] in '_`') and token not in self._NON_OPERANDS
 
-    def ends_before(self, token, line_start, tokens, index):
-        if (self._depth or isinstance(self._state, CodeStateMachine)
-                or self.context.current_function is not self._function
-                or index <= self._trailing_lambda_start):
+    def end_body_before(self, tokens, index, line_start):
+        """Close this body before the reader counts a new statement or delimiter."""
+        if self._depth or self._state not in (self._state_global,) or index <= self._prefix_end:
             return False
-        if token in ('}', ')', ']', ';'):
-            return True
+        token = tokens[index]
         if token == 'else':
-            # The `else` of an `if` around the body: `if (a) fun() = 1 else`.
-            return not self._open_ifs
-        if token == ',':
-            # Not a comma between type arguments, `Map<K, V>`, or between
-            # the supertypes of an `object :` expression.
-            return (self._anonymous and self._state == self._state_global  # pylint: disable=W0143
-                    and self._ends_at_comma(tokens, index))
-        return line_start and not (
-            self._closes_condition
-            or token == '(' and self.last_token == 'catch' and self._token_before_last == '}'
-            or self.last_token == '>' and not self._closes_type
-            or token == '>' and self._in_type_arguments()
-            or self._annotation in ('more', 'args')
-            or self._infix
-            or self.last_token in self._CONTINUES_AT_LINE_END
-            or self._ends_with_prefix_not()
-            or token in self._CONTINUES_AT_LINE_START
-            or self._continues_with_block(token, tokens, index))
-
-    def _ends_at_comma(self, tokens, index):
-        if not self._open_types:
-            return True
-        # The tokens before the comma can be either a comparison with a
-        # constant or the start of a type list. Check the closing angle
-        # once and reuse its position for later commas in that list.
-        if index >= self._type_argument_end:
-            self._type_argument_end = self._find_type_argument_end(tokens, index)
-        return index >= self._type_argument_end
-
-    def _find_type_argument_end(self, tokens, index):
-        depth = self._open_types
-        groups = []
-        previous = ','
-        index = swift._next_significant(tokens, index + 1)
-        while index is not None:
-            token = tokens[index]
-            if token == '@':
-                index = self._after_annotations(tokens, index)
-                continue
-            if token == '(':
-                # A group can start a type or follow its modifiers. A name
-                # followed by parentheses, such as abs(value), is a call.
-                if previous not in self._TYPE_GROUP_PREFIXES:
-                    break
-                groups.append(previous)
-            elif token == ')':
-                if not groups:
-                    break
-                prefix = groups.pop()
-                if prefix in ('context', 'suspend'):
-                    index = swift._next_significant(tokens, index + 1)
-                    if index is None:
-                        break
-                    if prefix == 'suspend' and tokens[index] != '->':
-                        break
-                    if prefix == 'context' and tokens[index] in (',', '>', ')'):
-                        break
-                    previous = prefix if prefix == 'context' else token
-                    continue
-            elif token == '<':
-                depth += 1
-            elif token == '>':
-                depth -= 1
-                if not depth:
-                    return index if not groups and self._has_type_argument_suffix(tokens, index) else -1
-            elif (token not in self._TYPE_ARGUMENT_TOKENS
-                  and not (self._is_name(token) and token not in ('true', 'false', 'null'))
-                  and not (token[0] == '<' and token[-1] == '>')):
-                break
-            previous = token
-            index = swift._next_significant(tokens, index + 1)
-        return -1
-
-    def _has_type_argument_suffix(self, tokens, index):
-        if self._type_operand:
-            return True
-        suffix = swift._next_significant(tokens, index + 1)
-        if suffix is None:
-            return False
-        return (tokens[suffix] in ('(', '{', '.', '?', '::', '@')
-                or self._is_name(tokens[suffix]) and suffix + 1 < len(tokens) and tokens[suffix + 1] == '@')
-
-    def _continues_with_block(self, token, tokens, index):
-        takes_lambda = not self._type_operand and (self.last_token == ')' or self._closes_type)
-        if token == '{':
-            return takes_lambda or self._object_header or self.last_token in self._TAKES_BLOCK_ON_NEXT_LINE
-        if not takes_lambda:
-            return False
-        if token == '@':
-            index = self._after_annotations(tokens, index)
-            if index is None:
+            if self._ifs:
                 return False
-            token = tokens[index]
-        # `fold(0)\n add@{ ... }` still has a trailing lambda. The label
-        # can also start another statement, such as `add@ for (...)`.
-        if token != '{':
-            if (not (token[0].isalpha() or token[0] in '_`')
-                    or index + 1 == len(tokens) or tokens[index + 1] != '@'):
+        elif token == ',':
+            if self._function.name or self._in_type_arguments(tokens, index):
                 return False
-            index = swift._next_significant(tokens, index + 2)
-            if index is None or tokens[index] != '{':
+        elif token not in self.ENDERS:
+            if token == '<' and not self._angles:
+                self._type_start = index
+            if token == '@' and (line_start or self.last_token == '='):
+                # An annotation can introduce a trailing lambda or the next declaration.
+                self._prefix_end, token = _after_annotations(_code_tokens(tokens, index + 1))
+                index = self._prefix_end
+            if not line_start or self._continues_on(token, tokens, index):
                 return False
-        # These tokens belong to the lambda prefix, even across line breaks.
-        self._trailing_lambda_start = index
+        self.end()
         return True
 
-    def _after_annotations(self, tokens, index):
-        # A trailing lambda may have annotations. A declaration after the
-        # expression can also have annotations, so check what follows them.
-        while index is not None and tokens[index] == '@':
-            index = swift._next_significant(tokens, index + 1)
-            if index is None:
-                break
-            if tokens[index] != '[':
-                index = swift._next_significant(tokens, index + 1)
-                while index is not None and tokens[index] == '.':
-                    name = swift._next_significant(tokens, index + 1)
-                    if name is None:
-                        return None
-                    index = swift._next_significant(tokens, name + 1)
-            if index is not None and tokens[index] in ('(', '['):
-                index = self._after_annotation_group(tokens, index)
-        return index
+    def _in_type_arguments(self, tokens, index):
+        # Only an anonymous body can end at a comma. Check the ambiguous
+        # list once, including what preceded the comma: n < limit(), ...
+        if not self._angles:
+            return False
+        if index > self._type_end:
+            self._type_end = _type_argument_end(tokens, self._type_start, self._cast)
+        return index < self._type_end
 
-    @staticmethod
-    def _after_annotation_group(tokens, index):
-        opening = tokens[index]
-        closing = ')' if opening == '(' else ']'
-        depth = 1
-        for part in range(index + 1, len(tokens)):
-            if tokens[part] == opening:
-                depth += 1
-            elif tokens[part] == closing:
-                depth -= 1
-                if depth == 0:
-                    return swift._next_significant(tokens, part + 1)
-        return None
-
-    def _track_types(self, token):
-        # `<` and `>` open and close type arguments, `Map<K, V>`, or
-        # compare. A `>` with no `<` to close compares, and so does a
-        # `<` before a token that a type cannot have, `a < 0`.
-        if token == '<':
-            self._open_types += 1
-            self._type_part = 'type'
-        elif token == '>' and self._open_types:
-            self._open_types -= 1
-            self._closes_type = True
-            self._type_part = None
-        elif token[0] == '<' and token[-1] == '>':
-            # The tokenizer packs a nullable type argument as `<String?>`.
-            self._closes_type = True
-        elif self._open_types and not self._continues_type_arguments(token):
-            self._open_types = 0
-            self._type_part = None
-
-    def _in_type_arguments(self):
-        # A lowercase name right after `<` is a package only if a `.`
-        # follows it. Until then it can be the end of `value < limit`.
-        return self._open_types and self._type_part != 'dot'
-
-    def _continues_type_arguments(self, token):
-        expected, self._type_part = self._type_part, None
-        if expected == 'type':
-            # A type starts with a capital letter by convention, unlike the
-            # name in a comparison: `List<Int>`, but `value < limit`. A
-            # lowercase name can be a package before the type.
-            if self._is_name(token) and token[0].islower():
-                self._type_part = 'dot'
+    def _continues_on(self, token, tokens, index):
+        last = self.last_token
+        if (self._condition or self._needs_operand or last in self._CONTINUES_AT_LINE_END
+                or token in self._CONTINUES_AT_LINE_START):
+            return True
+        if token == '{' and last in ('try', 'finally', 'do'):
+            return True
+        if not self._cast and (last == ')' or last.endswith('>')):
+            if token == '{':
                 return True
-            return token[0].isupper() or token in ('*', 'in', 'out', '@')
-        if expected == 'dot':
-            self._type_part = 'type'
-            return token == '.'
-        # The tokenizer reads `<Int?>` as one token.
-        return (token in self._TYPE_ARGUMENT_TOKENS or token in ('(', '[')
-                or self._is_name(token)
-                or token[0] == '<' and token[-1] == '>' and len(token) > 2)
-
-    def _ends_with_prefix_not(self):
-        # `!` before a line break negates the next line, but `]!!` (which
-        # the tokenizer splits into `!` `!`) is a complete expression.
-        return self.last_token == '!' and self._token_before_last != '!'
+            if index + 1 < len(tokens) and tokens[index + 1] == '@':
+                # A label can also introduce a separate loop.
+                brace, part = next(_code_tokens(tokens, index + 2), (-1, None))
+                if part == '{':
+                    self._prefix_end = brace
+                    return True
+        return (token == '>' and self._angles > 0
+                or token == '(' and last == 'catch' and self._previous == '}'
+                or last == '!' and self._previous != '!')
 
     def end(self):
         self._expression_bodies.pop()
-        parent = self._parent
-        parent.next(parent.saved_state)
-        callback, parent.callback = parent.callback, None
-        callback()
-        # The enclosing function reaches at least as far as the function in
-        # it: `fun f() = fun() =` and the next line.
+        self._parent.resume_after_expression()
+        self.context.end_of_function()
+        # A returned anonymous function may span several lines.
         enclosing = self.context.current_function
         enclosing.end_line = max(enclosing.end_line, self._function.end_line)
 
-    def statemachine_before_return(self):
-        # A `}` that the body could not match ended it.
-        if self in self._expression_bodies:
-            self._expression_bodies.remove(self)
+
+def _type_token(token):
+    return (token in ('<', '>', '.', ',', '?', '*', '@', ':', '->', '&', '(', ')')
+            or token.startswith('<') and token.endswith('>')
+            or (token.rstrip('?').isidentifier() or token.startswith('`'))
+            and token not in ('if', 'when', 'else', 'true', 'false', 'null', 'try', 'throw'))
+
+
+def _type_argument_end(tokens, index, cast):
+    """Distinguish `a < limit, next` from `emptyMap<K, V>()` at a comma."""
+    depth = 1
+    groups = []
+    previous = '<'
+    parts = _code_tokens(tokens, index + 1)
+    for position, token in _type_parts(parts):
+        if token == '(':
+            if previous not in ('<', ',', '(', '->', ':', '.', '&', 'in', 'out', 'suspend', 'context'):
+                break  # A call such as abs(value) starts another argument.
+            groups.append(previous)
+        elif token == ')':
+            if not groups:
+                break
+            prefix = groups.pop()
+            if prefix in ('suspend', 'context'):
+                _, following = next(_code_tokens(tokens, position + 1), (-1, None))
+                if (prefix == 'suspend' and following != '->') or following in (',', '>', ')'):
+                    break
+                if prefix == 'context':
+                    token = prefix
+        elif token == '<':
+            depth += 1
+        elif token == '>':
+            depth -= 1
+            if not depth:
+                if not groups and (cast or _call_suffix(tokens, parts)):
+                    return position
+                break
+        previous = token
+    return -1
+
+
+def _type_parts(parts):
+    for position, token in parts:
+        if token == '@':
+            position, token = _after_annotations(parts)
+        if token is None or not _type_token(token):
+            return
+        yield position, token
+
+
+def _call_suffix(tokens, parts):
+    index, token = next(parts, (-1, None))
+    return (token in ('(', '{', '.', '?', '::', '@')
+            or token is not None and index + 1 < len(tokens) and tokens[index + 1] == '@')
+
+
+def _code_tokens(tokens, start):
+    for index in range(start, len(tokens)):
+        token = tokens[index]
+        if token != '\n' and not token.startswith(('//', '/*')):
+            yield index, token
+
+
+def _after_annotations(parts):
+    """Read qualified annotations and their arguments, or an @[A B] group."""
+    token = '@'
+    while token == '@':
+        pos, token = next(parts, (-1, None))
+        if token != '[':
+            pos, token = next(parts, (-1, None))
+            while token == '.':
+                next(parts, None)
+                pos, token = next(parts, (-1, None))
+        if token in ('(', '['):
+            closing = ')' if token == '(' else ']'
+            depth = 1
+            for _, part in parts:
+                depth += (part == token) - (part == closing)
+                if not depth:
+                    break
+            pos, token = next(parts, (-1, None))
+    return pos, token
