@@ -15,6 +15,20 @@ def summary(filename, code):
 
 class Test_TypeScript_type_identifier(unittest.TestCase):
 
+    def test_template_after_alias_keeps_both_functions(self):
+        code = """function label(value: boolean) {
+  type Label = string
+  `${value ? 'yes' : 'no'}`
+  return value
+}
+function plain() {}
+"""
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [('label', 1, 5, 2), ('plain', 6, 6, 1)],
+                    summary(filename, code))
+
     def test_type_is_the_only_arrow_parameter(self):
         code = """const describe = type => {
   if (type === 'text') return 'text field'
@@ -214,7 +228,6 @@ const parse: $Parse = (value) => value
                     code = 'type Flag = ' + alias_type + '\n' + expression
                     self.assertEqual([(name, 2, 2, 1) for name in expected_names], summary(filename, code))
 
-
     def test_type_value_with_an_escaped_type_keeps_its_arrow_boundary(self):
         for assertion in (r'as \u0046oo', r'satisfies F\u{6f}o', r'as /* type */ \u0046oo'):
             for filename in ('types.ts', 'types.tsx'):
@@ -325,3 +338,13 @@ const middlewareChain = <T extends string>(value: T): Chain<T> => [{ value }]
             with self.subTest(filename=filename):
                 self.assertEqual([('fromGroup', 5, 6, 1), ('middlewareChain', 10, 10, 1)],
                                  summary(filename, code))
+
+    def test_contextual_type_name_before_another_alias(self):
+        code = """type is = (value: unknown) => boolean;
+type Guard = is
+type Props = { validate: () => void }
+function close() {}
+"""
+        for filename in ('types.ts', 'types.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([('close', 4, 4, 1)], summary(filename, code))

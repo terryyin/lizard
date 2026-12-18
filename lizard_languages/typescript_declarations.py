@@ -1,8 +1,8 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
-from .typescript_type_annotation import TypeScriptTypeAliasStates, TypeScriptTypeAnnotationStates
-from .javascript_expression import (
-    OPERAND_WORDS, ends_expression, is_identifier, is_identifier_part)
+from .typescript_type_annotation import (
+    TypeAliasName, TypeScriptTypeAliasStates, TypeScriptTypeAnnotationStates)
+from .javascript_expression import OPERAND_WORDS, ends_expression
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
 
 
@@ -17,18 +17,16 @@ _EXPRESSION_PREFIXES = (
 ) - {'as', 'satisfies', 'keyof'}
 
 
-class SplitTypeAliasName(str):
-    """The 'type' keyword before a name the lexer split into joined parts."""
-
-
 class TypeScriptDeclarationsMixin:
+    _annotating_class_field = False
+
     def _handle_type_declaration(self, token):
         if token in ('const', 'let', 'var'):
             self._declaration_binding = True
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):
-            self._class_body_pending = True
+            self._class_body_pending += 1
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)
               and self._assertion_operand()):
@@ -63,44 +61,38 @@ class TypeScriptDeclarationsMixin:
         if token == 'type' and not self.as_object:
             self._pending_type_alias = self._expression_body
             name = []
-            split_name = isinstance(token, SplitTypeAliasName)
 
             def handle_type_alias(t):
-                if not name:
-                    self._pending_type_alias = False
-                    if not self.context.newline and (is_identifier(t) or split_name and t == '\\'):
-                        name.append(t)
-                    else:
-                        self.last_tokens = 'type'
-                        runtime = t == '=>' or (
-                            t in ('(', '`') and 'type' in self.context.current_function.parameters)
-                        if runtime:
-                            self._prev_token = 'type'
-                        self.next(self._state_global)
-                        self._state_global(t)
-                        return not runtime
+                self._pending_type_alias = False
+                if isinstance(t, TypeAliasName):
+                    name.append(t)
+                elif not name:
+                    self.last_tokens = 'type'
+                    runtime = t == '=>' or (
+                        t in ('(', '`') and 'type' in self.context.current_function.parameters)
+                    if runtime:
+                        self._prev_token = 'type'
+                    self.next(self._state_global)
+                    self._state_global(t)
+                    return not runtime
+                elif t == '<':
+                    self._consume_generic_type_params(handle_type_alias)
+                elif t.startswith('<') and t.endswith('>'):
+                    return False  # One packed type parameter list in TSX.
+                elif t == '=':
+                    self.next(self._state_global)
+                    self._consume_type_alias_body()
+                elif t == ';':
+                    self.next(self._state_global)
+                    return True
                 else:
-                    if t == '<':
-                        self._consume_generic_type_params(handle_type_alias)
-                    elif t.startswith('<') and t.endswith('>'):
-                        return False  # One packed type parameter list in TSX.
-                    elif t == '=':
-                        self.next(self._state_global)
-                        self._consume_type_alias_body()
-                    elif t == ';':
-                        self.next(self._state_global)
-                        return True
-                    elif split_name and not self.context.newline and _continues_alias_name(name, t):
-                        name.append(t)
-                    else:
-                        # `type` was a value, e.g. `f(type as string)`:
-                        # an alias name is followed only by '<' or '='.
-                        self.last_tokens = 'type'
-                        self.next(self._state_global)
-                        for part in name:
-                            self._replay_token(part)
-                        self._state_global(t)
-                        return True
+                    # `type` was a value, e.g. `f(type as string)`.
+                    self.last_tokens = 'type'
+                    self.next(self._state_global)
+                    for part in name:
+                        self._replay_token(part)
+                    self._state_global(t)
+                    return True
                 return False
 
             self.next(handle_type_alias)
@@ -166,7 +158,7 @@ class TypeScriptDeclarationsMixin:
 
         def consume(token):
             nonlocal depth, braces
-            if token == '{':
+            if token in ('{', '${'):
                 braces += 1
             elif token == '}' and braces:
                 braces -= 1
@@ -184,16 +176,46 @@ class TypeScriptDeclarationsMixin:
         self.next(consume)
 
     def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
-                                 property_arrow_return=False, return_annotation=False, class_member=False):
+                                 property_arrow_return=False, return_annotation=False):
         typeStates = TypeScriptTypeAnnotationStates(
             self.context, chained_assertions=chained_assertions,
-            runtime_assertion=runtime_assertion, class_member=class_member,
+            runtime_assertion=runtime_assertion,
             property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
+        if (return_annotation and self.started_function and not self._arrow_only_signature
+                and not self._expression_body and self.context.class_field_annotations):
+            typeStates.discard_signature = self._discard_typed_signature
+            typeStates.class_member = self.as_class
+
         def callback():
-            if typeStates.saved_token:
-                self._replay_token(typeStates.saved_token)
+            class_field = self._annotating_class_field
+            self._annotating_class_field = False
+            token = typeStates.saved_token
+            if (token == 'new' and self.context.newline
+                    and (class_field or self.as_class and self._in_prop_value)):
+                self._read_class_new(token, after_field_type=True)
+            elif token:
+                self._replay_token(token)
+
+        # The keyword counter sees the next method before the field type ends.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
+            typeStates.class_member = True
+        typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
+
+    def _discard_typed_signature(self, annotation):
+        # A declaration contributes lines and tokens, but no runtime decisions.
+        function = self.context.current_function
+        function.abandoned = True
+        self.context.abandon_declaration()
+        if annotation.forgiven and not function.defined_in_function:
+            self.context.forgive = False
+        self.fold_into_enclosing_function()
+        # The enclosing function already counted the opening parenthesis.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.started_function = None
+        self._in_prop_value = False
 
     def _maybe_read_namespace(self):
         if (not self.context.class_field_annotations
@@ -238,32 +260,3 @@ class TypeScriptDeclarationsMixin:
             # An unclaimed runtime colon introduces a labeled statement.
             self.next(self._expecting_statement_or_block)
         self._prev_token = ':'
-
-
-def has_split_alias_name(tokens):
-    """Check the alias name and its delimiter with the original whitespace."""
-    name = []
-    gap = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            if not name and '\n' in token:
-                return False
-            gap = True
-        elif not name:
-            if not gap or not (token == '\\' or is_identifier(token)):
-                return False
-            name.append(token)
-            gap = False
-        elif token in ('<', '=') or token.startswith('<') and token.endswith('>'):
-            return len(name) > 1
-        elif gap or not _continues_alias_name(name, token):
-            return False
-        else:
-            name.append(token)
-    return False
-
-
-def _continues_alias_name(name, token):
-    """The tokenizer emits identifier escapes and some Unicode parts separately."""
-    return (token == '\\' or is_identifier_part(token)
-            or token in ('{', '}') and '\\' in name)
