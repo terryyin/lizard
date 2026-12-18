@@ -157,3 +157,31 @@ class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
         self.assertEqual(
             [("catch", 2, ["e"], 2, 11)],
             _class_member_metrics("a.js", source))
+
+    def test_semicolonless_number_field_keeps_the_method_in_typescript(self):
+        source = "class K { n = 1\n catch(e) { if (e) {} } }"
+        for filename in ("member.ts", "member.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [("catch", 2, ["e"], 2, 11)],
+                    _class_member_metrics(filename, source))
+
+    def test_semicolonless_call_field_keeps_the_method_in_typescript(self):
+        source = "class K { n = fn()\n catch(e) { if (e) {} } }"
+        for filename in ("member.ts", "member.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [("catch", 2, ["e"], 2, 11)],
+                    _class_member_metrics(filename, source))
+
+    def test_semicolonless_number_field_keeps_the_method_in_javascript(self):
+        source = "class K { n = 1\n catch(e) { if (e) {} } }"
+        self.assertEqual(
+            [("catch", 2, ["e"], 2, 11)],
+            _class_member_metrics("a.js", source))
+
+    def test_member_access_across_a_newline_is_not_a_method(self):
+        source = "class K { n = obj.\n catch(e) { if (e) {} } }"
+        for filename in ("a.js", "member.ts", "member.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([], _class_member_metrics(filename, source))

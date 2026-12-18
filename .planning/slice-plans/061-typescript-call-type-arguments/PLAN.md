@@ -76,7 +76,7 @@ before and after the move (3961 passed, 4 skipped). Run records:
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a keyword with a method signature follows a completed field
 on the next line, classify it as a member before counters see it. Reuse the
@@ -87,6 +87,12 @@ Proof: Extend the same tests with the failing `1` and `fn()` cases.
 Assert exactly one `catch` on line 2 with CCN 2 and parameter `e` in TS
 and TSX. Check the shared JS path with `1`. Compare with the semicolon
 and Map controls and assert no method for `n = obj.\n catch(e)`.
+
+Accepted: those three cases now report `catch` at line 2 with parameter
+`e`, CCN 2 and 11 tokens. `n = obj.` across a newline still reports no
+functions. The new cases failed before the change (`slice2-before.log.run.json`,
+exit 1) and the focused language and cognitive suites passed after
+(`slice2-after.log.run.json`, 3965 passed, 4 skipped).
 
 ### 3. Separate token lookahead from reader and runtime dispatch
 
@@ -194,6 +200,10 @@ Overrun replanning was not granted.
 - `lizard_languages/javascript_objects.py` stays at 265 lines. The planned
   seam keeps object entry, computed names and object dispatch together, so
   that file was not split again.
+- A keyword method after a completed field is classified in
+  `member_name_context` with `ends_expression`, while the newline flag is
+  still false. `_ends_field_value` still ends a field when a modifier is
+  dispatched.
 
 ## Plan review
 

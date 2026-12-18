@@ -35,6 +35,13 @@ class JavaScriptClassMembersMixin:
             # member reader. Mark its first keyword before counting it.
             return (not state._signature and state.last_token in ('{', ',')
                     and state._parameter_bindings.in_object_pattern)
+        # The newline flag stays false until this keyword is dispatched, so
+        # a completed field value is still open. Expression completion at
+        # the class boundary names the method before counters see it.
+        if (state.as_class and state.holds_members and state._in_prop_value
+                and state._state == state._state_global
+                and ends_expression(state.last_token or '')):
+            return True
         return (state.holds_members and state._state == state._state_global
                 and not state._in_prop_value and not state._default_value
                 and (state.as_class or state.last_token in _MEMBER_STARTS)
