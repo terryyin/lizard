@@ -125,35 +125,67 @@ generation stay on `TypeScriptReader`. The preprocessing loop is
 JS, TSX, Vue and Svelte still import `TypeScriptReader`, `Tokenizer` and
 `JSTokenizer` from `typescript`. Every new module is under 250 lines.
 
-### 4. Keep type argument commas inside a call
+The overrun slice "Keep type argument commas inside a call" is omitted.
+It used 18.6 active minutes, wrote an unproved mark and two consumers,
+and never changed the preprocess loop. Slices 5–7 split from it and
+start at zero with `--split-from 4`.
+
+### 5. Mark commas inside a confirmed call type list
 
 Type: Behavior
 
 Status: planned
 
-Behavior: At a possible TS or TSX call, use the existing `tee`, lookahead,
-yield and break pattern. Resume from the buffered iterator even on a failed
-match. Confirm the type list and following call before marking commas.
-Use `TypeArguments` with the call-specific query distinction above.
-Retain constructor handling and `arrow_type_parameter_bounds`, using the
-active initializer's ternary depth for `async`. Keep ordinary tokens off
-this lookahead path. Consume the mark at the property reset and in
-`_BraceCounter` (`cognitive_brace.py`, 238).
+Behavior: When preprocessing sees `<` that may open call type arguments,
+`tee` once, confirm the type list and a following `(`, then resume the
+buffered iterator. A failed match marks nothing. Each comma inside a
+confirmed list is a `str` subclass that still spells `,` and sets
+`is_type_argument_comma`. Ordinary tokens stay on the existing fast path.
+Property reset and `_BraceCounter` ignore a marked comma the same way
+they ignore an optional `?`. This slice does not port `typeof`, calls
+named `async`, or the generic arrow.
 
-Proof: Port the PR cases into `testCognitivePeerCommaEndsTernary.py` using
-`cogc` and `analyze_file`. Require the baseline failures before the fix.
+Proof: Add only these cases to `testCognitivePeerCommaEndsTernary.py`
+and show them failing before the fix. `primary ? make<string, number>(a)
+: fallback ? 1 : 2` scores 3, the same as `make(a)`.
+`[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
+`x < y ? 1 : 0` scores 1. Rerun `testJavaScriptClassFields.py`. Trace
+`tee` on one ordinary arithmetic function and one generic call and record
+that ordinary tokens are not each wrapped.
 
-- Both seed call forms, nested references, `typeof this.min`, property
-  conditionals and the property logical chain score 3. Comparison arrays
-  score 2 in the PR controls, and `x < y ? 1 : 0` scores 1.
-- Calls named `async` in expressions, properties and parameter defaults
-  score 3, including member access. The nested default gives `[3, 0]`.
-  The generic async arrow retains parameters `x, y`, line 2 and 14 tokens,
-  and `build` spans lines 1–3 with 16 tokens.
-- Rerun the field assertions with the mark active. Inspect the loop and
-  trace `tee` calls on ordinary JS and TS arithmetic versus generic calls
-  to exclude a wrapper on every token. Review corpus differences against
-  the promised corrections. Complete the paired comparison below.
+### 6. Keep the remaining call-type examples on the same mark
+
+Type: Behavior
+
+Status: planned
+
+Behavior: The mark from slice 5 covers nested references and
+`typeof this.min` in the call lookahead only. Elsewhere
+`typeof this.min` stays a qualified reference. The same mark covers
+property conditionals, the property logical chain, and calls named
+`async`, including parameter defaults. Constructor handling and
+`arrow_type_parameter_bounds` stay, using the active initializer's
+ternary depth.
+
+Proof: Add those cases beside the slice 5 tests. The call forms score 3.
+The nested default is `[3, 0]`. The generic async arrow keeps parameters
+`x, y`, line 2 and 14 tokens, and `build` spans lines 1–3 with 16 tokens.
+Rerun the field assertions.
+
+### 7. Qualify ordinary files against master
+
+Type: Behavior
+
+Status: planned
+
+Behavior: The same inputs on current master and this candidate stay
+within the paired runner's 3% bound for `api`, `api-parameters`, and
+`api` with the cognitive extension.
+
+Proof: Freeze the corpus in Verification. Run the three workloads one
+at a time on a quiet host, each to its own output outside the corpus.
+Report each 20-pair 95% interval. Record the disposition of GitHub
+PR #800 and do not close it.
 
 ## Verification and PR disposition
 
@@ -171,7 +203,7 @@ column with the corresponding extension. Add the PR and seed cases and
 representative real JS/TS sources to the frozen set for final timing.
 Use the same inputs on both sides.
 
-Slice 4 owns the [paired protocol](../../../.agents/skills/lizard-process-pr/references/performance.md).
+Slice 7 owns the [paired protocol](../../../.agents/skills/lizard-process-pr/references/performance.md).
 Check `uptime`, CPU count, memory pressure and competing work on the
 chosen host. Defer timing during sustained competing load. Run one
 comparison at a time on independent current master and candidate checkouts.
@@ -199,7 +231,9 @@ Story Branch mode in `/tmp/lizard-pr-800-ts-call-type-arguments` on
 branch; its base is `1d2979c56d4269e0552c5b773a6cd90f14fc3f67`. GitHub Actions
 workflow `python-app.yml` (Python application) observes this branch from
 `/tmp/dough-ci-1000/watch-wPwiQE`. The trunk claim itself is unobserved.
-Overrun replanning was not granted.
+The user granted replanning on 18 Dec 2026 and asked to finish this
+story before any reviewer discussion. GitHub PR #864 stays open and
+is not sent for review.
 
 ## Learnings
 
@@ -218,9 +252,19 @@ Overrun replanning was not granted.
 - Slice 3 used 15.9 active minutes and recorded one story overrun after
   the split and its proof were already complete. The promises were met,
   so the split was kept.
+- Slice 4 used 18.6 active minutes (`storyOverruns` 2). It bundled the
+  lookahead, both consumers, the full example port, a `tee` trace, corpus
+  extraction and three benchmarks. The attempt wrote the comma mark, a
+  default-off query flag, two consumer exceptions and unrun tests, and
+  left `typescript_preprocess.py` unchanged. That diff is
+  `slice4-unfinished.patch` and is not proof. The story stays one
+  correction: the user asked to finish the original outcome. Slices 5–7
+  replace the overrun slice. Each has one proof loop.
 
 ## Plan review
 
-Slice-plan refinement was unnecessary. Each structural move prepares the
-next behavior, and one comma classification serves both consumers. The
-review found no remaining slice-specific concern.
+After the second overrun the story boundary was reassessed. Slices 1–3
+are a proved field boundary. The remaining comma behavior is the rest of
+the same correction, and the user asked to finish that correction rather
+than close it early. Former slice 4 is omitted. Slices 5–7 replace it.
+The plan has six slices. Execution resumes at slice 5.
