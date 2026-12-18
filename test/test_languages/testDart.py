@@ -326,6 +326,14 @@ int f(int? x, [int fallback = 0]) {
 
 class TestDartTokenFactory(unittest.TestCase):
 
+    def test_hashbang_remains_one_token_before_a_nullable_declaration(self):
+        source = '#!/usr/bin/env dart\nList<int>? values;'
+
+        tokens = list(DartReader.generate_tokens(source))
+
+        self.assertEqual('#!/usr/bin/env dart', tokens[0])
+        self.assertTrue(next(token for token in tokens if token == '?').is_optional)
+
     def test_custom_pattern_can_group_separators(self):
         tokens = list(DartReader.generate_tokens('read();', addition=r'|\(\);'))
 
