@@ -30,6 +30,7 @@ _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_COMMENT_STARTS = ('//', '/*')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -57,7 +58,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # Quoted macro arguments such as `'input` do not start character literals.
         if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
-        addition = _SIGNATURE_TOKENS + addition
+        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
             # Match common separators before trying the signature patterns.
             addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
@@ -75,19 +76,27 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
+        keywords = self._member_name_keywords()
+        after_def = False
         for token in tokens:
-            if token == '?' and type(token) is str:
-                token = self._question_mark
             if not token.isspace():
+                if after_def and not token.startswith(_COMMENT_STARTS):
+                    if token in keywords:
+                        token = code_reader.MemberName(token)
+                    after_def = False
+                if token == 'def':
+                    after_def = True
+                elif token == '?' and type(token) is str:
+                    token = self._question_mark
                 if line_start:
-                    if not token.startswith(('//', '/*')):
+                    if not token.startswith(_COMMENT_STARTS):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
                 yield token
@@ -124,20 +133,11 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         return ScalaStates(self.context, self.open_bodies)
 
     def _function_name(self, token):
-        if token == '`':
-            self._state = self._quoted_function_name
+        if token.startswith('`') and len(token) > 2:
+            self.context.add_to_function_name(token[1:-1])
+            self._state = self._expect_function_dec
         else:
             super()._function_name(token)
-
-    def _quoted_function_name(self, token):
-        """A name in backticks, such as `match`. As for other names, only
-        its first word is kept."""
-        self.context.add_to_function_name(token)
-        self._state = self._rest_of_quoted_name
-
-    def _rest_of_quoted_name(self, token):
-        if token == '`':
-            self._state = self._expect_function_dec
 
     def _expect_function_dec(self, token):
         if token == '(':

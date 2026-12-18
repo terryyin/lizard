@@ -68,6 +68,36 @@ class TestScala(unittest.TestCase):
         self.assertEqual(1, result[0].parameter_count)
         self.assertEqual(5, result[0].cyclomatic_complexity)
 
+    def test_symbolic_declaration_names_do_not_count_as_decisions(self):
+        result = get_scala_function_list('''
+            object Checks {
+              def explain(left: String): String = {
+                extension (inline current: String) inline def &&(inline fallback: String): String =
+                  if current == "" then fallback else current
+                left && "fallback"
+              }
+              def /* custom operator */ ||(value: Int): Int = value
+              def ready(left: Boolean, right: Boolean): Boolean = left && right || !right
+            }
+            ''')
+        self.assertEqual([("&&", 2), ("explain", 2), ("||", 1), ("ready", 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_foreach_and_break_count_only_at_call_sites(self):
+        analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+        result = analyzer.analyze_source_code("steps.scala", '''
+            final class Steps(step: Int) {
+              def foreach(run: Int => Unit): Unit = run(step)
+              def break(): Nothing = throw new InterruptedException()
+              def visit(): Unit = foreach(println)
+              def stop(): Unit = break()
+            }
+            ''').function_list
+        self.assertEqual([('foreach', 0, 0), ('break', 0, 0),
+                          ('visit', 1, 0), ('stop', 0, 1)],
+                         [(f.name, f.max_nesting_depth, f.cognitive_complexity)
+                          for f in result])
+
     def test_question_marks_do_not_count_as_conditions(self):
         analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
         result = analyzer.analyze_source_code("requests.scala", '''
@@ -84,6 +114,22 @@ class TestScala(unittest.TestCase):
                           ('planned', 1, 0, 0), ('size', 1, 0, 0)],
                          [(f.name, f.cyclomatic_complexity,
                            f.max_nesting_depth, f.cognitive_complexity) for f in result])
+
+    def test_preprocessing_streams_method_names(self):
+        reader = ScalaReader(FileInfoBuilder("steps.scala"))
+        seen = []
+
+        def record(match):
+            seen.append(match.group())
+            return match.group()
+
+        tokens = reader.generate_tokens("def /* step */ foreach(run: Int => Unit) = run(1)",
+                                        token_class=record)
+        result = reader.preprocess(tokens)
+        self.assertEqual("def", next(result))
+        self.assertEqual("/* step */", next(result))
+        self.assertTrue(next(result).is_member_name)
+        self.assertEqual("foreach", seen[-1])
 
     def test_preprocessing_preserves_positioned_tokens(self):
         class PositionedToken(str):
@@ -481,9 +527,19 @@ class TestScala(unittest.TestCase):
               def `set asScala`(s: Set[Int]): Int = s.size
             }
             ''')
-        self.assertEqual([("match", 4, 4), ("outer", 3, 6), ("set", 7, 7)],
+        self.assertEqual([("match", 4, 4), ("outer", 3, 6), ("set asScala", 7, 7)],
                          [(f.name, f.start_line, f.end_line)
                           for f in result])
+
+    def test_hash_in_a_backtick_name_keeps_the_next_method(self):
+        result = get_scala_function_list('''
+            object Requests {
+              def `request#42 keeps the default status`(): Int = 200
+              def timeout(): Int = 504
+            }
+            ''')
+        self.assertEqual([("request#42 keeps the default status", 3, 3), ("timeout", 4, 4)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
 
     def test_expression_body_that_continues_after_a_comparison(self):
         result = get_scala_function_list('''
