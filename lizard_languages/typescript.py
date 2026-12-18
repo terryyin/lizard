@@ -435,7 +435,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     yield token
                                     break
                     elif (token == 'using' and not member_access
-                          and self.context.class_field_annotations):
+                          and hasattr(self.context, 'bare_recursive_functions')):
                         tokens, lookahead = tee(tokens)
                         if self._starts_using_declaration(lookahead, state):
                             token = UsingDeclaration(token)

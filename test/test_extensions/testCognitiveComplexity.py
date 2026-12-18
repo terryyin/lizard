@@ -1549,6 +1549,25 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
         """
         self.assertEqual([0, 1], cogc('workflow.ts', source))
 
+    def test_local_resources_shadow_optional_calls(self):
+        source = """
+            function recover(id, lease) {
+              using recover = lease;
+              return recover?.(id);
+            }
+            async function rotate(id, leases) {
+              await using rotate = leases[0];
+              return rotate?.(id);
+            }
+            function scan(id, leases) {
+              for (using scan of leases) return scan?.(id);
+              return 0;
+            }
+        """
+        for filename in ('lease.js', 'lease.ts', 'lease.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([0, 0, 1], cogc(filename, source))
+
     def test_destructured_parameter_key_and_binding(self):
         source = """
             function run({run, n}) { if (n) run?.({run: n - 1}); }
