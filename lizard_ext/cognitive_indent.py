@@ -174,10 +174,8 @@ class _InterpolationCounter(_BraceCounter):
         else:
             if state.line != self.line and '\n' in token:
                 # A line break inside literal text continues the string.
-                start_line = self.line - token.count('\n')
-                if start_line != state.line:
-                    self._new_line(start_line)
-                state.line = self.line
+                if self.line - token.count('\n') == state.line:
+                    state.line = self.line
             _BraceCounter._process(self, token)
 
 
