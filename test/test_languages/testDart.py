@@ -193,13 +193,33 @@ int update(List<Codec> codecs, Function callback, int cached, int fallback) {
   return callback == codecs[0].decode<int> ? cached = fallback : cached;
 }
 
+int optional(List<Codec?> codecs, Function callback, int cached, int fallback) {
+  return callback == codecs[0]?.decode<int> ? cached = fallback : cached;
+}
+
 int? itemCount(List<int>? items) => items?.length;
 """)
         self.assertEqual(
             [('pick', 1, 3, 2, 1, 1), ('refresh', 5, 7, 2, 1, 1),
-             ('update', 9, 11, 2, 1, 1), ('itemCount', 13, 13, 1, 0, 0)],
+             ('update', 9, 11, 2, 1, 1), ('optional', 13, 15, 2, 1, 1), ('itemCount', 17, 17, 1, 0, 0)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
               f.max_nesting_depth, f.cognitive_complexity) for f in result.function_list])
+
+    def test_generic_operands_after_relational_operators(self):
+        for operator in ('<', '<=', '>', '>='):
+            with self.subTest(operator=operator):
+                source = """
+int pick(Version current, int cached, int fallback) {
+  return current %s revision<int> ? cached = fallback : cached;
+}
+int? size(List<List<int>>? items) => items?.length;
+""" % operator
+                result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+                    'version.dart', source)
+                self.assertEqual(
+                    [('pick', 2, 1, 1), ('size', 1, 0, 0)],
+                    [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
+                     for f in result.function_list])
 
     def test_comparison_does_not_hide_later_nullable_declarations(self):
         result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
