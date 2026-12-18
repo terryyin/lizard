@@ -104,31 +104,6 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         return word.lower() == 'elseif'
 
     @staticmethod
-    def _token_pattern(addition, default):
-        if default:
-            # Match delimiters and whitespace before trying PHP-specific rules.
-            addition = r"|[()\[\]{},;\n]|[^\S\n]+"
-        addition += r"|(?:\$\w+)"
-        if default:
-            # Match ordinary names before the remaining PHP rules. Only
-            # named groups need special handling in the default token stream.
-            addition += _WORD_TOKEN + r"|[a-zA-Z_]\w*"
-            addition += r'|(?P<special>\?>|`|"(?:\\.|[^"\\])*"|")'
-        else:
-            addition += r"|\?>"
-        addition += (
-            r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
-            r"(?P=heredoc_quote)[ \t]*\r?\n.*?"
-            r"^[ \t]*(?P=heredoc_label)(?!\w)")
-        addition += PHPReader._non_ternary_question_operators
-        # PHP comparisons must not use the shared generic angle-bracket rule.
-        addition += r"|<<=|<=|<"
-        addition += r"|(?P<attribute_start>\#)(?=\[)"
-        # A closing tag ends a line comment, but not a string or block comment.
-        addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)"
-        return compiled_token_pattern(addition)
-
-    @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         default = not addition and token_class is None
         pattern = PHPReader._token_pattern(addition, default)
@@ -162,6 +137,31 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                 return
         if source_code[current_pos:]:
             yield '"' + source_code[current_pos:] + '"'
+
+    @staticmethod
+    def _token_pattern(addition, default):
+        if default:
+            # Match delimiters and whitespace before trying PHP-specific rules.
+            addition = r"|[()\[\]{},;\n]|[^\S\n]+"
+        addition += r"|(?:\$\w+)"
+        if default:
+            # Match ordinary names before the remaining PHP rules. Only
+            # named groups need special handling in the default token stream.
+            addition += _WORD_TOKEN + r"|[a-zA-Z_]\w*"
+            addition += r'|(?P<special>\?>|`|"(?:\\.|[^"\\])*"|")'
+        else:
+            addition += r"|\?>"
+        addition += (
+            r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
+            r"(?P=heredoc_quote)[ \t]*\r?\n.*?"
+            r"^[ \t]*(?P=heredoc_label)(?!\w)")
+        addition += PHPReader._non_ternary_question_operators
+        # PHP comparisons must not use the shared generic angle-bracket rule.
+        addition += r"|<<=|<=|<"
+        addition += r"|(?P<attribute_start>\#)(?=\[)"
+        # A closing tag ends a line comment, but not a string or block comment.
+        addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)"
+        return compiled_token_pattern(addition)
 
     def __init__(self, context):
         super(PHPReader, self).__init__(context)
