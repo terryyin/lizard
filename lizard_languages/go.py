@@ -36,7 +36,8 @@ class GoReader(CodeReader, CCppCommentsMixin):
         state.reading_tokens = False
         # The analyzer consumes tokens lazily. It can tell us when an if
         # header needs literal braces. Standalone tokenizers mark all of them.
-        self.generate_tokens = partial(self.generate_tokens, state=state)
+        if self.generate_tokens is GoReader.generate_tokens:
+            self.generate_tokens = partial(self.generate_tokens, state=state)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, state=None):
