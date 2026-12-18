@@ -6,8 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Preserve logical AND before assignments inside calls](seeds/SEED-094-parser-review.md#and-before-assignment) — SEED-094#and-before-assignment ([plan](slice-plans/060-logical-and-call-assignments/PLAN.md))
-
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
