@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-094_and-before-assignment.json",
+      "identity": "SEED-094#and-before-assignment",
+      "completedAt": "2026-12-18T07:31:29.425Z",
+      "blob": "946d7a860a5750b8cf0ae6c8817e7e394469c940"
+    },
+    {
       "fileName": "SEED-091_rust-pr-qualification.json",
       "identity": "SEED-091#rust-pr-qualification",
       "completedAt": "2026-12-18T02:21:42.333Z",

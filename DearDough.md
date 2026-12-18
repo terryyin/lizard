@@ -226,6 +226,14 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Longer runs alone did not settle the 3% gate. After removing repeated header dispatch and empty delimiter work, the integrated code passed at +0.40% over 30 pairs.
   - Inference: Host load also fell. These comparisons cannot isolate the effect of the code change from contention.
 
+- Execution: SEED-094#and-before-assignment at `12626996`
+  - Timestamp: 2026-12-18T15:16:24+08:00
+  - Tool: Codex
+  - Model: GPT-6
+  - Open Dough release: unknown
+  - Evidence: Plan 060 at `12626996`, Timing results. The developer requested starting with a voice worker active. The four 20-pair comparisons returned stable outputs and 95% upper bounds from +7.50% to +15.92%.
+  - Observed effect: All four commands exited 1 for the tool's 3% bound. This story requested measurement only. Alternating the real scanners in one process confirmed the CCN changes and showed smaller median CPU differences than the elapsed estimates on the examples.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
