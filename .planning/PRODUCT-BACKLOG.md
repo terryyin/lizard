@@ -6,7 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Preserve logical AND before assignments inside calls](seeds/SEED-094-parser-review.md#and-before-assignment) — SEED-094#and-before-assignment ([plan](slice-plans/060-logical-and-call-assignments/PLAN.md))
 - [Qualify seven JavaScript and TypeScript PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification ([plan](slice-plans/062-js-ts-pr-qualification/PLAN.md))
 - [Qualify the Scala backtick and signature fixes together](seeds/SEED-091-deferred-pr-corrections.md#scala-pr-qualification) — SEED-091#scala-pr-qualification ([plan](slice-plans/063-scala-pr-qualification/PLAN.md))
 - [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments ([plan](slice-plans/061-typescript-call-type-arguments/PLAN.md))
