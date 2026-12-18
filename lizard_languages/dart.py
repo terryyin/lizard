@@ -3,11 +3,12 @@ Language parser for Dart
 '''
 
 from collections import deque
+from operator import itemgetter
 import re
 
 from .code_reader import CodeReader
 from .clike import CLikeReader, CLikeStates, \
-    TemplateIdentifierNestingStackStates, clike_tokens
+    TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
 
 
 class _NullableQuestionMark(str):
@@ -106,8 +107,8 @@ class DartReader(CLikeReader):
         # Closing ?> generics stay the existing <…?> token.
         # Match common separators before testing literal and operator patterns.
         separators = '' if addition else r'|[^\S\n]+|[\n(){}\[\],;]'
-        tokens = clike_tokens(
-            source_code, separators +
+        patterns = (
+            separators +
             r"|r'''[\s\S]*?'''" +
             r'|r"""[\s\S]*?"""' +
             r"|'''(?:\\.|(?!''')[^\\])*'''" +
@@ -119,9 +120,14 @@ class DartReader(CLikeReader):
             r"|\?\?" +
             r"|\?\.\." +
             r"|\?\." +
-            addition,
-            token_class
+            addition
         )
+        # A hash can start a directive. Keep caller patterns and token
+        # factories on the shared path as well.
+        if token_class is None and not addition and '#' not in source_code:
+            tokens = map(itemgetter(0), clike_token_pattern(patterns).finditer(source_code))
+        else:
+            tokens = clike_tokens(source_code, patterns, token_class)
         # Nullable metric markers belong to the default string token stream.
         if token_class is None and _may_have_nullable_generic(source_code):
             return _mark_nullable_questions(tokens)
