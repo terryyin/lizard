@@ -1131,8 +1131,9 @@ class TestScala(unittest.TestCase):
           }
           def report(node: scala.xml.Node, ok: Boolean): Int = {
             val value = node match
-              case <item/> => 0
-              case _ => if (ok) 1 else 2
+              case null => 0
+              case <item>{x}</item> => if (ok) 1 else 2
+              case _ => 3
             if (ok) value else 0
           }
           def next(): Int = 0
@@ -1141,7 +1142,7 @@ class TestScala(unittest.TestCase):
 
         functions = analyzer.analyze_source_code('View.scala', source).function_list
 
-        self.assertEqual([('classify', 4, 4, 2), ('report', 5, 6, 2), ('next', 1, 0, 0)],
+        self.assertEqual([('classify', 4, 4, 2), ('report', 6, 6, 2), ('next', 1, 0, 0)],
                          [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
                           for f in functions])
 
