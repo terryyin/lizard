@@ -17,8 +17,8 @@ import { isFullGitRevision } from "./ci-revisions.mjs";
 export const diagnosticExcerptBytes = 16 * 1024;
 const unavailableReasonBytes = 600;
 
-// Retained attempts remain evidence for registered revisions, and candidates
-// for applicable ancestors and integrated state, even when the ordinary
+// Retained attempts remain evidence for registered revisions, and
+// integrated-state candidates, even when the ordinary
 // notification stream suppresses completed startup history. Integrated-state
 // facts come only from the poll's own discovery: none survive a failed one.
 export function createCommandAcquisition(options) {
@@ -47,9 +47,9 @@ export function createCommandAcquisition(options) {
       );
     },
     acquireFailure: createCommandFailureAcquisition(options),
-    // Coverage owns workflow-path applicability; candidates retain their real
-    // attempt state and never enter the ordinary failure stream by themselves.
-    discoverAncestorCandidates: async () => retained,
+    // Integrated-state candidates retain their real attempt state and never
+    // enter the ordinary failure stream by themselves.
+    discoverIntegratedCandidates: async () => retained,
     discoverQueue: async () => queue,
     readCurrentAttempt: async (run) => {
       if (!polled) throw new Error("CI adapter discovery is unavailable");
