@@ -350,23 +350,42 @@ and a linked correction. Either decision can stand alone.
 
 **Identity:** SEED-091#merged-batch-performance
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"not-ready","reasons":["Refine the historical comparison and verify corpus reconstruction and attribution before realigning the conditional repair slices."],"basis":{"document":"a1a8a994d3d11579d31f556089941571e879c26fe0a41950dad6abb700f34348","plan":"cf308ffa5f682d6a1967473bca210c5518fb46ddcfb599bec4ec91c34b1a5f9a"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"592426d9231ca527bc80120670040ec5b01a5b820e8682292daed234284c152e","plan":"18511c60c8c6f5731f4818e2ae630e27b72d193dd0f8344fcc2be25f065e4719"}}
 ```
 
-**Goal** — Determine whether the 22 PRs merged in SEED-089 collectively
-slowed users' analysis and remove confirmed overhead at its source.
+**Goal** — Tell Lizard users whether the 22 PRs merged in SEED-089 made
+analysis slower together, and remove any confirmed slowdown they still
+have today without losing the fixes.
 
-**Scope** — From the original SEED-091 performance batch. On a quiet host
-compare `8830a9b3` with `426fee21` using the paired 95% upper slowdown
-bound below 3%. The earlier TS/JS API control passed [−1.09%, 2.02%].
-Resolve TS/JS `-Ecognitive` [1.53%, 4.07%], Rust API [1.15%, 13.69%] and
-Ruby API [−1.28%, 3.55%]. Individual results cannot settle their sum.
-Keep the historical comparison separate from later master and open PRs.
+**Scope** — On a quiet host, compare the starting master `426fee21` with
+the landed trunk `8830a9b3` on the December corpus. The paired 95% upper
+slowdown bound must be strictly below 3%. Give a verdict for each workload
+December left open:
 
-**Example** — If Rust confirms a cumulative slowdown, profile it, isolate
-the responsible change, correct the owner where the cost remains and
-remeasure with the same inputs. Preserve the merged analysis fixes.
-A noisy interval alone cannot justify a parser edit.
+| Workload | December interval |
+| --- | --- |
+| TS/JS API with `-Ecognitive` | [1.53%, 4.07%] |
+| Rust API | [1.15%, 13.69%] |
+| Ruby API | [−1.28%, 3.55%] |
+
+Plain TS/JS API already passed at [−1.09%, 2.02%]. The two endpoints also
+span the SEED-088 C-family work, which landed before the first merge at
+`6207deb0`. A slowdown counts against the 22 PRs only when it also appears
+from `6207deb0` to `8830a9b3`. Correct only a confirmed slowdown that
+current master still has. Open PRs, SEED-088's own cost, other languages
+and general tuning stay out.
+
+**Key examples**
+
+- Rust's upper bound is 2% on a quiet host: the December miss was noise.
+  Record the verdict and leave the reader alone.
+- Rust's interval is [4%, 6%] on a quiet host, and current master shows it
+  too: profile it, correct the responsible code and remeasure on the same
+  inputs. `HashMap<K, V>` still counts as one parameter.
+- TS/JS cognitive misses from `426fee21` but passes from `6207deb0`: the
+  22 PRs are cleared, and the rest is recorded as SEED-088's.
+- Ruby's interval is [−1%, 4%]: this is inconclusive. It justifies no
+  parser edit and leaves the verdict pending.
 
 <a id="pr-858-rust-tuple-fields"></a>
 
