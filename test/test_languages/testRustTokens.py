@@ -156,6 +156,28 @@ class TestRustTokens(unittest.TestCase):
             [('real', 6, 6)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_nested_doc_comment_after_a_license_hides_example_functions(self):
+        source = '''/* Licensed under MIT. */
+        /** Matches paths like `src/**/foo.rs`.
+            fn example() {}
+        */
+        pub fn real() {}
+        '''
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual(['real'], [f.name for f in functions])
+
+    def test_nested_comment_after_multiplication_ignores_an_opener_in_a_string(self):
+        source = '''pub fn pattern() -> &'static str { "src/**" }
+        pub fn scale(x: i32) -> i32 { x */* a /* b */ if c */ 2 }
+        '''
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('pattern', 1), ('scale', 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_empty_closure_has_twelve_tokens(self):
         function = get_rust_function_list('fn run() { let f = || 1; }')[0]
         self.assertEqual(12, function.token_count)
