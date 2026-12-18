@@ -1,0 +1,102 @@
+import unittest
+from lizard import FileAnalyzer, get_extensions
+from .testNestingDepth import get_cpp_with_nestdepth
+from lizard_ext.lizardnd import LizardExtension as NestDepth
+
+
+class TestBraceNestingDepth(unittest.TestCase):
+
+    def test_nested_if_in_later_branch(self):
+        branch = "if (a) { return; } else if (b) { if (a) { return; } }"
+        for filename, signature in (
+                ("a.kt", "fun configure(a: Boolean, b: Boolean)"),
+                ("a.js", "function configure(a, b)"),
+                ("a.ts", "function configure(a: boolean, b: boolean)"),
+                ("a.scala", "def configure(a: Boolean, b: Boolean): Unit ="),
+                ("a.groovy", "void configure(boolean a, boolean b)")):
+            with self.subTest(filename=filename):
+                source = f"{signature} {{ {branch} }}"
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                functions = analyzer.analyze_source_code(filename, source).function_list
+
+                self.assertEqual([("configure", 2)], [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_braceless_else_if_chain_stays_flat(self):
+        branch = (
+            "if (ready) return(1) else if (cached) return(2) "
+            "else if (valid) return(3) else return(0)"
+        )
+        for filename, signature in (
+                ("a.kt", "fun resolve(ready: Boolean, cached: Boolean, valid: Boolean): Int"),
+                ("a.scala", "def resolve(ready: Boolean, cached: Boolean, valid: Boolean): Int ="),
+                ("a.R", "resolve <- function(ready, cached, valid)")):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                source = f"{signature} {{ {branch} }}"
+
+                functions = analyzer.analyze_source_code(filename, source).function_list
+
+                self.assertEqual([("resolve", 1)], [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_else_if_body_has_the_same_depth_as_the_if_body(self):
+        functions = get_cpp_with_nestdepth("""
+        bool allowed(bool blocked, bool cached, bool enabled) {
+            if (blocked) { return false; }
+            else if (cached) { if (enabled) { return true; } }
+            return false;
+        }
+        """)
+        self.assertEqual(2, functions[0].max_nesting_depth)
+
+    def test_r_else_if_ignores_whitespace_between_keywords(self):
+        for body, expected in (("if (valid) return(cached)", 2), ("return(cached)", 1)):
+            with self.subTest(body=body):
+                source = f"""resolve <- function(ready, cached, valid) {{
+                    if (ready) {{
+                        return(TRUE)
+                    }} else
+                        if (cached) {{
+                            {body}
+                        }}
+                }}"""
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code("a.R", source).function_list
+
+                self.assertEqual([("resolve", expected)], [(f.name, f.max_nesting_depth) for f in functions])
+
+
+class TestKeywordNestingDepth(unittest.TestCase):
+
+    def test_if_in_else_after_collection_does_not_raise_later_depth(self):
+        lua = """function resolve(ready, cached)
+            if ready then
+                local data = {labels = {}}
+            else
+                if cached then return cached end
+            end
+            if ready then
+                if cached then return cached end
+            end
+        end"""
+        ruby = """def resolve(ready, cached)
+            if ready
+                data = {labels: {}}
+            else
+                if cached
+                    return cached
+                end
+            end
+            if ready
+                if cached
+                    return cached
+                end
+            end
+        end"""
+        for filename, source in (("a.lua", lua), ("a.rb", ruby)):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code(filename, source).function_list
+
+                self.assertEqual([("resolve", 2)], [(f.name, f.max_nesting_depth) for f in functions])

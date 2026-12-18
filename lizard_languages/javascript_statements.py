@@ -50,12 +50,11 @@ class ImpliedSemicolons:
     brackets or an object literal, or while a structure waits for its
     head or its body, `if (ready)` + line break + `run()`."""
 
-    __slots__ = ('before_token', 'opens_object', 'while_closes_do_body', 'closes_control_body')
+    __slots__ = ('before_token', 'opens_object', 'while_closes_do_body')
 
     def __init__(self):
         self.before_token = False
         self.while_closes_do_body = False
-        self.closes_control_body = False
         self.opens_object = False  # valid only for the current opening brace
 
     # pylint: disable=R0912,R0914,R0915,R1702
@@ -64,7 +63,6 @@ class ImpliedSemicolons:
         # Each token passes here, so the state is in local variables.
         last_closed_operand = context.last_closed_function_operand = None
         blocks = []             # the blocks around the open one
-        control_bodies = []     # brace depths of control structure bodies
         # What is open between the last "{" and its "}":
         groups = 0              # open "(" and "["
         head = None             # the groups around an open structure head
@@ -105,8 +103,6 @@ class ImpliedSemicolons:
                         found = token not in ('else', ';')
                     elif (previous != '}' or object_ended or (
                             _function_closed(context, last_closed_body)
-                            # A matching clause continues the structure.
-                            and token != 'else'
                             and not (token == 'while' and open_loops))):
                         if token == '}':
                             found = _expression_ended(
@@ -150,10 +146,6 @@ class ImpliedSemicolons:
                     elif token == '}':
                         context.closed_class_expression = False
                         object_ended = bool(blocks) and is_object
-                        self.closes_control_body = bool(
-                            control_bodies and control_bodies[-1] == len(blocks))
-                        if self.closes_control_body:
-                            control_bodies.pop()
                         if blocks:
                             (groups, head, open_loops, loop_ends,
                              is_object) = blocks.pop()
@@ -163,8 +155,6 @@ class ImpliedSemicolons:
                     elif token in ('{', '${'):
                         blocks.append(
                             (groups, head, open_loops, loop_ends, is_object))
-                        if body_started:
-                            control_bodies.append(len(blocks))
                         is_object = _object_starts(
                             token, previous, before_previous, groups,
                             line == last_line)

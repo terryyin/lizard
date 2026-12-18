@@ -27,6 +27,11 @@ class RReader(CodeReader, ScriptLanguageMixIn):
         super(RReader, self).__init__(context)
         self.parallel_states = [RStates(context)]
 
+    @property
+    def previous_code_token(self):
+        tokens = self.parallel_states[0].recent_tokens
+        return tokens[-1] if tokens else None
+
     def preprocess(self, tokens):
         """Preprocess tokens - for now just pass them through."""
         for token in tokens:
