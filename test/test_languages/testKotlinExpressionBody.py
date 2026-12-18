@@ -62,6 +62,28 @@ fun ordinary(flag: Boolean): Int {{ return if (flag) 1 else 0 }}
                 )
                 self.assertEqual((1, 1), (result[0].start_line, result[0].end_line))
 
+    def test_leading_directive_keeps_the_next_loop_outside_the_first_loop(self):
+        result = FileAnalyzer(get_extensions(["nd"])).analyze_source_code("a.kt", """
+fun outer(x: Int): Int {
+    var sink: (Int) -> Int = { it }
+    for (i in 0..x) sink = fun(y: Int) = y
+    // #lizard forgives
+    fun b(y: Int): Int { return y }
+    while (x > 0) { if (x > 1) { return sink(1) } }
+    return 0
+}
+        """).function_list
+        self.assertEqual("outer", result[-1].name)
+        self.assertEqual(2, result[-1].max_nesting_depth)
+
+    def test_generated_code_stops_analysis_before_the_body_ends(self):
+        result = get_kotlin_function_list("""
+            fun ready() = 1
+            // #lizard forgives GENERATED CODE
+            fun following() = 2
+        """)
+        self.assertEqual([], result)
+
     def test_leading_forgiveness_respects_the_comment_hook(self):
         def keep_directive_token(tokens, reader):
             normal_comment = reader.get_comment_from_token
