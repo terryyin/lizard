@@ -510,6 +510,14 @@ class TestScala(unittest.TestCase):
 
         self.assertEqual(2, depth)
 
+    def test_else_in_interpolation_does_not_join_the_next_if(self):
+        expression = ('if (ok) s"${if (verbose) 1 else 2}" + '
+                      '(if (id > 0) (if (verbose) "a" else "b") else "c") else ""')
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(3, depth)
+
     def test_line_break_in_literal_after_interpolation_keeps_the_branch_open(self):
         expression = '''if (ok) s"""user ${id}
             active""" + (if (verbose) "!" else "") else "guest"'''
