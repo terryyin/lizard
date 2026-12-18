@@ -71,6 +71,56 @@ class TestRust(unittest.TestCase):
         self.assertEqual(1, len(result))
         self.assertEqual(2, result[0].cyclomatic_complexity)
 
+    def test_parameter_of_function_type(self):
+        result = get_rust_function_list('''
+        fn first(list: &[i32], less: impl Fn(i32, i32) -> bool) -> i32 {
+            list[0]
+        }
+        fn apply(callback: fn(i32, i32) -> i32) -> i32 {
+            callback(1, 2)
+        }
+        ''')
+        self.assertEqual([('first', 2), ('apply', 1)],
+                         [(f.name, f.parameter_count) for f in result])
+        self.assertEqual(['list : & [ i32 ]', ' less : impl Fn i32 , i32 -> bool'],
+                         result[0].full_parameters)
+        self.assertEqual(['list', 'less'], result[0].parameters)
+
+    def test_parameter_with_generic_arguments_or_a_tuple_type(self):
+        result = get_rust_function_list('''
+        fn from(item: HashMap<K, V, RandomState>, sizes: [u8; 4]) -> Self {
+            item
+        }
+        fn pairs(ignored: (u8, u8), pairs: Vec<(u8, u8)>) -> usize {
+            pairs.len()
+        }
+        ''')
+        self.assertEqual([('from', 2), ('pairs', 2)],
+                         [(f.name, f.parameter_count) for f in result])
+
+    def test_parameter_with_a_pattern(self):
+        result = get_rust_function_list('''
+        fn add((ax, ay): Point<Fe>, b: Fe) -> Fe {
+            ax
+        }
+        fn norm(Point { x, y }: Point) -> i32 {
+            x
+        }
+        fn first(&(a, b): &(i32, i32)) -> i32 {
+            a
+        }
+        ''')
+        self.assertEqual([('add', 2), ('norm', 1), ('first', 1)],
+                         [(f.name, f.parameter_count) for f in result])
+
+    def test_comparison_in_array_length_does_not_join_parameters(self):
+        result = get_rust_function_list('''
+        fn flags(bits: [u8; (1 < 2) as usize], extra: u8) {}
+        fn path(out: <T as Tr>::Out, extra: u8) {}
+        ''')
+        self.assertEqual([('flags', 2), ('path', 2)],
+                         [(f.name, f.parameter_count) for f in result])
+
     def test_trait_declarations_leave_default_method(self):
         result = get_rust_function_list('''
         use std::path::Path;
@@ -375,3 +425,86 @@ class TestRust(unittest.TestCase):
         }
         ''')
         self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_loop_has_the_ccn_of_the_equivalent_while(self):
+        result = get_rust_function_list('''
+        fn with_loop(n: i32) -> i32 {
+            let mut total = 0;
+            loop {
+                if total > n {
+                    break;
+                }
+                total += 1;
+            }
+            total
+        }
+        fn with_while(n: i32) -> i32 {
+            let mut total = 0;
+            while true {
+                if total > n {
+                    break;
+                }
+                total += 1;
+            }
+            total
+        }
+        ''')
+        self.assertEqual([('with_loop', 3), ('with_while', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_labeled_loop_is_counted(self):
+        result = get_rust_function_list('''
+        fn find(rows: &[Vec<i32>]) -> Option<i32> {
+            'rows: loop {
+                for row in rows {
+                    if row.is_empty() {
+                        break 'rows;
+                    }
+                }
+            }
+            None
+        }
+        ''')
+        self.assertEqual(4, result[0].cyclomatic_complexity)
+
+    def test_match_with_a_block_in_its_subject(self):
+        result = get_rust_function_list('''
+            fn a(x: i32) -> i32 {
+                match unsafe { get(x) } {
+                    0 => 0,
+                    _ => 1,
+                }
+            }
+            fn b(x: i32) -> i32 {
+                match if x > 0 { 1 } else { 2 } {
+                    1 => 10,
+                    2 => 20,
+                    _ => 30,
+                }
+            }
+            fn c(x: i32) -> i32 {
+                match (if x > 0 { 1 } else { 2 }) {
+                    1 => 10,
+                    _ => 30,
+                }
+            }
+        ''')
+        # b: 1, the `if` and two arms after the first
+        self.assertEqual([('a', 2), ('b', 4), ('c', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_match_without_arms_in_a_macro(self):
+        result = get_rust_function_list('''
+            fn keyword() -> TokenStream {
+                quote!(match value)
+            }
+            fn after(x: i32) -> i32 {
+                if x > 0 { 1 } else { 0 }
+            }
+            fn statement() -> TokenStream {
+                tokens! { match value; }
+            }
+            fn last() {}
+        ''')
+        self.assertEqual([('keyword', 2, 4), ('after', 5, 7), ('statement', 8, 10), ('last', 11, 11)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
