@@ -281,7 +281,8 @@ Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
 Rust missed the bound. A combined rerun cannot identify which PR to admit.
 Keep the original batch order, starting with the seven decisions sharing
 the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and [Rust](#rust-pr-qualification).
+[Scala](#scala-pr-qualification) and the Rust corrections for
+[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
 [Already merged changes](#merged-batch-performance) have fixed historical
 endpoints. Each group can finish independently.
 
@@ -322,43 +323,6 @@ and a linked correction. Either decision can stand alone.
   complete name, parameters, range, CCN and the following `stop`.
 - A valid 3% upper bound for parameter access blocks that PR even if plain
   analysis passes. A run disrupted by competing work leaves it pending.
-
-<a id="rust-pr-qualification"></a>
-
-### Qualify Rust token counts and nested structures on a quiet host
-
-**Identity:** SEED-091#rust-pr-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/064-rust-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"273418cd43493f4e61cf36c09c622da1a158eb83721e0c042491a1cf2dd0d6ca","plan":"53adde088998e65e4cae979e567df3da60a9002c0ef0e47d473fd01a8ca97f3c"}}
-```
-
-**Goal** — Give Rust users accurate token counts and nested structure
-metrics while protecting analysis speed. Give the contributor a separate
-decision on each fix deferred by the SEED-089 review.
-
-**Scope** — Compare each simulated merge with the master it would enter.
-Use the plain Rust API for [#858](https://github.com/terryyin/lizard/pull/858)
-(`5ef71dfe`) and the Rust API with `-ENS` for
-[#861](https://github.com/terryyin/lizard/pull/861) (`f0d14aac`).
-Check the reported behavior, nearby controls and mixed CLI. Merge only
-with current passing checks and a quiet-host paired 95% upper slowdown
-bound strictly below 3% for that API. Leave a confirmed failure open
-with a reproducer and a linked correction. Retry inconclusive runs.
-Other PRs, historical batch cost and changes to match guard handling
-stay outside these decisions.
-
-**Key examples**
-
-- In #858's `scale`, the loop `for _ in 0..=n { a *= 1.5; }` brings the
-  function from 34 tokens to 29. Each range operator, decimal literal
-  and compound assignment such as `*=`, `/=` or `%=` counts once.
-  In `x?.1.0` and `{ (1, (2,)) }.1.0` the two tuple fields stay distinct.
-- With `-ENS`, a labeled `loop` containing a `for` and an `if` gives
-  `count` 3. A `match` with simple arms gives `name` 1. An `if` inside
-  an arm gives `pick` 2. Calling `with(...)` gives `scoped` 0.
-- If #858 passes and lands, compare #861 against the updated master.
-  A valid upper bound of exactly 3% misses the gate. Competing work
-  during the run leaves the decision pending for a quiet retry.
 
 <a id="merged-batch-performance"></a>
 
