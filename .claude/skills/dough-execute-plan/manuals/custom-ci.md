@@ -138,16 +138,13 @@ unavailable. Stopping the observer cancels its adapter child.
 
 Delivery registers each pushed SHA independently of discovery. Only an attempt
 with that exact SHA moves it from undiscovered to pending, success, failure or
-incomplete. When the workflow trigger filter proves only ignored paths changed
-since an applicable ancestor, coverage records `not_required` with that
-ancestor's attempt state. Pending and success stay quiet; failure and
-incomplete can require attention; shutdown lists unproved revisions as pending,
-undiscovered or incomplete.
+incomplete. Another revision's attempt never decides it. Shutdown lists
+unproved revisions as pending, undiscovered or incomplete.
 
 The first discovery is the startup snapshot. Ordinary notifications follow
 unfinished attempts, new attempts (including a new `attemptId` for a known
 `runId`) and the newest completed attempt by `time`. Older completed attempts
-remain evidence for registered revisions and applicable ancestors.
+remain evidence for registered revisions.
 
 Intent compares Baseline, Branch or Provisional, and Landed by full revision
 across the target and story branch, asking [`proof` and `jobs`](#proof) on

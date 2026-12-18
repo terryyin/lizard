@@ -77,12 +77,8 @@ Give the agent:
   from the repair responsibility that policy assigns. For a diagnosis in
   [rounds](diagnosis-rounds.md), CI repair included, pass its record's path and
   any existing record of the same failure. Proof the plan or
-  coordinator names is a minimum: require the agent to trace the changed
-  effect into its consumers with the installed
-  [consumer-trace script](../scripts/consumer-trace.mjs),
-  `node '<installed-execute-plan>/scripts/consumer-trace.mjs' --checkout '<checkout>' --base <revision> [--term …]`,
-  and select sufficient proof under
-  [own executable proof](../../dough-story-refinement/references/planning.md#own-executable-proof),
+  coordinator names is a minimum: require the agent to
+  [choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect),
   including every suite it selects, even when the plan says wider suites
   belong to CI.
   At a reported overrun, return unfinished work and the clock's elapsed time. With

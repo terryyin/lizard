@@ -2,17 +2,30 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace
+from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
+from .typescript_type_annotation import TypeScriptTypeAnnotationStates, can_take_type_arguments
 
 # Ordinary tokens skip declaration and marker dispatch together.
 _MARKER_TOKENS = frozenset(('static', 'async', 'new', '?', 'case', ':'))
 _SPECIAL_TOKENS = DECLARATION_WORDS | _MARKER_TOKENS
-_TAIL_TOKENS = frozenset(('`', ':', ',', '!'))
+_TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/'))
+
+
+_BODY_AND_TAIL_TOKENS = _TAIL_TOKENS | {'{'}
+# These operators require a value on their right.
+_FUNCTION_OPERAND_PREFIXES = frozenset(('=', '||', '&&', '??', '?'))
+
+
+class _ConditionalColon(str):
+    """The colon that starts the alternate of a conditional expression."""
+
+
+_CONDITIONAL_COLON = _ConditionalColon(':')
 
 
 class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
@@ -26,13 +39,15 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         self._signature = False     # the "(" of _function can't open a group
         self.as_object = False
         self.as_class = False
-        self._class_body_pending = False
+        self._class_body_pending = 0  # Class headers awaiting their bodies.
         self._declaration_binding = None
         self._getter_setter_prefix = None
 
         self._ts_declare = False  # Track if 'declare' was seen
         self._static_seen = False  # Track if 'static' was seen
         self._async_seen = False  # Track if 'async' was seen
+        self._async_signature = False
+        self._async_named_prefix = False
         self._prev_token = ''  # Track previous token to detect method calls
         # Token before the last '<': a generic arrow `x = <T>(...)` follows
         # '=' or 'async'; a generic call `x = f<T>(...)` follows a callee.
@@ -76,11 +91,20 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     def statemachine_before_return(self):
         if self.started_function:
-            self._pop_function_from_stack()
+            if getattr(self._state, 'discard_signature', None):
+                self._state.statemachine_before_return()
+            else:
+                self._pop_function_from_stack()
 
     def _state_global(self, token):
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
+        if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):
+            # Keep a same-line async prefix through a method's type parameters
+            # and its opening parenthesis, or through a bare parameter's arrow.
+            self._async_named_prefix = (
+                self.last_token == 'async' and not self.context.newline
+                and token.replace('$', '_').isidentifier())
         if self._ts_declare or token in _SPECIAL_TOKENS:
             if ((self._ts_declare or token in DECLARATION_WORDS)
                     and self._handle_type_declaration(token)):
@@ -88,7 +112,15 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
             if token in _MARKER_TOKENS:
                 if isinstance(token, ReturnTypeColon):
-                    self._consume_type_annotation()
+                    self._consume_type_annotation(return_annotation=True)
+                    return
+                if token == 'new' and getattr(token, 'is_member_name', False):
+                    # Only the signature confirms a generator after a field
+                    # ending in '>', which could also be a comparison.
+                    if self._in_prop_value:
+                        self._end_statement()
+                    self.last_tokens = token
+                    self._prev_token = ''
                     return
                 if token == 'static':
                     # Hot path: most `static`/`async` tokens are not inside an
@@ -99,13 +131,21 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._prev_token = token
                     return
                 if token == 'async':
-                    if self._in_prop_value:
-                        self._end_field_before_modifier()
+                    if not self._async_seen:
+                        self._async_named_prefix = False
+                    if self.as_class:
+                        if self._in_prop_value:
+                            self._end_field_before_modifier()
+                            self._class_async_modifier = not self._in_prop_value
+                        else:
+                            self._class_async_modifier = self._starts_class_member()
                     self._async_seen = True
+                    self._async_function_operand = self._starts_function_operand()
                     self._prev_token = token
                     return
                 if token == 'new':
-                    self._prev_token = token
+                    if not self.as_class or not self._read_class_new(token):
+                        self._prev_token = token
                     return
                 if token == '?' and self.as_class:
                     if self._optional_class_member():
@@ -113,29 +153,43 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 if token != ':':
                     if token == '?' or not self.as_object:
                         self._ternary_depth += 1
+                        if token == 'case':
+                            self._case_colon_depth = self._ternary_depth
                 elif self._ternary_depth or (
                         self.last_tokens == 'default' and not self.as_object):
                     # Runtime colons must not swallow a following function type.
+                    previous = token
                     if self.last_tokens != 'default':
                         if (self._expression_body and self._ternary_depth
                                 == self._expression_ternary_depth):
                             self._pop_function_from_stack()
+                        if self._ternary_depth == self._case_colon_depth:
+                            self._case_colon_depth = 0
+                        else:
+                            previous = _CONDITIONAL_COLON
                         self._ternary_depth -= 1
                     self.last_tokens = token
-                    self._prev_token = token
+                    self._prev_token = previous
                     return
         if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
             self._state = self._field
             self.last_tokens += token
-            self._prev_token = '.'
+            # A qualified constructor still owns its type arguments.
+            if self._prev_token != 'new' or not self.context.class_field_annotations:
+                self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
+            self._function_operand = self._starts_function_operand()
             if self.started_function and not self.as_object:
                 self._pop_function_from_stack()
             self._signature = True
+            self._arrow_only_signature = False
             self._state = self._function
+            self._async_signature = (
+                self.last_token == 'async' and self._prev_token == 'async'
+                and not self.context.newline)
         elif (token in ('if', 'switch', 'for', 'while', 'catch')
               and not getattr(token, 'is_member_name', False)):
             self._condition_kind = token
@@ -143,9 +197,12 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         elif token in ('else', 'do', 'try', 'final'):
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
+            if self.last_token != ')':
+                self._async_signature = self._async_seen and self._async_named_prefix
             self._arrow_line = self.context.current_line
             if not self._pending_bindings:
-                name = self.last_tokens
+                name = (self.last_token if self._async_seen and self.last_token == 'async'
+                        else self.last_tokens)
                 if name.replace('$', '_').isidentifier():
                     self._pending_bindings = BindingSummary(0, 0, 0, [name])
             self._state = self._arrow_function
@@ -155,11 +212,17 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             name = self.last_tokens
             if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
                 self.function_name = name
-        elif token == '<' and self._class_body_pending:
+        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)):
             self._consume_generic_type_params()
         elif token == "(":
+            self._async_signature = (
+                self.last_token == 'async' and self._prev_token == 'async'
+                and not self.context.newline)
             self._parenthesis_prefix = self._prev_token
-            if (self._prev_token in ('.', 'new')
+            if isinstance(token, ArrowParameterOpen):
+                self._signature = self._arrow_only_signature = True
+                self.next(self._function, token)
+            elif (self._prev_token in ('.', 'new')
                     or self._binding_candidate
                     and self._binding_candidate.in_expression):
                 self._read_parenthesis_group()
@@ -170,6 +233,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                        and self._generic_prefix in ('=', 'async'))):
                 # Only "name = (" can open a group.
                 self._signature = self.last_token != '='
+                self._arrow_only_signature = True
                 if not self.started_function:
                     self._function(self.function_name)
                 self.next(self._function, token)
@@ -196,9 +260,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             # Expression arrows read object operands; block bodies and typed
             # signatures awaiting a real body still open a nested function.
             if self.started_function and not self._expression_body:
+                self.context.current_function.javascript_async_body = self._async_signature
                 self.sub_state(
                     self.__class__(self.context),
-                    self._pop_function_from_stack)
+                    self._end_function_body)
             elif self._statement_block_start():
                 # A block statement, `{ const r = f(() => 1); }`, holds
                 # statements rather than object members.
@@ -211,6 +276,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 token == ']' and self._binding_candidate
                 and not self._binding_candidate._frames):
             self._empty_parenthesis = self.last_token is None
+            if token == '}' and self.function_operand_body:
+                self.context.last_closed_function_operand = self.context.current_function
             self.statemachine_return()
         elif token == ';' or (
                 # A binding/object/call reader owns an arrow's enclosing comma.
@@ -225,17 +292,30 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 # An object property value can continue across line breaks.
                 and (not self.as_object or self.as_class
                      or not self._in_prop_value or self.started_function)
+                # A ternary can continue a class field on the next line.
+                and (token != '?' or not (self.as_class and self._in_prop_value))
                 and (not self._expression_body or self.last_token == ',')):
             self._end_statement()
 
-        if token in _TAIL_TOKENS:
-            if token == '`':
+        if token in _BODY_AND_TAIL_TOKENS:
+            if token == '{' and self._function_operand and self.started_function and not self._expression_body:
+                self._state.function_operand_body = True
+                self._function_operand = False
+            elif token == '`':
                 self.next(self._state_template_literal)
             elif token == ':' and not self.as_object:
                 self._read_runtime_colon()
                 return
             elif token == '!':
                 self._postfix_operand = self._assertion_operand()
+            elif token == '/':
+                line = self.context.current_line
+                self._slash_can_close_literal = self._possible_regex_line == line
+                # A bare slash after an operand divides. A reader waiting
+                # for an operand or a statement may see a split regex.
+                if (not self._prev_token or self.last_token in ('}', 'return', 'throw')
+                        or not ends_expression(self.last_token or '')):
+                    self._possible_regex_line = line
             elif token == ',':
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
@@ -247,6 +327,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
             self._prev_token = token
+
+    def _end_function_body(self):
+        self.context.last_closed_function_body = self.context.current_function
+        self._pop_function_from_stack()
 
     def _statement_block_start(self):
         """Whether a '{' here starts a statement: right after a ';' or at
@@ -291,6 +375,49 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         else:
             self._prev_token = ''
             self.next(self._state_global, token)
+            # pylint: disable-next=comparison-with-callable
+            if token == 'function' and self._state == self._function:
+                self.next(self._braceless_function_declaration)
+
+    def _braceless_function_declaration(self, token):
+        """Record a declaration allowed as an if body in non-strict JS."""
+        self._function(token)
+        if token == '(' and self.started_function:
+            self.context.current_function.is_braceless_declaration = True
+
+    _async_function_operand = False
+    _case_colon_depth = 0
+    _function_operand = False
+    function_operand_body = False
+
+    def type_argument_context(self):
+        if isinstance(self._state, TypeScriptStates):
+            return self._state.type_argument_context()
+        previous = self.last_token
+        if self._class_body_pending or self.started_function and not self._expression_body:
+            return False
+        if self.as_object and not self.holds_members:
+            return False
+        if self._state != self._state_global and not (
+                isinstance(self._state, TypeScriptTypeAnnotationStates)
+                and self._state.runtime_assertion and self._state.accepts_type_arguments()):
+            return False
+        if previous == '!':
+            return getattr(self, '_postfix_operand', False)
+        return can_take_type_arguments(previous)
+
+    def _starts_function_operand(self):
+        """Check whether the explicit function is in expression position."""
+        context = self.context
+        if not (getattr(context, 'class_field_annotations', False)
+                and hasattr(context, 'last_closed_function_operand')):
+            return False
+        previous = self.last_token
+        if previous == 'async':
+            return not context.newline and self._async_function_operand
+        return (previous in _FUNCTION_OPERAND_PREFIXES
+                or previous == ':' and self._prev_token is _CONDITIONAL_COLON
+                or previous in ('return', 'yield', 'throw') and not context.newline)
 
     def _state_template_literal(self, token):
         if token == '`':
