@@ -77,6 +77,13 @@ func read(_ headers: Dictionary<String, String>, keys: [String] = ["id", "name"]
         self.assertEqual(["headers", "keys", "apply"], functions[0].parameters)
         self.assertEqual(3, functions[0].parameter_count)
 
+    def test_generic_default_and_comparison_keep_the_next_name(self):
+        functions = get_swift_function_list('''\
+func read(enabled: Bool = 1 < 2, headers: [String: Int] = Dictionary<String, Int>()) {}
+''')
+        self.assertEqual(["enabled", "headers"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
     def test_one_function_with_return_value(self):
         result = get_swift_function_list('''
             func sayGoodbye() -> String { }
