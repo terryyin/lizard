@@ -61,22 +61,42 @@ Qualify the replacement against master on a quiet host with paired JS/TS
 ### End Kotlin expression bodies through the existing continuation pattern
 
 **Identity:** SEED-091#pr-770-kotlin-expression-bodies
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/066-kotlin-expression-bodies/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"46a16a8b278afbc747c8d3882c113db123f1a675bef61d5caa17cf8e2baf955b","plan":"acd752ef9aea1e379c04cb6e748cd821bcb86f75992c2aad594cf8441d35fb1e"}}
+```
 
-**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770) at
-`f0d65df4`.
+**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770), originally
+reviewed at `f0d65df4` and revised at `7e84e582`.
 
-**Outcome:** the reported example: `receive` spans lines 2–2 and
-`tryReceive` spans 6–10. Expression bodies that use `when`, `try`, `if`/`else`,
-`?:`, `.` and infix continuations end at the next statement. The change
-reaches this through a line-continuation owner like Scala's
-`preprocess` / `end_body_before_line` / `_continues_on`, not through a second
-mechanism.
+**Goal** — Kotlin users can trust the range and complexity of a function
+with an expression body. Its metrics include the entire expression and
+leave the next statement or argument to its owner.
 
-**Remaining work:** the PR's behavior passed about 45 probes without a
-regression. Its design does not fit: `kotlin_states.py` grows from 267 to
-601 lines, overrides the per-token `__call__`, adds lookahead scans and
-naming heuristics, and accesses the protected `swift._next_significant`
-(9× W0212). Rewrite it smaller, keeping the PR's tests. Estimate: 2–4 hours.
+**Scope** — End functions, accessors and anonymous callbacks before the
+next statement or enclosing delimiter reaches the counters. Keep nested
+functions separate and preserve multiline control flow, operators, infix
+calls, annotations and trailing lambdas. Treat `type` as a Kotlin name.
+Keep the PR's tests, including nesting and cognitive complexity checks.
+
+Use one Kotlin continuation decision following Scala's preprocessing
+pattern. The revised PR already does this and drops the private Swift call.
+Adapt it to the current parameter reader and keep the change small. General
+Kotlin grammar, changes to other languages and new metric rules are out of
+scope.
+
+**Key examples**
+
+- Analyze the PR's `Call` example. Report `receive` on line 2 and
+  `tryReceive` on lines 6–10 with CCN 1 and 2 respectively. Keep `get`
+  and `set` on lines 13 and 14.
+- In a block, follow `fun score() = 1` with `if (ok) return` on the next
+  line. Only the enclosing function gains a decision. In contrast, a new
+  line starting with `.map` or `?:`, or following `0 until`, continues
+  the expression.
+- In `Pair(fun() = emptyMap<String, (Int) -> Int>(), if (flag) 1 else 0)`,
+  the callback owns the complete map call. The second argument raises
+  the caller's CCN to 2. The same decision stays with the caller after
+  `fun(n: Int) = n < LIMIT`.
 
 <a id="pr-703-rust-braced-return-types"></a>
 
