@@ -42,7 +42,8 @@ class TestBraceNestingDepth(unittest.TestCase):
         for filename, signature in (
                 ("a.scala", "def update(a: Boolean, b: Boolean): Unit ="),
                 ("a.R", "update <- function(a, b)")):
-            for body, depth in (("save()", 1), ("\n  if (a) save()", 2)):
+            call = "ifelse(a, 2, 3)" if filename == "a.R" else "save()"
+            for body, depth in ((call, 1), ("\n  if (a) save()", 2)):
                 with self.subTest(filename=filename, body=body):
                     source = f"""{signature} {{
                         if (a) {{ load() }} else if (check(b)) {body}
