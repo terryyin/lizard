@@ -153,12 +153,16 @@ so a single run of the paired runner cannot settle a 3% bound by itself.
 ### 2. Remove a confirmed slowdown that current master still has
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: the same comparison against corrected master passes, outputs on the corpus are unchanged, and the full checks pass.
 
 Behavior: Given a workload that slice 1 confirms as slower on current
 master, when its responsible code is corrected, the workload passes the
 bound and every merged fix still holds.
+
+**Outcome, December 19:** no code change. No workload is a confirmed slowdown
+on current master (TS/JS cognitive [1.58%, 2.60%]; Rust and Ruby pass at
+`8830a9b3` with the same work as master).
 
 If slice 1 confirms none, mark this slice done with that evidence and change
 no code. If it confirms more than one, split this slice by workload first.
