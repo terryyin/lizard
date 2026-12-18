@@ -1781,6 +1781,17 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
             }
         """))
 
+    def test_newline_after_return_ends_a_braceless_if(self):
+        source = """
+            function report(done, value) {
+              if (done) return
+              +value ? save() : skip()
+            }
+        """
+        for filename in ('report.js', 'report.ts', 'report.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
     def test_wrapped_logical_condition_keeps_its_ternary_parent(self):
         for condition in ('quoted ||\n                apostrophe',
                           'quoted\n                || apostrophe'):
