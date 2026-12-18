@@ -151,7 +151,7 @@ def _mark_nullable_questions(tokens):
             # A type literal or a generic tear-off can end a comparison.
             # Only at the outermost '>' does '? name =' start a branch.
             if previous in ('is', 'as', '==', '!=', '<=', '>=', '?.') or (
-                    previous in ('<', '>') and expression_depth is None and token.isidentifier()) or (
+                    previous in ('<', '>') and expression_depth is None) or (
                     previous in (')', ']', '!') and (
                         token in ('.', '<') or _is_packed_type_arguments(token))):
                 expression_depth = 0
@@ -160,7 +160,7 @@ def _mark_nullable_questions(tokens):
                     expression_depth += 1
                 elif token == '>' and expression_depth:
                     expression_depth -= 1
-                elif token in (';', '=', '=>'):
+                elif token in (';', '=', '=>', '{'):
                     # A relational '<' has no matching '>'.
                     expression_depth = None
                 elif not expression_depth and not (
