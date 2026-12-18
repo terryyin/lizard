@@ -1,15 +1,11 @@
-"""Bracket routing, control frames, and shared cognitive increments."""
+"""Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
     _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
 
-HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
-
-_IF_LIKE = ('if', 'else if')
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
-_EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
@@ -41,38 +37,9 @@ def _is_markup(token):
     return getattr(token, 'is_jsx_markup', False)
 
 
-class _MeasuredInterpolation(str):
-    """An opaque template token with the score of its expressions."""
-
-    interpolation_measured = True
-
-    def __new__(cls, token, score, structures):
-        marker = str.__new__(cls, token)
-        marker.score = score
-        marker.structures = structures
-        return marker
-
-
 def _markup_opens_jsx_attribute(markup):
     """The reader includes an attribute's opening brace in its tag text."""
     return markup.endswith('{')
-
-
-class _Frame(object):  # pylint: disable=R0903
-    """An open control structure (or lambda / ternary) nesting its body."""
-
-    __slots__ = ('kind', 'phase', 'braced', 'depth', 'pdepth', 'level',
-                 'closing', 'conditional_alternate')
-
-    def __init__(self, kind, phase, depth=0, pdepth=0, level=0):
-        self.kind = kind
-        self.phase = phase
-        self.braced = False
-        self.depth = depth      # brace depth of the body tokens
-        self.pdepth = pdepth    # bracket depth where the frame was opened
-        self.level = level      # lizard nesting level (indentation engine)
-        self.closing = False    # body finished; waiting for else/catch/...
-        self.conditional_alternate = False
 
 
 class _Counter(_FunctionCandidates):
@@ -83,6 +50,8 @@ class _Counter(_FunctionCandidates):
         self.reader = reader
         self.context = reader.context
         self.profile = profile
+        if profile.nested_functions:
+            self.context.cognitive_formals_end = None
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -99,6 +68,11 @@ class _Counter(_FunctionCandidates):
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
+                if self.previous == ')' and context.cognitive_formals_end is not None:
+                    owner = context.cognitive_formals_end
+                    context.cognitive_formals_end = None
+                    if owner is context.current_function:
+                        self._end_parameters(owner)
                 in_brackets = (candidates and
                                len(self.openers) >= candidates[-1].depth)
                 read = token
@@ -106,10 +80,6 @@ class _Counter(_FunctionCandidates):
                     function = context.stacked_functions[-1]
                 elif token in _BRACKETS or token == ';' or _is_markup(token):
                     function, token = self._route(function, token)
-                    if read == '${' and not _is_markup(read):
-                        token = '('
-                    elif read == '}' and token == ',':
-                        token = ')'
                 if token is _ATTRIBUTE_END and \
                         function is not context.current_function:
                     # The semicolon still belongs to the expression arrow.
@@ -138,15 +108,9 @@ class _Counter(_FunctionCandidates):
             if not self._in_body(function):
                 return
             state.body_started = True
-        if (self.profile.nested_functions and line != state.line and state.logical
-                and not state.pdepth and state.prev and state.prev.endswith('`')
-                and self.reader.starts_statement(token)):
-            state.logical.pop(0, None)
         if self.profile.case_insensitive:
             token = token.lower()
         self._process(token)
-        if type(token) is _MeasuredInterpolation:
-            self._add_interpolation(token)
         if token is not _ROUTED_ATTRIBUTE_END:
             state.prev2, state.prev = state.prev, token
 
@@ -213,13 +177,6 @@ class _Counter(_FunctionCandidates):
     def _add(self, amount):
         self.function.cognitive_complexity += amount
 
-    def _add_interpolation(self, token):
-        frames = self.state.frames
-        depth = len(frames)
-        if any(frame.phase == PAREN_HEAD for frame in frames):
-            depth -= 1  # the control statement nests its body
-        self._add(token.score + token.structures * depth)
-
     def _structural(self):
         self._add(1 + len(self.state.frames))
 
@@ -277,7 +234,8 @@ class _Counter(_FunctionCandidates):
     def _is_structure(self, token):
         profile = self.profile
         return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches)
+                or token in profile.switches or token in profile.catches
+                or token in getattr(self.reader, 'reserved_operators', ()))
 
     def _resolve_pending(self, token):
         state = self.state

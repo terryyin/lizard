@@ -183,8 +183,9 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                                 indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
             else:
-                # Indentation on the next line still belongs to the string.
-                self.is_statement_line = not isinstance(token, FStringExpressionToken)
+                # Delimiters and interpolations continue the same statement.
+                self.is_statement_line = (not isinstance(token, FStringExpressionToken)
+                                          and not getattr(token, 'is_continuation', False))
                 reading_leading_space = self.is_statement_line
                 if states.inline_suite and self.is_statement_line:
                     states.end_inline_line()

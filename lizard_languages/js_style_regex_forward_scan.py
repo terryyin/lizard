@@ -27,6 +27,23 @@ from .ruby_documentation import match_opaque_span, may_have_documentation
 _WORD = re.compile(r'[\w$]+')
 
 
+_RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
+_RUBY_HEREDOC = re.compile(
+    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
+
+
+def _ruby_append_literal(source, start):
+    append = _RUBY_APPEND.match(source, start)
+    if append:
+        literal = _REGEX_LITERAL_RE.match(source, append.end() - 1)
+        # A slash inside executable interpolation can end this match early,
+        # leaving an interpolation unclosed.
+        if literal and ('#{' not in literal[0]
+                        or literal[0].count('{') == literal[0].count('}')):
+            return literal
+    return None
+
+
 def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     """Full forward context when of/await/for/async structure matters."""
     n = len(source)
@@ -292,17 +309,42 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         i += 1
         after_operand()
 
-    if not js_family and may_have_documentation(source):
+    ruby_append = not js_family and _RUBY_APPEND.search(source) is not None
+    if not js_family and (ruby_append or may_have_documentation(source)):
         from .ruby import _PERCENT_LITERAL
         percent_literal = re.compile(_PERCENT_LITERAL, re.S)
-        # A quote in documentation must not hide a later regex.
+        heredoc_start = heredoc_end = 0
         while i < n:
-            if source[i] in '=%_':
+            char = source[i]
+            if char in '=%_':
                 span = match_opaque_span(source, i, percent_literal)
                 if span:
-                    if source[i] == '%':
+                    if char == '%':
                         after_operand()
                     i = span.end()
+                    continue
+            elif char == ':' and ruby_append and source.startswith('::', i):
+                # Like obj.<<, obj::<< calls a method before a division.
+                i += 2
+                after_operand(next_expect_property=True)
+                continue
+            elif char == '\\' and ruby_append and expect_property and source.startswith(('\n', '\r\n'), i + 1):
+                i += 1
+                continue
+            elif char == '<' and ruby_append and not expect_property and not heredoc_start <= i < heredoc_end:
+                # Keep keyword marks in generated code, but leave append
+                # examples in a possible heredoc body as text.
+                if heredoc := _RUBY_HEREDOC.match(source, i):
+                    # Bodies start on the next line, in opening order.
+                    body = source.find('\n', heredoc.end()) + 1
+                    indent = r'[ \t]*' if heredoc['indent'] else ''
+                    terminator = re.compile('^' + indent + heredoc['label'] + r'\r?$', re.M)
+                    if body and (end := terminator.search(source, max(body, heredoc_end))):
+                        heredoc_start, heredoc_end = body, end.end()
+                elif matched := _ruby_append_literal(source, i):
+                    marks.append(matched.start())
+                    i = matched.end()
+                    after_operand()
                     continue
             advance()
     else:
