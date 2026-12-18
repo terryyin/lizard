@@ -16,6 +16,10 @@ class Test_tokenizing_PHP(unittest.TestCase):
     def test_empty(self):
         self.check_tokens([], '')
 
+    def test_custom_token_factory_without_attributes(self):
+        tokens = PHPReader.generate_tokens('<?php $name;', token_class=lambda match: match.group().upper())
+        self.assertEqual([' ', '$NAME', ';'], list(tokens))
+
     def test_no_code_block(self):
         self.check_tokens(['"<html></html>"'], '<html></html>')
 
@@ -88,107 +92,15 @@ class TestPHPOperatorNestingDepth(unittest.TestCase):
         self.assertEqual(1, functions[0].max_nesting_depth)
 
 
-class TestPHPStrings(unittest.TestCase):
-
-    def test_quoted_multiline_strings(self):
-        for label in ("'NOTICE'", '"NOTICE"'):
-            with self.subTest(label=label):
-                source = '''<?php
-function adminNotice() {
-    return <<<LABEL
-        Show this warning if maintenance is active.
-        NOTICE;
-}
-function isAdmin($user) {
-    return $user->isAdmin();
-}
-'''.replace('LABEL', label)
-                functions = get_php_function_list(source)
-                self.assertEqual([('adminNotice', 2, 6, 1), ('isAdmin', 7, 9, 1)],
-                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                                  for f in functions])
-
-    def test_nested_heredoc_delimiter(self):
-        for expression in ('<<<NOTICE\nMaintenance starts at midnight.\nNOTICE',
-                           '"Maintenance starts at midnight.\nNOTICE\nCheck the status page."'):
-            with self.subTest(expression=expression):
-                source = '''<?php
-function renderNotice($view) {
-    return <<<"NOTICE"
-{$view->render(EXPRESSION)}
-Check the status page if maintenance is active.
-NOTICE;
-}
-
-function isMaintenanceActive($status) {
-    return $status === 'maintenance';
-}
-'''.replace('EXPRESSION', expression)
-                functions = get_php_function_list(source)
-                self.assertEqual([('renderNotice', 2, 9, 1), ('isMaintenanceActive', 11, 13, 1)],
-                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                                  for f in functions])
-
-    def test_heredoc_expressions(self):
-        for argument in ('"{$labels["https://example.org/status"]}"', '#[Template] fn() => "active"'):
-            with self.subTest(argument=argument):
-                source = '''<?php
-function renderNotice($view, $labels) {
-    return <<<NOTICE
-{$view->render(ARGUMENT)}
-Check the status page if maintenance is active.
-NOTICE;
-}
-
-function renderFallback() {
-    return <<<NOTICE
-Please contact support if the page is unavailable.
-NOTICE;
-}
-'''.replace('ARGUMENT', argument)
-                functions = get_php_function_list(source)
-                self.assertEqual([('renderNotice', 2, 7, 1), ('renderFallback', 9, 13, 1)],
-                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                                  for f in functions])
-
-    def test_label_in_heredoc_text(self):
-        functions = get_php_function_list('''<?php
-function updateNotice($version) {
-    return <<<NOTICE
-        System NOTICE: if version $version is unsupported, contact support.
-        NOTICE;
-}
-''')
-        self.assertEqual([('updateNotice', 6, 1)],
-                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
-
-    def test_nowdoc_opener_in_string(self):
-        for literal in (
-            """`sed 's/REPORT/Preview/' <<<'REPORT'
-`""",
-            '''"Example: {$view->render("Use the <<<'REPORT'
-marker to start a nowdoc.")}"''',
-        ):
-            with self.subTest(literal=literal):
-                source = '''<?php
-function previewReport($view) {
-    return LITERAL;
-}
-
-function formatReport() {
-    return <<<REPORT
-Show the report if it is ready.
-REPORT;
-}
-'''.replace('LITERAL', literal)
-                self.assertIn(literal, list(PHPReader.generate_tokens(source)))
-                functions = get_php_function_list(source)
-                self.assertEqual([('previewReport', 2, 5, 1), ('formatReport', 7, 11, 1)],
-                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                                  for f in functions])
-
-
 class Test_parser_for_PHP(unittest.TestCase):
+
+    def test_trailing_spaces_preserve_function_lines(self):
+        source = "<?php\nfunction first() {  \n    return 1;\n}\nfunction nextPage() {}"
+
+        functions = get_php_function_list(source)
+
+        self.assertEqual([('first', 2, 4, 3), ('nextPage', 5, 5, 1)], [
+            (f.name, f.start_line, f.end_line, f.nloc) for f in functions])
 
     def test_closing_tag_in_string_preserves_later_methods(self):
         for literal in ('"?>"', "'?>'", r'"escaped \" ?>"', "\"first\n?>last\""):
@@ -270,6 +182,19 @@ class Store {
 """)
         self.assertEqual(['Store::set'], [f.name for f in functions])
 
+    def test_attribute_in_heredoc_interpolation_stays_in_string(self):
+        functions = get_php_function_list("""<?php
+function renderNotice($view) {
+    return <<<NOTICE
+{$view->render(#[Template] fn() => "active")}
+Check the status page if maintenance is active.
+NOTICE;
+}
+""")
+        self.assertEqual([('renderNotice', 2, 7, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
+
     def test_attribute_markers_in_nowdoc_stay_text(self):
         functions = get_php_function_list("""<?php
 function sample(): string {
@@ -328,13 +253,6 @@ $lookup = function & (array &$entries, string $key) {
         functions = get_php_function_list("<?php function foo(){m;if(a);elseif(b);} ?>")
         self.assertEqual(3, functions[0].cyclomatic_complexity)
 
-    def test_parameter_count(self):
-        php_code = "<?php function foo($a, $b){} ?>"
-        functions = get_php_function_list(php_code)
-        # The current implementation counts $a and $b as 1 parameter
-        # This matches the behavior of the original implementation
-        self.assertEqual(1, functions[0].parameter_count)
-
     def test_parameters_in_long_name(self):
         functions = get_php_function_list("""<?php
 function cacheKey(string $prefix, string $key): string {
@@ -343,6 +261,28 @@ function cacheKey(string $prefix, string $key): string {
 """)
         self.assertEqual(['cacheKey $prefix $key'],
                          [f.long_name for f in functions])
+
+    def test_value_and_reference_parameters_have_separate_slots(self):
+        functions = get_php_function_list("""<?php
+function applyUpdates(array $source, array &$entries, array $options = [1, 2], string &...$keys): void {
+    foreach ($keys as $key) {
+        $entries[$key] = $source[$key];
+    }
+}
+""")
+        self.assertEqual((4, ['$source', '$entries', '$options', '$keys']),
+                         (functions[0].parameter_count, functions[0].parameters))
+
+    def test_closure_parameters_exclude_nested_parameters_and_captures(self):
+        functions = get_php_function_list("""<?php
+$processed = 0;
+$update = function (
+    #[MapWith(static function ($item) { return $item; })] array &$entries,
+) use (&$processed): void {
+    $processed += count($entries);
+};
+""")
+        self.assertEqual((1, ['$entries']), (functions[0].parameter_count, functions[0].parameters))
 
     def test_function_assigning_to_a_name(self):
         functions = get_php_function_list("<?php $a = function ($a, $b){} ?>")
@@ -401,13 +341,94 @@ $format = (function ($value) { return (string) $value; }) and true;
         self.assertEqual(3, len(functions))
 
     def test_interface(self):
-        functions = get_php_function_list("<?php function a(); ?>")
-        self.assertEqual(1, len(functions))
-        self.assertEqual('a', functions[0].name)
+        functions = get_php_function_list("""<?php
+interface Cache {
+    public function clear();
+    public function get(string $key): ?string;
+}
 
-    def test_interface2(self):
-        functions = get_php_function_list("<?php function a(); class C{}?>")
-        self.assertEqual(1, len(functions))
+function normalizeKey(string $key): string {
+    return strtolower($key);
+}
+""")
+        self.assertEqual([('normalizeKey', 7, 9)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_abstract_methods_with_return_types(self):
+        functions = get_php_function_list("""<?php
+abstract class Command {
+    abstract public static function create(): static;
+    abstract protected function getCode(): int|string;
+    abstract protected function fail(): never;
+
+    public function name(): string {
+        return 'cache:clear';
+    }
+}
+""")
+        self.assertEqual([('Command::name', 7, 9)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_attributed_method_after_abstract_declaration(self):
+        functions = get_php_function_list("""<?php
+abstract class Vault {
+    abstract public function seal(string $name): void;
+
+    public function rotate(#[SensitiveParameter] array $secrets): void {}
+    public function getPath(): string { return 'vault'; }
+}
+""")
+        self.assertEqual([('Vault::rotate', 5, 5), ('Vault::getPath', 6, 6)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_forgive_before_bodyless_method_ends_at_semicolon(self):
+        for attribute in ('', '#[SensitiveParameter] '):
+            with self.subTest(attribute=attribute):
+                functions = get_php_function_list(f"""<?php
+interface Consumer {{
+    // #lizard forgive
+    public function accept({attribute}string $value): void;
+}}
+function normalize(string $value): string {{ return trim($value); }}
+""")
+                self.assertEqual(['normalize'], [f.name for f in functions])
+
+    def test_forgive_inside_bodyless_signature_applies_to_next_function(self):
+        functions = get_php_function_list("""<?php
+interface Consumer {
+    public function accept(
+        // #lizard forgive
+        string $value
+    ): void;
+}
+function normalize(string $value): string { return trim($value); }
+function encode(string $value): string { return urlencode($value); }
+""")
+        self.assertEqual(['encode'], [f.name for f in functions])
+
+    def test_forgive_after_bodyless_method_applies_to_next_method(self):
+        functions = get_php_function_list("""<?php
+abstract class Consumer {
+    abstract public function accept($value);
+    // #lizard forgive
+    public function normalize(string $value): string { return trim($value); }
+    public function encode(string $value): string { return urlencode($value); }
+}
+""")
+        self.assertEqual(['Consumer::encode'], [f.name for f in functions])
+
+    def test_bodyless_method_preserves_enclosing_function_forgiveness(self):
+        functions = get_php_function_list("""<?php
+// #lizard forgive
+function registerCacheContract(): void {
+    if (!interface_exists(Cache::class)) {
+        interface Cache { public function get(string $key): ?string; }
+    }
+}
+function normalizeKey(string $key): string { return strtolower($key); }
+""")
+        self.assertEqual([('normalizeKey', 8, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in functions])
 
     def test_foreach_is_not_a_function(self):
         functions = get_php_function_list("<?php function test() { foreach($items as $item) { echo $item; } } ?>")

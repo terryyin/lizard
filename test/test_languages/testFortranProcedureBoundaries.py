@@ -41,6 +41,37 @@ class TestFortranProcedureBoundaries(unittest.TestCase):
     def test_string_concatenation(self):
         self.check_procedures("call show('hello ' // name)")
 
+    def test_nested_if_after_else(self):
+        self.check_procedures(
+            'if (x) then\nelse\nif (y) then\nend if\nend if\nif (z) call show()',
+            first_complexity=4)
+
+    def test_else_if_with_tab(self):
+        self.check_procedures(
+            'if (x) then\nelse\tif (y) then\nend if', first_complexity=3)
+
+    def test_end_prefix_in_identifier(self):
+        self.check_procedures(
+            'integer :: enddomain\nenddomain = 1\nif (enddomain > 0) call show()',
+            first_complexity=2)
+
+    def test_block_variable(self):
+        self.check_procedures('integer :: block\nblock = 1\nx = x + block')
+
+    def test_block_statements(self):
+        for body in ('block\nx = 1\nend block',
+                     'local: block\nx = 1\nend block local',
+                     'block; x = 1; end block'):
+            with self.subTest(body=body):
+                self.check_procedures(body)
+
+    def test_forall_statement_and_block(self):
+        for body in ('forall (i = 1:size(a)) a(i) = 0.0',
+                     'forall (i = 1:size(a)) &\n& a(i) = 0.0',
+                     'forall (i = 1:size(a))\na(i) = 0.0\nend forall'):
+            with self.subTest(body=body):
+                self.check_procedures(body)
+
     def test_where_statement(self):
         for body in ('where (a < 0) a = 0',
                      'WhErE (a < 0) a = 0; a = a + 1',

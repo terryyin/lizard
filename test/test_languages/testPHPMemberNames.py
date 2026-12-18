@@ -261,6 +261,19 @@ function status() { return 'ready'; }
         self.assertEqual([('render', 2, 1), ('status', 1, 0)],
                          [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
 
+    def test_words_in_interpolated_keys_and_shell_text_are_not_operators(self):
+        metrics = php_metrics("""<?php
+function labels($titles) {
+    $label = "{$titles["bread and butter"]}";
+    return $label ?: `echo bread or butter`;
+}
+function available($ready, $enabled) {
+    return $ready and $enabled;
+}
+""")
+        self.assertEqual([('labels', 1, 0), ('available', 2, 1)],
+                         [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
+
     def test_word_operator_inside_a_unicode_identifier_does_not_count(self):
         metrics = php_metrics("""<?php
 define("RE\\u{0301}SUME\\u{0301}OR", true);
@@ -289,6 +302,16 @@ function afterMarkup(bool $left, bool $right): bool {
         self.assertEqual([('render', 1, 0), ('status', 2, 1), ('afterMarkup', 2, 1)],
                          [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
 
+    def test_word_operator_after_a_short_open_tag(self):
+        metrics = php_metrics("""<?php
+function shortTag($ready, $visible) {
+    ?><? if ($ready and $visible) { echo 1; } ?><?php
+}
+function after() {}
+""")
+        self.assertEqual([('shortTag', 3, 2, 1, 1, [['if', 3], ['&&', 3]]),
+                          ('after', 1, 0, 0, 0, [])], metrics)
+
     def test_word_operators_skip_xml_processing_instructions(self):
         metrics = php_metrics("""<?php
 function renderFilter(): void {
@@ -314,3 +337,11 @@ function isAvailable(bool $available): bool {{
 """)
                 self.assertEqual([('isAvailable', 2, 1)],
                                  [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
+
+    def test_member_named_function_can_be_the_left_operand(self):
+        metrics = php_metrics("""<?php
+function allow($rule, $fallback) {
+    return $rule->function or /* default */ $fallback;
+}
+""")
+        self.assertEqual([('allow', 2, 1, 0, 0, [['||', 3]])], metrics)
