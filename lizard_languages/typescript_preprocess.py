@@ -172,15 +172,20 @@ class TypeScriptPreprocessMixin:
                         break
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
-                        arrow_state = state.parameter_initializer_arrow('async')
+                        # A member named async is a call, not a generic arrow.
+                        arrow_state = (None if getattr(
+                            state.last_token, 'is_member_name', False)
+                            else state.generic_async_arrow())
                         tokens, marked, confirmed = _read_async_angle(
                             tokens, state, arrow_state, member_access)
                         if confirmed:
                             type_arguments = TypeArguments(
                                 qualify_query_operand=True)
                             mark_call_commas = True
-                        yield token
-                        yield from marked
+                        if marked:
+                            yield from marked
+                        else:
+                            yield token
                         break
                     elif (call_type_open and not member_access
                           and state.type_argument_context()):

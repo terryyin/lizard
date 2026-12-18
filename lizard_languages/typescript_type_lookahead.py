@@ -101,14 +101,16 @@ def _read_async_angle(tokens, state, arrow_state, member_access):
     bounds = arrow_type_parameter_bounds(lookahead, depth_state._ternary_depth)
     del lookahead
     if bounds is not None and arrow_state is not None:
-        type_close, formal_open = bounds
-        marked = []
-        for index, item in enumerate(islice(tokens, formal_open)):
+        # '<' itself is a type-parameter token, as is every token
+        # through the formal list. A return annotation may sit between
+        # ')' and '=>', so this does not wait for an immediate arrow.
+        _, formal_open = bounds
+        marked = [ArrowTypeParameter('<')]
+        for item in islice(tokens, formal_open):
             if item == '\n' or item.startswith(_COMMENT_STARTS):
                 marked.append(item)
             elif not item.isspace():
-                marked.append(
-                    ArrowTypeParameter(item) if index < type_close else item)
+                marked.append(ArrowTypeParameter(item))
         marked.append(ArrowParameterOpen(next(tokens)))
         return tokens, marked, False
     if bounds is not None:
