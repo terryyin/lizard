@@ -1,8 +1,12 @@
 '''
 Language parser for Scala
 '''
+import re
+
 from .code_reader import CodeReader
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
+from . import code_reader
 from .golike import GoLikeStates
 __author__ = 'David Baum'
 
@@ -15,7 +19,18 @@ _CONTINUES_AT_LINE_END = frozenset((
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
+
+# A type operator can contain '='. An identifier can end in an operator
+# after an underscore, as in `is_<:`. Keep hash operators such as #&& whole.
+_SIGNATURE_TOKENS = (
+    r'|=:=|<:<|=>>|\?=>'
+    r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
+_QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+
+
+_DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_COMMENT_STARTS = ('//', '/*')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -23,16 +38,34 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
+    reuse_if_for_plain_else = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}  # Pattern matching
-    _ternary_operators = {'?'}
+    _ternary_operators = set()
+    # Keep the operator or wildcard as an expression token.
+    _question_mark = code_reader.MemberName('?')
 
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
+
+    @staticmethod
+    def generate_tokens(source_code, addition='', token_class=None):
+        custom = token_class is not None or addition
+        # Quoted macro arguments such as `'input` do not start character literals.
+        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
+        if not custom:
+            # Match common separators before trying the signature patterns.
+            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+        # Scala has no preprocessor: '#' is a type projection or an operator.
+        return tokens_in_span(pattern, source_code, 0, len(source_code),
+                              token_class, macros=False)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -43,17 +76,27 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
+        keywords = self._member_name_keywords()
+        after_def = False
         for token in tokens:
             if not token.isspace():
+                if after_def and not token.startswith(_COMMENT_STARTS):
+                    if token in keywords:
+                        token = code_reader.MemberName(token)
+                    after_def = False
+                if token == 'def':
+                    after_def = True
+                elif token == '?' and type(token) is str:
+                    token = self._question_mark
                 if line_start:
-                    if not token.startswith(('//', '/*')):
+                    if not token.startswith(_COMMENT_STARTS):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
                 yield token
@@ -65,10 +108,15 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
+    TYPE_KEYWORD = None  # Scala's Settings.type is not a Go type declaration.
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
         self._brackets = 0
+        self._using = False
+        self._named = False
+        self._type_complete = False
+        self._parameter = []
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
         # The keyword whose condition the last ')' closed, or None.
@@ -77,53 +125,102 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The token before the last one in the body: `counter.+` selects a
         # member named `+`, which needs no right operand.
         self._previous = None
-        # The states, outermost first, that read an expression body or own
-        # an open brace body. All nested states of a file share this list.
+        # Nested states share the stack of result types and expression
+        # bodies that may end at a line break.
         self.open_bodies = [] if open_bodies is None else open_bodies
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
 
     def _function_name(self, token):
-        if token == '`':
-            self._state = self._quoted_function_name
+        if token.startswith('`') and len(token) > 2:
+            self.context.add_to_function_name(token[1:-1])
+            self._state = self._expect_function_dec
         else:
             super()._function_name(token)
 
-    def _quoted_function_name(self, token):
-        """A name in backticks, such as `match`. As for other names, only
-        its first word is kept."""
-        self.context.add_to_function_name(token)
-        self._state = self._rest_of_quoted_name
-
-    def _rest_of_quoted_name(self, token):
-        if token == '`':
-            self._state = self._expect_function_dec
-
     def _expect_function_dec(self, token):
-        if token in ('(', '[', '<'):
+        if token == '(':
+            self._brackets = 1
+            self._state = self._first_parameter
+        elif token == '[':
             super()._expect_function_dec(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
-            self.fold_into_enclosing_function()
-            # The enclosing function already counted the `def` and its line.
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
-            self._state = self._state_global
+            self._abandon_bodyless_declaration(token)
+
+    def _first_parameter(self, token):
+        self._using = token == 'using'
+        self._named = False
+        self._parameter = []
+        self.next(self._function_parameters, token)
+
+    def _function_parameters(self, token):
+        if self._brackets == 1 and token in (',', ')'):
+            if self._parameter:
+                self._finish_parameter()
+            if token == ')':
+                self._brackets = 0
+                self._state = self._expect_function_impl
+            return
+        if token == ':' and self._brackets == 1:
+            self._named = True
+        elif token in ('(', '[', '{'):
+            self._brackets += 1
+        elif token in (')', ']', '}'):
+            self._brackets -= 1
+        self._parameter.append(token)
+
+    def _finish_parameter(self):
+        parameters = self.context.current_function.full_parameters
+        if parameters:
+            self.context.parameter(',')
+        self.context.parameter(' '.join(self._parameter))
+        if self._using and not self._named:
+            # An anonymous context parameter occupies a slot without a name.
+            parameters[-1] = '()'
+        self._named = False
+        self._parameter = []
 
     def _expect_function_impl(self, token):
-        if token == "=":
-            self._state = self._expect_function_body
+        if token == '(':
+            self._expect_function_dec(token)
+        elif token == '{':
+            # Scala 2 procedure syntax omits '='.
+            self.next(self._function_impl, token)
         else:
-            super(ScalaStates, self)._expect_function_impl(token)
+            self.open_bodies.append(self)
+            self._type_complete = False
+            self.next(self._read_result_type, token)
+
+    def _read_result_type(self, token):
+        """Only a top-level '=' starts the body. A refinement can contain
+        braces, declarations and type aliases of its own."""
+        if token in ('(', '[', '{'):
+            self._brackets += 1
+        elif self._brackets:
+            if token in (')', ']', '}'):
+                self._brackets -= 1
+                self._type_complete = True
+        elif token == '=':
+            self._state = self._expect_function_body
+        elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
+            self._end_signature(token)
+        else:
+            # In `Int Assoc String`, the infix name needs a right operand.
+            self._type_complete = not self._type_complete and (
+                token.isidentifier() or token.startswith('`') or token.isdecimal())
+
+    def _end_signature(self, token):
+        self.open_bodies.pop()
+        self._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
         self._brackets = 0
         self._conditions = []
         self._open_dos = 0
-        self.open_bodies.append(self)
         self.next(self._function_body, token)
 
     def _function_body(self, token):
@@ -158,10 +255,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # splits, or a name in backticks.
             self._end_function_body()
             self.next(self._state_global, token)
-        elif len(token) > 1 and token[0] == '#':
-            # The tokenizer reads the rest of the line after '#' as a
-            # preprocessor line, so its brackets cannot be counted.
-            self._brackets = 0
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
@@ -184,10 +277,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._after_condition = 'for' if self._previous == 'for' else None
 
     def end_body_before_line(self, token, after_blank_line):
-        """A body ends at a line break outside brackets, unless the
-        expression continues on the new line."""
-        if (self._state in (self._function_body,) and self._brackets <= 0
-                and not self._continues_on(token, after_blank_line)):
+        """A line break can end a result type or an expression body."""
+        if self._brackets > 0:
+            return
+        if self._state in (self._read_result_type,):
+            if (self._type_complete and token.isidentifier()
+                    and token not in ('with', 'match', 'forSome')):
+                self._end_signature(None)
+        elif (self._state in (self._function_body,)
+              and not self._continues_on(token, after_blank_line)):
             self._end_function_body()
 
     def _continues_on(self, token, after_blank_line):
@@ -197,7 +295,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if last in _CONTINUES_AT_LINE_END and self._previous != '.':
+        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
         if last == '>' and self._previous == '>':
             # A shift. One `>` can end an XML literal.

@@ -21,7 +21,8 @@ not acquire another workflow's operations or gates.
   awaiting keep/disposition, or other human-owned decision still requires attention.
   Settle a choice only with evidence and existing delegated authority; confidence
   that the choice is obvious cannot replace its human owner. Quiet completion grants no
-  authority to start wrap-up, execute a follow-up, or drop a finding.
+  authority to start wrap-up or drop a finding; a follow-up starts on a
+  developer's instruction or as the [named next story](#name-the-next-story).
 - Use current dispositions: combine overlapping unresolved items once, retain them
   across unrelated successful checks, and omit an item only after an evidenced,
   authorized disposition settles it. A later green CI result does not dispose of
@@ -50,6 +51,17 @@ not acquire another workflow's operations or gates.
   Keep operational evidence in command results, available conversation context,
   and its existing lasting homes; silence and a marker never prove completion
   or relax publication, observation, shutdown, recovery, or retirement gates.
+
+## Name the next story
+
+With supplied dashboard launch context and a final `completed` report, name at
+most one next story: the first in the backlog among this story's `ready` split
+remainder and a retrospective follow-up queued under existing authority, when
+nothing about it awaits a developer's decision. Name none while any decision
+above remains open, for an `unfinished` outcome, or without dashboard launch
+context. The dashboard checks queue membership, readiness, dependencies and the
+trunk build itself, then starts that story with this launch's choices, holds it
+with a reason, or leaves it for a manual start while automatic start is off.
 
 Without supplied dashboard launch context, direct use makes no dashboard contact;
 do not discover or invent a session to report to.

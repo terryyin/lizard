@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "fc4a92d9-6072-4b1d-adf7-e4013ddd0e54",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-17T23:30:28.633Z",
+  "story": "SEED-090#c-family-brace-counter",
+  "ranges": [
+    {
+      "base": "266abba6084f79cc397648a4316ccc5de43855d5",
+      "candidate": "752c564e7179587c0bf5fcdd9f2f4e86a6c43466"
+    },
+    {
+      "base": "752c564e7179587c0bf5fcdd9f2f4e86a6c43466",
+      "candidate": "35cc485b6415a908969cf9db2aa0771cc75e6049"
+    },
+    {
+      "base": "35cc485b6415a908969cf9db2aa0771cc75e6049",
+      "candidate": "de6c74730aec513f683836eb4569344a551c26ac"
+    }
+  ]
+}
