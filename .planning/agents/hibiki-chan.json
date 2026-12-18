@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Hibiki-chan",
+  "email": "hibiki-chan@example.org",
+  "activity": "preparation",
+  "identity": "SEED-091#pr-770-kotlin-expression-bodies",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}
