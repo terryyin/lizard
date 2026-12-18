@@ -201,6 +201,25 @@ int? itemCount(List<int>? items) => items?.length;
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
               f.max_nesting_depth, f.cognitive_complexity) for f in result.function_list])
 
+    def test_comparison_does_not_hide_later_nullable_declarations(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'limits.dart', """
+int? countIfSmall(bool expected, int size) {
+  if (expected == size < 10) {
+    List<int>? items = loadItems();
+    return items?.length;
+  }
+  return null;
+}
+
+bool matches(bool expected, int size) => expected == size < 10;
+int? itemCount(List<int>? items) => items?.length;
+""")
+        self.assertEqual(
+            [('countIfSmall', 2, 1, 1), ('matches', 1, 0, 0), ('itemCount', 1, 0, 0)],
+            [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
+             for f in result.function_list])
+
     def test_spaced_ternary_still_counts(self):
         result = get_dart_function_list('''
 int f(x, y, z, w) {
