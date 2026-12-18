@@ -503,6 +503,28 @@ class TestScala(unittest.TestCase):
 
         self.assertEqual(1, depth)
 
+    def test_if_inside_else_interpolation_adds_depth(self):
+        expression = '''if (ok) "guest" else s"user ${if (verbose) id else 0}"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_line_break_in_literal_after_interpolation_keeps_the_branch_open(self):
+        expression = '''if (ok) s"""user ${id}
+            active""" + (if (verbose) "!" else "") else "guest"'''
+
+        _, _, _, cognitive = self._status_metrics(expression)
+
+        self.assertEqual(5, cognitive)
+
+    def test_interpolation_continues_after_a_nested_block(self):
+        expression = '''s"${(1 to id).map { n => if (ok) n else -n }.mkString(if (verbose) ", " else ",")}"'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((3, 1, 1, 4), result)
+
     def test_multiline_literal_starting_on_the_next_line(self):
         expression = '''
             """status:
