@@ -21,43 +21,82 @@ on the contributor's branch or as a replacement.
 ### Count TypeScript call type arguments without losing keyword-named methods
 
 **Identity:** SEED-091#pr-800-ts-call-type-arguments
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/061-typescript-call-type-arguments/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"5b79168752f05cee8821ddf7d42310a07e01c60d0511459332e5c301487d0b96","plan":"05bcd3884dc2558acda88b57f634d2784a90643b58337c73c9640d89a39aaeed"}}
+```
 
 **Source:** [PR #800](https://github.com/terryyin/lizard/pull/800) at
 `9aaffa7a`.
 
-**Outcome:** `primary ? make<string, number>(a) : fallback ? 1 : 2` has
-cognitive complexity 3 (master gives 2). Keyword-named class methods after a
-field without a semicolon are still reported: for
-`class K { n = new Map<string, number>()\n catch(e) { if (e) {} } }`,
-`catch` has CCN 2. Master reports it; the PR loses it. No `tee` wrapper on
-every JS/TS token.
+**Goal** — TypeScript users get the same cognitive complexity when a call
+spells out its type arguments as when it infers them. They can still see
+the next class method and its CCN, even when its name is a keyword.
 
-**Remaining work:** fix the underlying defect on master first:
-`n = 1\n catch(e){}` already loses `catch`. Then replace the per-token
-`tokens, = tee(tokens, 1)` with the existing lookahead-and-break pattern.
-Then measure plain `api` and `api-parameters`, not only `-Ecognitive`.
+**Scope** — First recognize the next method after a complete class field
+without a semicolon. Then keep the surrounding conditional and property
+value open across commas in TS and TSX call type arguments. Preserve real
+expression separators, comparisons and generic async arrow signatures.
+Cover the PR's nested references, type queries and calls named `async`,
+including parameter defaults. General type parsing and unrelated automatic
+semicolon insertion cases are outside this correction.
+
+Use the reader's selective lookahead and resume the buffered iterator.
+Wrapping every JS/TS token in `tee` charges ordinary files for rare syntax.
+Qualify the replacement against master on a quiet host with paired JS/TS
+`api`, `api-parameters` and cognitive API measurements before resolving #800.
+
+**Key examples**
+
+- Analyze `class K { n = 1\n catch(e) { if (e) {} } }` with a line break
+  before `catch`. Report `catch` once with CCN 2. Replacing `1` with
+  `new Map<string, number>()` must give the same result.
+- With `-Ecognitive`, returning
+  `primary ? make<string, number>(a) : fallback ? 1 : 2` scores 3. The
+  fallback conditional is nested, just as it is with `make(a)`.
+- Returning `[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
+  The comma separates array elements, so the conditionals are siblings.
 
 <a id="pr-770-kotlin-expression-bodies"></a>
 
 ### End Kotlin expression bodies through the existing continuation pattern
 
 **Identity:** SEED-091#pr-770-kotlin-expression-bodies
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/066-kotlin-expression-bodies/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"46a16a8b278afbc747c8d3882c113db123f1a675bef61d5caa17cf8e2baf955b","plan":"acd752ef9aea1e379c04cb6e748cd821bcb86f75992c2aad594cf8441d35fb1e"}}
+```
 
-**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770) at
-`f0d65df4`.
+**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770), originally
+reviewed at `f0d65df4` and revised at `7e84e582`.
 
-**Outcome:** the reported example: `receive` spans lines 2–2 and
-`tryReceive` spans 6–10. Expression bodies that use `when`, `try`, `if`/`else`,
-`?:`, `.` and infix continuations end at the next statement. The change
-reaches this through a line-continuation owner like Scala's
-`preprocess` / `end_body_before_line` / `_continues_on`, not through a second
-mechanism.
+**Goal** — Kotlin users can trust the range and complexity of a function
+with an expression body. Its metrics include the entire expression and
+leave the next statement or argument to its owner.
 
-**Remaining work:** the PR's behavior passed about 45 probes without a
-regression. Its design does not fit: `kotlin_states.py` grows from 267 to
-601 lines, overrides the per-token `__call__`, adds lookahead scans and
-naming heuristics, and accesses the protected `swift._next_significant`
-(9× W0212). Rewrite it smaller, keeping the PR's tests. Estimate: 2–4 hours.
+**Scope** — End functions, accessors and anonymous callbacks before the
+next statement or enclosing delimiter reaches the counters. Keep nested
+functions separate and preserve multiline control flow, operators, infix
+calls, annotations and trailing lambdas. Treat `type` as a Kotlin name.
+Keep the PR's tests, including nesting and cognitive complexity checks.
+
+Use one Kotlin continuation decision following Scala's preprocessing
+pattern. The revised PR already does this and drops the private Swift call.
+Adapt it to the current parameter reader and keep the change small. General
+Kotlin grammar, changes to other languages and new metric rules are out of
+scope.
+
+**Key examples**
+
+- Analyze the PR's `Call` example. Report `receive` on line 2 and
+  `tryReceive` on lines 6–10 with CCN 1 and 2 respectively. Keep `get`
+  and `set` on lines 13 and 14.
+- In a block, follow `fun score() = 1` with `if (ok) return` on the next
+  line. Only the enclosing function gains a decision. In contrast, a new
+  line starting with `.map` or `?:`, or following `0 until`, continues
+  the expression.
+- In `Pair(fun() = emptyMap<String, (Int) -> Int>(), if (flag) 1 else 0)`,
+  the callback owns the complete map call. The second argument raises
+  the caller's CCN to 2. The same decision stays with the caller after
+  `fun(n: Int) = n < LIMIT`.
 
 <a id="pr-703-rust-braced-return-types"></a>
 
@@ -66,18 +105,19 @@ naming heuristics, and accesses the protected `swift._next_significant`
 **Identity:** SEED-091#pr-703-rust-braced-return-types
 
 **Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`15289e4d`.
+`418dcbee` (rechecked December 18).
 
 **Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
 `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
 keep their bodies. Ordinary Rust files gain no extra per-token pass.
 
-**Remaining work:** the signature delimiter pairing is the core fix. The PR
-also adds an `_AttributePart` token type that a `RustReader.__call__`
-override filters out of every Rust token, and a second hash-grouping path,
-`_group_rust_hashes`, beside the shared tokenizer grouping. Keep the pairing.
-Move attribute handling onto the shared grouping, or justify it separately
-with a paired benchmark.
+**Remaining work** — The revised head uses shared hash grouping and passes
+the signature, following function and attribute controls. Its parameter API
+took 2.78% to 5.34% longer in a 20-pair comparison against `6a2d7fc4`
+on the Rust examples and tests. A profile found 21,740 calls to
+`_rust_tokens` in ten corpus passes. Isolate that cost and the signature
+grouping cost, then verify ordinary Rust and attribute-heavy code with
+both API workloads and the mixed CLI before merging.
 
 <a id="pr-667-csharp-interpolation"></a>
 
@@ -86,17 +126,20 @@ with a paired benchmark.
 **Identity:** SEED-091#pr-667-csharp-interpolation
 
 **Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`aa668577`.
+`ea21f628` (rechecked December 18).
 
 **Outcome:** the PR example reports `Join` at lines 3–6 and `Count` at
 line 8. An expression has the same CCN inside an interpolation hole as
 outside it. `string H(Item i){ return $"{i?.Name}"; }` and
 `string M(Item i){ return i?.Name; }` both have CCN 2 on master's rule.
 
-**Remaining work:** the PR adds a `?` rule that applies only inside holes
-(`_mark_hole_questions`, `_OPTIONAL_QUESTION`, `add_condition(-1)`). Drop it,
-or move the null-conditional exclusion into the C# reader for all code. Then
-update the two PR tests that pin the split. Developers decide which.
+**Remaining work** — The revised head fixes the inconsistent question-mark
+count. Its recursive literal and hole readers still lose the entire file on
+deep nesting. Generate an expression in Python with
+`('$"{' * 550) + 'x' + ('}"' * 550)`, return it from `string F()` inside a
+class and follow it with `int G(){return 1;}`. Master reports F and G.
+The PR reports a RecursionError and no functions. Use an iterative scan
+and verify both methods along with the ordinary format and CCN controls.
 
 <a id="pr-822-condition-block-nesting"></a>
 
@@ -210,47 +253,126 @@ work out of the per-token path, then measure again.
 
 <a id="pr-batch-performance-qualification"></a>
 
-### Qualify the performance of eleven reviewed PRs on a quiet host
+### Qualify seven JavaScript and TypeScript PRs on a quiet host
 
 **Identity:** SEED-091#pr-batch-performance-qualification
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
+```
 
-**Source:** SEED-089 review of
-[#743](https://github.com/terryyin/lizard/pull/743) `d04105fd`,
-[#745](https://github.com/terryyin/lizard/pull/745) `e2f99334`,
-[#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`,
-[#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`,
-[#838](https://github.com/terryyin/lizard/pull/838) `215d4283`,
-[#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341`,
-[#845](https://github.com/terryyin/lizard/pull/845) `6b7d3c1a`,
-[#823](https://github.com/terryyin/lizard/pull/823) `10e11898`,
-[#826](https://github.com/terryyin/lizard/pull/826) `0ae4221f` (with the
-batch's tokenizer correction),
-[#858](https://github.com/terryyin/lizard/pull/858) `5ef71dfe` (with the
-batch's tuple-field correction) and
-[#861](https://github.com/terryyin/lizard/pull/861) `f0d14aac`.
+**Goal** — Give seven contributors a decision on their parser fixes while
+protecting JavaScript and TypeScript users from slower analysis.
 
-**Outcome:** each PR is merged or deferred based on a conclusive paired
-measurement against the master it would merge into. The required workloads:
+**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
+and the December 18 refresh. The reviewed heads and required TS/JS
+workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
+from `6b7d3c1a` after review, so recheck its changed code.
 
-- #743 and #745: TS/JS API with `-Ecognitive`.
-- #745, #811, #818, #838, #841 and #845: TS/JS API.
-- #845: also `-ENS` and `-END`.
-- #823 and #826: Scala API and api-parameters.
-- #858: Rust API.
-- #861: Rust `-ENS`.
+| PR and December 18 head | API workloads |
+| --- | --- |
+| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
+| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
+| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
+| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
 
-**Remaining work:** the review found the correct behavior in all eleven,
-including the corrections the batch pushed for #826 and #858. Every
-simulated merge passed `make`, and so did the combined 34-PR candidate
-(4770 passed). But other projects' browser tests loaded the host throughout
-the session, so the single-PR measurements stayed inconclusive (95% intervals
-up to ±18%). The combined TS/JS (API [0.09%, 5.35%], `-ENS` [2.87%, 9.88%]),
-Rust and Scala measurements missed the 3% bound. Re-measure on a quiet host,
-one PR at a time against the current master. Then also settle the
-cumulative cost of the 22 PRs SEED-089 merged. Trunk `8830a9b3` against the
-starting master `426fee21` passed for TS/JS API ([-1.09%, 2.02%]). It missed
-the bound for TS/JS `-Ecognitive` ([1.53%, 4.07%]) and Rust API
-([1.15%, 13.69%]). Ruby API was inconclusive ([-1.28%, 3.55%]). Each merged
-PR passed on its own. If a quiet host confirms the cumulative cost, profile
-it and correct the owner. When #823 and #826 both merge,
-keep #823's backtick token rule in #826's rewritten `generate_tokens`.
+**Scope** — Compare each simulated merge with the master it would enter,
+one PR at a time on a quiet host. Verify the example, nearby controls,
+full checks and current hosted checks. Merge a qualified head or leave it
+open with a reproducible reason and linked correction for a confirmed
+problem. Each required workload must have a paired 95% upper slowdown
+bound strictly below 3%. Contention, short batches or stale evidence
+leave the decision pending. New submissions and unrelated fixes stay out.
+
+**Key examples**
+
+- For #743 a nested object method named `run` leaves its outer namesake at
+  cognitive complexity 0. A recursive call still counts.
+- If #745 passes plain API but cognitive has a valid upper bound of exactly
+  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
+  host before drawing a conclusion.
+- A passing #845 plain API cannot cover a missing nesting depth result.
+  If master advances, verify the actual combination before merging.
+
+**Batch boundaries** — The December 15 review found the expected behavior
+and a passing `make` on all eleven simulated merges. The 34-PR simulation
+also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
+browser tests.
+Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
+Rust missed the bound. A combined rerun cannot identify which PR to admit.
+Keep the original batch order, starting with the seven decisions sharing
+the TS/JS corpus. The remaining Rust corrections are
+[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
+Each group can finish independently.
+
+<a id="pr-858-rust-tuple-fields"></a>
+
+### Preserve Rust tuple fields across whitespace and comments
+
+**Identity:** SEED-091#pr-858-rust-tuple-fields
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
+`5ef71dfe`, deferred during SEED-091#rust-pr-qualification.
+
+**Outcome** — Rust users get the same token count and warnings when
+formatting chained tuple accesses. For example, save this as `fields.rs`.
+
+```rust
+pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }
+```
+
+Run `python lizard.py -w -T token_count=22 fields.rs` under Nix.
+Master `d0b4863f` reports 23 tokens and warns. The simulated merge reports
+21 and drops the warning. Require 23 and a warning for each of `t.0.1`,
+`t .0.1`, `t. 0.1`, `t /*...*/.0.1` and a newline before `.0.1`.
+
+**Remaining work** — Keep the two indices separate in the Rust reader
+when the decimal rule cannot see the operand immediately before the dot.
+Cover the variants above and preserve true decimals, ranges, assignments
+and the 29-token `scale`. Recheck consumers, then qualify the corrected
+head against current master on a quiet host with the plain Rust API
+(paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
+local and applicable hosted checks before merge.
+
+<a id="pr-861-rust-local-functions"></a>
+
+### Keep enclosing Rust loops and matches out of local function metrics
+
+**Identity:** SEED-091#pr-861-rust-local-functions
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #861](https://github.com/terryyin/lizard/pull/861) at
+`f0d14aac`, deferred during SEED-091#rust-pr-qualification.
+
+**Outcome** — Rust users see only a function's own control structures in
+its NS metric. Save the following as `local.rs`.
+
+```rust
+pub fn outer() {
+    loop {
+        fn inner(x: bool) { if x {} }
+        inner(true);
+        break;
+    }
+}
+pub fn next(x: bool) { if x {} }
+```
+
+Run `python lizard.py -ENS --NS 1 -w local.rs` under Nix. Master
+`d0b4863f` gives NS 1 for `inner` but misses the loop in `outer`.
+The simulated merge counts the loop in both functions, so `inner` scores
+2 and triggers a false warning. Expect 1 for each function and no warning.
+Moving the declaration above the loop or into a match arm must leave
+`inner` at 1.
+
+**Remaining work** — Isolate the NS stack for local Rust functions and
+restore the enclosing function's structures on return. Rust reports
+`top_nesting_level` 0 for both functions here. Test these cases, the
+contributor's four examples, following files and non-NS metrics.
+Requalify against current master with the Rust NS API on a quiet host
+(paired 95% upper slowdown bound below 3%), mixed CLI, full local and
+applicable hosted checks before merge.

@@ -39,6 +39,12 @@ def test_bracket_digraphs_preserve_the_outer_ternary(filename, splice):
     assert cogc(filename, spelling) == [3]
 
 
+def test_comma_in_a_digraph_subscript_keeps_the_false_arm_open():
+    assert cogc("cache.c", """int choose(int low, int high, const int *cached) {
+        return low ? 1 : cached<:0, high ? 1 : 2:>;
+    }""") == [3]
+
+
 @pytest.mark.parametrize('splice', ("", "\\\n"))
 def test_qualified_template_argument_is_not_a_bracket_digraph(splice):
     spelling = QUALIFIED.replace("read<::Policy>", "read<:" + splice + ":Policy>")

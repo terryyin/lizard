@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sessionId": "5326bad4-8bd4-486c-a81d-acebe759e6a3",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-18T16:47:07.281Z",
+  "story": "SEED-091#scala-pr-qualification",
+  "ranges": [
+    {
+      "base": "13287037cccc6bc77fb90fb6dd0b780d37502ef3",
+      "candidate": "c856e81ee25d6ba5517aa440e82ee49d27576ede"
+    },
+    {
+      "base": "c856e81ee25d6ba5517aa440e82ee49d27576ede",
+      "candidate": "7cebb6f4755a55c2edb6da06a4372b150e39c2dd"
+    },
+    {
+      "base": "7cebb6f4755a55c2edb6da06a4372b150e39c2dd",
+      "candidate": "a320b1a43aabdb311873f1b60b3c7cf55b2dcb54"
+    },
+    {
+      "base": "a320b1a43aabdb311873f1b60b3c7cf55b2dcb54",
+      "candidate": "73a2697a91efeb5896b81177eeb80f006f3fc0d6"
+    }
+  ]
+}
