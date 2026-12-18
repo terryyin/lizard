@@ -1179,7 +1179,7 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.end_line, f.cognitive_complexity, f.max_nesting_depth) for f in functions])
 
     def test_xml_match_end_marker_keeps_outer_case_depth(self):
-        analyzer = FileAnalyzer(get_extensions(['ND']))
+        analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
         source = """
             import scala.xml.Elem
 
@@ -1201,6 +1201,7 @@ class TestScala(unittest.TestCase):
         self.assertEqual([('nestedEnd', 5, 13, 2)],
                          [(function.name, function.start_line, function.end_line, function.max_nesting_depth)
                           for function in functions])
+        self.assertEqual(6, functions[0].cognitive_complexity)
 
     def test_symbolic_method_example_in_a_backtick_identifier_is_opaque(self):
         functions = get_scala_function_list(
