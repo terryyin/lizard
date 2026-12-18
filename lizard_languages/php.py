@@ -3,6 +3,7 @@ Language parser for PHP
 '''
 
 import re
+from functools import lru_cache
 from itertools import compress, product
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
@@ -37,6 +38,12 @@ _BRANCH_WORDS = _spellings((
     'if', 'elseif', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally',
     'endif', 'endfor', 'endforeach', 'endwhile', 'endswitch'))
 _STATEMENT_ENDS = (';', '}', ':', '')
+
+
+@lru_cache(maxsize=1)
+def _member_keywords(keywords, structures):
+    # Reuse the case spellings across files with the same reader settings.
+    return keywords | structures
 
 
 class _AfterClosingTag(str):
@@ -124,7 +131,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     def preprocess(self, tokens):
         tokens = [token for token in tokens if not token.isspace() or token == '\n']
         keywords = _STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | self.control_flow_keywords | self.case_keywords
-        keywords |= self.nested_structure_keywords
+        keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             prefix = _adjacent_php_code(tokens, index, -1)
             if prefix in _BEFORE_MEMBER_NAME or (
