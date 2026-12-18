@@ -85,22 +85,14 @@ class RustReader(CodeReader, CCppCommentsMixin):
                 if token == '\n':
                     yield token
                 continue
-            if token[0] == '#' and isinstance(token, _Attribute):
-                # Metrics see the attribute, but it is not part of a parameter.
-                states, self.parallel_states = self.parallel_states, ()
-                try:
-                    yield token
-                    for part in islice(tokens, token.remaining):
-                        if part == '\n' or not part.isspace():
-                            yield part
-                finally:
-                    self.parallel_states = states
-                continue
             if token == '||' and last in openers:
                 yield '|'
             elif token[0] in '/#':
                 if token[0] == '/':  # comments do not end an expression
                     yield token
+                    continue
+                if isinstance(token, _Attribute):
+                    yield from self._attribute_tokens(token, tokens)
                     continue
                 if _INTERPOLATION.fullmatch(token):
                     # Keep fn #name intact, but expose a repetition's parenthesis.
@@ -113,6 +105,17 @@ class RustReader(CodeReader, CCppCommentsMixin):
             else:
                 yield token
             last = token
+
+    def _attribute_tokens(self, token, tokens):
+        # Metrics see the attribute, but it is not part of a parameter.
+        states, self.parallel_states = self.parallel_states, ()
+        try:
+            yield token
+            for part in islice(tokens, token.remaining):
+                if part == '\n' or not part.isspace():
+                    yield part
+        finally:
+            self.parallel_states = states
 
 
 def _rust_token_text(match):
@@ -131,10 +134,12 @@ class _Attribute(str):
 
 def _rust_tokens(matches):
     for match in matches:
-        if match.lastgroup == 'rust_attribute_hash':
+        if match.lastindex is None:
+            yield match[0]
+        elif match.lastgroup == 'rust_attribute_hash':
             yield from _read_attribute(match, matches)
         else:
-            yield match[0] if match.lastindex is None else _rust_token_text(match)
+            yield _rust_token_text(match)
 
 
 def _read_attribute(opener, matches):
@@ -201,6 +206,8 @@ def _mask_doc_values(parts):
 
 
 class RustStates(GoLikeStates):  # pylint: disable=R0903
+    # Rust has no Go type declarations. In macros, `$type` can precede a body.
+    TYPE_KEYWORD = None
     FUNC_KEYWORD = 'fn'
     # In a match subject, a `{` after one of these opens a block.
     _SUBJECT_BLOCK_KEYWORDS = frozenset((
@@ -234,9 +241,6 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             self._state = self._match_subject
             return
         if self._count_let_else(token):
-            return
-        if token == 'type' and self.last_token == '$':
-            # The inherited type declaration would consume the next two tokens.
             return
         super()._state_global(token)
 
