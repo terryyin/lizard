@@ -244,7 +244,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     def _process_interpolation(self, token):
         state = self.state
         if token is self._interpolation_open:
-            self._interpolations.append((state, state.logical, state.depth, len(state.frames)))
+            self._interpolations.append((state, state.logical, state.depth, state.frames))
+            # An enclosing condition must not consume branches in the template.
+            # Only enclosing bodies contribute to their nesting.
+            state.frames = [frame for frame in state.frames if frame.phase == BODY]
             state.logical = {}
             self._open_block()
         elif token is self._interpolation_close:
@@ -253,10 +256,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             if state.pending_ternary:
                 self._resolve_pending_ternary(token)
             # Finish the expression without ending the enclosing statement.
-            outer, logical, depth, frame_count = self._interpolations.pop()
+            outer, logical, depth, frames = self._interpolations.pop()
             outer.logical = logical
             outer.depth = depth
-            del outer.frames[frame_count:]
+            outer.frames = frames
             if outer is not state:
                 outer.prev = token
         else:
