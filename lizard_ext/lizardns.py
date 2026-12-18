@@ -52,7 +52,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     structures = set(['if', 'else', 'elif', 'for', 'foreach', 'while',
                       'do', 'try', 'catch', 'switch', 'finally',
                       'except', 'with'])
-    matching_structures = set(['else', 'elif', 'catch', 'finally'])
+    matching_structures = set(['else', 'elif', 'elseif', 'catch', 'finally'])
     _use_function_scope = False
     _branch_ends = frozenset(('{', '}', ';'))
 
@@ -71,6 +71,9 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         super(LizardExtension, self).__init__(None)
         self._open_ifs = None
         self._if_head = False
+        self._continuation = False
+        self._aliases = {}
+        self._block_closers = frozenset()
         self.structure_piles = [0]  # Invariant: must always have at least one element
         self._set_structure_keywords(self.structures)
 
@@ -79,11 +82,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             return self._indented_structures(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
-        # This hook selects all PHP alternative syntax rules. It skips file
-        # guards, folds branch keywords and treats a colon as a block opener.
-        # A braced expression can end in '};' before the next branch.
-        if hasattr(reader, 'alternative_ends'):
-            return self._alternative_structures(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
@@ -94,6 +92,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         self.structure_piles = [0]
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._open_if = False
+        self._aliases = getattr(reader, 'structure_aliases', None)
+        self._block_closers = getattr(reader, 'alternative_ends', ())
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
@@ -104,53 +104,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
             '{', ';', '}', 'else', '.', '?.'))
-
-    def _alternative_structures(self, tokens, reader):
-        """Read colon-delimited branches in functions, ignoring file guards."""
-        self._start_file(reader)
-        context = self.context
-        global_function = context.global_pseudo_function
-        global_state = self._state
-        initials = frozenset(reader.branch_initials + ':')
-        watched = self._global_tokens
-        previous = None
-        # Update pending after each dispatch, including translated branches.
-        after_condition = continuation = pending = False
-        for token in tokens:
-            if context.current_function is global_function:
-                yield token
-                continue
-            word = token
-            # Empty tokens from extensions follow the same prefix rules as words.
-            if not token or token[0] in initials:
-                if not token.startswith(':'):
-                    if previous in reader.branch_name_prefixes or getattr(token, 'is_member_name', False):
-                        yield token
-                        continue
-                    word = token.lower()
-                if (word in reader.branch_continuations or word in reader.alternative_ends
-                        or (word == ':' and (after_condition or previous == 'else'))):
-                    for part in reader.branch_tokens(previous, word, continuation):
-                        self._state(part)
-                    pending = self._state != global_state
-                    continuation = continuation or word in reader.branch_continuations
-                    previous = word
-                    yield token
-                    continue
-            after_condition = False
-            if word in watched:
-                # Keep the branch open when a braced expression ends in '};'.
-                if word != ';' or previous != '}':
-                    continuation = continuation and word not in self._structure_keywords
-                    self._state(word)
-                    pending = self._state != global_state
-            # Outside the watched set, only pending transitions and condition parentheses matter.
-            elif pending and (not self.br_count or word in ('(', ')')):
-                after_condition = word == ')' and self.br_count == 1
-                self._state(word)
-                pending = self._state != global_state
-            previous = word
-            yield token
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -198,8 +151,10 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             self.structure_piles[-1] = 0
 
     def pile_up_within_block(self):
-        self._increment_current_scope()
         function = self.context.current_function
+        if self._block_closers and function is self.context.global_pseudo_function:
+            return  # File guards do not nest the functions inside them.
+        self._increment_current_scope()
         levels = self.structure_piles
         # Java's nesting stack records the brace depth at the method
         # declaration. Slot zero is the scope outside those braces.
@@ -226,21 +181,28 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
-        elif token in self._structure_keywords:
-            if getattr(token, 'is_member_name', False):
-                pass                    # member/method name like catch or if
-            elif token == 'else':
-                self._state = self._after_else
-            else:
-                self._if_head = token == 'if'
-                self._open_if = (self._reuse_if_for_else and token == 'if'
-                                 and not self.structure_piles[-1])
-                if self._open_if:
-                    self._state = self._in_if_expression_head
-                else:
-                    self._state = self._in_structure_head
         elif token in ('.', '?.'):
             self._state = self._member_name
+        elif token in self._structure_keywords and not getattr(token, 'is_member_name', False):
+            self._start_structure(token)
+
+    def _start_structure(self, token):
+        if getattr(token, 'ends_statement', False):
+            self._state_global(';')
+            self._state(str(token))
+            return
+        if self._aliases:
+            token = self._aliases.get(token, token)
+        if token in self._block_closers:
+            self._state_global('}')
+        elif token == 'else':
+            self._state = self._after_else
+        else:
+            self._if_head = token in ('if', 'elseif')
+            self._continuation = token == 'elseif'
+            self._open_if = (self._reuse_if_for_else and token == 'if'
+                             and not self.structure_piles[-1])
+            self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
 
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
@@ -250,6 +212,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def _after_else(self, token):
         """Continue an `else if` chain or reuse an open `if` for plain `else`."""
+        if self._aliases:
+            token = self._aliases.get(token, token)
         if self._open_if:
             self._open_if = False
             if token not in ('if', '(', '->') and token not in self._branch_ends:
@@ -257,6 +221,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                 self._state(token)
                 return
         self._if_head = token == 'if'
+        self._continuation = True
         self._state = self._in_structure_head
         if token != 'if':
             self._state(token)
@@ -273,14 +238,34 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         self.pile_up_within_block()
         if self._open_ifs is not None and self._if_head:
             self._open_ifs.append((len(self.structure_piles), self.structure_piles[-1]))
+        if self._block_closers and token == ')':
+            self._state = self._after_head
+        elif self._block_closers and token == ':':
+            self._after_head(token)
+        else:
+            self._state = self._state_global
+            self._state(token)
+
+    def _after_head(self, token):
         self._state = self._state_global
+        if token == ':':
+            # Later arms of a colon-delimited if share the first arm's block.
+            if not self._continuation:
+                self._state('{')
+            token = ';'
         self._state(token)
 
     def _block_ending(self, token):
+        if self._block_closers and getattr(token, 'is_inline_text', False):
+            return  # Text after a closing tag does not separate the statement from its branch.
+        if self._aliases and not getattr(token, 'is_member_name', False):
+            token = self._aliases.get(token, token)
         # `} finally(e) {` in a class starts a method, not a clause.
         decrement = (token in self._matching_structure_keywords
-                     and not getattr(token, 'is_member_name', False))
-        if (decrement and token == 'else' and self._open_ifs
+                     and not getattr(token, 'is_member_name', False)
+                     and not (self._block_closers and self.context.current_function
+                              is self.context.global_pseudo_function))
+        if (decrement and token in ('else', 'elseif') and self._open_ifs
                 and self._open_ifs[-1][0] == len(self.structure_piles)):
             # The else replaces its if and all the structures in its arm.
             self.structure_piles[-1] = self._open_ifs.pop()[1] - 1

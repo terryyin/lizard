@@ -3,7 +3,7 @@ Language parser for PHP
 '''
 
 import re
-from itertools import compress
+from itertools import compress, product
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
@@ -15,15 +15,36 @@ _DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
 _COMMENT_STARTS = ('//', '/*', '#')
 
 
-def _adjacent_php_code(tokens, index, step):
+def _adjacent_php_code(tokens, index, step, skip=0):
     end = -1 if step < 0 else len(tokens)
     index += step
     while index != end:
         token = tokens[index]
         if token != '\n' and not token.startswith(_COMMENT_STARTS):
-            return token
+            if not skip:
+                return token
+            skip -= 1
         index += step
-    return None
+    return ''
+
+
+def _spellings(words):
+    """Map each case spelling of the words to the word."""
+    return {''.join(spelling): word for word in words for spelling in product(*zip(word, word.upper()))}
+
+
+_BRANCH_WORDS = _spellings((
+    'if', 'elseif', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally',
+    'endif', 'endfor', 'endforeach', 'endwhile', 'endswitch'))
+_STATEMENT_ENDS = (';', '}', ':', '')
+
+
+class _AfterClosingTag(str):
+    ends_statement = True
+
+
+class _InlineText(str):
+    is_inline_text = True
 
 
 class _AttributeStart(str):
@@ -37,13 +58,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     semicolon_terminated_branches = True
     language_names = ['php']
     has_do_while = True
-    nested_structure_keywords = frozenset((
-        'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
-
-    # Alternative syntax uses ':' in place of '{' and a keyword in place of '}'.
-    branch_initials = 'eEfFiIsSwW'
-    branch_name_prefixes = _BEFORE_MEMBER_NAME | {'(', ','}
-    branch_continuations = {'else': ('else',), 'elseif': ('else', 'if')}
+    nested_structure_keywords = frozenset(_BRANCH_WORDS)
+    structure_aliases = _BRANCH_WORDS
     alternative_ends = frozenset(('endif', 'endfor', 'endforeach', 'endwhile', 'endswitch'))
 
     # Separated condition categories
@@ -82,7 +98,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         opening_tag = re.compile(r"\<\?(?:php)?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
-                yield '"' + source_code[current_pos:match.start()] + '"'
+                yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
             for token_match in pattern.finditer(source_code, match.end()):
                 if token_match.group(0) == '?>':
                     current_pos = token_match.end()
@@ -98,18 +114,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             else:
                 return
         if source_code[current_pos:]:
-            yield '"' + source_code[current_pos:] + '"'
-
-    def branch_tokens(self, previous, word, continuation):
-        """Translate an alternative branch for the nesting counter."""
-        if word == ':':
-            # All arms of a colon-delimited if share one scope.
-            return (';',) if continuation else ('{', ';')
-        if word in self.alternative_ends:
-            return ('}',)
-        # A closing tag can also end the preceding statement.
-        branch = self.branch_continuations[word]
-        return branch if previous in (';', '}', ':') else (';',) + branch
+            yield _InlineText('"' + source_code[current_pos:] + '"')
 
     def __init__(self, context):
         super(PHPReader, self).__init__(context)
@@ -118,9 +123,14 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     def preprocess(self, tokens):
         tokens = [token for token in tokens if not token.isspace() or token == '\n']
         keywords = _STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | self.control_flow_keywords | self.case_keywords
+        keywords |= self.nested_structure_keywords
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             prefix = _adjacent_php_code(tokens, index, -1)
             if prefix in _BEFORE_MEMBER_NAME or (
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(tokens[index])
+            elif _BRANCH_WORDS.get(tokens[index]) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
+                    prefix[0] != '"' or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
+                # A closing tag ends the statement before this branch.
+                tokens[index] = _AfterClosingTag(tokens[index])
         return tokens
