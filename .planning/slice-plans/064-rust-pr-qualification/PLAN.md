@@ -226,3 +226,12 @@ The earlier trunk claim was unobserved by this stream.
 Slice-plan refinement was unnecessary. Each slice owns one PR decision
 with observed controls and the same qualification procedure. No remaining
 slice-specific concerns were identified.
+
+## Execution complete
+
+Product advice: Keep both fixes open until their queued corrections pass
+the semantic and performance checks. The two sets of compiler-checked
+controls distinguish the regressions despite passing contributor tests.
+No further scope or priority change is needed. Story branch pytest and
+make each passed 4,817 tests with six skipped. These checks cover the
+repository with the qualification records, without either candidate.
