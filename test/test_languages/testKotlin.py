@@ -140,6 +140,18 @@ fun mayOpenSharedSession(
 ''')
         self.assertEqual([1, 2], [f.cognitive_complexity for f in result.function_list])
 
+    def test_interpolation_counts_branches_in_an_if_condition(self):
+        analyzer = FileAnalyzer(get_extensions(["cognitive"]))
+        result = analyzer.analyze_source_code("roles.kt", '''\
+fun canRead(admin: Boolean, roles: Set<String>) =
+    if ("role:${if (admin) "admin" else "user"}" in roles) "yes" else "no"
+fun fallback() = "unknown"
+''')
+        self.assertEqual(
+            [("canRead", 4), ("fallback", 0)],
+            [(f.name, f.cognitive_complexity) for f in result.function_list],
+        )
+
     def test_interpolation_keeps_the_surrounding_if_body(self):
         analyzer = FileAnalyzer(get_extensions(["cognitive"]))
         result = analyzer.analyze_source_code("jobs.kt", '''\
