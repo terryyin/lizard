@@ -237,12 +237,19 @@ int guarded(Version x, int b, int c, bool expected) {
   return 0;
 }
 
+int logged(Version x, int b, int c, bool expected) {
+  if (expected == b < c) {
+    print(x < revision<int> ? b = c : b);
+  }
+  return b;
+}
+
 int generated(Version x, int b, int c) {
   return x < $revision<int> ? b = c : b;
 }
 """)
         self.assertEqual(
-            [('select', 2, 1, 1), ('guarded', 3, 3, 2), ('generated', 2, 1, 1)],
+            [('select', 2, 1, 1), ('guarded', 3, 3, 2), ('logged', 3, 3, 2), ('generated', 2, 1, 1)],
             [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
              for f in result.function_list])
 
@@ -254,8 +261,9 @@ int read(Object x, int cached, int fallback) {
 }
 """)
         function, = result.function_list
-        self.assertEqual((2, 1, 1), (function.cyclomatic_complexity,
-                                    function.cognitive_complexity, function.max_nesting_depth))
+        self.assertEqual(
+            (2, 1, 1),
+            (function.cyclomatic_complexity, function.cognitive_complexity, function.max_nesting_depth))
 
     def test_comparison_does_not_hide_later_nullable_declarations(self):
         result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
