@@ -59,7 +59,7 @@ integration path. Execution must verify the reorganized change.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Isolate the parameter collector and signature states, including
 receiver and type tracking, from the 337-line kotlin_states.py. Keep
@@ -71,6 +71,20 @@ Proof: Run the focused suite below before and after. Compare names, long
 names, parameters, ranges, token counts and CCN on the same Kotlin inputs,
 including defaults, receivers, annotations and accessors. Preserve the
 existing type failure in a scratch check until slice 2.
+
+Accepted proof: `FunctionSignature(GoLikeStates)` in
+`lizard_languages/kotlin_function_signature.py` reads formal parameters,
+the receiver and an open type. `KotlinStates` subclasses it and still
+ends expression bodies. Focused Kotlin pytest, including
+`testKotlinComma.py`, passed 106 tests after the split
+(`after-signature-init.log.run.json`, exit 0). Direct `analyze_file`
+names, long names, parameters, ranges, NLOC, token counts and CCN
+matched the pre-split run except a Nix dirty-tree warning. The
+`type-keyword-scratch` source still reports no functions.
+
+Learning: later expression-body slices edit `kotlin_states.py`. Signature
+and parameter-comma work edits `kotlin_function_signature.py`. Slice 2
+still disables the inherited `type` keyword.
 
 ### 2. Preserve block boundaries after a name spelled type
 
