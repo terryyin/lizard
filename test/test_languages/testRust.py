@@ -503,19 +503,21 @@ fn next(ok: bool) -> i32 { if ok { 1 } else { 0 } }''')
 
     def test_macro_signature_does_not_move_forgive_to_another_function(self):
         forgive = '/* #lizard forgive */'
-        for before, inside, after, expected in (
-                (forgive, '', '', ['next']),
-                ('', forgive, '', ['read', 'next']),
-                ('', '', forgive, ['read'])):
-            with self.subTest(expected=expected):
+        for before, wrapper, macro, after, expected in (
+                (forgive, '', '', '', ['next']),
+                ('', forgive, '', '', ['next']),
+                ('', '', forgive, '', ['read', 'next']),
+                ('', '', '', forgive, ['read'])):
+            with self.subTest(wrapper=wrapper, expected=expected):
                 result = get_rust_function_list('''%s
                 fn read() -> i32 {
+                    %s
                     syscall! { %s fn fetch() via SYS_fetch -> i32 }
                     convert(unsafe { fetch() })
                 }
                 %s
                 fn next() {}
-                ''' % (before, inside, after))
+                ''' % (before, wrapper, macro, after))
                 self.assertEqual(expected, [f.name for f in result])
 
     def test_stringified_signature_can_end_a_function_body(self):
