@@ -84,9 +84,13 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         return 'cpp' in self.language_names
 
     def preprocess(self, tokens):
+        branches = None
+        if self.has_expression_blocks and hasattr(self.context, 'save_branch_depth'):
+            branches = _BranchDepth(self.context.save_branch_depth)
+        return self._preprocess(tokens, branches)
+
+    def _preprocess(self, tokens, branches):
         tilde = False
-        save_depth = getattr(self, 'save_branch_depth', None)
-        branches = []
         for token in tokens:
             if token == '~':
                 tilde = True
@@ -97,8 +101,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 macro = self.macro_pattern.match(token)
                 if macro:
                     directive = macro.group(1)
-                    if save_depth:
-                        _conditional_branch(directive, branches, save_depth)
+                    if branches is not None:
+                        _conditional_branch(directive, branches)
                     if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
                     elif directive == 'include':
@@ -187,10 +191,26 @@ class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
     _reads_cpp_templates = False
 
 
-def _conditional_branch(directive, branches, save_depth):
+def _conditional_branch(directive, state):
+    """Keep the entry depth of each open conditional for its alternatives."""
     if directive in ('if', 'ifdef', 'ifndef'):
-        branches.append(save_depth())
-    elif branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
-        branches[-1]()
-    elif branches and directive == 'endif':
-        branches.pop()
+        state.branches.append(state.save_depth())
+    elif state.branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
+        state.alternate_branch(state.branches[-1])
+    elif state.branches and directive == 'endif':
+        state.end_branch()
+
+
+class _BranchDepth:
+    """Restore a split condition as soon as the next alternative starts."""
+
+    def __init__(self, save_depth):
+        self.save_depth = save_depth
+        self.branches = []
+
+    @staticmethod
+    def alternate_branch(restore):
+        restore()
+
+    def end_branch(self):
+        self.branches.pop()

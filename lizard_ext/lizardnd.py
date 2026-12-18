@@ -27,9 +27,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
-        reader.context.has_expression_blocks = getattr(reader, 'has_expression_blocks', False)
-        if reader.context.has_expression_blocks:
-            reader.save_branch_depth = reader.context.save_branch_depth
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -45,6 +42,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
+        expression_blocks = getattr(reader, 'has_expression_blocks', False)
         if hasattr(reader, "indent_indicator"):
             indent_indicator = reader.indent_indicator
         else:
@@ -104,7 +102,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                         context.end_do_body(previous, implied_semicolons)
                     l_depth = context.open_level()
 
-                if token in block_starts:
+                if expression_blocks and token == '{' and context.current_function.condition_depth:
+                    # A lambda or initializer inside parentheses is not the control body.
+                    _open_expression_brace(context.current_function, suspend_condition=True)
+                elif token in block_starts:
                     owner = grouped_owner() if grouped_owner and token == '{' else None
                     if owner is not None:
                         # The reader abandons the provisional function here.
@@ -195,10 +196,6 @@ class NDFileInfoAddition(FileInfoBuilder):
     def open_block(self):
         """The block takes over the levels awaiting their body."""
         function = self.current_function
-        if function.condition_depth and self.has_expression_blocks:
-            # A lambda or initializer inside parentheses is not the control body.
-            _open_expression_brace(function, suspend_condition=True)
-            return
         function.block_levels.append(function.levels_awaiting_body)
         function.levels_awaiting_body = 0
 
