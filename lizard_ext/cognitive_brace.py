@@ -25,10 +25,6 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     _operator_keyword = ''
 
     def __init__(self, reader, profile, gated):
-        if profile.nesting and (braces := getattr(reader, 'interpolation_braces', None)):
-            self._interpolation_open, self._interpolation_close = braces
-            self._interpolations = []
-            self._process = self._process_interpolation
         super(_BraceCounter, self).__init__(reader, profile, gated)
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
@@ -240,30 +236,3 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     def _semicolon(self):
         if self.state.frames:
             self._statement_end()
-
-    def _process_interpolation(self, token):
-        state = self.state
-        if token is self._interpolation_open:
-            self._interpolations.append((state, state.logical, state.depth, state.frames))
-            # An enclosing condition must not consume branches in the template.
-            # Only enclosing bodies contribute to their nesting.
-            state.frames = [frame for frame in state.frames if frame.phase == BODY]
-            state.logical = {}
-            self._open_block()
-        elif token is self._interpolation_close:
-            if state.pending:
-                self._resolve_pending(token)
-            if state.pending_ternary:
-                self._resolve_pending_ternary(token)
-            # Finish the expression without ending the enclosing statement.
-            outer, logical, depth, frames = self._interpolations.pop()
-            outer.logical = logical
-            outer.depth = depth
-            outer.frames = frames
-            if outer is not state:
-                outer.prev = token
-        else:
-            if state.prev is self._interpolation_close:
-                # Newlines in the remaining literal text continue the string.
-                state.line = self.line
-            _BraceCounter._process(self, token)
