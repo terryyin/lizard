@@ -3,9 +3,15 @@ from lizard import analyze_file, FileAnalyzer, get_extensions
 from ..testHelpers import get_cpp_function_list_with_extension
 import os
 from lizard_languages.code_reader import CodeReader
+from lizard_languages.perl import PerlReader
 
 
 class TestPerl(unittest.TestCase):
+
+    def test_custom_pattern_can_group_separators(self):
+        tokens = list(PerlReader.generate_tokens('read();', addition=r'|\(\);'))
+
+        self.assertEqual(['read', '();'], tokens)
 
     def test_perl_function(self):
         code = '''#!/usr/bin/perl
