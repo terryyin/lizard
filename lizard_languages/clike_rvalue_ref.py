@@ -15,7 +15,7 @@ class CppRValueRefStates(CodeStateMachine):
     }
     _REFERENCE_END = {">", ")", ",", ";"}
     _IDLE_TOKENS = {"&&", "typedef", "(", "["}
-    _REFERENCE_SCAN_TOKENS = {"=", ";", "{", "}", ")", "&&", "[", "("}
+    _REFERENCE_SCAN_TOKENS = {"=", ";", "{", "}", ")", "&&", "[", "(", "!", "not", ".", "->"}
     _LAMBDA_BEFORE = {"=", "(", "return", "co_return", "?", "&&", "||", "!", "+", "{", ",", ":"}
     _LAMBDA_GROUP_TOKENS = set("[](){}<>;=")
     _LAMBDA_IDLE_TOKENS = _LAMBDA_GROUP_TOKENS | _IDLE_TOKENS
@@ -112,6 +112,14 @@ class CppRValueRefStates(CodeStateMachine):
         if token == "&&":
             self._read_reference(token)
             return
+        if token in ("!", "not"):
+            if self.last_token == "&&":
+                self._set_state(self._state_global, self._IDLE_TOKENS)
+            return
+        if token in (".", "->"):
+            if self._initializer_deduction == self._GROUPED_SUBSCRIPT and self.last_token == "]":
+                self._initializer_deduction = self._GROUPED_OPERAND
+            return
         if token in ("[", "("):
             if token == "(":
                 if self._initializer_deduction == self._POSSIBLE_CALL and self.last_token.isidentifier():
@@ -134,6 +142,9 @@ class CppRValueRefStates(CodeStateMachine):
         self._set_state(self._state_global, self._IDLE_TOKENS)
 
     def _read_grouped_argument(self, token):
+        if self.last_token == "(" and token.isdecimal():
+            self._set_state(self._state_global, self._IDLE_TOKENS)
+            return
         # A default argument includes a parameter declaration before '='.
         if self.last_token == "(" and token.isidentifier() and token not in self._PARAMETER_TYPE_KEYWORDS:
             return
