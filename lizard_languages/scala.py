@@ -40,9 +40,10 @@ _SYMBOLIC_DEF = re.compile(r'\bdef[^\S\n]+(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 
 _XML_NAME = r'[^\W\d][\w.:-]*'
 _XML_START = re.compile(r'(?<![^ \t\r\n({>])<(?=[^\W\d]|[!?])')
-_TAG_PART = re.compile(r"""(?:"[^"]*"|'[^']*')|/>|[>{]""")
+_TAG_PART = re.compile(r"""\s*(?:/?>|""" + _XML_NAME + r"""\s*=\s*(?:"[^"]*"|'[^']*'|\{))""")
 _TAG_XML_NAME = re.compile(r'</?' + _XML_NAME)
-_CONTENT_PART = re.compile(r'<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|</?' + _XML_NAME + r'|\{\{|\{', re.S)
+_CONTENT_PART = re.compile(r'<!--|<!\[CDATA\[|<\?|</?' + _XML_NAME + r'|\{\{|\{')
+_XML_SECTION_END = {'<!--': '-->', '<![CDATA[': ']]>', '<?': '?>'}
 
 
 _STRING_OPENERS = frozenset(('"', '"""'))
@@ -96,9 +97,8 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
                     xml_end = yield xml
                 else:
                     xml_end, parts = _complete_xml(xml)
-                    if xml_end is not None:
-                        yield from parts
-                if xml_end is not None:
+                    yield from parts
+                if xml_end is not None and xml_end > match.start():
                     pos = xml_end
                     break
                 xml_enabled = False
@@ -175,19 +175,17 @@ def _complete_xml(xml):
             part = stream.send(resume)
             resume = None
         except StopIteration as end:
+            if end.value is None:
+                return None, ()
             if not stack:
                 return end.value, parts
-            stream, start = stack.pop()
-            # A comparison like x <limit can fail before the first splice.
-            # Never replay a failed subtree at each enclosing XML level.
-            if end.value is None and len(parts) != start:
-                return None, ()
+            stream = stack.pop()
             resume = end.value
             continue
         if isinstance(part, str):
             parts.append(part)
         else:
-            stack.append((stream, len(parts)))
+            stack.append(stream)
             stream = part
 
 
@@ -198,14 +196,29 @@ def _xml_tokens(code_pattern, source, start):
     closing = False
     segment = pos = start
     while True:
-        pattern = _TAG_PART if tag is not None else _CONTENT_PART
-        match = pattern.search(source, pos)
-        if match is None or (pos == start and match.start() != start):
-            return None
-        part = match.group()
+        if tag is not None:
+            # Do not scan past a comparison like i <limit into its body.
+            match = _TAG_PART.match(source, pos)
+        elif pos == start:
+            match = _CONTENT_PART.match(source, pos)
+        else:
+            match = _CONTENT_PART.search(source, pos)
+        if match is None:
+            # A rejected opening tag consumes nothing. After a splice,
+            # abandon the whole candidate instead of replaying each level.
+            return start if segment == start else None
+        part = match.group().lstrip()
         pos = match.end()
-        if part == '{':
-            yield _XmlText('"' + source[segment:match.start()] + '"')
+        if part in _XML_SECTION_END:
+            delimiter = _XML_SECTION_END[part]
+            end = source.find(delimiter, pos)
+            if end < 0:
+                return None
+            pos = end + len(delimiter)
+            if not tags:
+                break
+        elif part.endswith('{') and part != '{{':
+            yield _XmlText('"' + source[segment:pos - 1] + '"')
             yield _INTERPOLATION_OPEN
             pos = segment = yield _scala_tokens(code_pattern, source, pos, xml_splice=True)
             yield _INTERPOLATION_CLOSE
@@ -213,7 +226,7 @@ def _xml_tokens(code_pattern, source, start):
             if part in ('>', '/>'):
                 if closing:
                     if not tags or tags.pop() != tag or part != '>':
-                        return None
+                        return start if segment == start else None
                 elif part == '>':
                     tags.append(tag)
                 tag = None
@@ -222,8 +235,6 @@ def _xml_tokens(code_pattern, source, start):
         elif _TAG_XML_NAME.fullmatch(part):
             closing = part.startswith('</')
             tag = part[2:] if closing else part[1:]
-        elif not tags:
-            break
     if pos > segment:
         yield _XmlText('"' + source[segment:pos] + '"')
     return pos
