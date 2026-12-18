@@ -17,13 +17,15 @@ _EXPRESSION_PREFIXES = (
 
 
 class TypeScriptDeclarationsMixin:
+    _annotating_class_field = False
+
     def _handle_type_declaration(self, token):
         if token in ('const', 'let', 'var'):
             self._declaration_binding = True
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):
-            self._class_body_pending = True
+            self._class_body_pending += 1
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)
               and self._assertion_operand()):
@@ -176,7 +178,7 @@ class TypeScriptDeclarationsMixin:
 
         def consume(token):
             nonlocal depth, braces
-            if token == '{':
+            if token in ('{', '${'):
                 braces += 1
             elif token == '}' and braces:
                 braces -= 1
@@ -194,16 +196,49 @@ class TypeScriptDeclarationsMixin:
         self.next(consume)
 
     def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
-                                 property_arrow_return=False, return_annotation=False, class_member=False):
+                                 property_arrow_return=False, return_annotation=False):
         typeStates = TypeScriptTypeAnnotationStates(
             self.context, chained_assertions=chained_assertions,
-            runtime_assertion=runtime_assertion, class_member=class_member,
+            runtime_assertion=runtime_assertion,
             property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
+        if (return_annotation and self.started_function and not self._arrow_only_signature
+                and not self._expression_body and self.context.class_field_annotations):
+            typeStates.discard_signature = self._discard_typed_signature
+            typeStates.class_member = self.as_class
+        elif return_annotation and self._in_abstract_context and self.as_class:
+            # An abstract method has no function record to discard at the next member.
+            typeStates.class_member = True
+            self._in_abstract_context = False
+
         def callback():
-            if typeStates.saved_token:
-                self._replay_token(typeStates.saved_token)
+            class_field = self._annotating_class_field
+            self._annotating_class_field = False
+            token = typeStates.saved_token
+            if (token == 'new' and self.context.newline
+                    and (class_field or self.as_class and self._in_prop_value)):
+                self._read_class_new(token, after_field_type=True)
+            elif token:
+                self._replay_token(token)
+
+        # The keyword counter sees the next method before the field type ends.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
+            typeStates.class_member = True
         self.sub_state(typeStates, callback)
+
+    def _discard_typed_signature(self, annotation):
+        # A declaration contributes lines and tokens, but no runtime decisions.
+        function = self.context.current_function
+        function.abandoned = True
+        self.context.abandon_declaration()
+        if annotation.forgiven and not function.defined_in_function:
+            self.context.forgive = False
+        self.fold_into_enclosing_function()
+        # The enclosing function already counted the opening parenthesis.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.started_function = None
+        self._in_prop_value = False
 
     def _maybe_read_namespace(self):
         if (not self.context.class_field_annotations

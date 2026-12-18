@@ -1,8 +1,7 @@
 """Consume type-owned brackets and return enclosing runtime delimiters."""
 
 from .code_reader import CodeStateMachine
-from .javascript_expression import (
-    JSXMarkup, OPERAND_WORDS, is_identifier, is_identifier_part, starts_statement)
+from .javascript_expression import JSXMarkup, OPERAND_WORDS, is_identifier, starts_statement
 
 
 # These words introduce an expression. A following '<' starts an angle
@@ -54,6 +53,7 @@ def followed_by_new_statement(tokens, simple_type_arguments):
 
 
 class TypeScriptTypeAnnotationStates(CodeStateMachine):
+    abstract_constructor_prefix = False
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
@@ -69,10 +69,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
-    _class_abstract_prefix = False
+    class_field = False
+    _constructor_field = False
 
     def __init__(self, context, chained_assertions=False, property_arrow_return=False,
-                 return_annotation=False, runtime_assertion=False, class_member=False):
+                 return_annotation=False, runtime_assertion=False):
         super().__init__(context)
         self._chained_assertions = chained_assertions
         self._property_arrow_return = property_arrow_return
@@ -90,32 +91,80 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._closed_type = False
         self._qualified_type = False
         self._reference_parenthesis = False
-        self._class_member = class_member
-        self._predicate_subject = None if return_annotation else False
-        self._assertion_subject = False
-        self._assertion_predicate = False
+
+    discard_signature = None
+    class_member = False
+    forgiven = False
+    _assertion_predicate = False
 
     @property
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
+
+    def statemachine_before_return(self):
+        if self.discard_signature and self.saved_token not in ('{', '=>'):
+            self.discard_signature(self)
+
+    def _return_type_token(self, token, newline):
+        if self._qualified_type and token.replace('$', '_').isidentifier():
+            # A property in a type query can have a keyword name.
+            self._qualified_type = self._expect_type = False
+            return True
+        if (self.last_token == 'asserts' and not newline and token != 'is'
+                and (token == '\\' or token.replace('$', '_').isidentifier())):
+            self._assertion_predicate = True
+            self._expect_type = False
+            return True
+        if (newline and self.class_member and not self._expect_type
+                and not self._conditional_type and not self._conditional_questions
+                and (token in ('[', 'as', 'extends', '\\')
+                     or token == 'is' and not self._assertion_predicate
+                     or not token[0].isascii())):
+            self.saved_token = token
+            self.statemachine_return()
+            return True
+        if token == 'is':
+            self._assertion_predicate = False
+            # A predicate parameter may itself be a type operator.
+            self._expect_type = (not self._expect_type or self.last_token in (
+                'keyof', 'infer', 'readonly', 'unique'))
+            return True
+        if token == 'as' and self._expect_type:
+            self._expect_type = False
+            return True
+        return False
 
     def _state_global(self, token):
         if token.isspace():
             self._line_break |= '\n' in token
             return
         newline = self._line_break or self.context is not None and self.context.newline
+        # A directive between a complete return type and the next member
+        # belongs to that member when the signature has no semicolon.
+        if (self.discard_signature and self.context.forgive
+                and (self._brackets or self._expect_type or not newline or token == ';')):
+            self.forgiven = True
         self._line_break = False
-        if token == 'abstract' and self._class_member and not self._brackets:
-            self._class_abstract_prefix = (
-                self._expect_type and not (self._qualified_type or self._assertion_subject)
-                and self.last_token not in ('typeof', 'keyof', 'readonly', 'unique', 'infer'))
         brackets = self._brackets
+        if (token == 'new' and not brackets and self.last_token == 'abstract'
+                and self.abstract_constructor_prefix):
+            self.abstract_constructor_prefix = False
+            self._expect_type = True
+            return
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
                      or self._return_annotation and (brackets or self._conditional_type))
                 and not getattr(token, 'is_member_name', False)):
             # Undo the charge only for type punctuation counted by condition_counter.
             self.context.add_condition(-1)
+        # A field type cannot use a predicate across a line break.
+        if (newline and not brackets and not self._return_annotation
+                and token in ('is', 'as', 'extends', '[') and getattr(self, 'class_member', False)
+                and not self._expect_type and not self._qualified_type
+                and not self._conditional_type and not self._conditional_questions):
+            self.saved_token = token
+            self.statemachine_return()
+            return
         if brackets:
             if len(brackets) == 1:
                 if self._parenthesis_first is None:
@@ -151,17 +200,18 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                                             and not self._reference_parenthesis
                                             and self._parenthesis_first != '(')
             return
-        if self._predicate_subject is not False and self._consume_predicate_prefix(token, newline):
+        if self._return_annotation and self._return_type_token(token, newline):
             return
-        if newline and self.ends_before_line_token(token):
+        if (self._qualified_type and self._chained_assertions
+                and token.replace('$', '_').isidentifier()):
+            # A property name after a dot can be a type keyword.
+            self._qualified_type = False
+            return
+        if newline and self.ends_before_line(token):
             self.saved_token = token
             self.statemachine_return()
             return
-        if (self._qualified_type or self._assertion_subject) and self._consume_type_identifier(token, newline):
-            return
-        if token == 'is':
-            self._assertion_predicate = False
-        if token == 'extends' and not self._qualified_type:
+        if token == 'extends':
             self._conditional_type = True
         if token == '?' and self._conditional_type:
             self._conditional_type = False
@@ -175,90 +225,61 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
         elif token == '-' and self._expect_type:
             return
-        elif (token == 'satisfies' and self._chained_assertions
+        elif (token == 'satisfies' and (self._chained_assertions or self.runtime_assertion)
               and not self._expect_type):
             self._expect_type = True
             self._function_arrow = False
         elif (token in self.END_TOKENS
               or token == '{' and not self._expect_type
-              or token == '<' and self._closed_type and not self._expect_type):
+              or token == '<' and not self.accepts_type_arguments()):
             self.saved_token = token
             self.statemachine_return()
         elif token in self.BRACKETS:
+            if self.class_field and token == '(' and self.last_token == 'new':
+                self._constructor_field = True
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
-                and not (self._class_member and self.last_token == 'new'))
+                and (self.last_token != 'new' or self._return_annotation and not self.class_member))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
             self._function_arrow = False
         else:
+            if token == 'abstract':
+                self.abstract_constructor_prefix = (
+                    self._expect_type and self.last_token not in ('typeof', 'keyof', 'readonly', 'unique', 'infer'))
             first = token[:1]
-            if token == 'asserts' and self._expect_type:
-                self._assertion_subject = True
             self._closed_type = not self._qualified_type and (
                 token in self.NON_GENERIC_TYPES
                 or first in ('\"', "'", '`') or first.isdigit()
                 or first == '<' and token.endswith('>'))
-            self._expect_type = not self._qualified_type and (
-                token in ('|', '&', 'keyof', 'typeof', 'readonly', 'unique', 'infer', 'extends', 'in')
-                or token in ('is', 'as') and not self._expect_type)
             self._qualified_type = token == '.'
+            self._expect_type = token in (
+                '|', '&', 'keyof', 'typeof', 'readonly', 'unique', 'infer',
+                'extends', 'is', 'in', 'as')
             self._function_arrow = False
 
-    def _consume_predicate_prefix(self, token, newline):
-        # Check contextual type keywords separately. Other parameter names
-        # already leave the reader ready for 'is'.
-        if self._predicate_subject is None:
-            self._predicate_subject = token in ('asserts', 'keyof', 'infer', 'readonly', 'unique')
-        else:
-            self._predicate_subject = False
-            if token == 'is' and not newline:
-                self._assertion_subject = False
-                self._expect_type = True
-                return True
-        return False
+    def accepts_type_arguments(self):
+        return not self._brackets and (self._expect_type or not self._closed_type)
 
-    def _consume_type_identifier(self, token, newline):
-        if self._assertion_subject:
-            self._assertion_subject = False
-            if not newline and (token == '\\' or token.replace('$', '_').isidentifier()):
-                self._assertion_predicate = True
-                return True
-        if self._qualified_type and token.replace('$', '_').isidentifier():
-            self._qualified_type = False
-            self._closed_type = False
-            self._expect_type = False
-            self._function_arrow = False
-            return True
-        return False
+    def ends_before_line(self, token):
+        if self._brackets or self._expect_type:
+            return False
+        if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
+            return self.can_end_class_field
+        if self.runtime_assertion and (
+                self._qualified_type or self.last_token == 'abstract' and token == 'new'):
+            return False
+        return starts_statement(token)
 
-    def _ends_line(self, token):
-        if self.runtime_assertion and token in ('as', 'is'):
-            return token == 'as' or not self._assertion_predicate
-        if self._class_member:
-            if token == 'new' and self._class_abstract_prefix and self.last_token == 'abstract':
-                return False
-            # A postfix '[' stays on the same line. A wrapped 'extends'
-            # can constrain an 'infer' variable in an open conditional type.
-            # 'as' can only continue a mapped type inside its brackets.
-            if token in ('[', 'as', '\\'):
-                return True
-            if token == 'extends':
-                return not self._conditional_type
-            if token == 'is':
-                return not self._assertion_predicate
-            if not token[0].isascii() and is_identifier(token):
-                return True
-        return token not in ('extends', 'is', 'in', 'as') and starts_statement(token)
+    @property
+    def can_end_class_field(self):
+        return ((self._constructor_field or self.runtime_assertion)
+                and not self._brackets and self.has_complete_type())
 
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type
                     or self._conditional_questions or self._qualified_type)
-
-    def ends_before_line_token(self, token):
-        return (not self._brackets and self.has_complete_type()
-                and self._ends_line(token))
 
     def mismatched_closer(self, token):
         return (self._brackets and token in self.CLOSERS
@@ -277,12 +298,18 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
         if token.isspace():
             if '\n' in token:
                 self.statemachine_return()
-        elif token == '\\':
-            self.next(self._escaped_name)
-        elif is_identifier(token):
+        elif token == '\\' or is_identifier(token):
             self.next(self._name_parts)
         else:
             self.statemachine_return()
+
+    def _name_parts(self, token):
+        # The lexer can split Unicode names and escapes such as F\u{61}ctory.
+        # Only the name boundary matters here. The '=' confirms the alias.
+        if token[0].isdigit() or token in ('\\', '{', '}') or is_identifier(token):
+            return
+        self.next(self._after_name)
+        self._after_name(token)
 
     def _after_name(self, token):
         if token == '=':
@@ -293,24 +320,6 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
             self.next(self._type_parameters)
         elif not token.isspace() and not (
                 token[0] == '<' and packed_type_arguments(token)):
-            self.statemachine_return()
-
-    def _name_parts(self, token):
-        # The lexer can split an identifier at a combining mark, a
-        # connector other than underscore, or a zero-width joiner.
-        if token == '\\':
-            self.next(self._escaped_name)
-        elif not is_identifier_part(token):
-            self.next(self._after_name)
-            self._after_name(token)
-
-    def _escaped_name(self, token):
-        # The tokenizer splits identifier escapes, including the braces in
-        # a Unicode code point escape, into separate tokens.
-        if token[0] in '<=' or token.isspace():
-            self.next(self._after_name)
-            self._after_name(token)
-        elif token not in ('\\', '{', '}') and not is_identifier_part(token):
             self.statemachine_return()
 
     def _type_parameters(self, token):
@@ -375,4 +384,4 @@ def _simple_type_token(previous, token):
             or previous in _TYPE_PREFIXES
             and (first in "'\"-" or first.isdigit()
                  or first == '`' and '${' not in token
-                 or is_identifier(token)))
+                 or token.replace('$', '_').isidentifier()))

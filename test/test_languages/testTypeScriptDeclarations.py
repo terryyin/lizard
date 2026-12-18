@@ -5,6 +5,175 @@ from .testTypeScript import get_ts_function_list
 
 
 class Test_TypeScript_declared_functions(unittest.TestCase):
+    def test_ambient_and_overload_signatures_for_new_methods(self):
+        code = '''
+declare class ExistingRegistry {
+  new(key: string): object;
+}
+
+class Registry {
+  static new(key: string): Registry;
+  static new(key: string, fresh: boolean): Registry;
+  static new(key: string, fresh = false): Registry {
+    return key || fresh ? new Registry() : new Registry();
+  }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('new', 9, 4)],
+                         [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_generic_field_type_before_a_method_named_new(self):
+        code = '''
+class Registry {
+  cache!: Map<string, number>
+  new(ready: boolean) { return ready && this.cache }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('new', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_type_checked_field_value_before_a_method_named_new(self):
+        for operator in ('as', 'satisfies'):
+            with self.subTest(operator=operator):
+                code = '''
+class Registry {
+  options = { enabled: true } OPERATOR Record<string, boolean>
+  new(key: 'enabled') {
+    return this.options[key] ? new Registry() : null;
+  }
+}
+'''.replace('OPERATOR', operator)
+                functions = get_ts_function_list(code)
+                self.assertEqual(
+                    [('new', 4, 2, ['key'])],
+                    [(f.name, f.start_line, f.cyclomatic_complexity, f.parameters)
+                     for f in functions])
+
+    def test_new_method_after_a_field_arrow_with_wrapped_type_arguments(self):
+        code = """class Registry {
+  format = (v: unknown) => v as Map<
+    string, number>
+  new(value: number) { return value ? value : 0; }
+  clear() {}
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('format', 2, 1), ('new', 4, 2), ('clear', 5, 1)], [
+            (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_split_abstract_constructor_assertion_stays_type_only(self):
+        code = '''class Rect {
+  constructor(readonly width: number) {}
+}
+abstract class Shape {
+  factory = Rect as abstract
+    new (width: number) => Rect
+  area() { return new Rect(2).width; }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('constructor', 2, ['width']), ('area', 7, [])], [
+            (f.name, f.start_line, f.parameters) for f in functions
+        ])
+
+    def test_abstract_constructor_return_type_stays_with_field_arrow(self):
+        code = '''
+abstract class Item {}
+class Registry {
+  factory = (): abstract
+    new () => Item => Item;
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('factory', 12)], [(f.name, f.token_count) for f in functions])
+
+    def test_abstract_constructor_return_type_stays_with_method(self):
+        code = '''
+abstract class Item {}
+class Registry {
+  build(): abstract
+    new () => Item { return Item; }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('build', 14)], [(f.name, f.token_count) for f in functions])
+
+    def test_method_named_is_after_an_abstract_constructor_return(self):
+        for prefix in ('abstract new', 'abstract\n    new'):
+            with self.subTest(prefix=prefix):
+                code = """abstract class Base {
+  abstract make(): %s () => Base
+  is(n: number) { return n ? n : 0; }
+  next() { return 1; }
+}
+""" % prefix
+                functions = get_ts_function_list(code)
+                line = 3 + prefix.count('\n')
+                self.assertEqual([('is', line, line, 2), ('next', line + 1, line + 1, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_keyword_method_after_a_constructor_field(self):
+        for field in ('factory!: abstract new () => Registry',
+                      'factory = Registry as abstract new () => Registry'):
+            for name in ('is', 'catch'):
+                with self.subTest(field=field, name=name):
+                    code = """class Registry {
+  %s
+  %s(n: number) { return n ? n : 0; }
+  next() { return 1; }
+}
+""" % (field, name)
+                    functions = get_ts_function_list(code)
+                    self.assertEqual([(name, 3, 3, 2), ('next', 4, 4, 1)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_field_arrow_ends_after_a_wrapped_assertion(self):
+        code = """class Parser {
+  format = (value: unknown) => value as Intl.
+    DateTimeFormat
+  catch(error: Error) { return error.message || 'Invalid date'; }
+}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual([('format', 2, 3, 1), ('catch', 4, 4, 2)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_new_method_after_a_qualified_type_ending_in_abstract(self):
+        code = '''
+const defaults = { abstract: new Map<string, string>() };
+class Registry {
+  cache: typeof defaults.abstract
+  new(key: string) { return this.cache.get(key); }
+  constructor() { this.cache = defaults.abstract; }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('new', 1, 17, ['key']), ('constructor', 1, 12, [])],
+            [(f.name, f.cyclomatic_complexity, f.token_count, f.full_parameters)
+             for f in functions])
+
+    def test_non_null_field_value_before_a_method_named_new(self):
+        code = '''
+class Registry {
+  cache = new Map<string, string>()!
+  new(key: string) { return this.cache.get(key); }
+}
+
+class Cache {
+  data = new Map<string, string>();
+  current = this.data!
+  new(key: string) { return this.current.get(key); }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('new', 4, 1, ['key']), ('new', 10, 1, ['key'])],
+            [(f.name, f.start_line, f.cyclomatic_complexity, f.full_parameters)
+             for f in functions])
+
     def test_function_declare(self):
         functions = get_ts_function_list("""
             declare function create(o): void;
@@ -277,40 +446,23 @@ function last<T>(array: readonly T[], fallback?: T): T | undefined {
 
     def test_abstract_method_returning_constructor_type_has_no_row(self):
         code = """abstract class Base {
-  abstract make(): abstract new () => Base%s
+  abstract make(): %s () => Base%s
   static create(n: number): number {
     return n ? n : 0
   }
+  new(n: number) { return Base.create(n); }
 }
-if (Base.create(2) !== 2) throw new Error("abstract constructor control")
 """
         for suffix in ('ts', 'tsx'):
-            for separator in (';', ''):
-                with self.subTest(suffix=suffix, separator=separator):
-                    functions = analyze_file.analyze_source_code(
-                        'example.' + suffix, code % separator).function_list
-                    self.assertEqual([('create', 3, 5, 1, 2)], [
-                        (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
-                        for f in functions])
-
-    def test_abstract_constructor_type_can_wrap_before_new(self):
-        code = """abstract class Base {
-  abstract make(): abstract
-    new () => Base%s
-  static create(n: number) {
-    return n ? n : 0
-  }
-}
-if (Base.create(2) !== 2) throw Error()
-"""
-        for suffix in ('ts', 'tsx'):
-            for separator in (';', ''):
-                with self.subTest(suffix=suffix, separator=separator):
-                    functions = analyze_file.analyze_source_code(
-                        'example.' + suffix, code % separator).function_list
-                    self.assertEqual([('create', 4, 6, 1, 2)], [
-                        (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
-                        for f in functions])
+            for prefix in ('new', 'abstract new', 'abstract\n    new'):
+                line = 3 + prefix.count('\n')
+                for separator in (';', ''):
+                    with self.subTest(suffix=suffix, prefix=prefix, separator=separator):
+                        functions = analyze_file.analyze_source_code(
+                            'example.' + suffix, code % (prefix, separator)).function_list
+                        self.assertEqual([('create', line, line + 2, 1, 2), ('new', line + 3, line + 3, 1, 1)], [
+                            (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
+                            for f in functions])
 
     def test_semicolonless_method_overloads_keep_only_body_parameters(self):
         code = """class Registry {
@@ -351,7 +503,7 @@ class Registry {
   }
 }
 """
-        for name in ('is', 'as', 'in', 'extends'):
+        for name in ('is', 'as', 'in', 'extends', 'catch', 'if'):
             with self.subTest(name=name):
                 functions = get_ts_function_list(code % (name, name))
                 self.assertEqual([(name, 3, 5, 2, 2)], [
@@ -531,3 +683,57 @@ const validator = {
         functions = get_ts_function_list(code)
         self.assertEqual([('symbol.iterator', 3, 5)], [
             (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_directives_before_and_inside_an_overload_end_with_it(self):
+        for signature in ('// #lizard forgives\nfunction read(key: string): string;',
+                          'function read(/* #lizard forgives */ key: string): string;'):
+            with self.subTest(signature=signature):
+                code = signature + """
+function read(key: string, fallback?: string) { return key || fallback; }
+function keep() {}
+"""
+                functions = get_ts_function_list(code)
+                self.assertEqual([('read', 2), ('keep', 0)],
+                                 [(f.name, f.parameter_count) for f in functions])
+
+    def test_directive_after_an_overload_applies_to_the_implementation(self):
+        code = """class Store {
+  read(key: string): string
+  // #lizard forgives
+  read(key: string, fallback?: string) { return key || fallback; }
+  keep() {}
+}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual(['keep'], [f.name for f in functions])
+
+    def test_optional_method_preserves_the_enclosing_function_directive(self):
+        code = """// #lizard forgives
+function create() {
+  abstract class Store {
+    read?(): string;
+  }
+  return Store;
+}
+function keep() {}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual(['keep'], [f.name for f in functions])
+
+    def test_return_type_named_asserts_keeps_the_body(self):
+        code = """type asserts = string;
+function label(): asserts { return 'label'; }
+function keep() { return true; }
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual(['label', 'keep'], [f.name for f in functions])
+
+    def test_directive_inside_a_semicolonless_method_overload(self):
+        code = """class Store {
+  read(/* #lizard forgives */ key: string): string
+  read(key: string, fallback?: string) { return key || fallback; }
+  keep() {}
+}
+"""
+        functions = get_ts_function_list(code)
+        self.assertEqual([('read', 3), ('keep', 4)], [(f.name, f.start_line) for f in functions])

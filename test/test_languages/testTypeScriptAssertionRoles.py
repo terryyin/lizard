@@ -25,6 +25,61 @@ CALL_CONTEXTS = [('ternary', 'const result = flag ? CALL : value;\n', 1, None),
  ('call-line', 'f()\nCALL;\n', 2, None)]
 
 
+@pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue', 'svelte'))
+@pytest.mark.parametrize('value_type', [
+    '() => void', '(() => void)', 'Array<() => void>', '{ run: () => void }',
+    'Array<() => boolean>', '(() => boolean)', '(job: string) => boolean'])
+def test_constructor_type_arguments_keep_only_runtime_callbacks(suffix, value_type):
+    source = """const pending = new Map<string, %s>();
+const timers = new globalThis.Map<string, () => void>([["retry", () => size()]]);
+function size() { return pending.size }
+""" % value_type
+    offset = 0
+    if suffix == 'svelte':
+        source = '<script lang="ts">\n' + source + '</script>'
+        offset = 1
+    assert [(f.name, f.start_line, f.end_line) for f in functions(source, suffix)
+            if f.name != '(component)'] == [
+                ('(anonymous)', 2 + offset, 2 + offset), ('size', 3 + offset, 3 + offset)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_constructor_template_type_keeps_the_following_runtime_function(suffix):
+    source = """function registry<T extends boolean>() {
+  return new Map<`${T extends true ? 'yes' : 'no'}`, () => void>();
+}
+function runtime(ready: boolean) {
+  return new Map<string, () => boolean>([[`${ready ? 'yes' : 'no'}`, () => ready]]);
+}
+"""
+    assert [(f.name, f.start_line, f.end_line, f.parameter_count)
+            for f in functions(source, suffix)] == [
+                ('registry', 1, 3, 0), ('(anonymous)', 5, 5, 0), ('runtime', 4, 6, 1)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_constructor_without_parentheses_keeps_the_next_function(suffix):
+    source = """const jobs = new Map<string, () => void>
+function size() { return jobs.size }
+"""
+    assert summaries(functions(source, suffix)) == [('size', 1, 2, 2, [])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('comparison', [
+    '(() => new Date())() > limit',
+    '(() => new Date())() > (limit)',
+    'readDate(() => new Date()) > (limit)'])
+def test_constructor_comparison_keeps_a_runtime_arrow(suffix, comparison):
+    source = """declare function readDate(clock: () => Date): Date;
+function isLater(limit: any) {
+  return new Date < %s
+}
+""" % comparison
+    assert summaries(functions(source, suffix)) == [
+        ('(anonymous)', 1, 3, 3, []), ('isLater', 1, 2, 4, ['limit'])]
+
+
 @pytest.mark.parametrize('suffix', SUFFIXES)
 @pytest.mark.parametrize('word', ['as', 'satisfies'])
 @pytest.mark.parametrize('name,template,line,outer', CALL_CONTEXTS,
@@ -80,6 +135,120 @@ def test_nested_generic_function_type_keeps_its_openers(suffix, type_, form):
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('operator', ['as', 'satisfies'])
+def test_arrow_ends_after_asserted_type_arguments(suffix, operator):
+    source = """const build = (root: number) => Promise.resolve(root) %s Promise<number>
+const value = 42
+function nextItem() { return value }
+""" % operator
+
+    assert summaries(functions(source, suffix)) == [
+        ('build', 1, 1, 1, ['root']), ('nextItem', 1, 3, 3, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('type_,end', [
+    ('Array<{ id: number }>', 1),
+    ('void', 1),
+    ('abstract\n  new () => object', 2),
+])
+def test_asserted_type_ends_before_a_call_statement(suffix, type_, end):
+    source = """const convert = (value: unknown) => value as %s
+console.log(convert)
+function after() {}
+""" % type_
+
+    assert summaries(functions(source, suffix)) == [
+        ('convert', 1, 1, end, ['value']), ('after', 1, end + 2, end + 2, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('initializer,modifier', [
+    ('new Set<number>', 'static'),
+    ('{} as Record<string, number>', 'async'),
+])
+def test_method_modifier_after_field_type_arguments(suffix, initializer, modifier):
+    source = """class Store {
+  cache = %s
+  %s load(item: number) {
+    if (item) return item;
+  }
+  clear() {}
+}
+""" % (initializer, modifier)
+
+    assert summaries(functions(source, suffix)) == [
+        ('load', 2, 3, 5, ['item']), ('clear', 1, 6, 6, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('name', ['extends', 'catch'])
+def test_field_arrow_ends_before_keyword_method_after_wrapped_assertion(suffix, name):
+    source = """class Registry {
+  format = (v: unknown) => v as Intl.
+    DateTimeFormat
+  %s(value: number) { return value ? value : 0; }
+  clear() {}
+}
+""" % name
+
+    assert summaries(functions(source, suffix)) == [
+        ('format', 1, 2, 3, ['v']), (name, 2, 4, 4, ['value']), ('clear', 1, 5, 5, [])]
+
+
+@pytest.mark.parametrize('name', ['is', 'catch', 'as', 'extends'])
+def test_constructor_property_ends_before_keyword_method(name):
+    source = """class Base {
+  factory: new () => Base
+  %s(n: number) { return n ? n : 0; }
+  after() {}
+}
+""" % name
+
+    assert summaries(functions(source, 'ts')) == [
+        (name, 2, 3, 3, ['n']), ('after', 1, 4, 4, [])]
+
+
+def test_constructor_property_keeps_multiline_result_type():
+    source = """class Base {
+  factory: new () => Base |
+    { is(): Base }
+  catch(n: number) { return n ? n : 0; }
+}
+"""
+
+    assert summaries(functions(source, 'ts')) == [('catch', 2, 4, 4, ['n'])]
+
+
+@pytest.mark.parametrize('name', ['is', 'catch'])
+def test_constructor_return_type_ends_before_keyword_method(name):
+    source = """abstract class Base {
+  abstract make(): abstract new () => Base
+  %s(n: number) { return n ? n : 0; }
+  after() {}
+}
+""" % name
+
+    assert summaries(functions(source, 'ts')) == [
+        (name, 2, 3, 3, ['n']), ('after', 1, 4, 4, [])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_arrow_keeps_all_members_of_multiline_assertion(suffix):
+    source = """function select(value: unknown, ready: boolean) {
+  const load = () => value as {
+    first: Promise<number>
+    second: Promise<number>
+  }
+  if (ready) return load
+}
+"""
+
+    assert summaries(functions(source, suffix)) == [
+        ('load', 1, 2, 5, []), ('select', 2, 1, 7, ['value', 'ready'])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
 @pytest.mark.parametrize('factory', [
     'Array<string>',
     'Array<{ name: string }>',
@@ -94,6 +263,21 @@ def test_arrow_ends_after_instantiation_expression(suffix, factory):
     functions = analyze(suffix, source)
     assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
         ('empty', 2, 2, 1), ('build', 1, 4, 2)]
+
+
+@pytest.mark.parametrize('script', ['lang="ts"', 'setup lang="ts"', 'lang="tsx"'])
+def test_vue_typescript_block_ends_statements_after_type_arguments(script):
+    source = """<script %s>
+function build(cached: boolean, value: unknown) {
+  const empty = () => Array<string>
+  if (cached) return value as Array<string>
+  if (value) return empty()
+}
+</script>""" % script
+    arrow, build = analyze('vue', source)
+    assert (arrow.name, arrow.end_line, arrow.cyclomatic_complexity) == ('empty', 3, 1)
+    assert (build.name, build.end_line, build.cyclomatic_complexity) == ('build', 6, 3)
+    assert (build.max_nesting_depth, build.max_nested_structures) == (1, 1)
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
@@ -199,6 +383,20 @@ def test_greater_than_comparison_can_continue_on_next_line(suffix):
 """
     arrow, _ = analyze(suffix, source)
     assert (arrow.name, arrow.start_line, arrow.end_line) == ('exceeds', 2, 3)
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_comparison_after_primitive_assertion_keeps_right_operand(suffix):
+    source = """function check(value: unknown, limit: number, enabled: boolean) {
+  const passes = () => value as number < limit >
+    !enabled
+  return passes
+}
+"""
+
+    arrow, outer = analyze(suffix, source)
+    assert (arrow.name, arrow.start_line, arrow.end_line) == ('passes', 2, 3)
+    assert (outer.name, outer.start_line, outer.end_line) == ('check', 1, 5)
 
 
 @pytest.mark.parametrize('suffix', ['ts', 'tsx'])
