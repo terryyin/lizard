@@ -1,5 +1,6 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
+from .javascript_bindings import UsingDeclaration
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .javascript_expression import OPERAND_WORDS, ends_expression
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
@@ -9,7 +10,7 @@ from .js_style_regex_context import _EXPRESSION_KEYWORDS
 # it also handles the next token.
 DECLARATION_WORDS = frozenset((
     'declare', 'type', 'interface', 'abstract', 'class', 'const', 'let', 'var',
-    'as', 'satisfies', 'namespace'))
+    'as', 'satisfies', 'namespace', 'using'))
 # Type-only contextual words can be identifiers in runtime operand position.
 _EXPRESSION_PREFIXES = (
     _EXPRESSION_KEYWORDS | OPERAND_WORDS | {'default'}
@@ -20,8 +21,11 @@ class TypeScriptDeclarationsMixin:
     _annotating_class_field = False
 
     def _handle_type_declaration(self, token):
-        if token in ('const', 'let', 'var'):
+        if token in ('const', 'let', 'var') or isinstance(token, UsingDeclaration):
             self._declaration_binding = True
+            if getattr(self.context, 'bare_recursive_functions', None):
+                self._recursive_declaration_kind = token
+                self.next(self._read_declarator)
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):

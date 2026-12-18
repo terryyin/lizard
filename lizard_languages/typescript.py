@@ -4,11 +4,10 @@ Language parser for TypeScript
 
 from itertools import islice, tee
 
-from .javascript_bindings import OptionalCallBinding, UsingDeclaration
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
-from .javascript_bindings import JavaScriptBindings
+from .javascript_bindings import JavaScriptBindings, OptionalCallBinding, UsingDeclaration
 from .typescript_type_annotation import (
     TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
     packed_type_arguments)
@@ -323,7 +322,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
         type_arguments = None
-        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export', 'using'}
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
+        functions = getattr(self.context, 'bare_recursive_functions', None)
+        if functions is not None:
+            special_tokens |= {'using'}
         while True:
             for token in tokens:
                 if type_alias is not None:
@@ -425,7 +427,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
-                            if token == '?.':
+                            if token == '?.' and functions:
                                 token = self._mark_optional_call_binding(token, state)
                                 if (self.context.class_field_annotations
                                         and isinstance(token, OptionalCallBinding)):
@@ -435,7 +437,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     yield token
                                     break
                     elif (token == 'using' and not member_access
-                          and hasattr(self.context, 'bare_recursive_functions')):
+                          and functions is not None):
                         tokens, lookahead = tee(tokens)
                         if self._starts_using_declaration(lookahead, state):
                             token = UsingDeclaration(token)
@@ -552,18 +554,11 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                          if not token.isspace() and not token.startswith(_COMMENT_STARTS)), '')
         if follower != 'of' or binding == 'of':
             return follower in ('=', ':')
-        while isinstance(state._state, TypeScriptStates):
-            condition = state._state
-            if state._condition_kind == 'for' and condition._in_condition:
-                return condition.last_token in (None, 'await')
-            state = condition
-        return False
+        return state.starts_for_binding()
 
     def _mark_optional_call_binding(self, token, state):
-        functions = getattr(self.context, 'bare_recursive_functions', ())
+        functions = self.context.bare_recursive_functions
         name = state.last_token
-        if not functions or not name:
-            return token
         function = self.context.current_function
         if getattr(function, 'optimistic', False) and function not in functions:
             function = self.context.stacked_functions[-1]
