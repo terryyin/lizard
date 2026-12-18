@@ -135,13 +135,7 @@ def tokens_in_span(pattern, source, start, end, token_class=None,
 
 def tokens_from_matches(matches, token_class=None, macros=True):
     """With `macros`, a lone '#' starts a preprocessor line kept as one
-    token. Lexer rules can name a hash group `standalone_hash` to keep it
-    separate. Languages without a preprocessor can disable grouping with False."""
-    return tokens_from_matches(pattern.finditer(source, start, end), token_class, macros)
-
-
-def tokens_from_matches(matches, token_class=None, macros=True):
-    """Yield tokens from a stream of lexical matches."""
+    token; languages without a preprocessor keep '#' as its own token."""
     if token_class is None:
         token_class = _token_text
     macro = ""
@@ -154,7 +148,7 @@ def tokens_from_matches(matches, token_class=None, macros=True):
                 yield macro
                 yield token
                 macro = ""
-        elif token == "#" and macros and match.lastgroup != "standalone_hash":
+        elif token == "#" and macros:
             macro = token
         else:
             yield token
@@ -187,7 +181,7 @@ def rust_tokens_from_matches(matches, token_class, raw_doc_match):
                 yield macro
                 yield token
                 macro = ""
-        elif token == "#" and match.lastgroup != "standalone_hash":
+        elif token == "#":
             macro = token
         else:
             yield token
