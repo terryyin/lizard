@@ -150,7 +150,8 @@ def _mark_nullable_questions(tokens):
                     token = _NULLABLE_QUESTION
             # A type literal or a generic tear-off can end a comparison.
             # Only at the outermost '>' does '? name =' start a branch.
-            if previous in ('is', 'as', '==', '!=', '?.') or (
+            if previous in ('is', 'as', '==', '!=', '<=', '>=', '?.') or (
+                    previous in ('<', '>') and expression_depth is None and token.isidentifier()) or (
                     previous in (')', ']', '!') and (
                         token in ('.', '<') or _is_packed_type_arguments(token))):
                 expression_depth = 0
