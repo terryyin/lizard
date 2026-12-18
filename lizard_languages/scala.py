@@ -3,6 +3,7 @@ Language parser for Scala
 '''
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
+from . import code_reader
 from .golike import GoLikeStates
 __author__ = 'David Baum'
 
@@ -16,6 +17,7 @@ _CONTINUES_AT_LINE_END = frozenset((
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_COMMENT_STARTS = ('//', '/*')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -23,17 +25,25 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
+    reuse_if_for_plain_else = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}  # Pattern matching
-    _ternary_operators = {'?'}
+    _ternary_operators = set()
+    # Keep the operator or wildcard as an expression token.
+    _question_mark = code_reader.MemberName('?')
 
     def __init__(self, context):
         self.track_leading_infix = False
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
+
+    @staticmethod
+    def generate_tokens(source_code, addition='', token_class=None):
+        return CodeReader.generate_tokens(
+            source_code, r'|""".*?"""(?!")' + addition, token_class)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -46,17 +56,27 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
         line_start = 0
+        keywords = self._member_name_keywords()
+        after_def = False
         for token in tokens:
             if not token.isspace():
+                if after_def and not token.startswith(_COMMENT_STARTS):
+                    if token in keywords:
+                        token = code_reader.MemberName(token)
+                    after_def = False
+                if token == 'def':
+                    after_def = True
+                elif token == '?' and type(token) is str:
+                    token = self._question_mark
                 if line_start:
-                    if not token.startswith(('//', '/*')):
+                    if not token.startswith(_COMMENT_STARTS):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif token.startswith('/*') and '\n' in token:
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
                 yield token
@@ -156,15 +176,14 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
-            self.fold_into_enclosing_function()
-            # The enclosing function already counted the `def` and its line.
-            self.context.current_function.nloc -= 1
-            self.context.current_function.token_count -= 1
-            self._state = self._state_global
+            self._abandon_bodyless_declaration(token)
 
     def _expect_function_impl(self, token):
         if token == "=":
             self._state = self._expect_function_body
+        elif token in ('def', '}'):
+            # `def read(): Int` has no body.
+            self._abandon_bodyless_declaration(token)
         else:
             super(ScalaStates, self)._expect_function_impl(token)
 

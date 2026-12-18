@@ -10,7 +10,7 @@ FORTRAN_BLOCKS = [
     'PROGRAM', 'MODULE', 'SUBMODULE', 'SUBROUTINE', 'FUNCTION', 'TYPE',
     'INTERFACE', 'BLOCK', 'IF', 'DO', 'FORALL', 'WHERE', 'SELECT', 'ASSOCIATE'
 ]
-FORTRAN_BLOCK_ENDINGS = '|'.join(r'END\s*{0}'.format(_) for _ in FORTRAN_BLOCKS)
+FORTRAN_BLOCK_ENDINGS = r'END[ \t]*(?:' + '|'.join(FORTRAN_BLOCKS) + r')\b'
 
 
 class FortranStates(CodeStateMachine):
@@ -22,7 +22,7 @@ class FortranStates(CodeStateMachine):
     IGNORE_VAR_TOKENS = {'INTEGER', 'REAL', 'COMPLEX', 'LOGICAL', 'CHARACTER'}
     RESET_STATE_TOKENS = {'RECURSIVE', 'ELEMENTAL'}
     FUNCTION_NAME_TOKENS = {'SUBROUTINE', 'FUNCTION'}
-    NESTING_KEYWORDS = {'FORALL', 'SELECT', 'INTERFACE', 'ASSOCIATE'}
+    NESTING_KEYWORDS = {'SELECT', 'INTERFACE', 'ASSOCIATE'}
     PROCEDURE_TOKENS = {'PROCEDURE', 'MODULE PROCEDURE'}
 
     def __init__(self, context, reader):
@@ -65,10 +65,10 @@ class FortranStates(CodeStateMachine):
             self._state = self._type
         elif token_upper == 'IF':
             self._state = self._if
-        elif token_upper == 'WHERE':
-            self._state = self._where
-        elif token_upper == 'BLOCK':
-            self._state = self._ignore_if_paren
+        elif token_upper in ('WHERE', 'FORALL'):
+            self._state = self._where_or_forall
+        elif token_upper == 'BLOCK' and (self.context.newline or self.last_token in (':', ';')):
+            self._state = self._block
         elif token_upper == 'DO':
             self._state = self._ignore_if_label
         elif token_upper in self.NESTING_KEYWORDS:
@@ -78,13 +78,12 @@ class FortranStates(CodeStateMachine):
         elif token_upper == 'ELSE':
             self.context.pop_nesting()
             self.context.add_bare_nesting()
-        elif token_upper.replace(' ', '') == 'ELSEIF':
+        elif token_upper == 'ELSEIF' or token_upper.startswith(('ELSE ', 'ELSE\t')):
             self.context.pop_nesting()
-            if token_upper == 'ELSEIF':
-                self.context.add_condition()
+            self.context.add_condition()
             self._state = self._if
         elif token_upper == 'END' or self._ends.match(token):
-            end_token_upper = token_upper.replace(' ', '')
+            end_token_upper = ''.join(token_upper.split())
             if end_token_upper.startswith('ENDINTERFACE'):
                 self.in_interface = False
             self.context.pop_nesting()
@@ -107,12 +106,11 @@ class FortranStates(CodeStateMachine):
         else:
             self.reset_state()
 
-    def _ignore_if_paren(self, token):
-        if token == '(':
-            self.next(self._ignore_expr, token)
-        else:
+    def _block(self, token):
+        block_data = not self.context.newline and token.upper() == 'DATA'
+        if self.context.newline or token == ';' or block_data:
             self.context.add_bare_nesting()
-            self.reset_state()
+        self.reset_state(None if block_data else token)
 
     def _ignore_if_label(self, token):
         if token.isdigit():
@@ -203,25 +201,26 @@ class FortranStates(CodeStateMachine):
         else:
             self.reset_state(token)
 
-    def _where(self, token):
+    def _where_or_forall(self, token):
         if token == '&':
             return
         if token == '(':
-            self.next(self._where_mask, token)
+            self.next(self._assignment_header, token)
         else:
             self.reset_state(token)
 
-    @CodeStateMachine.read_inside_brackets_then('()', '_where_body')
-    def _where_mask(self, token):
-        self.where_mask_line = self.context.current_line
-        self.where_continued = False
+    @CodeStateMachine.read_inside_brackets_then('()', '_assignment_body')
+    def _assignment_header(self, token):
+        self.header_line = self.context.current_line
+        self.header_continued = False
 
-    def _where_body(self, token):
+    def _assignment_body(self, token):
+        # An assignment on the same logical line needs no matching END.
         if token == '&':
-            self.where_continued = True
+            self.header_continued = True
             return
-        if token == ';' or (self.context.current_line > self.where_mask_line
-                            and not self.where_continued):
+        if token == ';' or (self.context.current_line > self.header_line
+                            and not self.header_continued):
             self.context.add_bare_nesting()
         self.reset_state(token)
 
