@@ -20,7 +20,7 @@ _OPERAND_STARTS = frozenset((
     '&&', '||', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
 ))
-_LITERAL_TYPES = frozenset(('[', 'map', 'struct'))
+_LOOKAHEAD_TOKENS = frozenset(('func', 'var', '[', 'map', 'struct'))
 
 
 class GoReader(CodeReader, CCppCommentsMixin):
@@ -31,18 +31,19 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
     def __init__(self, context):
         super(GoReader, self).__init__(context)
-        self.parallel_states = [GoStates(context)]
-
+        state = GoStates(context)
+        self.parallel_states = [state]
+        state.reading_tokens = False
         # The analyzer consumes tokens lazily. It can tell us when an if
         # header needs literal braces. Standalone tokenizers mark all of them.
-        self.generate_tokens = partial(self.generate_tokens, context=context)
+        self.generate_tokens = partial(self.generate_tokens, state=state)
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None, *, context=None):
+    def generate_tokens(source_code, addition='', token_class=None, *, state=None):
         # Match common delimiters and whitespace before the shared operator list.
         pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
         matches = pattern.finditer(source_code)
-        if context is None or addition or token_class is not None:
+        if state is None or not state.reading_tokens or addition or token_class is not None:
             yield from _literal_tokens(matches, token_class)
             return
 
@@ -50,9 +51,14 @@ class GoReader(CodeReader, CCppCommentsMixin):
             token = match[0]
             if token == 'if':
                 yield token
-                function = context.current_function
+                # A processor that reads ahead has not passed this if to
+                # the depth counter yet. Keep marking the remaining stream.
+                if state.last_token is not token:
+                    yield from _literal_tokens(matches, None, token)
+                    return
+                function = state.context.current_function
                 if getattr(function, 'go_if_braces', None) is not None:
-                    yield from _literal_tokens(matches, None, function)
+                    yield from _literal_tokens(matches, None, token, function)
                 continue
             if token in ('func', 'var'):
                 token = _signature_token(token, match)
@@ -86,17 +92,20 @@ class GoReader(CodeReader, CCppCommentsMixin):
         self.context = reader.context
         state = self.parallel_states[0]
         consume = state.__call__
-        for token in tokens:
-            consume(token)
-            yield token
+        state.reading_tokens = True
+        try:
+            for token in tokens:
+                consume(token)
+                yield token
+        finally:
+            state.reading_tokens = False
         state.statemachine_before_return()
         self.eof()
 
 
-def _literal_tokens(matches, token_class, header=None):
+def _literal_tokens(matches, token_class, last_token=None, header=None):
     """Read through the body brace, including any nested function literals."""
     literal_braces = set()
-    last_token = 'if' if header is not None else None
     for match in matches:
         token = token_class(match) if token_class else match[0]
         if token.isspace():
@@ -110,11 +119,12 @@ def _literal_tokens(matches, token_class, header=None):
                 last_token = ';'
             yield token
             continue
-        if token in ('func', 'var'):
-            token = _signature_token(token, match)
-        elif token in _LITERAL_TYPES and last_token in _OPERAND_STARTS:
-            literal_braces.update(composite_literal_braces(
-                match.re.finditer(match.string, match.start())))
+        if token in _LOOKAHEAD_TOKENS:
+            if token in ('func', 'var'):
+                token = _signature_token(token, match)
+            elif last_token in _OPERAND_STARTS:
+                literal_braces.update(composite_literal_braces(
+                    match.re.finditer(match.string, match.start())))
         elif literal_braces and token == '{' and match.start() in literal_braces:
             literal_braces.remove(match.start())
             token = CompositeLiteralBrace(token)
