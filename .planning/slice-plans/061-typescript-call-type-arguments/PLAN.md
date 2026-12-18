@@ -98,7 +98,7 @@ exit 1) and the focused language and cognitive suites passed after
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Prepare the two readers of punctuation for slice 4.
 
@@ -116,6 +116,14 @@ Proof: Run the focused suites, including `testTypeScriptReaderDispatch.py`
 for configured hooks, parameter names and parallel analysis. Compare the
 same public observations as slice 1 against the preceding slice. Keep both
 moves behavior preserving and check module sizes and imports.
+
+Accepted: the focused language and cognitive suites passed before and after
+the move (3965 passed, 4 skipped; `slice3-before.log.run.json` and
+`slice3-after.log.run.json`). Reader dispatch, interpolation counting and
+generation stay on `TypeScriptReader`. The preprocessing loop is
+`TypeScriptPreprocessMixin`. `TypeScriptStates` remains the state class.
+JS, TSX, Vue and Svelte still import `TypeScriptReader`, `Tokenizer` and
+`JSTokenizer` from `typescript`. Every new module is under 250 lines.
 
 ### 4. Keep type argument commas inside a call
 
@@ -204,6 +212,12 @@ Overrun replanning was not granted.
   `member_name_context` with `ends_expression`, while the newline flag is
   still false. `_ends_field_value` still ends a field when a modifier is
   dispatched.
+- Call-type punctuation for the next slice lives in
+  `lizard_languages/typescript_preprocess.py`. `tee` is still only the
+  existing lookahead points, not a wrapper on every token.
+- Slice 3 used 15.9 active minutes and recorded one story overrun after
+  the split and its proof were already complete. The promises were met,
+  so the split was kept.
 
 ## Plan review
 
