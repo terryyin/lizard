@@ -34,13 +34,15 @@ _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 _COMMENT_STARTS = ('//', '/*')
 
 
+# Start both file searches with a literal so the regex engine can skip
+# unrelated text. The lookbehinds include that literal to check its left edge.
 # Keep the operator together after def. The signature scanner decides
 # whether the declaration has a body.
-_SYMBOLIC_DEF = re.compile(r'\bdef[^\S\n]+(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
+_SYMBOLIC_DEF = re.compile(r'def(?<!\wdef)[^\S\n]+(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 
 
 _XML_NAME = r'[^\W\d][\w.:-]*'
-_XML_START = re.compile(r'(?<![^ \t\r\n({>])<(?=[^\W\d]|[!?])')
+_XML_START = re.compile(r'<(?<![^ \t\r\n({>]<)(?=[^\W\d]|[!?])')
 _TAG_PART = re.compile(r"""\s*(?:/?>|""" + _XML_NAME + r"""\s*=\s*(?:"[^"]*"|'[^']*'|\{))""")
 _TAG_XML_NAME = re.compile(r'</?' + _XML_NAME)
 _CONTENT_PART = re.compile(r'<!--|<!\[CDATA\[|<\?|</?' + _XML_NAME + r'|\{\{|\{')
