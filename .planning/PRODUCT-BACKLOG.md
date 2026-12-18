@@ -25,6 +25,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [Distinguish nested declarations from recursion within the cognitive API budget](seeds/SEED-091-deferred-pr-corrections.md#pr-743-recursion-cost) — SEED-091#pr-743-recursion-cost
 - [Attribute template decisions to the arrow callback in JSX and TSX](seeds/SEED-091-deferred-pr-corrections.md#pr-745-template-owner) — SEED-091#pr-745-template-owner
 - [Keep escaped methods after class fields while preserving continued callbacks](seeds/SEED-091-deferred-pr-corrections.md#pr-811-escaped-members) — SEED-091#pr-811-escaped-members
+- [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic
 - [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
 - [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
 - [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers

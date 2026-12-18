@@ -228,6 +228,31 @@ after applying the PR unless a semicolon or literal name is used.
 Distinguish an escaped member from a leading operator in JS, JSX, TS
 and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
 
+<a id="pr-838-escaped-generic"></a>
+
+### Keep functions with escaped generic return types in the TypeScript report
+
+**Identity:** SEED-091#pr-838-escaped-generic
+
+For TypeScript users, keep the original assertion example in
+[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
+line 5 with CCN 2, and accept a braced escape before type arguments.
+
+```ts
+type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }
+```
+
+TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
+The candidate loses it in TS and spans the next function in TSX.
+Match literal `Value<number>` in both variants. Report `test(x)` on
+lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
+plain API and mixed CLI performance on the corrected merge.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner

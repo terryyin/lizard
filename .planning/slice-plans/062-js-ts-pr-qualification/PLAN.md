@@ -247,10 +247,18 @@ direct byte count confirmed four empty logs.
 ### 5. Keep escaped names in annotations (#838)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testTypeScriptMembers.py`. Plain API.
 
 Behavior: In the escaped assertion signature, report `check` through line 5 with CCN 2.
+
+**Deferred** to [SEED-091#pr-838-escaped-generic](../../seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic).
+Base `d154a6c3`, head `215d4283`, tree `9b84cf24`. The annotation fix
+restores `check` through 5 at CCN 2 and preserves the #811 control.
+`python -I "$merge/lizard.py" --csv "$F/838/ending.ts"` loses `test`
+before generic arguments. See cliCSV838 and tsc838. Focused 20,
+full and make 4,865 each with 6 skips, [hosted checks](https://github.com/terryyin/lizard/actions/runs/49031274672)
+passed. Lost function blocks timing and delivery.
 
 ### 6. Exclude generic constraints from the function list (#841)
 
