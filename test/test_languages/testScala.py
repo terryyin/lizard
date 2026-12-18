@@ -1013,6 +1013,27 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("/%", 9, 9), ("documentation", 3, 10), ("after", 11, 11)],
                          [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_deep_xml_splices_keep_the_decision_and_the_next_method(self):
+        depth = 1200
+        for start, end in [('<a>{', '}</a>'), ('s"${<a>{', '}</a>}"')]:
+            with self.subTest(start=start):
+                nested = start * depth + 'if (ok) 1 else 0' + end * depth
+                source = ('object View {\n'
+                          '  def render(ok: Boolean) = ' + nested + '\n'
+                          '  def next(): Int = 0\n}')
+
+                functions = get_scala_function_list(source)
+
+                self.assertEqual([('render', 2, 2), ('next', 3, 1)],
+                                 [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_unclosed_xml_splices_keep_the_original_tokens(self):
+        source = '<a>{' * 1200 + 'value' + '}</a>' * 1199
+
+        tokens = list(ScalaReader.generate_tokens(source))
+
+        self.assertEqual(['<', 'a', '>', '{'] * 1200 + ['value'] + ['}', '<', '/', 'a', '>'] * 1199, tokens)
+
     def test_xml_patterns_keep_sibling_case_depth(self):
         analyzer = FileAnalyzer(get_extensions(['ND']))
         source = """
