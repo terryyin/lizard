@@ -1,7 +1,7 @@
 // A Dashboard admission can use an owned claim checkout while the native
 // session runs in a borrowed checkout. Transfer its accepted evidence only
-// when finishing that claim, without changing the borrowed checkout.
-import { existsSync, realpathSync } from "node:fs";
+// when finishing that claim.
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ownershipHold } from "../../dough-land/scripts/retirement-checks.mjs";
@@ -9,6 +9,7 @@ import { parseBacklog } from "../../dough-product-backlog/scripts/product-backlo
 import { doneRecordFileName } from "../../dough-product-backlog/scripts/product-backlog-done-record.mjs";
 import { readRetainedLandingComparison } from "../../dough-execute-plan/scripts/dashboard-landing.mjs";
 import {
+  closeNativeSession,
   readSessionEvidence,
   retainAdmittedSession,
 } from "../../dough-execute-plan/scripts/execution-session-evidence.mjs";
@@ -26,14 +27,9 @@ import {
 
 const readJson = async (file) => JSON.parse(await readFile(file, "utf8"));
 
-export function admittedRefreshCheckout(checkout, borrowed) {
-  if (!checkout || !borrowed) return checkout;
-  if (checkout === borrowed) return undefined;
-  return existsSync(checkout) &&
-    existsSync(borrowed) &&
-    realpathSync(checkout) === realpathSync(borrowed)
-    ? undefined
-    : checkout;
+export function closeAdmittedSession(workspace, borrowed) {
+  const sealed = existsSync(workspace) && readSessionEvidence(workspace);
+  if (sealed?.closedAt) closeNativeSession(borrowed, sealed);
 }
 
 export async function adoptAdmittedSession({

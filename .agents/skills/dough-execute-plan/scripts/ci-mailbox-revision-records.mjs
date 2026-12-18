@@ -54,18 +54,8 @@ export function listRegisteredRevisions(directory) {
 export function readRevisionCoverage(directory) {
   const coverage = revisionDirectory(directory);
   return revisionRecordNames(directory).map((name) =>
-    missingExactRun(JSON.parse(readFileSync(join(coverage, name), "utf8"))),
+    JSON.parse(readFileSync(join(coverage, name), "utf8")),
   );
-}
-
-// An earlier observer recorded an ignored-only revision as `not_required` with
-// an ancestor `basis`. No exact run exists for it, so read it as undiscovered:
-// its basis establishes no success, failure or pending progress.
-function missingExactRun(record) {
-  if (record.state !== "not_required") return record;
-  const revision = { ...record, state: "undiscovered" };
-  delete revision.basis;
-  return revision;
 }
 
 // The verdicts a recorded state may prove.

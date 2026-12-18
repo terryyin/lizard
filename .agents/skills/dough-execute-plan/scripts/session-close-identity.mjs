@@ -1,16 +1,73 @@
 // Resolve the close's session before any push. Native evidence is a fallback
-// only when the checkout has no competing Dashboard launches.
+// only when the checkout has no competing Dashboard launches and the
+// authorized target does not already hold the native session's record.
 import { readFile } from "node:fs/promises";
 import { readSessionEvidence } from "./execution-session-evidence.mjs";
+import {
+  git,
+  observePublicationTarget,
+  originTrackingRef,
+} from "./publication-git.mjs";
 import {
   resolvePublicationLandingContext,
   severalLaunchesOpen,
 } from "./resolve-publication-landing-context.mjs";
 import { sessionRecordPath } from "./sealed-session-record.mjs";
 import { readSharedCheckoutNote } from "./read-shared-checkout-note.mjs";
-import { hasSessionStory } from "./session-record.mjs";
+import { hasSessionStory, isSessionId } from "./session-record.mjs";
 
-async function namedSession(retained, landingContext, checkout) {
+function guardNativeSession(workspace, sessionId, backlogPath) {
+  const path = sessionRecordPath(sessionId, backlogPath);
+  return async ({ remoteTip }) => {
+    if (!remoteTip) return undefined;
+    const { stdout } = await git(
+      workspace,
+      "--literal-pathspecs",
+      "ls-tree",
+      "--name-only",
+      remoteTip,
+      "--",
+      path,
+    );
+    if (stdout === "") return undefined;
+    return {
+      status: "session-identity-missing",
+      fields: {
+        error: `native evidence names session ${sessionId}, whose record is already published on the target`,
+      },
+    };
+  };
+}
+
+async function nativeSession({ workspace, remote, targetRef }, backlogPath) {
+  const kept = readSessionEvidence(workspace);
+  if (!kept || kept.closedAt) return {};
+  const { sessionId, story } = kept;
+  const native = { sessionId, story, native: true };
+  if (!isSessionId(sessionId)) return native;
+  const nativeGuard = guardNativeSession(workspace, sessionId, backlogPath);
+  const remoteTip = await observePublicationTarget(
+    workspace,
+    remote,
+    originTrackingRef(targetRef, remote),
+  ).catch((error) => {
+    if (error.code === "transport-timeout")
+      Object.assign(error, {
+        stage: "fetch",
+        remoteTip: null,
+        pushIssued: false,
+        pushCount: 0,
+        classification: null,
+      });
+    throw error;
+  });
+  const stale = await nativeGuard({ remoteTip });
+  return stale
+    ? { refusal: { status: stale.status, ...stale.fields } }
+    : { ...native, nativeGuard };
+}
+
+async function namedSession(retained, landingContext, checkout, backlogPath) {
   if (landingContext) {
     const launch = JSON.parse(await readFile(landingContext, "utf8"));
     return {
@@ -20,25 +77,27 @@ async function namedSession(retained, landingContext, checkout) {
     };
   }
   if (retained || (await severalLaunchesOpen(checkout))) return {};
-  const kept = readSessionEvidence(checkout.workspace);
-  return kept && !kept.closedAt
-    ? { sessionId: kept.sessionId, story: kept.story, native: true }
-    : {};
+  return nativeSession(checkout, backlogPath);
 }
 
 export async function closeTarget({
   session: { sessionId: retained, story },
   backlogPath,
+  remote = "origin",
   ...request
 }) {
-  const landingContext = await resolvePublicationLandingContext({
-    remote: "origin",
-    ...request,
-  });
-  const named = await namedSession(retained, landingContext, request);
+  const checkout = { ...request, remote };
+  const landingContext = await resolvePublicationLandingContext(checkout);
+  const named = await namedSession(
+    retained,
+    landingContext,
+    checkout,
+    backlogPath,
+  );
   const boundStory =
     landingContext === undefined ? (named.story ?? story) : named.story;
   const refusal =
+    named.refusal ??
     identityRefusal(retained, named.sessionId) ??
     storyRefusal(story, named.story, boundStory);
   if (refusal) {
@@ -56,6 +115,7 @@ export async function closeTarget({
     sessionId,
     story: boundStory,
     native: named.native === true,
+    nativeGuard: named.nativeGuard,
     landingContext,
     sharedCheckout: named.sharedCheckout,
   };

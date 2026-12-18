@@ -21,6 +21,25 @@ public String funcB() {
         self.assertEqual('funcA()', result[0].long_name)
         self.assertEqual('funcB()', result[1].long_name)
 
+    def test_template_identifier_does_not_change_method_boundaries(self):
+        functions = get_java_function_list("""
+class Renderer {
+    static String[] formats(String template) {
+        return new String[] { template };
+    }
+    static boolean needsPadding(int template, int width) {
+        return template < width;
+    }
+    static int count() { return 1; }
+}
+""")
+        self.assertEqual([
+            ('Renderer::formats', 3, 5),
+            ('Renderer::needsPadding', 6, 8),
+            ('Renderer::count', 9, 9),
+        ], [(f.name, f.start_line, f.end_line) for f in functions])
+        self.assertEqual('Renderer::count()', functions[-1].long_name)
+
     def test_json_text_block_counts_as_one_token(self):
         code = '''
 class DiscountSchema {

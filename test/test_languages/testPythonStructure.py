@@ -246,14 +246,35 @@ def normalize_message(prefix):
         self.assertEqual("function1", functions[1].name)
         self.assertEqual(4, functions[1].end_line)
 
-    def xtest_one_line_functions(self):
-        class namespace8:
-            def a(): pass
+    def test_inline_methods_are_reported_before_next_definition_and_eof(self):
+        source = """\
+class Stream:
+    def read(self) -> str: ...
+    async def close(self) -> None: ..."""
+        functions = get_python_function_list(source)
+        self.assertEqual([("read", 2, 2), ("close", 3, 3)], [
+            (f.name, f.start_line, f.end_line) for f in functions
+        ])
 
-            def b(): pass
-        functions = get_python_function_list(inspect.getsource(namespace8))
-        self.assertEqual("a", functions[0].name)
-        self.assertEqual("b", functions[1].name)
+    def test_nested_inline_suite_keeps_its_continuation_and_enclosing_function(self):
+        source = """\
+def reader_factory():
+    def read(items): return (
+        items[0] if items else None
+    )
+    if cached:
+        return cached
+    return read
+"""
+        functions = get_python_function_list(source)
+        self.assertEqual([("reader_factory.read", 4, 2), ("reader_factory", 7, 2)], [
+            (f.name, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
+
+    def test_inline_docstring_shares_a_source_line_with_code(self):
+        source = 'def value(): """Return the value."""; return 1'
+        functions = get_python_function_list(source)
+        self.assertEqual([("value", 1)], [(f.name, f.nloc) for f in functions])
 
     def test_nested_depth_metric_multiple_continuous_loop_statements(self):
         class namespace9:
@@ -332,3 +353,101 @@ def normalize_message(prefix):
                     (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                     for f in functions
                 ])
+
+    def test_unindented_continuation_does_not_end_function(self):
+        functions = get_python_function_list("""
+def build_message(title):
+    message = (
+"Your account is ready. "
+"Open your dashboard to get started."
+    )
+    return title + message
+
+def send_notice(message):
+    return message
+""")
+        self.assertEqual(
+            [('build_message', 2, 7), ('send_notice', 9, 10)],
+            [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_closing_parenthesis_does_not_start_function_body(self):
+        functions = get_python_function_list("""
+class CookieSettings:
+    def __init__(self,
+                 secure_protocols=("https", "wss")
+                 ):
+        self.secure_protocols = secure_protocols
+
+    def accepts(self, protocol):
+        return protocol in self.secure_protocols
+""")
+        self.assertEqual(
+            [('__init__', 3, 6), ('accepts', 8, 9)],
+            [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_interpolation_lines_do_not_end_function_body(self):
+        source = (
+            'def render(label):\n'
+            '    return f"""{\n'
+            'label.upper() if label else ""\n'
+            '}"""\n')
+        functions = get_python_function_list(source)
+        self.assertEqual([('render', 4, 2)], [
+            (f.name, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
+
+    def test_inline_suite_keeps_explicit_crlf_continuation(self):
+        source = (
+            "def isxdigit(c): return isdigit(c) or \\\r\n"
+            "    'a' <= c <= 'f' or 'A' <= c <= 'F'\r\n")
+        function, = get_python_function_list(source)
+        self.assertEqual((2, 3, 2),
+                         (function.end_line, function.cyclomatic_complexity, function.nloc))
+
+    def test_multiline_inline_docstring_preserves_lines_with_code(self):
+        for prefix, closing_code, expected_nloc in (
+                ("", "; return 1", 2),
+                ("r", "", 1),
+                ("u", "; return 1", 2)):
+            with self.subTest(prefix=prefix, closing_code=closing_code):
+                source = f'def value(): {prefix}"""Return the\nvalue."""{closing_code}\n'
+                function, = get_python_function_list(source)
+                self.assertEqual((2, expected_nloc), (function.end_line, function.nloc))
+
+    def test_inline_fstring_keeps_replacement_field_on_the_same_logical_line(self):
+        source = (
+            'def render(label): return f"""{\n'
+            '    label.upper() if label else "untitled"\n'
+            '}."""\n'
+            'def fallback(): return "untitled"\n'
+        )
+        functions = get_python_function_list(source)
+        self.assertEqual([("render", 1, 3, 2), ("fallback", 4, 4, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions
+        ])
+
+    def test_custom_tokenizers_keep_bracketed_inline_suite(self):
+        source = (
+            'def labels(name): return [name,\n'
+            '    name.upper()] if name else []\n'
+            'def fallback(): return []\n')
+        for options in ({'addition': r'|name\.upper'}, {'token_class': lambda match: match[0]}):
+            with self.subTest(options=options):
+                reader, processors = self.createTestContext()
+
+                tokens = reader.generate_tokens(source, **options)
+                for processor in processors:
+                    tokens = processor(tokens, reader)
+                list(reader(tokens, reader))
+
+                self.assertEqual([('labels', 1, 2, 2), ('fallback', 3, 3, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in reader.context.fileinfo.function_list
+                ])
+
+    def createTestContext(self):
+        from lizard import FileInfoBuilder, get_extensions
+        from lizard_languages.python import PythonReader
+
+        return PythonReader(FileInfoBuilder('labels.py')), get_extensions([])

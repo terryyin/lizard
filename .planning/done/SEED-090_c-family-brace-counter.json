@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-090#c-family-brace-counter",
+  "title": "Gather C-family ternary arm rules behind one brace counter variant",
+  "completedAt": "2026-12-17T23:24:45.897Z",
+  "developer": "Terry Yin",
+  "agent": "Tsukasa-chan",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}

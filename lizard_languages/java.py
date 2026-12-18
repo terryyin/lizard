@@ -7,7 +7,8 @@ from bisect import bisect_right
 
 from lizard_core.function_info import FunctionInfo, Namespace
 from lizard_languages.code_reader import CodeStateMachine
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens, clike_token_pattern
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens, clike_token_pattern
 from .token_pattern import tokens_from_matches
 
 # A backslash escapes the next character. An unescaped triple quote ends the block.
@@ -151,7 +152,7 @@ class JavaReader(CLikeReader):
         super(JavaReader, self).__init__(context)
         self.parallel_states = [
                 JavaStates(context),
-                CLikeNestingStackStates(context)]
+                TemplateIdentifierNestingStackStates(context)]
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

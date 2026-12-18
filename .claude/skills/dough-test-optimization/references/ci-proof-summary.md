@@ -78,18 +78,14 @@ its repository, `attemptId` and revision equal the shown attempt's.
 
 ## 1. Copy the collector into this project
 
-Copy these seven modules, unchanged and side by side, from this skill's
+Copy these nine modules, unchanged and side by side, from this skill's
 installed `scripts/` directory into the directory this project keeps CI
 scripts in (written `<ci-scripts>` below), and commit them:
-[ci-proof-summary.mjs](../scripts/ci-proof-summary.mjs) (the command line),
-[ci-proof-options.mjs](../scripts/ci-proof-options.mjs),
-[ci-proof-contract.mjs](../scripts/ci-proof-contract.mjs),
-[ci-proof-evidence.mjs](../scripts/ci-proof-evidence.mjs),
-[ci-proof-figures.mjs](../scripts/ci-proof-figures.mjs),
-[ci-proof-fragments.mjs](../scripts/ci-proof-fragments.mjs) and
-[ci-proof-collect.mjs](../scripts/ci-proof-collect.mjs). The CI job runs
-these copies, never a path inside the installed skill. When a later guidance
-update changes them, copy them again.
+[ci-proof-summary.mjs](../scripts/ci-proof-summary.mjs) (the command line)
+and its `ci-proof-` siblings `options.mjs`, `contract.mjs`, `evidence.mjs`,
+`figures.mjs`, `cases.mjs`, `fragments.mjs`, `outcome-lines.mjs` and
+`collect.mjs`. The CI job runs these copies, never a path inside the
+installed skill. When a later guidance update changes them, copy them again.
 
 ## 2. Map test commands to entries
 
@@ -132,6 +128,11 @@ unassigned; a check with no `--times` line, or a test with no attempt
 unassigned equal the fragment's counts in its unit, and `summarize` keeps
 each part's breakdown or its absence, which Intent shows as a gap. Without
 `--by-file`, Intent shows entry totals and says the breakdown is unavailable.
+For case results, `--by-case` (implies `--by-file`) also gives each file
+`cases`, its figures by line (`{line, …}`, summed per line across parts): an
+`--outcomes` label `<path>:<line>` (as `e2e/a.feature:3`), a record test's
+`location.line`. A file with a result naming no line, or from a part without
+`--by-case`, has no `cases`; summaries without `cases` stay valid.
 
 Write the conversion from the runner's own report into `<ci-scripts>` beside
 the collector — for example a JUnit XML `testcase` walk that prints
@@ -150,7 +151,7 @@ needed and run:
 
 ```sh
 node <ci-scripts>/ci-proof-summary.mjs fragment \
-  --outcomes <report> --unit <case|file> [--times <times>] [--by-file] \
+  --outcomes <report> --unit <case|file> [--times <times>] [--by-file|--by-case] \
   --entry <entry> [--entry <entry>…] \
   --part <part> --of <parts> --attempt "${GITHUB_RUN_ATTEMPT}" \
   --revision "${CI_PROOF_REVISION}" --out "${RUNNER_TEMP}/ci-proof"

@@ -3,7 +3,10 @@
 // and the ordered accepted increment pairs. A fresh native claim, admission or
 // preparation announcement starts a new UUID; a resumed start keeps the file.
 import { randomUUID } from "node:crypto";
-import { readGitPathJson, replaceGitPathJson } from "./git-path-json-store.mjs";
+import {
+  readGitPathJson,
+  withGitPathJsonLock,
+} from "./git-path-json-store.mjs";
 import { executionSessionWorkflow } from "./session-record.mjs";
 
 const sessionEvidencePath = "open-dough/session-record";
@@ -13,7 +16,21 @@ export function readSessionEvidence(workspace) {
 }
 
 function writeSessionEvidence(workspace, evidence) {
-  return replaceGitPathJson(workspace, sessionEvidencePath, evidence);
+  return withGitPathJsonLock(workspace, sessionEvidencePath, ({ write }) =>
+    write(evidence),
+  );
+}
+
+function updateSessionEvidence(workspace, update) {
+  return withGitPathJsonLock(
+    workspace,
+    sessionEvidencePath,
+    ({ read, write }) => {
+      const kept = read();
+      const next = update(kept);
+      return next === kept ? kept : write(next);
+    },
+  );
 }
 
 function freshSession(sessionId, story, workflow = executionSessionWorkflow) {
@@ -48,19 +65,23 @@ export function retainAdmittedSession(workspace, { sessionId, story, ranges }) {
  * @param {string} workspace
  * @param {{ base: string, candidate: string, reference?: string, story?: string, uncertainty?: string }} accepted
  */
-export function recordAcceptedIncrement(
-  workspace,
+export function recordAcceptedIncrement(workspace, accepted) {
+  return updateSessionEvidence(workspace, (kept) =>
+    acceptedIncrement(kept, accepted),
+  );
+}
+
+function acceptedIncrement(
+  kept,
   { base, candidate, reference, story, uncertainty },
 ) {
   const range = { base, candidate, ...(uncertainty && { uncertainty }) };
-  const kept = readSessionEvidence(workspace);
   const evidence =
     reference && kept?.sessionId !== reference
       ? freshSession(reference, story ?? kept?.story)
       : (kept ?? freshSession(randomUUID()));
-  if (!sameAcceptedPair(evidence.ranges.at(-1), range))
-    evidence.ranges.push(range);
-  return writeSessionEvidence(workspace, evidence);
+  if (sameAcceptedPair(evidence.ranges.at(-1), range)) return evidence;
+  return { ...evidence, ranges: [...evidence.ranges, range] };
 }
 
 function sameAcceptedPair(prior, range) {
@@ -70,9 +91,10 @@ function sameAcceptedPair(prior, range) {
 // Closes the native session `sessionId` at the close time its sealed record
 // carries, so a later close in this workspace cannot reuse its identity.
 export function closeNativeSession(workspace, { sessionId, closedAt }) {
-  const kept = readSessionEvidence(workspace);
-  if (kept?.sessionId !== sessionId || kept.closedAt) return kept;
-  return writeSessionEvidence(workspace, { ...kept, closedAt });
+  return updateSessionEvidence(workspace, (kept) => {
+    if (kept?.sessionId !== sessionId || kept.closedAt) return kept;
+    return { ...kept, closedAt };
+  });
 }
 
 // A Story Branch session's branch publications carry no landing context, so
@@ -80,9 +102,10 @@ export function closeNativeSession(workspace, { sessionId, closedAt }) {
 // the same session, keeping its recorded ranges and story. A closed session
 // keeps its sealed identity.
 export function adoptLaunchReference(workspace, reference) {
-  const kept = readSessionEvidence(workspace);
-  if (!kept || kept.closedAt || kept.sessionId === reference) return kept;
-  return writeSessionEvidence(workspace, { ...kept, sessionId: reference });
+  return updateSessionEvidence(workspace, (kept) => {
+    if (!kept || kept.closedAt || kept.sessionId === reference) return kept;
+    return { ...kept, sessionId: reference };
+  });
 }
 
 /**
@@ -102,13 +125,12 @@ export function sealSessionEvidence(
   closing,
   now = () => new Date(),
 ) {
-  const kept = readSessionEvidence(workspace);
-  if (kept?.closedAt) return kept;
-  const held = kept?.ranges.some(
-    (range) => range.candidate === closure.candidate,
-  );
-  const evidence = held ? kept : recordAcceptedIncrement(workspace, closure);
-  evidence.closing = closing;
-  evidence.closedAt = now().toISOString();
-  return writeSessionEvidence(workspace, evidence);
+  return updateSessionEvidence(workspace, (kept) => {
+    if (kept?.closedAt) return kept;
+    const held = kept?.ranges.some(
+      (range) => range.candidate === closure.candidate,
+    );
+    const evidence = held ? kept : acceptedIncrement(kept, closure);
+    return { ...evidence, closing, closedAt: now().toISOString() };
+  });
 }

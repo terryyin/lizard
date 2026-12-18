@@ -138,10 +138,8 @@ unavailable. Stopping the observer cancels its adapter child.
 
 Delivery registers each pushed SHA independently of discovery. Only an attempt
 with that exact SHA moves it from undiscovered to pending, success, failure or
-incomplete. Another revision's attempt never decides it, including the basis
-of a revision an earlier observer recorded `not_required`, which reads as
-undiscovered. Shutdown lists unproved revisions as pending, undiscovered or
-incomplete.
+incomplete. Another revision's attempt never decides it. Shutdown lists
+unproved revisions as pending, undiscovered or incomplete.
 
 The first discovery is the startup snapshot. Ordinary notifications follow
 unfinished attempts, new attempts (including a new `attemptId` for a known

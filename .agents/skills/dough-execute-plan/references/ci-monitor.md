@@ -126,7 +126,7 @@ until that missing history is accounted for.
    Without a discovered run or fresh queue progress, a long unexplained discovery
    gap may emit one informational `CI_DISCOVERY_DELAYED`; observation continues.
    A registered revision with no exact run stays undiscovered, which is no
-   verdict; an earlier observer's `not_required` record reads as undiscovered.
+   verdict.
    Act only on a failure delivered for a registered revision.
    `CI_INCOMPLETE` needs a bounded inspection of cancellation/skipping; ignore
    proven supersession, not an unexplained missing result. If a failed run's
