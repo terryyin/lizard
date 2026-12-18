@@ -461,6 +461,20 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("send", 3), ("stop", 5)],
                          [(f.name, f.end_line) for f in result])
 
+    def test_unclosed_outer_comment_keeps_the_following_interpolation(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def label(ok: Boolean) = s"${if (ok) "ready" else "missing"}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("label", 3, 2), ("after", 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
     def test_comment_and_symbol_literals_inside_interpolation(self):
         result = get_scala_function_list('''
             object Status {
