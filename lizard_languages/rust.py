@@ -264,11 +264,13 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             self._open_signature_group(token)
         elif token == '!' and (self.last_token.isidentifier() or self.last_token.startswith('r#')):
             self.next(self._after_type_macro_bang)
-        elif token == ';':
+        elif token in (';', ')', ']', '}'):
+            # A macro can end after a signature without a semicolon.
+            # Its closing delimiter still belongs to the enclosing scope.
             self._fold_signature()
             if not self._forgive_enclosing:
                 self.context.forgive = False
-            self.next(self._state_global)
+            self.next(self._state_global, token)
 
     def _after_type_macro_bang(self, token):
         if token == '{':
