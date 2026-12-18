@@ -1122,6 +1122,29 @@ class TestScala(unittest.TestCase):
         self.assertEqual([('decide', 2), ('xml', 0)],
                          [(function.name, function.max_nesting_depth) for function in functions])
 
+    def test_indented_xml_match_counts_only_the_nested_branch_at_match_depth(self):
+        source = """object View {
+          def classify(node: scala.xml.Node, ok: Boolean): Int = {
+            node match
+              case <item>{x}</item> => if (ok) 1 else 2
+              case _ => 0
+          }
+          def report(node: scala.xml.Node, ok: Boolean): Int = {
+            val value = node match
+              case <item/> => 0
+              case _ => if (ok) 1 else 2
+            if (ok) value else 0
+          }
+          def next(): Int = 0
+        }"""
+        analyzer = FileAnalyzer(get_extensions(['cognitive', 'ND']))
+
+        functions = analyzer.analyze_source_code('View.scala', source).function_list
+
+        self.assertEqual([('classify', 4, 4, 2), ('report', 5, 6, 2), ('next', 1, 0, 0)],
+                         [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+                          for f in functions])
+
     def test_indented_xml_match_ends_with_the_interpolation(self):
         source = '''object View {
           def report(node: scala.xml.Node): String =
