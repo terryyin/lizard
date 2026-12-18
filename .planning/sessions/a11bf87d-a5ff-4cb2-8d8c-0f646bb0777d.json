@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sessionId": "a11bf87d-a5ff-4cb2-8d8c-0f646bb0777d",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-17T23:14:36.983Z",
+  "story": "SEED-090#lambda-argument-statement-depth",
+  "ranges": [
+    {
+      "base": "b0f1b74a11358030ae07542693035e70105df996",
+      "candidate": "56cd34a923fc0ec4c57b5e91b1ba568ddb4b20a8"
+    },
+    {
+      "base": "56cd34a923fc0ec4c57b5e91b1ba568ddb4b20a8",
+      "candidate": "c62210627481d1546ec6a588c6bc76be4f92d869"
+    },
+    {
+      "base": "c62210627481d1546ec6a588c6bc76be4f92d869",
+      "candidate": "f7bf5770d1781365dd97485fafc0787ae51d07e4"
+    },
+    {
+      "base": "f7bf5770d1781365dd97485fafc0787ae51d07e4",
+      "candidate": "284ed4c46b2916e5610f9b783c770b1376eb63eb"
+    }
+  ]
+}

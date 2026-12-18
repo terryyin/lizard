@@ -3,6 +3,65 @@
 from . import swift
 from .code_reader import CodeStateMachine
 from .golike import GoLikeStates
+from .swift_states import is_identifier
+
+
+class _ParameterList:
+    """Read each formal declaration once, including its annotations and default."""
+
+    _GROUPS = {'[': 1, '{': 1, ']': -1, '}': -1}
+
+    def __init__(self, context):
+        self.context = context
+        self.tokens = []
+        self.name = None
+        self.comma = None
+        self.angles = []
+        self.depth = 0
+
+    def read(self, token, previous, outer):
+        self.depth += self._GROUPS.get(token, 0)
+        if outer and not self.depth:
+            self._read_outer(token, previous)
+        self.tokens.append(token)
+
+    def finish(self, trailing_comma):
+        self._add_parameter(self.tokens[:-1] if trailing_comma else self.tokens)
+        if trailing_comma:
+            self.context.add_to_long_function_name(' ,')
+
+    def _read_outer(self, token, previous):
+        # A matched <...> hides commas. A comparison in a default, like
+        # limit < 3, leaves the comma before the next name visible.
+        if token == '<':
+            self.angles.append(self.comma)
+        elif token == '>' and self.angles:
+            self.comma = self.angles.pop()
+        elif token == ',':
+            self.comma = len(self.tokens)
+        elif token == ':':
+            # Skip annotation targets, object supertypes and anonymous return types.
+            if len(self.tokens) > 1 and self.tokens[-2] == '@':
+                return
+            if previous != 'object' and is_identifier(previous):
+                self._start_parameter(previous)
+        elif self.comma is not None and not self.angles and not self.context.current_function.name:
+            # Anonymous functions may omit the type after a parameter name.
+            self._start_parameter(None)
+
+    def _start_parameter(self, name):
+        # The next name confirms which comma ends the previous declaration.
+        if self.comma is not None:
+            self._add_parameter(self.tokens[:self.comma])
+            self.tokens = self.tokens[self.comma + 1:]
+            self.comma = None
+        self.angles.clear()
+        self.name = name
+
+    def _add_parameter(self, tokens):
+        if tokens:
+            name = self.name or tokens[-1]
+            self.context.parameter(' '.join(tokens), name=name.strip('`'))
 
 
 class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
@@ -174,6 +233,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return ends
 
     def _start_header(self):
+        self._parameters = None
         self._type_depth = 0
         self._type_annotated = False
 
@@ -214,6 +274,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _expect_function_dec(self, token):
         if not self._receiver_type_end(token):
             super()._expect_function_dec(token)
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_expect_function_impl")
+    def _function_dec(self, token):
+        if self.br_count == 0:
+            self._parameters.finish(self.last_token == ',')
+            self._parameters = None
+        elif token == '(' and self.br_count == 1:
+            self._parameters = _ParameterList(self.context)
+        elif token not in ('(', ')'):
+            self._parameters.read(token, self.last_token, self.br_count == 1)
 
     def _receiver_type_end(self, token):
         # In `fun String.f()` and `fun List<T>?.f()`, the name read so far
