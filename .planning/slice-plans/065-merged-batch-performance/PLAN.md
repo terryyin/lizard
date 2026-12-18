@@ -26,9 +26,18 @@ follows.
 | Upper bound 3% or more, lower bound above 0 | Confirmed slowdown |
 | Upper bound 3% or more, lower bound 0 or less | Inconclusive |
 
-- Repeat an inconclusive or contaminated run once with `--pairs 40` in a
-  quieter window. Keep both results. If it is still inconclusive, the
-  verdict stays pending and the story stays open.
+- An inconclusive verdict stays pending and the story stays open.
+- One launch's interval is not enough to decide. In slice 1 the same
+  `6207deb0` to `8830a9b3` comparison gave [-1.91%, 0.20%] and then
+  [3.69%, 4.51%]. The undisturbed early pairs of the first run already
+  averaged about 0%, so the shift is between launches, which the runner's
+  interval leaves out. Fixed before launch: run each comparison 12 times
+  with fresh workers (runner unchanged, 20 pairs, `--seconds 1.2`), rotating
+  through the comparisons, plus `8830a9b3` against itself as a control. Take
+  each launch's mean log ratio as one observation and form the 95% interval
+  with t(11) = 2.201. Keep every launch, read the interval with the table
+  below, and add no launches afterwards. This replaces the single-launch
+  intervals and the retry rule.
 - Rust and Ruby need only the `426fee21` comparison, because SEED-088 did
   not change their work (see the premises). Run TS/JS cognitive from
   `6207deb0` too.
@@ -77,7 +86,7 @@ the host is quiet is checked in slice 1, before each run.
 ### 1. Settle the three open verdicts
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: one retained runner JSON per comparison with a valid verdict, plus the host observations.
 
 Behavior: Given the December corpus and exports of the fixed revisions,
@@ -86,7 +95,8 @@ as passing, confirmed slower or inconclusive.
 
 Verify `corpus.sha256` first. Before and during each run check `uptime`,
 `ps -A -o %cpu,comm` and memory. Wait while another benchmark, build or
-browser suite is running, and leave other processes alone. Run serially:
+browser suite is running, and leave other processes alone. Run serially
+(the decision above replaces `--seconds 4` with 12 launches at 1.2):
 
 ```sh
 nix develop -c python .agents/skills/lizard-process-pr/scripts/paired_benchmark.py \
@@ -105,6 +115,40 @@ nix develop -c python .agents/skills/lizard-process-pr/scripts/paired_benchmark.
 For a slowdown confirmed against the 22 PRs, also compare `426fee21` with
 current master. Record the commands, revisions, intervals and verdicts here.
 Put raw output in the ignored `.planning/evidence/` directory.
+
+#### Result, December 19
+
+72 serial launches, 12 per row, all valid and all kept:
+
+| Workload | Comparison | Change | 95% interval | Verdict |
+| --- | --- | --- | --- | --- |
+| Control (TS/JS cognitive) | `8830a9b3` with itself | 0.21% | [-0.58%, 1.00%] | No bias seen |
+| TS/JS cognitive | `426fee21` to `8830a9b3` | 3.55% | [2.72%, 4.38%] | Confirmed slowdown |
+| TS/JS cognitive | `6207deb0` to `8830a9b3` | 1.38% | [0.92%, 1.85%] | Passes |
+| TS/JS cognitive | `426fee21` to master `9b787973` | 2.09% | [1.58%, 2.60%] | Passes |
+| Rust | `426fee21` to `8830a9b3` | 1.96% | [1.52%, 2.41%] | Passes |
+| Ruby | `426fee21` to `8830a9b3` | -0.69% | [-0.92%, -0.46%] | Passes |
+
+- The 22 PRs are cleared on all three workloads. The TS/JS miss from
+  `426fee21` disappears from `6207deb0`, so the rest is SEED-088's.
+- Passing means below 3%, not free: Rust and TS/JS cognitive are measurably
+  slower by about 2% and 1.4%. The corpus is small files with unusual
+  syntax, so these figures may not match ordinary projects.
+- Rust and Ruby were not timed on current master. Their work there is the
+  same as at `8830a9b3` (see the premises).
+- Trunk has since moved to `37f80b86`. Its only analyzer change is
+  `lizard_languages/scala.py`, which none of these workloads run.
+- The earlier single launches, superseded: TS/JS from `426fee21`
+  [2.67%, 4.01%] and [3.59%, 4.28%]; from `6207deb0` [-1.91%, 0.20%] and
+  [3.69%, 4.51%]; to master [1.00%, 1.78%]; Rust [0.61%, 2.78%]; Ruby
+  [-2.80%, -0.83%].
+- Host: 16 cores, one-minute load at most 3.6 around launches. A local
+  dashboard used up to one core throughout and was left running. Short
+  system indexing jobs appeared now and then.
+- Raw files: `.planning/evidence/065/launches/`, local to this checkout.
+
+Learning: launch means for one comparison spread by up to about 4.7 points,
+so a single run of the paired runner cannot settle a 3% bound by itself.
 
 ### 2. Remove a confirmed slowdown that current master still has
 
