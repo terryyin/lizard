@@ -475,6 +475,20 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("label", 3, 2), ("after", 4, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
 
+    def test_nested_comment_after_an_unclosed_outer_comment(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def count() = s"${/* outer /* example */ if */ 1}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("count", 1), ("after", 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_comment_and_symbol_literals_inside_interpolation(self):
         result = get_scala_function_list('''
             object Status {
