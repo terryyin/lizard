@@ -28,7 +28,9 @@ class PHPLanguageStates(CodeStateMachine):
         self.bracket_level = 0
         self.attribute_bracket_level = 0
         self.attribute_forgive = False
+        self.signature_forgive = False
         self.brace_level = 0
+        self.type_brace_level = 0
         self.function_brace_level = 0
         self.started_function = False
         self.last_token = ''
@@ -66,14 +68,6 @@ class PHPLanguageStates(CodeStateMachine):
         elif token == '=>' and self.in_match:
             # Count each case in a match expression
             self.match_case_count += 1
-        elif token == '}' and self.in_match:
-            # End of match expression
-            self.in_match = False
-            # Add the match cases to complexity (subtract 1 because the 'match' keyword is already counted)
-            if self.match_case_count > 0:
-                for _ in range(self.match_case_count - 1):
-                    self.context.add_condition()
-            self.match_case_count = 0
         elif token == '=':
             self.assignment_name = self.last_tokens
             self.assignment_parens = 0
@@ -81,8 +75,14 @@ class PHPLanguageStates(CodeStateMachine):
         elif token == '{':
             self.brace_level += 1
         elif token == '}':
+            if self.in_match:
+                self.in_match = False
+                # The 'match' keyword already counted the first case.
+                for _ in range(self.match_case_count - 1):
+                    self.context.add_condition()
+                self.match_case_count = 0
             self.brace_level -= 1
-            if self.brace_level == 0:
+            if self.brace_level == self.type_brace_level:
                 if self.in_class:
                     self.in_class = False
                     self.class_name = None
@@ -110,25 +110,32 @@ class PHPLanguageStates(CodeStateMachine):
         self._state_global(token)
 
     def _state_use(self, token):
-        """Handle use statements (use function, use const, etc.)"""
+        """Skip imports and trait use statements."""
         if token == ';':
-            # End of use statement, return to global state
             self._state = self._state_global
-        # Ignore all other tokens in use statements
+        elif token == '{' and (self.in_class or self.in_trait):
+            self._state = self._state_use_block
+
+    def _state_use_block(self, token):
+        # Semicolons terminate adaptations within a trait use block.
+        if token == '}':
+            self._state = self._state_global
 
     def _trait_declaration(self, token):
-        if token and not token.isspace() and token not in ['{', '(']:
-            self.trait_name = token
-            self.in_trait = True
-            self._state = self._state_global
-        elif token == '{':
-            self.brace_level += 1
+        if token and not token.isspace():
+            # "trait" can also name a constant or enum case.
+            first = token[0]
+            if first.isalpha() or first == '_' or not first.isascii():
+                self.trait_name = token
+                self.in_trait = True
+                self.type_brace_level = self.brace_level
             self._state = self._state_global
 
     def _class_declaration(self, token):
         if token and not token.isspace() and token not in ['{', '(', 'extends', 'implements']:
             self.class_name = token
             self.in_class = True
+            self.type_brace_level = self.brace_level
             self._state = self._state_global
         elif token == '{':
             self.brace_level += 1
@@ -172,6 +179,7 @@ class PHPLanguageStates(CodeStateMachine):
     def _function_args(self, token):
         if token == '(':
             self.bracket_level = 1
+            self.signature_forgive = self.context.forgive
             # Compatibility handling for old tests
             if self.in_class and self.class_name and not self.is_function_declaration:
                 self.context.push_new_function(self.short_function_name)
@@ -184,7 +192,8 @@ class PHPLanguageStates(CodeStateMachine):
         if token == '#' and getattr(token, 'starts_attribute', False):
             # An attribute can contain its own closure and parameters.
             self.attribute_forgive = self.context.forgive
-            self.context.forgive = False
+            # The temporary function must preserve the method's pending directive.
+            self.context.forgive = self.signature_forgive
             self.context.push_new_function('')
             # The tokenizer already counted the opening marker in the method.
             attribute = self.context.current_function
@@ -192,33 +201,29 @@ class PHPLanguageStates(CodeStateMachine):
             attribute.token_count = 0
             self.attribute_bracket_level = 0
             self._state = self._parameter_attribute
-        elif token == '(':
+        elif token in ('(', '[', '{'):
             self.bracket_level += 1
-        elif token == ')':
+        elif token in (')', ']', '}'):
             self.bracket_level -= 1
             if self.bracket_level == 0:
                 self._state = self._function_return_type_or_body
-        elif token.startswith('$'):
-            # Found a parameter (PHP parameters start with $)
-            if self.started_function:
-                self.context.parameter(token)
+        elif self.bracket_level == 1 and token.startswith('$'):
+            # Each top-level variable is a formal parameter. Nested expressions
+            # can have variables of their own, such as a closure in an attribute.
+            parameters = self.context.current_function.full_parameters
+            if parameters:
+                parameters.append('')
+            self.context.parameter(token)
 
     def _function_return_type_or_body(self, token):
-        if token == ':':
-            # Skip return type declaration
-            self._state = self._function_body_or_return_type
-        elif token == '{':
-            self._enter_function_body()
-        elif token == ';':
-            # Handle forward declarations in interface
-            if self.started_function:
-                self.context.end_of_function()
-                self.started_function = False
-            self._state = self._state_global
-
-    def _function_body_or_return_type(self, token):
         if token == '{':
             self._enter_function_body()
+        elif token == ';':
+            # Interface and abstract methods declare a signature without a body.
+            self.context.abandon_declaration()
+            self.fold_into_enclosing_function()
+            self.started_function = False
+            self._state = self._state_global
 
     def _enter_function_body(self):
         self.function_brace_level = self.brace_level

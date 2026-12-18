@@ -3,6 +3,7 @@
 from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
+from .cognitive_c_family import _CFamilyCounter
 from .cognitive_counter import _Counter
 from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
@@ -149,4 +150,5 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    return _BraceCounter(reader, profile, gated=name in _GATED_LANGUAGES)
+    counter = _CFamilyCounter if name in ('cpp', 'objectivec') else _BraceCounter
+    return counter(reader, profile, gated=name in _GATED_LANGUAGES)

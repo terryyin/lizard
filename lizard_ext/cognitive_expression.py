@@ -6,6 +6,8 @@ from .cognitive_frames import BRACE_HEAD, BODY, PAREN_HEAD
 class _ExpressionFrames(object):
     """Open and close ternaries by bracket depth and peer separators."""
 
+    _colon_ends_false_arm = False
+
     def _start_ternary(self):
         if self._head_phase(PAREN_HEAD, BRACE_HEAD):
             # The header's structure only adds to nesting once its body begins.
@@ -18,23 +20,23 @@ class _ExpressionFrames(object):
         """End ternaries at a closing bracket or a separator at their depth."""
         state = self.state
         frames = state.frames
-        # A C-family comma keeps an unfinished true arm open.
-        keep_true_arm = peer_separator and self.profile.track_ternary_arms
         while frames and frames[-1].kind == 'ternary':
             frame = frames[-1]
             if same_brace and frame.depth != state.depth:
                 break
             if frame.pdepth > state.pdepth or (
                     peer_separator and frame.pdepth == state.pdepth
-                    and (frame.conditional_alternate or not keep_true_arm)):
+                    and self._separator_ends_ternary(frame)):
                 frames.pop()
             else:
                 break
 
     def _separate_peers(self):
         """An expression comma ends the completed ternaries of its operand."""
-        self._pop_expression_frames(
-            peer_separator=True, same_brace=self.profile.track_ternary_arms)
+        self._pop_expression_frames(peer_separator=True)
+
+    def _separator_ends_ternary(self, frame):
+        return True
 
     def _pop_ternaries(self, same_statement=False):
         frames = self.state.frames
@@ -58,6 +60,5 @@ class _ExpressionFrames(object):
                 frame.conditional_alternate = True
                 return
             keep -= 1
-        if self.profile.track_ternary_arms:
-            # A case label or Objective-C selector can end a false arm.
+        if self._colon_ends_false_arm:
             del frames[keep:]

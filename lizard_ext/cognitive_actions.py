@@ -9,6 +9,8 @@ from .cognitive_profile import (
 class _BraceActions(object):
     """Keyword increments, lookaheads, and languages without brace blocks."""
 
+    _not_ternary_next = _NOT_TERNARY_NEXT
+
     def _keyword_actions(self, profile):
         actions = {'{': self._open_block, '}': self._close_block,
                    ';': self._semicolon, 'else': self._else}
@@ -77,9 +79,8 @@ class _BraceActions(object):
         state = self.state
         if state.pending_ternary == 1:
             state.pending_ternary = 0
-            if token in _NOT_TERNARY_NEXT and not (
-                    token == '&&' and self.profile.track_ternary_arms):
-                return  # A C-family ``? &&label`` still starts a ternary.
+            if token in self._not_ternary_next:
+                return
             if self.profile.nullable_types:
                 if self.line != state.pending_ternary_line:
                     return
@@ -91,19 +92,6 @@ class _BraceActions(object):
             if token in _NULLABLE_TYPE_FOLLOWERS:
                 return
         self._start_ternary()
-
-    def _resolve_pending_logical(self, token):
-        """C++: ``T&& x = ...`` and ``auto&& x : v`` are not logical ands."""
-        state = self.state
-        if not state.pending_logical_word and _is_word(token):
-            state.pending_logical_word = True
-            return True
-        operator = state.pending_logical
-        state.pending_logical = None
-        if not (state.pending_logical_word and token in ('=', ':')):
-            self._logical_operator(operator)
-        state.pending_logical_word = False
-        return False
 
     def _scan_lambda(self, token):
         """Detect lambda bodies, which nest without an increment."""
@@ -161,7 +149,7 @@ class _BraceActions(object):
             self._close_bracket()
         if state.pending_ternary:
             state.pending_ternary = 0
-            if token not in _NOT_TERNARY_NEXT:
+            if token not in self._not_ternary_next:
                 self._structural()
         if token in profile.ifs:
             # ``ELSE IF`` is one hybrid increment; `m.else` is a method.
