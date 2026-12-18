@@ -5,6 +5,7 @@ The expected values follow SonarSource's white paper "Cognitive Complexity,
 a new way of measuring understandability" (G. Ann Campbell).  Comments like
 ``// +2 (nesting=1)`` use the paper's notation.
 """
+from itertools import chain
 import os
 import subprocess
 import sys
@@ -1574,6 +1575,31 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
             function run(n) { return using(n); }
         """
         self.assertEqual([2, 0], cogc('retry.js', source))
+
+    def test_optional_call_after_an_extension_reads_the_first_token(self):
+        def read_first(tokens, reader):
+            tokens = iter(tokens)
+            return chain([next(tokens)], tokens)
+
+        source = """
+            function retry({retry: n}) { if (n) return retry?.({retry: n - 1}); }
+            function run(lease) { using run = lease; return run?.(); }
+        """
+        analyzer = FileAnalyzer(get_extensions([read_first, Cognitive()]))
+        result = analyzer.analyze_source_code('retry.js', source)
+        self.assertEqual([2, 0], [f.cognitive_complexity for f in result.function_list])
+
+    def test_catch_binding_ends_before_the_optional_call(self):
+        source = 'function run(n) { try {} catch (run) {} return run?.(n); }'
+        self.assertEqual([2], cogc('retry.js', source))
+
+    def test_pattern_default_references_the_recursive_function(self):
+        source = 'function run(n, o) { var {a = run} = o; return run?.(n); }'
+        self.assertEqual([1], cogc('retry.js', source))
+
+    def test_var_pattern_shadows_the_function_outside_the_block(self):
+        source = 'function run(n, o) { if (n) { var {run} = o; } return run?.(n); }'
+        self.assertEqual([1], cogc('retry.js', source))
 
     def test_destructured_parameter_key_and_binding(self):
         source = """

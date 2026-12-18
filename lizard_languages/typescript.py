@@ -322,10 +322,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
         type_arguments = None
-        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
-        functions = getattr(self.context, 'bare_recursive_functions', None)
-        if functions is not None:
-            special_tokens |= {'using'}
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export', 'using'}
+        # A processor can read ahead before the cognitive counter starts.
         while True:
             for token in tokens:
                 if type_alias is not None:
@@ -427,7 +425,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
-                            if token == '?.' and functions:
+                            if token == '?.' and getattr(self.context, 'bare_recursive_functions', None):
                                 token = self._mark_optional_call_binding(token, state)
                                 if (self.context.class_field_annotations
                                         and isinstance(token, OptionalCallBinding)):
@@ -437,7 +435,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     yield token
                                     break
                     elif (token == 'using' and not member_access
-                          and functions is not None):
+                          and hasattr(self.context, 'bare_recursive_functions')):
                         tokens, lookahead = tee(tokens)
                         if self._starts_using_declaration(lookahead, state):
                             token = UsingDeclaration(token)
