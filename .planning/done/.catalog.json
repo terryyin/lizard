@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_scala-pr-qualification.json",
+      "identity": "SEED-091#scala-pr-qualification",
+      "completedAt": "2026-12-18T16:40:35.299Z",
+      "blob": "e0170c356cc84b91e372cb8b386dddee68478c06"
+    },
+    {
       "fileName": "SEED-094_and-before-assignment.json",
       "identity": "SEED-094#and-before-assignment",
       "completedAt": "2026-12-18T07:31:29.425Z",

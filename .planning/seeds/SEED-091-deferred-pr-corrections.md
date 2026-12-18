@@ -300,49 +300,10 @@ browser tests.
 Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
 Rust missed the bound. A combined rerun cannot identify which PR to admit.
 Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and the Rust corrections for
+the TS/JS corpus. The remaining Rust corrections are
 [#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
 [Already merged changes](#merged-batch-performance) have fixed historical
 endpoints. Each group can finish independently.
-
-<a id="scala-pr-qualification"></a>
-
-### Qualify the Scala backtick and signature fixes together
-
-**Identity:** SEED-091#scala-pr-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"f04166ed3c6f631c74f52e75e0807676d9242ceabb20d137e56bbfee2b65bfb4","plan":"65a88321dbc9e55ed3b90c9fc02ad8ba19e66f88b9f9a2b8894aa0807c8fcbff"}}
-```
-
-**Goal** — Give Scala users complete method names, correct parameters and
-accurate CCN while protecting analysis speed. Give the contributor a
-separate decision on each fix deferred from SEED-089.
-
-**Scope** — Qualify [#823](https://github.com/terryyin/lizard/pull/823)
-(`10e11898`) and [#826](https://github.com/terryyin/lizard/pull/826)
-(`0ae4221f`, including its tokenizer correction). Compare each simulated
-merge with the master it would enter. If both land, the second must
-preserve both fixes. Other PRs and cumulative batch cost belong elsewhere.
-
-Merge only with correct results, passing current checks and quiet-host
-measurements where the paired 95% upper slowdown bound is strictly below
-3% for each of Scala `api` and `api-parameters`. Retry inconclusive runs.
-For a confirmed failure, leave that PR open with a reproducible reason
-and a linked correction. Either decision can stand alone.
-
-**Key examples**
-
-- In #823's `Requests`, report `request#42 keeps the default status` on
-  line 2 and `timeout` on line 3. Keep the spaces and hash in the name.
-- In #826's `Mailbox`, the tuple default belongs to the second parameter
-  list. Report `send` on lines 2–5 with CCN 2 and two parameters,
-  `message` and `options`, followed by `stop` on line 6. A type projection
-  such as `Bus#Event` must leave the rest of the line visible.
-- With both fixes, give `send` the quoted name from `Requests`. Keep its
-  complete name, parameters, range, CCN and the following `stop`.
-- A valid 3% upper bound for parameter access blocks that PR even if plain
-  analysis passes. A run disrupted by competing work leaves it pending.
 
 <a id="merged-batch-performance"></a>
 

@@ -217,6 +217,14 @@ Former local code: DD-497.
 [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
+- Execution: SEED-091#scala-pr-qualification at `c856e81e`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 063 at `a320b1a4`, December 18. Headless browser suites restarted during three #823 API comparisons. All three upper bounds were below 3%. A suite was present in all 120 #826 preflight samples from 16:46 to 16:57 Singapore time.
+  - Observed effect: The three disrupted runs were inconclusive and #826 waited. Monitoring throughout the later quiet window let both reviews clear the timing gate.
+
 - Execution: SEED-090#c-family-brace-counter at `752c564e`
   - Timestamp: 2026-12-18T07:00:44.789+08:00
   - Tool: Codex
