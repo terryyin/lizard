@@ -1691,6 +1691,12 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
             'v\n                  >= 2015',
             'v >= /* edition threshold */\n                  2015',
             'v\n                  > 2015',
+            'v >\n                  2015',
+            'v\n                  > /* threshold\n                  */ 2015',
+            'v\n                  < 2015',
+            'v <\n                  2015',
+            'v\n                  + 1 >= 2015',
+            'v +\n                  1 >= 2015',
         )
         for filename, parameter in (('edition.js', 'v'), ('edition.ts', 'v: number')):
             for comparison in formats:
