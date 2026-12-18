@@ -910,6 +910,23 @@ class TestScala(unittest.TestCase):
         self.assertEqual([('decide', 2), ('xml', 0)],
                          [(function.name, function.max_nesting_depth) for function in functions])
 
+    def test_indented_xml_match_ends_with_the_interpolation(self):
+        source = '''object View {
+          def report(node: scala.xml.Node): String =
+            if (s"""${
+              node match
+                case <box/> => 1
+                case _ => 0
+            }""".isEmpty) "empty" else "full"
+          def next(): Int = 0
+        }'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive', 'ND']))
+
+        functions = analyzer.analyze_source_code('View.scala', source).function_list
+
+        self.assertEqual([("report", 7, 3, 2), ("next", 8, 0, 0)],
+                         [(f.name, f.end_line, f.cognitive_complexity, f.max_nesting_depth) for f in functions])
+
     def test_xml_match_end_marker_keeps_outer_case_depth(self):
         analyzer = FileAnalyzer(get_extensions(['ND']))
         source = """
