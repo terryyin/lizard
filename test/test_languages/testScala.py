@@ -131,6 +131,39 @@ class TestScala(unittest.TestCase):
         self.assertTrue(next(result).is_member_name)
         self.assertEqual("foreach", seen[-1])
 
+    def test_custom_reader_can_tokenize_interpolation(self):
+        class CustomReader(ScalaReader):
+            @staticmethod
+            def generate_tokens(source_code, addition='', token_class=None):
+                return ScalaReader.generate_tokens(source_code, addition, token_class)
+
+        reader = CustomReader(FileInfoBuilder("custom.scala"))
+        source = 'def f(ok: Boolean) = s"${if (ok) 1 else 2}"'
+
+        tokens = list(reader.generate_tokens(source))
+
+        self.assertIn('if', tokens)
+
+    def test_interpolation_keeps_configured_states(self):
+        reader = ScalaReader(FileInfoBuilder("states.scala"))
+        parser = reader.parallel_states[0]
+        seen = []
+
+        class Observer:
+            def __call__(self, token):
+                seen.append(token)
+
+            def statemachine_before_return(self):
+                pass
+
+        reader.parallel_states.append(Observer())
+        source = 'def f(ok: Boolean) = s"${if (ok) 1 else 2}"'
+        tokens = reader.generate_tokens(source)
+        list(reader(reader.preprocess(tokens), reader))
+
+        self.assertIn('if', seen)
+        self.assertIs(parser, reader.parallel_states[0])
+
     def test_preprocessing_preserves_positioned_tokens(self):
         class PositionedToken(str):
             def __new__(cls, match):
