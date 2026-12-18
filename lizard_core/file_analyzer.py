@@ -31,7 +31,10 @@ def comment_counter(tokens, reader):
     for token in tokens:
         comment = reader.get_comment_from_token(token)
         if comment is not None:
-            for _ in comment.splitlines()[1:]:
+            extra_lines = comment.splitlines()[1:]
+            if extra_lines and hasattr(reader, 'multiline_comment'):
+                reader.multiline_comment(len(extra_lines))
+            for _ in extra_lines:
                 yield '\n'
             stripped = comment.strip()
             if stripped.startswith("#lizard forgive global"):

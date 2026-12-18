@@ -56,6 +56,8 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     ext = ['kt', 'kts']
     language_names = ['kotlin']
     reuse_if_for_plain_else = True
+    named_infix = True
+    _comment_start = _comment_end = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}
@@ -71,6 +73,18 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
         self.parallel_states = [KotlinStates(context)]
+
+    def multiline_comment(self, extra_lines):
+        # Consecutive block comments are whitespace, even across lines.
+        line = self.context.current_line
+        if line != self._comment_end:
+            self._comment_start = line
+        self._comment_end = line + extra_lines
+
+    def starts_statement(self, token, previous_line):
+        return ((token[0].isalnum() or token[0] in '_`')
+                and not (self._comment_end == self.context.current_line
+                         and self._comment_start <= previous_line))
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

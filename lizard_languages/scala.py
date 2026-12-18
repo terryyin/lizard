@@ -35,8 +35,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
 
+    named_infix = True
+
+    @staticmethod
+    def starts_statement(token, _previous_line):
+        return ((token[0].isalnum() or token[0] == '_')
+                and not isinstance(token, _LeadingInfixName))
+
     def __init__(self, context):
-        self.track_leading_infix = False
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
 
@@ -49,8 +55,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         """Drop spaces, and offer each line's first code token to the
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
-        if self.track_leading_infix:
-            tokens = _mark_line_leading_infix(tokens)
         open_bodies = self.parallel_states[0].open_bodies
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3: after a comment at a line start, which is no blank.
@@ -58,7 +62,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         line_start = 0
         keywords = self._member_name_keywords()
         after_def = False
+        pending = None
         for token in tokens:
+            if pending is not None:
+                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                pending = None
             if not token.isspace():
                 if after_def and not token.startswith(_COMMENT_STARTS):
                     if token in keywords:
@@ -73,6 +81,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
+                        if (line_start != 2 and token.endswith('_')
+                                and token.isidentifier()):
+                            pending = token
+                            line_start = 0
+                            continue
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
@@ -83,44 +96,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 yield token
-
-
-def _mark_line_leading_infix(tokens):
-    """Mark an identifier whose symbolic suffix touches it at a new line."""
-    from itertools import tee  # pylint: disable=import-outside-toplevel
-
-    tokens = iter(tokens)
-    after_line_break = (1, 2, 2, 1)
-    line_start = 0
-    while True:
-        for token in tokens:
-            if token == '\n':
-                line_start = after_line_break[line_start]
-            elif line_start and not token.isspace():
-                if token.startswith(('//', '/*')):
-                    if line_start == 1:
-                        line_start = 3
-                else:
-                    if line_start != 2 and token.endswith('_') and token.isidentifier():
-                        tokens, lookahead = tee(tokens)
-                        if _symbolic_suffix(next(lookahead, None)):
-                            token = _LeadingInfixName(token)
-                        del lookahead
-                        line_start = 0
-                        yield token
-                        break
-                    line_start = 0
-            elif token.startswith('/*') and '\n' in token:
-                line_start = 3
-            yield token
-        else:
-            return
+        if pending is not None:
+            yield pending
 
 
 class _LeadingInfixName(str):
     """The identifier part of a Scala 3 operator such as ``and_+``."""
-
-    is_leading_infix = True
 
 
 def _symbolic_suffix(token):
