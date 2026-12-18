@@ -57,6 +57,18 @@ func readNotice(locale: String, notice: String = """
         self.assertEqual(["locale", "notice"], functions[0].parameters)
         self.assertEqual(2, functions[0].parameter_count)
 
+    def test_wrapper_arguments_do_not_name_or_split_the_parameter(self):
+        functions = get_swift_function_list('''\
+func read(@Clamp(low: """
+    first
+    """, high: 100) _ id: Int, locale: String) {}
+func after() {}
+''')
+        self.assertEqual(
+            [("read", ["id", "locale"], 2), ("after", [], 0)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
+
     def test_one_function_with_return_value(self):
         result = get_swift_function_list('''
             func sayGoodbye() -> String { }
