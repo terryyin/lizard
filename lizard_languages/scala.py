@@ -287,7 +287,8 @@ def _xml_case_tokens(tokens):
     tokens = _tokens_with_indentation(tokens)
     braces = []
     indents = []
-    after_match = after_line_start_end = match_end_marker = False
+    after_match = match_end_marker = False
+    end_scopes = None
     for token, indent in tokens:
         closing = ()
         while indents and indents[-1].ends_before(token, indent, len(braces)):
@@ -319,7 +320,8 @@ def _xml_case_tokens(tokens):
                 token = _XmlIndentBoundary(token, opening, activating, closing)
             yield token
             yield from head
-            after_match = after_line_start_end = match_end_marker = False
+            after_match = match_end_marker = False
+            end_scopes = None
             continue
 
         if token == '{':
@@ -330,8 +332,11 @@ def _xml_case_tokens(tokens):
         if not (token.isspace() or token.startswith(('//', '/*'))):
             after_match = token == 'match'
             # In a standalone `end match`, the next case can belong to an outer match.
-            match_end_marker = after_match and after_line_start_end and indent is None
-            after_line_start_end = token == 'end' and indent is not None
+            match_end_marker = after_match and end_scopes is not None and indent is None
+            if match_end_marker and any(end_scopes):
+                # The XML match already closed. Its name opens no new structure.
+                token = code_reader.MemberName(token)
+            end_scopes = closing if token == 'end' and indent is not None else None
         # The interpolation brace already closes its expression. Keep its
         # identity so the counters can restore the enclosing statement.
         if closing and token is not _INTERPOLATION_CLOSE:
