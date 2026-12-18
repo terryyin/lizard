@@ -275,7 +275,9 @@ _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 
 def _quote_tokens(source, addition, token_class):
     """Keep macro delimiters visible and mark only the template as data."""
-    matches = compiled_token_pattern(addition).finditer(source)
+    # Match whitespace and common delimiters before the Rust literal patterns.
+    separators = r"|[^\S\n]+|[\n(){}\[\],;]"
+    matches = compiled_token_pattern(separators + addition).finditer(source)
     previous = before = prefix = qualifier = None
     depth = 0
     template = None
@@ -285,14 +287,14 @@ def _quote_tokens(source, addition, token_class):
 
     def read_token(match):
         nonlocal previous, before, prefix, qualifier, depth, template, import_depth
-        token = match.group()
-        if token.isspace() or token.startswith(('//', '/*')):
+        token = match[0]
+        if token.isspace() or token[:2] in ('//', '/*'):
             return token
-        if token[0] == '#' and token.endswith('('):
+        if token in _TOKEN_TREE_DEPTH:
+            depth += _TOKEN_TREE_DEPTH[token]
+        elif token[0] == '#' and token.endswith('('):
             # The lexer joins the hash and parenthesis of a repetition.
             depth += 1
-        else:
-            depth += _TOKEN_TREE_DEPTH.get(token, 0)
         if template is not None:
             if depth > template:
                 return '"' + token
@@ -300,7 +302,7 @@ def _quote_tokens(source, addition, token_class):
         elif spans and depth == spans[-1] and token == '=>':
             template = spans.pop() - 1
             return '"=>'
-        elif token in ('(', '[', '{') and previous == '!' and before in _QUOTE_MACROS:
+        elif previous == '!' and before in _QUOTE_MACROS and token in ('(', '[', '{'):
             direct = prefix == '::' and qualifier == 'quote'
             bare = prefix not in ('$', '::') and not any(name == before for _, name in shadows)
             if direct or bare:
@@ -312,11 +314,12 @@ def _quote_tokens(source, addition, token_class):
             import_depth = depth
         elif token == ';' or (previous == 'use' and token == '<'):
             import_depth = None
-        elif token in _QUOTE_MACROS and previous == 'as' and import_depth is not None:
-            # Import groups do not introduce a scope for their aliases.
-            shadows.append((import_depth, token))
-        elif token in _QUOTE_MACROS and (before, previous) == ('macro_rules', '!'):
-            shadows.append((depth, token))
+        elif token in _QUOTE_MACROS:
+            if previous == 'as' and import_depth is not None:
+                # Import groups do not introduce a scope for their aliases.
+                shadows.append((import_depth, token))
+            elif (before, previous) == ('macro_rules', '!'):
+                shadows.append((depth, token))
         elif token == '}':
             while shadows and shadows[-1][0] > depth:
                 shadows.pop()
@@ -324,7 +327,7 @@ def _quote_tokens(source, addition, token_class):
         return token if token_class is None else token_class(match)
 
     for token in tokens_from_matches(matches, read_token):
-        if token.startswith('"#') and token.endswith('('):
+        if token[:2] == '"#' and token.endswith('('):
             yield '"#'
             yield '"('
         else:
