@@ -23,8 +23,8 @@ Name the evidence before you use it:
 - **Attempt.** The table names the repository, the requested revision, and
   the attempt read with its revision and outcome. The reader prefers a
   complete, successful attempt at the requested revision.
-- **Selection.** When the Selection line says the test-selection command is
-  not recorded, read the CI configuration at the attempt's revision. For a CI
+- **Selection.** Read the test selection from the CI configuration at the
+  attempt's revision; the summary does not record it. For a CI
   adapter, start with the adapter command on the Source line and follow it to
   the CI job it reports. Read that job's test command, filters, markers, and
   splits that ran each entry. Name that selection with the attempt. A
@@ -36,15 +36,28 @@ Name the evidence before you use it:
 - **Failed or incomplete attempts.** Use them to diagnose problems: which
   parts failed, went missing, or ran out of time. Their timings are no
   baseline.
-- **Gaps.** Missing, ambiguous, and untimed parts stay gaps; use the rest at
-  its actual scope. Follow each gap's remedy. `--summary <file>` reads a
-  summary this project retains elsewhere, such as one saved from the run's
-  page. It must be the attempt CI chooses for the requested revision; to use
-  another attempt's summary, pass `--revision` at that attempt's revision.
+- **Gaps.** Each gap is one line. Close it by its kind:
+  - Missing, ambiguous, or untimed parts: use the rest at its actual scope.
+  - CI could not list its attempts, or lists none at the requested revision
+    or an ancestor: rank from a summary this project retains elsewhere with
+    `--summary <file>`. For GitHub Actions, choose a successful push run of
+    the workflow at or before the requested revision and download its
+    `ci-proof-summary-attempt-<n>` artifact from
+    `https://github.com/<owner>/<repo>/actions/runs/<run-id>`. For a CI
+    adapter, save this project's retained full summary of such an attempt to
+    a file.
+  - CI could not give, or gave no usable, summary for the attempt named: take
+    the same `--summary` route for that run and attempt.
+  - A CI adapter's proof answer carries no file breakdown: pass that
+    attempt's retained full summary with `--summary`, as it may carry one.
 
-When no retained proof can be read, state that gap with the remedy the table
-names, and continue only with evidence that does not depend on it. When the
-developer asks for this project's CI to retain proof, follow the
+  The `--summary` file must be the attempt CI chooses for the requested
+  revision; to use another attempt's summary, pass `--revision` at that
+  attempt's revision.
+
+When no retained proof can be read, state that gap, close it by its kind
+above when you can, and continue only with evidence that does not depend on
+it. When the developer asks for this project's CI to retain proof, follow the
 [CI proof summary](ci-proof-summary.md) recipe.
 
 ## Read runner output by bounded extraction
@@ -94,7 +107,7 @@ yourself. Do not ask the developer for percentages, batch sizes, or modes.
 ## Rank removable causes
 
 Within each declared unit (test cases or test files), the reader
-ranks items by summed CI time and lists the folders and the tail beyond them;
+ranks items by summed CI time and lists the folders beyond the leads;
 time and shares never cross units. That is cost, not removable cost. Rank leads by the cost an
 experiment could plausibly remove: repeated setup, process starts, waits, and
 duplicate proof remove much; a test whose time is the behavior it proves

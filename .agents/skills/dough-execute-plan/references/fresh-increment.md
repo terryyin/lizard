@@ -51,8 +51,8 @@ the attempt before project commands or staging:
 | `generation` | Triggered generator operation, or an explicit `notRequired` reason when its trigger does not apply or compatible generation is already accepted. |
 | `formatting` | This project's selective formatter operation, or an explicit `notRequired` reason when the project requires no formatting. Do not substitute hook-owned lint. |
 | `summary` | Required project-summary mutation operation, or an explicit `notRequired` reason. Quick work must not invent an execution record. |
-| `plan` | Required only for planned work: workspace-relative `path` and positive integer `slice`, nothing else. Delivery marks that slice `done` itself. Put the plan's other evidence (accepted proof, learnings, revised remaining slices) in the plan before invocation, as your owned edit staged with it. Quick work omits this field. |
-| `progress` | Optional. `true` when planned hosted/external observation still needs the published revision: same path without done; motivating open receiving obligations stay open/owned and do not refuse. Omit for ordinary `done`. Not quick work or Git plumbing. |
+| `plan` | Required for planned work. Supply its workspace-relative `path` and positive integer `slice`. For ordinary completion, put owned plan evidence in the plan before invocation and list the plan in `ownedPaths` so delivery can mark the slice `done` and stage it. Quick work omits this field. |
+| `progress` | Optional for planned work. Set `true` for an [owned CI repair](#publish-an-owned-ci-repair) or [progress awaiting hosted proof](#observe-progress-proof). Delivery checks obligations without marking the slice `done`. Omit for ordinary completion. |
 | `staging` | `ownedPaths`: exact workspace-relative files whose entire working contents you own and want staged; `stagedPaths`: exact files whose already-staged changes you own and want committed without restaging their unstaged bytes. Supply both arrays, even when one is empty. |
 
 An operation is an object such as
@@ -85,11 +85,10 @@ selected slice's real `Status:` line, leaving an already `done` slice as it is,
 so a repaired attempt repeats the same request. It refuses, naming the slice
 and changing nothing, when that slice is missing, duplicated or unreadable, or
 when another slice is `done` in the working plan but not at the checkout's
-`HEAD`. With `progress: true`, skip that mutation and recheck after summary without
-treating the unfinished selected slice as committing; failed prerequisites
-still publish nothing; after accepted observation omit `progress` so ordinary
-fresh marks `done` and still refuses while missing. It then stages owned whole
-files, runs real `git diff --cached --check`, and commits through
+`HEAD`. With `progress: true`, delivery skips the status mutation and checks
+obligations using the slice's existing status before and after summary.
+After the checks, it stages owned whole files, runs real
+`git diff --cached --check`, and commits through
 `agentCommit` or ordinary Git as resolved above.
 Project hooks remain enabled. Refused agent identity never falls back to
 ordinary Git.
@@ -108,8 +107,8 @@ publication; it does not fabricate coverage or authorize a different observer.
 A published success has `publication: accepted`, the original `commit.sha`,
 and `receipt.sha`, the exact remote-accepted revision after any proof-governed
 rewrite. Its observation is attached, reused, or an explicit coverage gap.
-`progress: true`: [observe progress proof](#observe-progress-proof). A
-local-only success has `report: committed-pending-publication`, `commit.sha`,
+For progress that needs hosted evidence, [observe progress proof](#observe-progress-proof).
+A local-only success has `report: committed-pending-publication`, `commit.sha`,
 `publication: pending`, and `observation: null`, with no remote acceptance.
 
 Once a fresh commit succeeds, retain its `commit` and returned `recovery`
@@ -143,6 +142,22 @@ refused hook stops the same way; an already-accepted candidate resumes without
 another commit or push. A zero-exit output consumer cannot enable withheld
 effects.
 
+## Publish an owned CI repair
+
+After accepting repair proof under the
+[CI notification procedure](ci-monitor.md#handle-a-notification), use the
+same `fresh` command with `kind: "planned"`, the real `plan.path` and repaired
+`plan.slice`, and `progress: true`. This keeps obligation checks and leaves
+slice status as recorded. Declare the repair files in `staging`. Leave the plan
+out of both arrays when it is unchanged or holds only unrelated unstaged edits.
+Include it in `ownedPaths` when the repair owns the entire working plan, or in
+`stagedPaths` when the repair owns only the plan edits already staged. An
+undeclared staged plan edit still refuses delivery.
+
+Use the same observer and publication recovery. After acceptance, continue the
+CI repair's restore and resume procedure. Apply the hosted-proof step below
+when an interrupted slice still needs evidence of the repaired revision.
+
 ## Observe progress proof
 
 After an accepted `progress: true` publication, when planned proof still needs
@@ -167,18 +182,16 @@ Failed, pending, unavailable, or mismatched evidence leaves the slice
 `planned`. Owned failures use the existing
 [repair path](ci-monitor.md#handle-a-notification); observe the accepted
 repair SHA the same way before retrying ordinary done. A green ancestor or
-newer tip cannot satisfy a promise that names this published revision.
-[Applicability and repair](ci-monitor.md) still distinguish ignored-only reuse
-from a triggering change that needs its own coverage.
+newer tip cannot satisfy a promise that names this published revision; a
+revision with no exact run stays unresolved.
 
 When the plan requires an Intent CI proof summary for that attempt, use this
 project's documented
 [Intent CI status read](../manuals/custom-ci-proof.md) for the same revision
 and attempt the mailbox names.
 
-For a later records-only done delivery, follow existing CI applicability: an
-ignored-only revision may reuse its applicable basis; a triggering change needs
-its own coverage. Do not add an extra foreground watch solely for that done
+For a later records-only done delivery, CI may run no workflow for its
+revision. Do not add an extra foreground watch solely for that done
 paperwork. Keep `complete-revision` at the existing execution/review completion
 boundary only. When hosted proof of the publication is optional or
 observational, omit `progress` and use ordinary delivery; the observer still

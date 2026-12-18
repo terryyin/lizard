@@ -5,9 +5,10 @@ from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
+from .typescript_type_annotation import TypeScriptTypeAnnotationStates, can_take_type_arguments
 
 # Ordinary tokens skip declaration and marker dispatch together.
 _MARKER_TOKENS = frozenset(('static', 'async', 'new', '?', 'case', ':'))
@@ -38,7 +39,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         self._signature = False     # the "(" of _function can't open a group
         self.as_object = False
         self.as_class = False
-        self._class_body_pending = False
+        self._class_body_pending = 0  # Class headers awaiting their bodies.
         self._declaration_binding = None
         self._getter_setter_prefix = None
 
@@ -90,7 +91,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     def statemachine_before_return(self):
         if self.started_function:
-            self._pop_function_from_stack()
+            if getattr(self._state, 'discard_signature', None):
+                self._state.statemachine_before_return()
+            else:
+                self._pop_function_from_stack()
 
     def _state_global(self, token):
         if self._pending_bindings:
@@ -108,7 +112,15 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
             if token in _MARKER_TOKENS:
                 if isinstance(token, ReturnTypeColon):
-                    self._consume_type_annotation()
+                    self._consume_type_annotation(return_annotation=True)
+                    return
+                if token == 'new' and getattr(token, 'is_member_name', False):
+                    # Only the signature confirms a generator after a field
+                    # ending in '>', which could also be a comparison.
+                    if self._in_prop_value:
+                        self._end_statement()
+                    self.last_tokens = token
+                    self._prev_token = ''
                     return
                 if token == 'static':
                     # Hot path: most `static`/`async` tokens are not inside an
@@ -121,14 +133,19 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 if token == 'async':
                     if not self._async_seen:
                         self._async_named_prefix = False
-                    if self._in_prop_value:
-                        self._end_field_before_modifier()
+                    if self.as_class:
+                        if self._in_prop_value:
+                            self._end_field_before_modifier()
+                            self._class_async_modifier = not self._in_prop_value
+                        else:
+                            self._class_async_modifier = self._starts_class_member()
                     self._async_seen = True
                     self._async_function_operand = self._starts_function_operand()
                     self._prev_token = token
                     return
                 if token == 'new':
-                    self._prev_token = token
+                    if not self.as_class or not self._read_class_new(token):
+                        self._prev_token = token
                     return
                 if token == '?' and self.as_class:
                     if self._optional_class_member():
@@ -159,7 +176,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if token in ('.', '?.'):
             self._state = self._field
             self.last_tokens += token
-            self._prev_token = '.'
+            # A qualified constructor still owns its type arguments.
+            if self._prev_token != 'new' or not self.context.class_field_annotations:
+                self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
             self._function_operand = self._starts_function_operand()
@@ -193,14 +212,17 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             name = self.last_tokens
             if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
                 self.function_name = name
-        elif token == '<' and self._class_body_pending:
+        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)):
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (
                 self.last_token == 'async' and self._prev_token == 'async'
                 and not self.context.newline)
             self._parenthesis_prefix = self._prev_token
-            if (self._prev_token in ('.', 'new')
+            if isinstance(token, ArrowParameterOpen):
+                self._signature = self._arrow_only_signature = True
+                self.next(self._function, token)
+            elif (self._prev_token in ('.', 'new')
                     or self._binding_candidate
                     and self._binding_candidate.in_expression):
                 self._read_parenthesis_group()
@@ -367,6 +389,22 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
     _case_colon_depth = 0
     _function_operand = False
     function_operand_body = False
+
+    def type_argument_context(self):
+        if isinstance(self._state, TypeScriptStates):
+            return self._state.type_argument_context()
+        previous = self.last_token
+        if self._class_body_pending or self.started_function and not self._expression_body:
+            return False
+        if self.as_object and not self.holds_members:
+            return False
+        if self._state != self._state_global and not (
+                isinstance(self._state, TypeScriptTypeAnnotationStates)
+                and self._state.runtime_assertion and self._state.accepts_type_arguments()):
+            return False
+        if previous == '!':
+            return getattr(self, '_postfix_operand', False)
+        return can_take_type_arguments(previous)
 
     def _starts_function_operand(self):
         """Check whether the explicit function is in expression position."""

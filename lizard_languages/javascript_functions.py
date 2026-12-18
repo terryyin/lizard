@@ -7,6 +7,7 @@ from .javascript_expression import (
     parameter_group, starts_statement)
 
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_signatures import ArrowTypeParameter
 
 # Public API kept stable for external callers.
 __all__ = (
@@ -68,6 +69,25 @@ class JavaScriptFunctionsMixin:
             return state
         return None
 
+    def return_type_question(self):
+        annotation = active_js_state(self)._state
+        return (isinstance(annotation, TypeScriptTypeAnnotationStates)
+                and annotation.owns_return_type_question)
+
+    def parameter_initializer_arrow(self, previous):
+        """Find the initializer state that can open an arrow signature."""
+        initializer = active_js_state(self)._initializer_reader
+        if initializer is None:
+            return None
+        if previous == '=':
+            return initializer if initializer.last_token is None else None
+        state = active_js_state(initializer)
+        if (state._state == state._state_global and state._prev_token == previous
+                and (previous == 'async' or previous == '>'
+                     and self.context.class_field_annotations and state._generic_prefix == 'async')):
+            return state
+        return None
+
     def _push_function_to_stack(self):
         if self._in_abstract_context:
             return
@@ -101,9 +121,13 @@ class JavaScriptFunctionsMixin:
             self._discard_signature()
             if not self.started_function:
                 return
-        if (self._state == self._state_global
+        if (self._state == self._state_global and not self._class_body_pending
                 and ends_expression(self.last_token)
                 and starts_statement(token)):
+            self._end_statement()
+        elif (isinstance(self._state, TypeScriptTypeAnnotationStates)
+              and self._state.runtime_assertion and self._state.ends_before_line(token)):
+            # The annotation will replay this token after the counters run.
             self._end_statement()
         elif (self._pending_type_alias and ends_expression(self.last_token)
               and starts_statement(token)):
@@ -256,6 +280,9 @@ class JavaScriptFunctionsMixin:
             self.context.add_to_long_function_name(" " + token)
 
     def _dec(self, token):
+        if isinstance(token, ArrowTypeParameter):
+            self.context.add_to_long_function_name(" " + token)
+            return
         if (token in ('as', 'satisfies') and not self._signature
                 and self._grouped_object_member and self.last_token == '}'
                 and self._parameter_bindings.at_root
@@ -306,6 +333,9 @@ class JavaScriptFunctionsMixin:
             return
         event = self._read_parameter_binding(token)
         if event.ended:
+            if (self.started_function and not self._expression_body
+                    and hasattr(self.context, 'cognitive_formals_end')):
+                self.context.cognitive_formals_end = self.context.current_function
             self._state = self._expecting_func_opening_bracket
             self.context.ended_signatures.append(self)
         elif (not event.in_expression or event.root_separator) and token != '(':
@@ -360,12 +390,16 @@ class JavaScriptFunctionsMixin:
     def _expecting_func_opening_bracket(self, token):
         if (token == ':' and self.as_namespace_class
                 and getattr(self.function_name, 'is_member_name', False)):
-            self._consume_type_annotation()
+            self._consume_type_annotation(return_annotation=True)
             return
         # Do not reset started_function for arrow functions (=>)
         if token == ':':
-            self.next(self._state_global)
-            self._consume_type_annotation()
+            if not self.as_class or self.function_name not in ('new', 'get new', 'set new'):
+                self.next(self._state_global)
+            self._consume_type_annotation(
+                return_annotation=True,
+                property_arrow_return=self._in_prop_value and not self.as_class
+                and self._arrow_only_signature)
             return
         elif token == ';' and self.as_object and self._in_abstract_context:
             # Abstract method declaration ends with ';' — no body

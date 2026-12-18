@@ -4,7 +4,7 @@
 
 Before returning, write the full report in the [evidence location](proof-evidence.md#evidence-location).
 The full report carries every requirement in the targeted-return section below,
-including all proof detail and the consumer-trace record. Keep the existing
+including all proof detail. Keep the existing
 substantive evidence; a short verdict does not replace it.
 
 Return a short verdict containing:
@@ -34,11 +34,9 @@ targeted return that gives the coordinator:
   or signal that exercises it — or an explicit untested / uncovered listing
   instead of verified prose;
 - when the change altered an operation or contract, a message or value, a
-  default, rendered output, or shared text: the changed effect and its
-  [consumer-trace record](../../dough-story-refinement/references/executable-proof.md#record-the-consumer-trace)
-  with its supplied effect terms and each affected purpose's boundary, proof
-  type, observation or gap under that common rule; link the inspected setup and
-  observing assertions for proof run or reused, and support exclusions;
+  default, rendered output, or shared text: the changed effect and, under
+  [choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect),
+  each affected purpose's proof type and observation, reuse, or gap;
 - required observations still missing or explicitly untested, named as gaps —
   a learning note alone is not acceptance evidence for those promises;
 - for expensive proof, the retained or reconsidered decision and any deferred
