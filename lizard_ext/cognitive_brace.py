@@ -31,8 +31,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         if not profile.nesting:
             self._process = self._process_flat
         self.expression_breakers = _EXPRESSION_BREAKERS
-        if reader.language_names[0] == 'scala':
-            # A question mark can be a Scala operator or a type wildcard.
+        if not profile.ternary:
+            # Scala operators and Rust error propagation keep the sequence.
             self.expression_breakers = _EXPRESSION_BREAKERS - {'?'}
 
     def _process(self, token):  # pylint: disable=E0202
