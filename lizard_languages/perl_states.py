@@ -138,6 +138,8 @@ class PerlStates(CodeStateMachine):
 
     def _state_anon_brace_search(self, token):
         if token == '{':
+            # The surrounding call's parentheses are outside the callback body.
+            self.paren_count = 0
             self.brace_count = 1
             self.next(self._state_function_body)
         elif token == '(':
