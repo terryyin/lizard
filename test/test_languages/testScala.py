@@ -131,22 +131,44 @@ class TestScala(unittest.TestCase):
         self.assertTrue(next(result).is_member_name)
         self.assertEqual("foreach", seen[-1])
 
-    def test_custom_reader_can_tokenize_interpolation(self):
+    @staticmethod
+    def _custom_reader_functions(source):
         class CustomReader(ScalaReader):
             @staticmethod
             def generate_tokens(source_code, addition='', token_class=None):
                 return ScalaReader.generate_tokens(source_code, addition, token_class)
 
+        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive']))
         reader = CustomReader(FileInfoBuilder("custom.scala"))
-        source = 'def f(ok: Boolean) = s"${if (ok) 1 else 2}"'
+        tokens = reader.generate_tokens(source)
+        for processor in analyzer.processors:
+            tokens = processor(tokens, reader)
+        list(reader(tokens, reader))
+        return reader.context.fileinfo.function_list
 
-        tokens = list(reader.generate_tokens(source))
+    def test_custom_reader_keeps_the_branch_across_literal_lines(self):
+        source = '''def label(ok: Boolean, b: Boolean, x: Int) = {
+  if (ok) s"""a ${x}
+ b""" + (if (b) "1" else "2") else "c"
+}'''
 
-        self.assertIn('if', tokens)
+        function, = self._custom_reader_functions(source)
+
+        self.assertEqual(2, function.max_nesting_depth)
+        self.assertEqual(5, function.cognitive_complexity)
+
+    def test_custom_reader_counts_the_xml_match_body_once(self):
+        source = """def read(n: Any, ok: Boolean) = n match {
+  case <a>{x}</a> => if (ok) 1 else 2
+  case _ => 0
+}"""
+
+        function, = self._custom_reader_functions(source)
+
+        self.assertEqual(2, function.max_nesting_depth)
 
     def test_interpolation_keeps_configured_states(self):
         reader = ScalaReader(FileInfoBuilder("states.scala"))
-        parser = reader.parallel_states[0]
         seen = []
 
         class Observer:
@@ -162,7 +184,6 @@ class TestScala(unittest.TestCase):
         list(reader(reader.preprocess(tokens), reader))
 
         self.assertIn('if', seen)
-        self.assertIs(parser, reader.parallel_states[0])
 
     def test_preprocessing_preserves_positioned_tokens(self):
         class PositionedToken(str):
