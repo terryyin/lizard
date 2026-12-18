@@ -85,7 +85,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             if bodies:
                 if token == '\n':
                     line_start = True
-                elif ((line_start or token in enders or token in ('@', '<'))
+                elif ((line_start or token in enders or token in ('@', '<', '->'))
                       and not token.startswith(('//', '/*'))):
                     ended = False
                     while bodies and bodies[-1].end_body_before(tokens, index, line_start):

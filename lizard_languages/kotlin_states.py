@@ -314,7 +314,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
     """Read an expression in its own scope, like a braced function."""
 
-    ENDERS = {'}', ')', ']', ';', ',', 'else', '->'}
+    ENDERS = {'}', ')', ']', ';', ',', 'else'}
     _CONTINUES_AT_LINE_END = {
         '=', '.', '::', ',', ':', '->', '+', '-', '*', '/', '%', '&&', '||',
         '?:', '==', '!=', '===', '!==', '<', '<=', '>=', 'in', 'is', 'as', 'as?',
