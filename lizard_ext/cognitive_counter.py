@@ -54,13 +54,11 @@ class _Counter(_FunctionCandidates):
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
+            self.context.bare_recursive_functions = WeakSet()
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.optional_recursions = []
-        if profile.nested_functions:
-            self.context.bare_recursive_functions = WeakSet()
-            self.context.recursive_var_shadows = WeakSet()
         self.line = None
         self.openers = []       # (bracket, function) of each open bracket
 

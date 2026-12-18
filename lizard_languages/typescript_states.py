@@ -132,7 +132,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._prev_token = token
                     return
                 if token == 'async':
-                    if hasattr(self.context, 'bare_recursive_functions'):
+                    if getattr(self.context, 'bare_recursive_functions', None) is not None:
                         self._async_declaration_start = (
                             not self.holds_members and self._at_function_declaration_start())
                     if not self._async_seen:
@@ -186,7 +186,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
-            if hasattr(self.context, 'bare_recursive_functions'):
+            if getattr(self.context, 'bare_recursive_functions', None) is not None:
                 self._explicit_function = True
                 self._local_function_declaration = self._starts_local_function_declaration()
             self._function_operand = self._starts_function_operand()
@@ -381,7 +381,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.next(self._expecting_statement_or_block)
 
             candidate = self._read_binding_candidate(')', catch_callback, track_complexity=False)
-            if function in getattr(self.context, 'bare_recursive_functions', ()):
+            functions = getattr(self.context, 'bare_recursive_functions', None)
+            if functions is not None and function in functions:
                 binding = candidate.track_recursive_name(function.unqualified_name)
             return
 

@@ -2,6 +2,7 @@
 
 from collections import namedtuple
 from functools import partial
+from weakref import WeakSet
 
 from lizard_core.function_info import FunctionInfo
 
@@ -31,6 +32,14 @@ class OptionalCallBinding(str):
         reference.function = function
         reference.scopes = scopes
         return reference
+
+
+def recursive_var_scope(context):
+    """Share hoisted var shadows across blocks without retaining discarded functions."""
+    shadows = getattr(context, 'recursive_var_shadows', None)
+    if shadows is None:
+        shadows = context.recursive_var_shadows = WeakSet()
+    return shadows
 
 
 class UsingDeclaration(str):
@@ -92,7 +101,15 @@ class JavaScriptBindings:
                     if report else None)
         frame = self._frames[-1]
         expression_brackets = self._expression_brackets
-        initializing = frame.initializing or bool(expression_brackets)
+        initializing = frame.initializing
+        if expression_brackets or (initializing and token not in (',', frame.closing)):
+            # An expression cannot introduce a binding in the surrounding pattern.
+            if token in self.BRACKETS:
+                expression_brackets.append(self.BRACKETS[token])
+            elif expression_brackets and token == expression_brackets[-1]:
+                expression_brackets.pop()
+            self.previous = token
+            return BindingEvent(False, True, False, False, False) if report else None
         if self.recursive_name:
             if self._possible_shadow:
                 if token != ':':
@@ -107,27 +124,17 @@ class JavaScriptBindings:
                 and not initializing and not self._in_parameter_type):
             # Keep the formal pattern even if it contributes no binding name.
             self._add_parameter('{}' if token == '{' else '[]')
-        initializer_ended = (report and initializing
-                             and not expression_brackets
-                             and token in (',', frame.closing))
-        root_separator = (token == ',' and len(self._frames) == 1
-                          and not expression_brackets)
+        root_separator = token == ',' and len(self._frames) == 1
         defaults = self.defaults
-        if expression_brackets:
-            if token in self.BRACKETS:
-                expression_brackets.append(self.BRACKETS[token])
-            elif token == expression_brackets[-1]:
-                expression_brackets.pop()
-        elif token == frame.closing:
+        if token == frame.closing:
             self._frames.pop()
         elif token == ',':
             frame.initializing = False
-        elif frame.initializing or token in ('(', '${') or (
+        elif token in ('(', '${') or (
                 token == '[' and frame.closing == '}'
                 and self.previous in ('', '{', ',')):
             # Computed keys, parentheses and template substitutions are expressions.
-            if token in self.BRACKETS:
-                self._expression_brackets.append(self.BRACKETS[token])
+            expression_brackets.append(self.BRACKETS[token])
         elif token in ('[', '{'):
             self._frames.append(BindingFrame(']' if token == '[' else '}'))
         elif token == '=':
@@ -136,11 +143,12 @@ class JavaScriptBindings:
         ended = not self._frames
         if not ended:
             self.previous = token
-        if self._add_parameter and not ended:
-            self._read_parameter(token, initializing, root_separator)
+            if self._add_parameter:
+                self._read_parameter(token, initializing, root_separator)
         if report:
+            # Only a separator or closer can reach here inside a default.
             return BindingEvent(ended, initializing, self.defaults != defaults,
-                                initializer_ended, root_separator)
+                                initializing, root_separator)
         return None
 
     def _read_parameter(self, token, in_expression, root_separator):
@@ -203,6 +211,8 @@ class JavaScriptBindingsMixin:
 
     def _record_recursive_local(self, token, kind):
         function = self.context.current_function
+        if token not in ('{', '[') and token not in function.name:
+            return
         if function not in self.context.bare_recursive_functions:
             return
         name = function.unqualified_name
@@ -219,7 +229,7 @@ class JavaScriptBindingsMixin:
         return binding
 
     def _shadow_recursive_function(self, function, kind):
-        shadows = (self.context.recursive_var_shadows if kind == 'var'
+        shadows = (recursive_var_scope(self.context) if kind == 'var'
                    else self.recursive_local_scope())
         shadows.add(function)
 

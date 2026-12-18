@@ -7,7 +7,8 @@ from itertools import islice, tee
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
-from .javascript_bindings import JavaScriptBindings, OptionalCallBinding, UsingDeclaration
+from .javascript_bindings import (
+    JavaScriptBindings, OptionalCallBinding, UsingDeclaration, recursive_var_scope)
 from .typescript_type_annotation import (
     TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
     packed_type_arguments)
@@ -180,6 +181,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
+        self.context.bare_recursive_functions = None
         self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None
         self._implied_semicolons = None
@@ -425,7 +427,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
-                            if token == '?.' and getattr(self.context, 'bare_recursive_functions', None):
+                            if token == '?.' and self.context.bare_recursive_functions:
                                 token = self._mark_optional_call_binding(token, state)
                                 if (self.context.class_field_annotations
                                         and isinstance(token, OptionalCallBinding)):
@@ -435,7 +437,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     yield token
                                     break
                     elif (token == 'using' and not member_access
-                          and hasattr(self.context, 'bare_recursive_functions')):
+                          and self.context.bare_recursive_functions is not None):
                         tokens, lookahead = tee(tokens)
                         if self._starts_using_declaration(lookahead, state):
                             token = UsingDeclaration(token)
@@ -562,7 +564,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             function = self.context.stacked_functions[-1]
         if name != function.unqualified_name or function not in functions:
             return token
-        scopes = [self.context.recursive_var_shadows]
+        scopes = [recursive_var_scope(self.context)]
         while isinstance(state, TypeScriptStates):
             scopes.append(state.recursive_local_scope())
             if state.recursive_statement_scope:
