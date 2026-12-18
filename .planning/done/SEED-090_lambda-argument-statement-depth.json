@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-090#lambda-argument-statement-depth",
+  "title": "Finish lambda statements at their bracket depth in Java and C#",
+  "completedAt": "2026-12-17T23:08:03.077Z",
+  "developer": "Terry Yin",
+  "agent": "Julia-chan",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}
