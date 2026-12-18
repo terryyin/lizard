@@ -136,3 +136,11 @@ fun @[JvmSuppressWildcards(false)] (List<Number>).countGrouped(): Int = size
             [("countNumbers", 0), ("numberAt", 1), ("countImplicitly", 0), ("countGrouped", 0)],
             [(f.name, f.parameter_count) for f in result],
         )
+
+    def test_inferred_parameter_after_a_nullable_function_receiver(self):
+        result = get_kotlin_function_list('''\
+annotation class Tuning(val description: String)
+val convert: ((Int, String) -> Int)?.(Int) -> Int =
+    fun ((Int, String) -> Int)?.(@Tuning(description = "value") number) = number
+        ''')
+        self.assertEqual([("", ["number"])], [(f.name, f.parameters) for f in result])
