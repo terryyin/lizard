@@ -92,6 +92,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         tokens = SwiftReplaceLabel.preprocess(self, tokens)
         interpolation_scopes = []
         outer_bodies = 0
+        next_code = 0
         indexed = enumerate(tokens)
         for index, token in indexed:
             if token is INTERPOLATION_OPEN:
@@ -112,8 +113,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 elif line_start or token in enders or token in ('@', '<'):
                     target = index
                     if token.startswith(('//', '/*')):
-                        target = self._forgiven_declaration(tokens, index)
-                        if target is None:
+                        if index < next_code or not self._is_forgive_directive(token):
+                            yield token
+                            continue
+                        # Scan a run of comments once, even at the end of the file.
+                        next_code, word = next(_code_tokens(tokens, index + 1), (len(tokens), None))
+                        target = next_code
+                        if word not in KotlinStates._DECLARATION_STARTS:
                             yield token
                             continue
                     ended = False
@@ -143,17 +149,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         while bodies:
             bodies[-1].end()
 
-    def _forgiven_declaration(self, tokens, index):
-        token = tokens[index]
+    def _is_forgive_directive(self, token):
         if '#lizard forgive' not in token:
-            return None
+            return False
         comment = (self.get_comment_from_token(token) or '').strip()
-        if (not comment.startswith('#lizard forgive')
-                or comment.startswith(('#lizard forgive global', '#lizard forgives('))
-                or 'GENERATED CODE' in comment):
-            return None
-        position, word = next(_code_tokens(tokens, index + 1), (None, None))
-        return position if word in KotlinStates._DECLARATION_STARTS else None
+        return (comment.startswith('#lizard forgive')
+                and not comment.startswith(('#lizard forgive global', '#lizard forgives('))
+                and 'GENERATED CODE' not in comment)
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
