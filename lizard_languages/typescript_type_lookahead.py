@@ -22,6 +22,24 @@ def _read_type_alias(alias, token):
     return None if alias(token) else alias
 
 
+def call_type_argument_list(tokens, state):
+    """Whether tokens after an accepted '<' are type arguments and then '('."""
+    arguments = TypeArguments()
+    for token in tokens:
+        if token.isspace():
+            continue
+        arguments, closed, _simple = _read_type_arguments(arguments, token, state)
+        if closed:
+            for follower in tokens:
+                if follower.isspace() or follower.startswith(_COMMENT_STARTS):
+                    continue
+                return follower == '('
+            return False
+        if arguments is None:
+            return False
+    return False
+
+
 def _mapped_type_modifier(tokens):
     # A ternary must have an operand before its colon or closing delimiter.
     for token in tokens:

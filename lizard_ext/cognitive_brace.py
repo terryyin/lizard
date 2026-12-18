@@ -39,6 +39,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             return
         if token == '?' and getattr(token, 'is_optional', False):
             return
+        if token == ',' and getattr(token, 'is_type_argument_comma', False):
+            return
         state = self.state
         line = self.line
         if line != state.line:

@@ -14,11 +14,12 @@ from .typescript_tokens import (
     _COMMENT_STARTS, _ConstructorTypeOpen, _MAPPED_TYPE_QUESTION,
     _MARKED_PUNCTUATION, _MEMBER_ACCESS, _MemberName, _NAMED_KEYWORDS,
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
-    _STRUCTURE_KEYWORDS, _ends_a_number)
+    _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
 from .typescript_type_annotation import (
-    TypeAliasContext, followed_by_new_statement)
+    TypeAliasContext, TypeArguments, followed_by_new_statement)
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_type_alias, _read_type_arguments)
+    _mapped_type_modifier, _read_type_alias, _read_type_arguments,
+    call_type_argument_list)
 
 
 class TypeScriptPreprocessMixin:
@@ -55,10 +56,11 @@ class TypeScriptPreprocessMixin:
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
-        type_arguments = None
+        type_arguments, mark_call_commas = None, False
         special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         while True:
             for token in tokens:
+                call_type_open = False
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
                     # when the runtime reader has left a multiline alias.
@@ -115,8 +117,11 @@ class TypeScriptPreprocessMixin:
                         if token == 'type' and type_alias is None:
                             type_alias = TypeAliasContext()
                         if type_arguments is not None or token[0] == '<':
+                            call_type_open = type_arguments is None and token == '<'
                             type_arguments, closes_arguments, simple_arguments = _read_type_arguments(
                                 type_arguments, token, state)
+                            if not type_arguments or closes_arguments:
+                                mark_call_commas = call_type_open = False
                             if closes_arguments:
                                 tokens, lookahead = tee(tokens)
                                 line_start = followed_by_new_statement(lookahead, simple_arguments)
@@ -184,6 +189,16 @@ class TypeScriptPreprocessMixin:
                                         yield ArrowTypeParameter(item) if index < type_close else item
                                 yield ArrowParameterOpen(next(tokens))
                             break
+                    elif (call_type_open and not member_access
+                          and state.type_argument_context()):
+                        tokens, lookahead = tee(tokens)
+                        confirmed = call_type_argument_list(lookahead, state)
+                        del lookahead
+                        if confirmed:
+                            type_arguments = TypeArguments()
+                            mark_call_commas = True
+                        yield token
+                        break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token
                         property_state = (state.pending_property_arrow()
@@ -213,6 +228,9 @@ class TypeScriptPreprocessMixin:
                         if token in name_keywords:
                             keyword = token
                             continue
+                    if (mark_call_commas and token == ','
+                            and type_arguments is not None):
+                        token = _TYPE_ARGUMENT_COMMA
                     yield token
                 elif token == '\n':
                     if keyword is not None:

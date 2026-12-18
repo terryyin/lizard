@@ -152,6 +152,7 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                 # A binding/object/call reader owns an arrow's enclosing comma.
                 # Global expression arrows retain commas in generic calls.
                 token == ',' and self._expression_body
+                and not getattr(token, 'is_type_argument_comma', False)
                 and (self.as_object or self._binding_candidate
                      or self._call_group)
         ) or (
@@ -163,7 +164,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                      or not self._in_prop_value or self.started_function)
                 # A ternary can continue a class field on the next line.
                 and (token != '?' or not (self.as_class and self._in_prop_value))
-                and (not self._expression_body or self.last_token == ',')):
+                and (not self._expression_body or self.last_token == ','
+                     and not getattr(self.last_token, 'is_type_argument_comma', False))):
             self._end_statement()
 
         if token in _BODY_AND_TAIL_TOKENS:
@@ -185,7 +187,7 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                 if (not self._prev_token or self.last_token in ('}', 'return', 'throw')
                         or not ends_expression(self.last_token or '')):
                     self._possible_regex_line = line
-            elif token == ',':
+            elif token == ',' and not getattr(token, 'is_type_argument_comma', False):
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
                 if self.as_object:

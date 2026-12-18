@@ -134,7 +134,7 @@ start at zero with `--split-from 4`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When preprocessing sees `<` that may open call type arguments,
 `tee` once, confirm the type list and a following `(`, then resume the
@@ -152,6 +152,14 @@ and show them failing before the fix. `primary ? make<string, number>(a)
 `x < y ? 1 : 0` scores 1. Rerun `testJavaScriptClassFields.py`. Trace
 `tee` on one ordinary arithmetic function and one generic call and record
 that ordinary tokens are not each wrapped.
+
+Accepted: before the fix the generic call scored `[2]` (`slice5-before`,
+exit 1). After it, that call and the plain call score `[3]`, the comparison
+array scores `[2]`, and `x < y ? 1 : 0` scores `[1]`. The peer-comma and
+class-field tests passed together (`slice5-after`, exit 0, 22 passed).
+`tee` counts were 0 on `a + b` (11 tokens), 1 on `x < y ? 1 : 0`, and 2 on
+`make<string, number>(a)`. Product files stayed under 250 lines.
+`typescript_preprocess.py` is 249. The slice used 16.8 active minutes.
 
 ### 6. Keep the remaining call-type examples on the same mark
 
@@ -230,7 +238,7 @@ Story Branch mode in `/tmp/lizard-pr-800-ts-call-type-arguments` on
 `ff7f16dc2b5435d2ca0109393a5b83894179768b` is on `origin/master` and on this
 branch; its base is `1d2979c56d4269e0552c5b773a6cd90f14fc3f67`. GitHub Actions
 workflow `python-app.yml` (Python application) observes this branch from
-`/tmp/dough-ci-1000/watch-wPwiQE`. The trunk claim itself is unobserved.
+`/tmp/dough-ci-1000/watch-SWYeH2`. The trunk claim itself is unobserved.
 The user granted replanning on 18 Dec 2026 and asked to finish this
 story before any reviewer discussion. GitHub PR #864 stays open and
 is not sent for review.
@@ -252,6 +260,10 @@ is not sent for review.
 - Slice 3 used 15.9 active minutes and recorded one story overrun after
   the split and its proof were already complete. The promises were met,
   so the split was kept.
+- A confirmed call type list is recognized in
+  `call_type_argument_list`. The preprocess loop marks those commas only
+  after that confirmation and resumes the buffered iterator either way.
+  Ordinary arithmetic does not call `tee`.
 - Slice 4 used 18.6 active minutes (`storyOverruns` 2). It bundled the
   lookahead, both consumers, the full example port, a `tee` trace, corpus
   extraction and three benchmarks. The attempt wrote the comma mark, a

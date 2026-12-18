@@ -87,6 +87,15 @@ _MAPPED_TYPE_QUESTION = _MappedTypeQuestion('?')
 _ANNOTATION_PUNCTUATION = frozenset(('?', ':'))
 
 
+class _TypeArgumentComma(str):
+    """A comma inside a confirmed call type-argument list."""
+
+    is_type_argument_comma = True
+
+
+_TYPE_ARGUMENT_COMMA = _TypeArgumentComma(',')
+
+
 class _MemberName(str):
     """A keyword that names a member, `promise.catch(f)`, `{ if: a }` or
     `catch(e) {}` in a class, which no metric counts as a structure."""

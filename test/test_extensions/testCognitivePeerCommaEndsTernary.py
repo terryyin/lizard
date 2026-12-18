@@ -31,3 +31,20 @@ class TestPeerCommaEndsTernary(unittest.TestCase):
     def test_cpp_peer_argument_ternaries_are_siblings(self):
         self.assertEqual([2], cpp(
             "void f(int a, int b) { go(a ? 1 : 2, b ? 3 : 4); }"))
+
+    def test_typescript_call_type_arguments_match_plain_call(self):
+        plain = ("function f(primary, a, fallback) { return primary "
+                 "? make(a) : fallback ? 1 : 2 }")
+        generic = ("function f(primary, a, fallback) { return primary "
+                   "? make<string, number>(a) : fallback ? 1 : 2 }")
+        self.assertEqual([3], cogc("a.ts", plain))
+        self.assertEqual([3], cogc("a.ts", generic))
+
+    def test_typescript_comparison_conditional_list(self):
+        self.assertEqual([2], cogc("a.ts",
+            "function f(p, score, low, high) { return [p ? 1 : score < low + 1,"
+            " high > (score) ? 2 : 3] }"))
+
+    def test_typescript_comparison_conditional(self):
+        self.assertEqual([1], cogc("a.ts",
+            "function f(x, y) { return x < y ? 1 : 0 }"))
