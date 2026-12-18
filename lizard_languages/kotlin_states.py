@@ -235,6 +235,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _start_header(self):
         self._parameters = None
+        self._trailing_comma = False
         self._type_depth = 0
         self._type_annotated = False
 
@@ -299,10 +300,13 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     @CodeStateMachine.read_inside_brackets_then("()", "_expect_function_impl")
     def _function_dec(self, token):
+        self._read_parameter_list(token)
         if self.br_count == 0:
             self._parameters.finish(self.last_token == ',')
             self._parameters = None
-        elif token == '(' and self.br_count == 1:
+
+    def _read_parameter_list(self, token):
+        if token == '(' and self.br_count == 1:
             self._parameters = _ParameterList(self.context)
         elif token not in ('(', ')'):
             self._parameters.read(token, self.last_token, self.br_count == 1)
@@ -319,14 +323,18 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     @CodeStateMachine.read_inside_brackets_then("()", "_after_anonymous_parameters")
     def _anonymous_parameters(self, token):
-        if token not in "()":
-            self.context.parameter(token)
+        self._read_parameter_list(token)
+        if self.br_count == 0:
+            self._trailing_comma = self.last_token == ','
 
     def _after_anonymous_parameters(self, token):
-        if token == ".":
-            # `fun (() -> Int).runTwice()` has a parenthesized receiver.
-            self.context.current_function.full_parameters.clear()
-        if not self._receiver_type_end(token):
+        # In `fun ((Int) -> Int)?.apply()`, only the list after the dot
+        # declares parameters. Let the name reader handle the dot after `?`.
+        parameters, self._parameters = self._parameters, None
+        if self._receiver_type_end(token):
+            self._state = self._function_name
+        else:
+            parameters.finish(self._trailing_comma)
             self.next(self._expect_function_impl, token)
 
     @CodeStateMachine.read_inside_brackets_then("<>", "_function_name")
