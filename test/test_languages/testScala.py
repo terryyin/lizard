@@ -1312,6 +1312,13 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.start_line, f.cyclomatic_complexity)
                           for f in result])
 
+    def test_dollar_in_a_name_before_an_operator_suffix(self):
+        source = "def x$_+(a: Int) = if (a > 0) 1 else 2"
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("x$_+", 2)], [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_type_operator_in_a_name_keeps_the_next_method(self):
         result = get_scala_function_list('''
             trait Rank {
