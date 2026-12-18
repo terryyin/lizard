@@ -260,6 +260,16 @@ function afterMarkup(bool $left, bool $right): bool {
         self.assertEqual([('render', 1, 0), ('status', 2, 1), ('afterMarkup', 2, 1)],
                          [(name, ccn, cognitive) for name, ccn, cognitive, *_ in metrics])
 
+    def test_word_operator_after_a_short_open_tag(self):
+        metrics = php_metrics("""<?php
+function shortTag($ready, $visible) {
+    ?><? if ($ready and $visible) { echo 1; } ?><?php
+}
+function after() {}
+""")
+        self.assertEqual([('shortTag', 3, 2, 1, 1, [['if', 3], ['&&', 3]]),
+                          ('after', 1, 0, 0, 0, [])], metrics)
+
     def test_word_operators_skip_xml_processing_instructions(self):
         metrics = php_metrics("""<?php
 function renderFilter(): void {
