@@ -999,7 +999,7 @@ class TestJavaScriptLogicalSequences(unittest.TestCase):
             }"""
         for filename in ("settings.js", "settings.ts"):
             for operator in ("&&", "||"):
-                for operand in ("debug", "{ debug: true }", "settings.new", "`debug`"):
+                for operand in ("debug", "{ debug: true }", "settings.new", "settings.count++", "`debug`"):
                     with self.subTest(filename=filename, operator=operator, operand=operand):
                         self.assertEqual([2], cogc(filename, code % (operator, operand, operator)))
 
@@ -1012,7 +1012,7 @@ class TestJavaScriptLogicalSequences(unittest.TestCase):
             for operator in ("&&", "||"):
                 for operand in ("{ debug: true }.debug\n", "settings\n.debug", "settings\n[key]",
                                 "settings\n()", "settings\n`debug`", "settings\ninstanceof Config",
-                                "typeof\nsettings", "key in\nsettings", "\nsettings"):
+                                "typeof\nsettings", "key in\nsettings", "!\nsettings", "\nsettings"):
                     with self.subTest(filename=filename, operator=operator, operand=operand):
                         self.assertEqual([1], cogc(filename, code % (operator, operand, operator)))
 
