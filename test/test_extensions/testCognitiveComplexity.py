@@ -1746,6 +1746,25 @@ class TestCognitiveConditionalContinuations(unittest.TestCase):
                     """ % (arguments, label, body_gap, 'return fallback ? "fallback" : "wait";')
                     self.assertEqual([1, 5], cogc(filename, source))
 
+    def test_empty_generic_calls_do_not_own_switch_label_colons(self):
+        for label in ('ready ? load<string>() : "pending"',
+                      'ready ? "active" : load<string>()'):
+            with self.subTest(label=label):
+                source = """
+                    function label(kind: string, ready: boolean, retry: boolean) {
+                      switch (kind) {
+                        case %s:
+                          return retry ? "retry" : "wait";
+                      }
+                    }
+                """ % label
+
+                functions = analyze('labels.ts', source).function_list
+
+                self.assertEqual([('label', 4, 5)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions])
+
     def test_switch_case_colon_ends_the_label_after_a_type_assertion(self):
         self.assertEqual([5], cogc('labels.ts', """
             function label(kind: string, ready: boolean, fallback: boolean) {

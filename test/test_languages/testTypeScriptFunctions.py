@@ -145,6 +145,24 @@ class Test_TypeScript_generic_arrow_functions(unittest.TestCase):
                          [(f.name, f.start_line, f.end_line, f.parameters)
                           for f in functions])
 
+    def test_return_annotation_before_a_generic_call_in_a_conditional(self):
+        for signature, parameters in (('(value: string)', ['value']),
+                                      ('<T extends Readonly<Array<string>>>()', [])):
+            with self.subTest(signature=signature):
+                code = """function create(ready: boolean) {
+                    return ready
+                      ? %s: number => map<string, number>("1", Number)
+                      : () => 0;
+                }
+                function after() {}""" % signature
+
+                functions = get_ts_function_list(code)
+
+                self.assertEqual([
+                    ('(anonymous)', 3, parameters), ('(anonymous)', 4, []),
+                    ('create', 1, ['ready']), ('after', 6, [])],
+                    [(f.name, f.start_line, f.parameters) for f in functions])
+
     def test_generic_call_is_not_a_generic_arrow(self):
         # `f<S>(...)` after a callee is a call, not `= <S>(...) =>`.
         # Misreading it as a generic arrow dropped the callback and later fn.
