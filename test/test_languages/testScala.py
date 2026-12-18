@@ -492,6 +492,15 @@ class TestScala(unittest.TestCase):
                 result = self._status_metrics(interpolation)
                 self.assertEqual(self._status_metrics(control), result)
 
+    def test_multiline_literal_starting_on_the_next_line(self):
+        expression = '''
+            """status:
+            ready"""'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((1, 0, 0, 0), result)
+
     def test_interpolated_decisions_inherit_only_enclosing_bodies(self):
         cases = (
             ('if condition', (1, 4),
