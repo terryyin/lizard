@@ -233,48 +233,125 @@ work out of the per-token path, then measure again.
 
 <a id="pr-batch-performance-qualification"></a>
 
-### Qualify the performance of eleven reviewed PRs on a quiet host
+### Qualify seven JavaScript and TypeScript PRs on a quiet host
 
 **Identity:** SEED-091#pr-batch-performance-qualification
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
+```
 
-**Source:** SEED-089 review of
-[#743](https://github.com/terryyin/lizard/pull/743) `d04105fd`,
-[#745](https://github.com/terryyin/lizard/pull/745) `e2f99334`
-(updated to `12872e2d` in the December 18 review),
-[#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`,
-[#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`,
-[#838](https://github.com/terryyin/lizard/pull/838) `215d4283`,
-[#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341`,
-[#845](https://github.com/terryyin/lizard/pull/845) `6b7d3c1a`,
-[#823](https://github.com/terryyin/lizard/pull/823) `10e11898`,
-[#826](https://github.com/terryyin/lizard/pull/826) `0ae4221f` (with the
-batch's tokenizer correction),
-[#858](https://github.com/terryyin/lizard/pull/858) `5ef71dfe` (with the
-batch's tuple-field correction) and
-[#861](https://github.com/terryyin/lizard/pull/861) `f0d14aac`.
+**Goal** — Give seven contributors a decision on their parser fixes while
+protecting JavaScript and TypeScript users from slower analysis.
 
-**Outcome:** each PR is merged or deferred based on a conclusive paired
-measurement against the master it would merge into. The required workloads:
+**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
+and the December 18 refresh. The reviewed heads and required TS/JS
+workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
+from `6b7d3c1a` after review, so recheck its changed code.
 
-- #743 and #745: TS/JS API with `-Ecognitive`.
-- #745, #811, #818, #838, #841 and #845: TS/JS API.
-- #845: also `-ENS` and `-END`.
-- #823 and #826: Scala API and api-parameters.
-- #858: Rust API.
-- #861: Rust `-ENS`.
+| PR and December 18 head | API workloads |
+| --- | --- |
+| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
+| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
+| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
+| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
 
-**Remaining work:** the review found the correct behavior in all eleven,
-including the corrections the batch pushed for #826 and #858. Every
-simulated merge passed `make`, and so did the combined 34-PR candidate
-(4770 passed). But other projects' browser tests loaded the host throughout
-the session, so the single-PR measurements stayed inconclusive (95% intervals
-up to ±18%). The combined TS/JS (API [0.09%, 5.35%], `-ENS` [2.87%, 9.88%]),
-Rust and Scala measurements missed the 3% bound. Re-measure on a quiet host,
-one PR at a time against the current master. Then also settle the
-cumulative cost of the 22 PRs SEED-089 merged. Trunk `8830a9b3` against the
-starting master `426fee21` passed for TS/JS API ([-1.09%, 2.02%]). It missed
-the bound for TS/JS `-Ecognitive` ([1.53%, 4.07%]) and Rust API
-([1.15%, 13.69%]). Ruby API was inconclusive ([-1.28%, 3.55%]). Each merged
-PR passed on its own. If a quiet host confirms the cumulative cost, profile
-it and correct the owner. When #823 and #826 both merge,
-keep #823's backtick token rule in #826's rewritten `generate_tokens`.
+**Scope** — Compare each simulated merge with the master it would enter,
+one PR at a time on a quiet host. Verify the example, nearby controls,
+full checks and current hosted checks. Merge a qualified head or leave it
+open with a reproducible reason and linked correction for a confirmed
+problem. Each required workload must have a paired 95% upper slowdown
+bound strictly below 3%. Contention, short batches or stale evidence
+leave the decision pending. New submissions and unrelated fixes stay out.
+
+**Key examples**
+
+- For #743 a nested object method named `run` leaves its outer namesake at
+  cognitive complexity 0. A recursive call still counts.
+- If #745 passes plain API but cognitive has a valid upper bound of exactly
+  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
+  host before drawing a conclusion.
+- A passing #845 plain API cannot cover a missing nesting depth result.
+  If master advances, verify the actual combination before merging.
+
+**Batch boundaries** — The December 15 review found the expected behavior
+and a passing `make` on all eleven simulated merges. The 34-PR simulation
+also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
+browser tests.
+Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
+Rust missed the bound. A combined rerun cannot identify which PR to admit.
+Keep the original batch order, starting with the seven decisions sharing
+the TS/JS corpus. The other four decisions belong to
+[Scala](#scala-pr-qualification) and [Rust](#rust-pr-qualification).
+[Already merged changes](#merged-batch-performance) have fixed historical
+endpoints. Each group can finish independently.
+
+<a id="scala-pr-qualification"></a>
+
+### Qualify the Scala backtick and signature fixes together
+
+**Identity:** SEED-091#scala-pr-qualification
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"not-ready","reasons":["Refine the Scala story and verify the combined backtick and signature controls before realigning the mapped slices."],"basis":{"document":"e04db27781fc26950a8c41d2f4681d682faf16664ae813691d8393db46e895f6","plan":"21652789a025332d01b322d8c2df56720ad4feb7b58792d7e0f49994addbd519"}}
+```
+
+**Goal** — Give Scala users accurate method names and parameters without
+slower analysis. Resolve [#823](https://github.com/terryyin/lizard/pull/823) `10e11898` and
+[#826](https://github.com/terryyin/lizard/pull/826) `0ae4221f` from SEED-089, including #826's tokenizer correction.
+
+**Scope** — From the original SEED-091 performance batch. Compare each
+simulated merge separately against current master on a quiet host with
+Scala API and `api-parameters`. Require both paired 95% upper slowdown
+bounds below 3%, correctness and current checks for merge. Document and
+link a confirmed deferral. Retry inconclusive runs. If both land, keep
+#823's backtick token rule in #826's rewritten `generate_tokens`.
+
+**Example** — After both fixes the backtick name containing `#42` and the
+following `timeout` survive. The separate `send` example has parameters
+`message` and `options`, ends at line 5 with CCN 2 and retains `stop`.
+
+<a id="rust-pr-qualification"></a>
+
+### Qualify Rust token counts and nested structures on a quiet host
+
+**Identity:** SEED-091#rust-pr-qualification
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/064-rust-pr-qualification/PLAN.md","assessment":"not-ready","reasons":["Refine the Rust story and verify the token and nested structure examples on current heads before realigning the mapped slices."],"basis":{"document":"db775d889eeb332d97320558828a4e1476f85a7bf365f4c0f90eb28a295d8a0f","plan":"bb0eb9ea5ff090c9cef559d1059fd793c9ce8eddddfc4121d9f6af66d3837be2"}}
+```
+
+**Goal** — Protect Rust analysis speed while resolving token counts in
+[#858](https://github.com/terryyin/lizard/pull/858) `5ef71dfe` and nested structures in
+[#861](https://github.com/terryyin/lizard/pull/861) `f0d14aac` from SEED-089.
+
+**Scope** — From the original SEED-091 performance batch. Measure each
+simulated merge separately against current master on a quiet host. Use
+plain Rust API for #858 and Rust API with `-ENS` for #861. Require a paired
+95% upper slowdown bound below 3%, correctness and current checks for
+each merge. Document and link a confirmed deferral. Retry inconclusive runs.
+
+**Example** — Keep #858's tuple-field correction after `?` and a block.
+For #861, a labeled loop containing a `for` and an `if` gives 3 nested
+structures. A match with simple arms gives 1.
+
+<a id="merged-batch-performance"></a>
+
+### Settle the cumulative cost of 22 PRs merged in the December 15 review
+
+**Identity:** SEED-091#merged-batch-performance
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"not-ready","reasons":["Refine the historical comparison and verify corpus reconstruction and attribution before realigning the conditional repair slices."],"basis":{"document":"a1a8a994d3d11579d31f556089941571e879c26fe0a41950dad6abb700f34348","plan":"cf308ffa5f682d6a1967473bca210c5518fb46ddcfb599bec4ec91c34b1a5f9a"}}
+```
+
+**Goal** — Determine whether the 22 PRs merged in SEED-089 collectively
+slowed users' analysis and remove confirmed overhead at its source.
+
+**Scope** — From the original SEED-091 performance batch. On a quiet host
+compare `8830a9b3` with `426fee21` using the paired 95% upper slowdown
+bound below 3%. The earlier TS/JS API control passed [−1.09%, 2.02%].
+Resolve TS/JS `-Ecognitive` [1.53%, 4.07%], Rust API [1.15%, 13.69%] and
+Ruby API [−1.28%, 3.55%]. Individual results cannot settle their sum.
+Keep the historical comparison separate from later master and open PRs.
+
+**Example** — If Rust confirms a cumulative slowdown, profile it, isolate
+the responsible change, correct the owner where the cost remains and
+remeasure with the same inputs. Preserve the merged analysis fixes.
+A noisy interval alone cannot justify a parser edit.
