@@ -149,6 +149,10 @@ class TestScala(unittest.TestCase):
         self.assertIs(question, positioned_question)
         self.assertEqual(source.index('?'), question.offset)
 
+        projection = reader.generate_tokens('A#B', token_class=PositionedToken)
+        self.assertEqual([('A', 0), ('#', 1), ('B', 2)],
+                         [(token, token.offset) for token in projection])
+
     def test_placeholder_is_the_body_of_an_if(self):
         analyzer = FileAnalyzer(get_extensions(['cognitive']))
         result = analyzer.analyze_source_code("guard.scala", '''
@@ -351,6 +355,57 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.end_line, f.cyclomatic_complexity)
                           for f in result])
 
+    def test_process_operators_do_not_count_as_logical_decisions(self):
+        source = '''import scala.sys.process.ProcessBuilder
+            object Jobs {
+              def both(a: ProcessBuilder, b: ProcessBuilder) = a #&&
+                b
+              def either(a: ProcessBuilder, b: ProcessBuilder) = a #||/* fallback */ b
+              def ready(a: Boolean, b: Boolean) = a && b
+            }'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        result = analyzer.analyze_source_code("Jobs.scala", source).function_list
+
+        self.assertEqual([("both", 4, 1, 0), ("either", 5, 1, 0), ("ready", 6, 2, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity, f.cognitive_complexity)
+                          for f in result])
+
+    def test_infix_hash_operators_continue_on_the_next_line(self):
+        source = '''import scala.sys.process.ProcessBuilder
+            object Pipe {
+              def pipe(a: ProcessBuilder, b: ProcessBuilder) = a #|
+                b
+              def append(a: ProcessBuilder, file: java.io.File) = a #>>
+                file
+              def hash(x: Int) = x.##
+              val limit = 10
+              def size() = limit
+            }'''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("pipe", 4), ("append", 6), ("hash", 7), ("size", 9)],
+                         [(f.name, f.end_line) for f in result])
+
+    def test_hash_operators_and_type_projections(self):
+        source = "x.## #:: xs // Bus#Event\nBus#Event"
+
+        tokens = ScalaReader.generate_tokens(source)
+
+        self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
+                         [t for t in tokens if not t.isspace()])
+
+    def test_signature_tokens_take_priority_over_custom_separators(self):
+        source = "def is_<:() = x.##"
+
+        tokens = ScalaReader.generate_tokens(
+            source, r'|\(\)|is_|#', lambda match: (match[0], match.start()))
+
+        self.assertEqual([("def", 0), ("is_<:", 4), ("()", 9), ("=", 12),
+                          ("x", 14), (".", 15), ("##", 16)],
+                         [(t, pos) for t, pos in tokens if not t.isspace()])
+
     def test_hash_code_call_in_expression_body(self):
         result = get_scala_function_list('''
             class Key(name: String) {
@@ -417,6 +472,45 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("label", 3, 1), ("report", 4, 1), ("next", 5, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
 
+    def test_backtick_call_in_interpolation_keeps_the_next_method(self):
+        result = get_scala_function_list('''
+            object Format {
+              def `def`(n: Int): Int = n
+              def format(n: Int): String = s"${`def`(n)}"
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("def", 3, 1), ("format", 4, 1), ("after", 5, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_backtick_type_in_interpolation_keeps_both_methods(self):
+        source = '''\
+            case class Event(`type`: String)
+            object Events {
+              def describe(e: Event): String = {
+                s"Unknown event ${e.`type`}"
+              }
+              def next(): Int = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("describe", 3, 5), ("next", 6, 6)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_backtick_name_in_interpolation_is_not_a_condition(self):
+        result = get_scala_function_list('''
+            object Labels {
+              val `if` = "yes"
+              def label(ok: Boolean): String =
+                s"""${if (ok) `if` else "unknown"}"""
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("label", 5, 2), ("after", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
     def test_scala3_macro_quotes_keep_their_ranges(self):
         result = get_scala_function_list('''
             import scala.quoted.*
@@ -453,10 +547,95 @@ class TestScala(unittest.TestCase):
                 result = self._status_metrics(interpolation)
                 self.assertEqual(self._status_metrics(control), result)
 
-    def test_interpolated_condition_counts_nested_decisions(self):
-        expression = '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''
+    def test_interpolation_in_else_keeps_sibling_branches_at_the_same_depth(self):
+        expression = '''{
+            val name = if (ok) "guest" else s"user ${id}"
+            val role = if (verbose) "admin" else s"group ${id}"
+            name + role
+        }'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(1, depth)
+
+    def test_if_inside_else_interpolation_adds_depth(self):
+        expression = '''if (ok) "guest" else s"user ${if (verbose) id else 0}"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_else_in_interpolation_does_not_join_the_next_if(self):
+        expression = ('if (ok) s"${if (verbose) 1 else 2}" + '
+                      '(if (id > 0) (if (verbose) "a" else "b") else "c") else ""')
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(3, depth)
+
+    def test_line_break_in_literal_after_interpolation_keeps_the_branch_open(self):
+        expression = '''if (ok) s"""user ${id}
+            active""" + (if (verbose) "!" else "") else "guest"'''
+
         _, _, _, cognitive = self._status_metrics(expression)
+
         self.assertEqual(5, cognitive)
+
+    def test_interpolation_continues_after_a_nested_block(self):
+        expression = '''s"${(1 to id).map { n => if (ok) n else -n }.mkString(if (verbose) ", " else ",")}"'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((3, 1, 1, 4), result)
+
+    def test_multiline_literal_starting_on_the_next_line(self):
+        expression = '''
+            """status:
+            ready"""'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((1, 0, 0, 0), result)
+
+    def test_interpolated_decisions_inherit_only_enclosing_bodies(self):
+        cases = (
+            ('if condition', (1, 4),
+             '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''),
+            ('while condition', (1, 3),
+             '''{
+                var n = id
+                while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                n.toString
+             }'''),
+            ('while condition inside an if body', (2, 6),
+             '''{
+                var n = id
+                if (verbose) {
+                  while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                }
+                n.toString
+             }'''),
+            ('if body', (2, 4),
+             '''{
+                if (verbose) { println(s"${if (ok) "+" else ""}$id") }
+                id.toString
+             }'''),
+            ('while body inside an if body', (3, 7),
+             '''{
+                var n = id
+                if (verbose) {
+                  while (n > 0) {
+                    println(s"${if (ok) "+" else ""}$n")
+                    n /= 10
+                  }
+                }
+                n.toString
+             }'''),
+        )
+        for name, expected, expression in cases:
+            with self.subTest(name):
+                _, _, structures, cognitive = self._status_metrics(expression)
+                self.assertEqual(expected, (structures, cognitive))
 
     def _status_metrics(self, expression):
         analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
@@ -966,3 +1145,278 @@ class TestScala(unittest.TestCase):
         self.assertEqual([("f", 3, 2)],
                          [(f.name, f.start_line, f.cyclomatic_complexity)
                           for f in result])
+
+    def test_type_operator_in_a_name_keeps_the_next_method(self):
+        result = get_scala_function_list('''
+            trait Rank {
+              def is_<:(other: Rank): Boolean
+              def compare(other: Rank): Int = 0
+            }
+            class Equal extends Rank {
+              def is_<:(other: Rank): Boolean = true
+            }
+            ''')
+        self.assertEqual([("compare", 4, 4), ("is_<:", 7, 7)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_abstract_methods_do_not_take_following_bodies(self):
+        result = get_scala_function_list('''
+            trait Port {
+              def read(offset: Int): Int
+              val capacity = 10
+              def write(value: Int): Unit; def size(): Int = capacity
+              def label(offset: Int):
+                  String = if (offset < 0) "invalid" else offset.toString
+            }
+            ''')
+        self.assertEqual([("size", 5, 5, 1), ("label", 6, 7, 2)],
+                         [(f.name, f.start_line, f.end_line,
+                           f.cyclomatic_complexity) for f in result])
+
+    def test_abstract_method_at_the_end_of_a_local_trait(self):
+        result = get_scala_function_list('''
+            object Status {
+              def outer(n: Int): Int = {
+                trait Source {
+                  def value(key: String): Int
+                }
+                if (n < 0) 0 else n
+              }
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual([("outer", 3, 8, 2), ("next", 9, 9, 1)],
+                         [(f.name, f.start_line, f.end_line,
+                           f.cyclomatic_complexity) for f in result])
+
+    def test_singleton_type_at_the_end_of_a_body(self):
+        result = get_scala_function_list('''
+            object Settings
+
+            object Reader {
+              def cast(input: Any): Settings.type = {
+                input.asInstanceOf[Settings.type]
+              }
+              def next(): Int = 0
+            }
+            ''')
+        self.assertEqual([("cast", 5, 7), ("next", 8, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_anonymous_context_parameter_occupies_one_slot(self):
+        result = get_scala_function_list('''
+            trait Encoder[A, B]
+            def render[A, B](using Encoder[A, B]): String = "encoded"
+            def named[A, B](using encoder: Encoder[A, B]): String = "encoded"
+            ''')
+        self.assertEqual([("render", 1, []), ("named", 1, ["encoder"])],
+                         [(f.name, f.parameter_count, f.parameters) for f in result])
+
+    def test_multiline_default_in_a_second_parameter_list(self):
+        result = get_scala_function_list('''
+            object Mailbox {
+              def send(message: (String, Int))(
+                options: (Int, Int) = (0, 3)
+              ): Int =
+                if (message._1.nonEmpty) options._1 else 0
+              def stop(): Unit = ()
+            }
+            ''')
+        self.assertEqual([("send", 6, 2, ["message", "options"]), ("stop", 7, 1, [])],
+                         [(f.name, f.end_line, f.cyclomatic_complexity, f.parameters) for f in result])
+
+    def test_scala3_quote_preserves_the_macro_body_and_the_next_method(self):
+        result = get_scala_function_list('''
+            import scala.quoted.*
+            trait Source:
+              type Value
+              def read: Value
+            inline def expand(inline input: Source): Source#Value = ${ impl('input) }
+            def impl[A: Type](input: Expr[Source { def read: A }])(using Quotes): Expr[A] =
+              '{ $input.read }
+            ''')
+        self.assertEqual([("expand", 6, 6), ("impl", 7, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_projected_parameter_with_a_quoted_method_name_and_string_body(self):
+        result = get_scala_function_list('''trait Bus {
+          type Event
+          def `match`(event: Bus#Event): String = s"event: $event"
+          def next(): Int = 0
+        }''')
+
+        self.assertEqual([("match", 3, ["event"]), ("next", 4, [])],
+                         [(f.name, f.end_line, f.parameters) for f in result])
+
+    def test_type_projection_preserves_decisions_in_the_string_body(self):
+        source = '''trait Status {
+          type Event
+          def label(event: Status#Event, ok: Boolean): String = s"${if (ok) 1 else 0}"
+          def next(): Int = 0
+        }'''
+
+        result = get_scala_function_list(source)
+        control = get_scala_function_list(source.replace('Status#Event', 'Event'))
+
+        self.assertEqual(["label", "next"], [f.name for f in result])
+        self.assertEqual([f.cyclomatic_complexity for f in control],
+                         [f.cyclomatic_complexity for f in result])
+
+    def test_type_projection_in_a_parameter_list(self):
+        result = get_scala_function_list('''
+            trait EventBus {
+              type Event <: AnyRef
+              def describe(event: EventBus#Event): String = event.toString
+              def eventIds(count: Int) = 0 until count
+            }
+            ''')
+        self.assertEqual([("describe", 4, 4, 1), ("eventIds", 5, 5, 1)],
+                         [(f.name, f.start_line, f.end_line, f.parameter_count)
+                          for f in result])
+
+    def test_continues_infix_result_type(self):
+        result = get_scala_function_list('''object Boundary {
+              trait Assoc[A, B]
+              def complete(value: Int): Int Assoc
+                String = new Assoc[Int, String] {}
+              def next(): Int = 1
+
+              trait Config {
+                def first(
+                  key: String
+                ): List[
+                  Int
+                ]
+                def second(key: String): String = key
+              }
+
+              def metadata(key: Int): Any {
+                def getValue(i: Int): Int
+              } = new {
+                def getValue(i: Int): Int = i + key
+              }
+              def last(): Int = 2
+            }
+            ''')
+        self.assertEqual([
+            ('complete', 3, 4),
+            ('next', 5, 5),
+            ('second', 13, 13),
+            ('getValue', 19, 19),
+            ('metadata', 16, 20),
+            ('last', 21, 21),
+        ], [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_ends_abstract_signature_before_annotated_method(self):
+        result = get_scala_function_list('''trait AnnotationLine {
+              def resolve(key: Int): Int
+
+              @deprecated("use resolve", "1") def resolveOld(key: Int): Int = key + 1
+
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([
+            ('resolveOld', 4, 4),
+            ('after', 6, 6),
+        ], [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_balances_macro_splices_with_quoted_arguments(self):
+        result = get_scala_function_list('''import scala.quoted.*
+
+            trait Source:
+              type Value
+              def read: Value
+
+            object Macros:
+              inline def original(inline input: Source): Source#Value = ${ impl('input) }
+              inline def multiline(inline input: Source): Source#Value =
+                ${ impl('input) }
+              inline def explicit(inline input: Source): Source#Value = ${ impl('input, 'input) }
+              inline def simple(inline input: Int): Int = ${ passthrough('input) }
+              def impl[A: Type](input: Expr[Source { def read: A }])(using Quotes): Expr[A] =
+                '{ $input.read }
+              def impl[A: Type](input: Expr[Source { def read: A }], other: Expr[Source])(using Quotes): Expr[A] =
+                '{ $input.read }
+              def passthrough(input: Expr[Int])(using Quotes): Expr[Int] = input
+              def after(): Int = 1
+            ''')
+        self.assertEqual([
+            ('original', 8, 8),
+            ('multiline', 9, 10),
+            ('explicit', 11, 11),
+            ('simple', 12, 12),
+            ('impl', 13, 14),
+            ('impl', 15, 16),
+            ('passthrough', 17, 17),
+            ('after', 18, 18),
+        ], [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_equality_evidence_in_an_abstract_result_type(self):
+        result = get_scala_function_list('''
+            trait Conversions[A, B] {
+              def evidence(key: String): A =:= B
+              def convert(value: A)(using A =:= B): B = value
+            }
+            ''')
+        self.assertEqual([("convert", 4, 2, ["value"])],
+                         [(f.name, f.start_line, f.parameter_count, f.parameters)
+                          for f in result])
+
+    def test_directives_at_abstract_method_boundaries(self):
+        result = get_scala_function_list('''
+            trait Source {
+              // #lizard forgives
+              def read(key: String): Int
+              val limit = 10
+              def size(): Int = limit
+              def load(/* #lizard forgives */ path: String): Int
+              val data = 1
+              def current(): Int = data
+              def version(key: String): Int
+              // #lizard forgives
+              def cached(): Int = data
+              def live(): Int = data
+            }
+            ''')
+        self.assertEqual(["size", "live"], [f.name for f in result])
+
+    def test_local_declaration_preserves_enclosing_directive(self):
+        result = get_scala_function_list('''
+            object Settings {
+              // #lizard forgives
+              def load(n: Int): Int = {
+                trait Source {
+                  def read(key: String): Int
+                  val limit = 10
+                }
+                if (n < 0) 0 else n
+              }
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual(["next"], [f.name for f in result])
+
+    def test_abstract_result_ends_before_an_assignment_or_given(self):
+        result = get_scala_function_list('''
+            trait Cache {
+              var capacity: Int = 0
+              def read(path: String): Int
+              capacity = 10
+              def format(id: Int): String
+              given prefix: String = "cached"
+              def size(): Int = capacity
+            }
+            ''')
+        self.assertEqual([("size", 8, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_anonymous_context_parameter_with_a_refinement(self):
+        result = get_scala_function_list('''
+            trait Context {
+              def accept(using AnyRef { def read: String }): String = "value"
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual([("accept", 1, []), ("next", 0, [])],
+                         [(f.name, f.parameter_count, f.parameters) for f in result])

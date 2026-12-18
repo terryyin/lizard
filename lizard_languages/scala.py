@@ -4,10 +4,10 @@ Language parser for Scala
 import re
 
 from .code_reader import CodeReader
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .golike import GoLikeStates
-from .token_pattern import compiled_token_pattern, tokens_in_span
 __author__ = 'David Baum'
 
 # A line break inside a body does not end it before a token that cannot
@@ -19,18 +19,23 @@ _CONTINUES_AT_LINE_END = frozenset((
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
+
+# A type operator can contain '='. An identifier can end in an operator
+# after an underscore, as in `is_<:`. Keep hash operators such as #&& whole.
+_SIGNATURE_TOKENS = (
+    r'|=:=|<:<|=>>|\?=>'
+    r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
+_QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+
+
+_DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 _COMMENT_STARTS = ('//', '/*')
 
 
-_OPERATOR_CHAR = r'[!#%&*+\-/:<=>?@\\^|~]'
-# Recognize a symbolic name before a signature with a visible body.
-_SYMBOLIC_DEF = (
-    r'|\bdef[^\S\n]+(?:(?!//|/\*)' + _OPERATOR_CHAR + r')+'
-    r'(?=[^\S\n]*(?:\[[^\[\]\n#]*\][^\S\n]*)?'
-    r'(?:\((?:(?!//|/\*)[^()\n#])*\)[^\S\n]*)+'
-    r"""(?:(?::(?:(?!//|/\*)[^=\n{}"'`#])+)?=(?!""" + _OPERATOR_CHAR + r')|\{))')
-_SYMBOLIC_NAME_START = re.compile(r'\bdef[^\S\n]+(?!//|/\*)' + _OPERATOR_CHAR)
+# Keep the operator together after def. The signature scanner decides
+# whether the declaration has a body.
+_SYMBOLIC_DEF = re.compile(r'\bdef[^\S\n]+(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 
 
 _XML_NAME = r'[^\W\d][\w.:-]*'
@@ -41,9 +46,7 @@ _CONTENT_PART = re.compile(r'<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|</?' + _XM
 
 
 _STRING_OPENERS = frozenset(('"', '"""'))
-_LOCATED_DELIMITERS = _STRING_OPENERS | {'}'}
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
-_SCALA_QUOTES = r"|'[^\W\d][\w$]*(?![\w$'])|'(?=[{\[][^'])"
 _COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 _RAW_END = re.compile(r'"""+')
 _RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
@@ -51,17 +54,11 @@ _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 
 
 class _InterpolationBrace(str):
-    is_scala_interpolation = True
-
-
-class _MultilineStringPart(str):
-    is_scala_string_part = True
+    pass
 
 
 class _XmlText(str):
-    @property
-    def is_scala_string_part(self):
-        return '\n' in self
+    pass
 
 
 class _XmlCaseBoundary(str):
@@ -76,71 +73,96 @@ _INTERPOLATION_OPEN = _InterpolationBrace('{')
 _INTERPOLATION_CLOSE = _InterpolationBrace('}')
 
 
-def _string_part(text):
-    return _MultilineStringPart(text) if '\n' in text else text
-
-
-class _LocatedToken(str):
-    def __new__(cls, text, offset):
-        token = super().__new__(cls, text)
-        token.offset = offset
-        return token
-
-
-def _locate_delimiter(match):
-    text = match.group()
-    if (text in _LOCATED_DELIMITERS or (text.startswith('/*') and '/*' in text[2:])
-            or (text == '<' and _XML_START.match(match.string, match.start()))):
-        return _LocatedToken(text, match.start())
-    return text
-
-
-def _scala_tokens(patterns, source, pos=0, in_interpolation=False):
-    """Read code until the end of the file or the matching interpolation brace."""
+def _scala_tokens(pattern, source, pos=0, xml_splice=False):
+    """Suspend each string at a substitution and resume it at the matching brace."""
+    strings = []
     depth = 0
-    end = len(source)
     xml_enabled = True
-    pattern = patterns[in_interpolation]
-    while pos < end:
-        for token in tokens_in_span(pattern, source, pos, end, _locate_delimiter,
-                                    macros=not in_interpolation):
+    while pos < len(source):
+        for match in pattern.finditer(source, pos):
+            token = match[0]
+            if token[:1] not in '"/{}d<':
+                yield token
+                continue
             if token.startswith('def') and token[3:4].isspace():
                 name = token[3:].lstrip()
                 yield 'def'
-                yield token[3:len(token) - len(name)]
+                yield token[3:-len(name)]
                 yield name
                 continue
-            if xml_enabled and token == '<' and isinstance(token, _LocatedToken):
-                xml_end, parts = _complete_xml(patterns, source, token.offset)
+            if xml_enabled and token == '<' and _XML_START.match(source, match.start()):
+                xml_end, parts = _complete_xml(pattern, source, match.start())
                 if xml_end is not None:
                     yield from parts
                     pos = xml_end
                     break
                 xml_enabled = False
+            if token.startswith('/*') and token.find('/*', 2) != -1:
+                start = match.start()
+                pos = _nested_comment_end(source, start)
+                yield source[start:pos]
+                break
             if token in _STRING_OPENERS:
-                pos = yield from _string_tokens(patterns, source, token)
-                break
-            if isinstance(token, _LocatedToken) and token.startswith('/*'):
-                pos = _nested_comment_end(source, token.offset)
-                yield source[token.offset:pos]
-                break
-            if in_interpolation:
+                special = _string_pattern(source, match.start(), token)
+            elif token == '}' and strings and depth == strings[-1][0]:
+                yield _INTERPOLATION_CLOSE
+                _, special = strings.pop()
+            else:
                 if token == '{':
                     depth += 1
                 elif token == '}':
-                    if not depth:
-                        return token.offset + 1
+                    if xml_splice and not depth:
+                        return match.end()
                     depth -= 1
-            yield token
+                yield token
+                continue
+            text, pos, substitution = _string_part(source, match, special)
+            yield text
+            if substitution:
+                strings.append((depth, special))
+                yield _INTERPOLATION_OPEN
+            break
         else:
-            return end
-    return end
+            break
+    return len(source)
 
 
-def _complete_xml(patterns, source, start):
+def _string_pattern(source, start, opener):
+    if opener == '"':
+        return _INTERPOLATION
+    if start and (source[start - 1].isalnum() or source[start - 1] in '_$`'):
+        return _RAW_INTERPOLATION
+    return _RAW_END
+
+
+def _string_part(source, delimiter, special):
+    """Return literal text, the next offset and whether Scala code follows."""
+    resumed = delimiter[0] == '}'
+    start = delimiter.end() if resumed else delimiter.start()
+    prefix = '"' if resumed else ''
+    for match in special.finditer(source, delimiter.end()):
+        marker = match[0]
+        if marker == '${':
+            return prefix + source[start:match.start()] + '$', match.end(), True
+        if marker[0] == '"' or marker == '\n':
+            end = match.start() if marker == '\n' else match.end()
+            return prefix + source[start:end], end, False
+    return '"' + source[start:] + '"', len(source), False
+
+
+def _nested_comment_end(source, start):
+    depth = 1
+    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
+        depth += 1 if marker.group() == '/*' else -1
+        if not depth:
+            return marker.end()
+    return len(source)
+
+
+def _complete_xml(code_pattern, source, start):
     # The compiler also prints pseudo tags in generated output. Keep the
     # original tokens if the apparent XML cannot close.
-    stream = _xml_tokens(patterns, source, start)
+    stream = _xml_tokens(code_pattern, source, start)
     parts = []
     try:
         while True:
@@ -149,7 +171,7 @@ def _complete_xml(patterns, source, start):
         return end.value, parts
 
 
-def _xml_tokens(patterns, source, start):
+def _xml_tokens(code_pattern, source, start):
     """Read XML text and hand embedded blocks back to the Scala scanner."""
     tags = []
     tag = None
@@ -164,7 +186,9 @@ def _xml_tokens(patterns, source, start):
         pos = match.end()
         if part == '{':
             yield _XmlText('"' + source[segment:match.start()] + '"')
-            pos = segment = yield from _interpolation_tokens(patterns, source, pos)
+            yield _INTERPOLATION_OPEN
+            pos = segment = yield from _scala_tokens(code_pattern, source, pos, xml_splice=True)
+            yield _INTERPOLATION_CLOSE
         elif tag is not None:
             if part in ('>', '/>'):
                 if closing:
@@ -280,7 +304,11 @@ def _xml_case_tokens(tokens):
             # In a standalone `end match`, the next case can belong to an outer match.
             match_end_marker = after_match and after_line_start_end and indent is None
             after_line_start_end = token == 'end' and indent is not None
-        yield _XmlIndentBoundary(token, False, False, closing) if closing else token
+        # The interpolation brace already closes its expression. Keep its
+        # identity so the counters can restore the enclosing statement.
+        if closing and token is not _INTERPOLATION_CLOSE:
+            token = _XmlIndentBoundary(token, False, False, closing)
+        yield token
 
 
 def _case_head(tokens):
@@ -300,59 +328,12 @@ def _case_head(tokens):
     return head
 
 
-def _nested_comment_end(source, start):
-    depth = 1
-    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
-        depth += 1 if marker.group() == '/*' else -1
-        if not depth:
-            return marker.end()
-    return len(source)
-
-
-def _interpolation_tokens(patterns, source, start):
-    yield _INTERPOLATION_OPEN
-    end = yield from _scala_tokens(patterns, source, start, True)
-    yield _INTERPOLATION_CLOSE
-    return end
-
-
-def _string_tokens(patterns, source, opener):
-    """Yield literal text and read each interpolation as a block of Scala code."""
-    start = opener.offset
-    pos = start + len(opener)
-    interpolated = start > 0 and (
-        source[start - 1].isalnum() or source[start - 1] in '_$`')
-    if opener == '"""':
-        special = _RAW_INTERPOLATION if interpolated else _RAW_END
-    else:
-        special = _INTERPOLATION
-    segment = start
-    while True:
-        match = special.search(source, pos)
-        if match is None:
-            end = len(source)
-            yield _string_part('"' + source[segment:end] + '"')
-            return end
-        marker = match.group()
-        pos = match.end()
-        if marker == '${':
-            prefix = '' if segment == start else '"'
-            yield _string_part(prefix + source[segment:match.start()] + '$')
-            pos = segment = yield from _interpolation_tokens(patterns, source, pos)
-        elif marker[0] == '"' or marker == '\n':
-            end = match.start() if marker == '\n' else pos
-            prefix = '' if segment == start else '"'
-            yield _string_part(prefix + source[segment:end])
-            return end
-
-
 class ScalaReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
     ext = ['scala']
     language_names = ['scala']
-    has_scala_interpolation = True
-
+    interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
 
     # Separated condition categories
@@ -369,17 +350,24 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        addition = r'|`[^`\r\n]+`' + addition
-        if token_class is not None or not (
-                '"""' in source_code or '${' in source_code or '$"' in source_code
-                or _SYMBOLIC_NAME_START.search(source_code) or _XML_START.search(source_code)):
-            return CodeReader.generate_tokens(source_code, addition, token_class)
-        addition = _STRING_DELIMITERS + _SYMBOLIC_DEF + addition
-        patterns = (compiled_token_pattern(addition), compiled_token_pattern(_SCALA_QUOTES + addition))
-        tokens = _scala_tokens(patterns, source_code)
-        if 'case' in source_code and _XML_START.search(source_code):
-            return _xml_case_tokens(tokens)
-        return tokens
+        custom = token_class is not None or addition
+        # Quoted macro arguments such as `'input` do not start character literals.
+        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
+        if not custom:
+            # Match common separators before trying the signature patterns.
+            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
+            xml = _XML_START.search(source_code)
+            if (xml or '"""' in source_code or '${' in source_code or '$"' in source_code
+                    or _SYMBOLIC_DEF.search(source_code)):
+                pattern = compiled_token_pattern(_STRING_DELIMITERS + '|' + _SYMBOLIC_DEF.pattern + addition)
+                tokens = _scala_tokens(pattern, source_code)
+                return _xml_case_tokens(tokens) if xml and 'case' in source_code else tokens
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+        # Scala has no preprocessor: '#' is a type projection or an operator.
+        return tokens_in_span(pattern, source_code, 0, len(source_code),
+                              token_class, macros=False)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -414,21 +402,63 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     # A block comment that ends on a later line.
                     line_start = 3
                 if token == '?' and isinstance(token, _XmlIndentBoundary):
-                    # Keep the reader's operator marker on a dedent token.
-                    token.token = getattr(self, '_question_mark', token.token)
+                    token.token = self._question_mark
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 yield token
 
+    def nesting_depth_tokens(self, tokens):
+        """Handle Scala XML case boundaries and the levels of indented matches."""
+        context = self.context
+        enclosing = []
+        substitutions = []
+        for token in tokens:
+            if token is _INTERPOLATION_OPEN:
+                substitutions.append(len(enclosing))
+            elif token is _INTERPOLATION_CLOSE:
+                del enclosing[substitutions.pop():]
+            events = getattr(token, 'xml_indent_events', None)
+            if events:
+                opening, activating, closing = events
+                for has_xml in closing:
+                    owner, outer_levels = enclosing.pop()
+                    if has_xml:
+                        owner.nesting_depth -= owner.levels_awaiting_body
+                        owner.levels_awaiting_body = outer_levels
+                        owner.prev_was_else = False
+                if opening:
+                    owner = context.current_function
+                    enclosing.append((owner, owner.levels_awaiting_body))
+                if activating:
+                    # A scope with ordinary patterns keeps its existing metric behavior.
+                    owner, outer_levels = enclosing[-1]
+                    protected = min(outer_levels, owner.levels_awaiting_body)
+                    owner.levels_awaiting_body -= protected
+                    enclosing[-1] = owner, protected
+            if token in ('case', '}') and getattr(token, 'ends_scala_case', False):
+                # A closing brace also releases its block's levels in the main loop.
+                context.clear_prev_was_else()
+                context.end_statement()
+            elif token == 'if' and getattr(token, 'is_scala_case_guard', False):
+                # A guard uses the case's open level, as an else-if uses its if level.
+                context.set_prev_was_else(True)
+            yield token
+
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
+    TYPE_KEYWORD = None  # Scala's Settings.type is not a Go type declaration.
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
+        self._interpolations = 0
         self._brackets = 0
+        self._using = False
+        self._named = False
+        self._type_complete = False
+        self._parameter = []
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
         self._conditions = []
         # The keyword whose condition the last ')' closed, or None.
@@ -437,12 +467,21 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The token before the last one in the body: `counter.+` selects a
         # member named `+`, which needs no right operand.
         self._previous = None
-        # The states, outermost first, that read an expression body or own
-        # an open brace body. All nested states of a file share this list.
+        # Nested states share the stack of result types and expression
+        # bodies that may end at a line break.
         self.open_bodies = [] if open_bodies is None else open_bodies
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
+
+    def _state_global(self, token):
+        # Nested substitutions need no new parser while already inside a block.
+        if token is _INTERPOLATION_OPEN:
+            self._interpolations += 1
+        elif token is _INTERPOLATION_CLOSE and self._interpolations:
+            self._interpolations -= 1
+        else:
+            super()._state_global(token)
 
     def _function_name(self, token):
         if token.startswith('`') and len(token) > 2:
@@ -452,28 +491,87 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             super()._function_name(token)
 
     def _expect_function_dec(self, token):
-        if token in ('(', '[', '<'):
+        if token == '(':
+            self._brackets = 1
+            self._state = self._first_parameter
+        elif token == '[':
             super()._expect_function_dec(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self._abandon_bodyless_declaration(token)
 
+    def _first_parameter(self, token):
+        self._using = token == 'using'
+        self._named = False
+        self._parameter = []
+        self.next(self._function_parameters, token)
+
+    def _function_parameters(self, token):
+        if self._brackets == 1 and token in (',', ')'):
+            if self._parameter:
+                self._finish_parameter()
+            if token == ')':
+                self._brackets = 0
+                self._state = self._expect_function_impl
+            return
+        if token == ':' and self._brackets == 1:
+            self._named = True
+        elif token in ('(', '[', '{'):
+            self._brackets += 1
+        elif token in (')', ']', '}'):
+            self._brackets -= 1
+        self._parameter.append(token)
+
+    def _finish_parameter(self):
+        parameters = self.context.current_function.full_parameters
+        if parameters:
+            self.context.parameter(',')
+        self.context.parameter(' '.join(self._parameter))
+        if self._using and not self._named:
+            # An anonymous context parameter occupies a slot without a name.
+            parameters[-1] = '()'
+        self._named = False
+        self._parameter = []
+
     def _expect_function_impl(self, token):
-        if token == "=":
-            self._state = self._expect_function_body
-        elif token in ('def', '}'):
-            # `def read(): Int` has no body.
-            self._abandon_bodyless_declaration(token)
+        if token == '(':
+            self._expect_function_dec(token)
+        elif token == '{':
+            # Scala 2 procedure syntax omits '='.
+            self.next(self._function_impl, token)
         else:
-            super(ScalaStates, self)._expect_function_impl(token)
+            self.open_bodies.append(self)
+            self._type_complete = False
+            self.next(self._read_result_type, token)
+
+    def _read_result_type(self, token):
+        """Only a top-level '=' starts the body. A refinement can contain
+        braces, declarations and type aliases of its own."""
+        if token in ('(', '[', '{'):
+            self._brackets += 1
+        elif self._brackets:
+            if token in (')', ']', '}'):
+                self._brackets -= 1
+                self._type_complete = True
+        elif token == '=':
+            self._state = self._expect_function_body
+        elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
+            self._end_signature(token)
+        else:
+            # In `Int Assoc String`, the infix name needs a right operand.
+            self._type_complete = not self._type_complete and (
+                token.isidentifier() or token.startswith('`') or token.isdecimal())
+
+    def _end_signature(self, token):
+        self.open_bodies.pop()
+        self._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
         self._brackets = 0
         self._conditions = []
         self._open_dos = 0
-        self.open_bodies.append(self)
         self.next(self._function_body, token)
 
     def _function_body(self, token):
@@ -508,10 +606,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # splits, or a name in backticks.
             self._end_function_body()
             self.next(self._state_global, token)
-        elif len(token) > 1 and token[0] == '#':
-            # The tokenizer reads the rest of the line after '#' as a
-            # preprocessor line, so its brackets cannot be counted.
-            self._brackets = 0
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
@@ -534,10 +628,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._after_condition = 'for' if self._previous == 'for' else None
 
     def end_body_before_line(self, token, after_blank_line):
-        """A body ends at a line break outside brackets, unless the
-        expression continues on the new line."""
-        if (self._state in (self._function_body,) and self._brackets <= 0
-                and not self._continues_on(token, after_blank_line)):
+        """A line break can end a result type or an expression body."""
+        if self._brackets > 0:
+            return
+        if self._state in (self._read_result_type,):
+            if (self._type_complete and token.isidentifier()
+                    and token not in ('with', 'match', 'forSome')):
+                self._end_signature(None)
+        elif (self._state in (self._function_body,)
+              and not self._continues_on(token, after_blank_line)):
             self._end_function_body()
 
     def _continues_on(self, token, after_blank_line):
@@ -547,7 +646,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if last in _CONTINUES_AT_LINE_END and self._previous != '.':
+        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
         if last == '>' and self._previous == '>':
             # A shift. One `>` can end an XML literal.
