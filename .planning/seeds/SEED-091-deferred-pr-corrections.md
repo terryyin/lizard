@@ -103,21 +103,44 @@ scope.
 ### Find Rust function bodies after braced return types without a per-token filter
 
 **Identity:** SEED-091#pr-703-rust-braced-return-types
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
+```
 
 **Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`418dcbee` (rechecked December 18).
+`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
 
-**Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
-`-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
-keep their bodies. Ordinary Rust files gain no extra per-token pass.
+**Goal** — Rust users get the whole function, with its decisions, when its
+signature holds braces or an attribute. The contributor gets a decision on
+the PR. Analyzing ordinary Rust stays as fast as before.
 
-**Remaining work** — The revised head uses shared hash grouping and passes
-the signature, following function and attribute controls. Its parameter API
-took 2.78% to 5.34% longer in a 20-pair comparison against `6a2d7fc4`
-on the Rust examples and tests. A profile found 21,740 calls to
-`_rust_tokens` in ten corpus passes. Isolate that cost and the signature
-grouping cost, then verify ordinary Rust and attribute-heavy code with
-both API workloads and the mixed CLI before merging.
+**Scope** — Keep const arguments, braced type macros and const bounds inside
+the signature. A signature cut short inside a macro leaves the enclosing
+and following functions intact. Read code that follows an attribute on the
+same line, and keep documentation examples out of the metrics. The PR
+contains all of this, so accept its head if it still qualifies and correct
+it only for a confirmed defect.
+
+Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
+bound strictly below 3%. The PR's attribute grouping may replace the shared
+token loop for files containing `#`, but may not add another pass over the
+tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
+closes generics (master also loses that function), and the sibling fixes for
+[tuple fields](#pr-858-rust-tuple-fields) and
+[local functions](#pr-861-rust-local-functions).
+
+**Key examples**
+
+- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
+  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
+  line 3 only, with CCN 1.
+- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
+  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
+  is still reported.
+- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
+  next function.
+- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
+  omits it.
 
 <a id="pr-667-csharp-interpolation"></a>
 
