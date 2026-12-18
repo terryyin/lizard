@@ -206,8 +206,8 @@ class TypeScriptDeclarationsMixin:
                 and not self._expression_body and self.context.class_field_annotations):
             typeStates.discard_signature = self._discard_typed_signature
             typeStates.class_member = self.as_class
-        elif return_annotation and self._in_abstract_context and self.as_class:
-            # An abstract method has no function record to discard at the next member.
+        elif self._in_abstract_context and self.as_class:
+            # An abstract member has no function record to discard at the next member.
             typeStates.class_member = True
             self._in_abstract_context = False
 
