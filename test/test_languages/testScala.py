@@ -492,6 +492,17 @@ class TestScala(unittest.TestCase):
                 result = self._status_metrics(interpolation)
                 self.assertEqual(self._status_metrics(control), result)
 
+    def test_interpolation_in_else_keeps_sibling_branches_at_the_same_depth(self):
+        expression = '''{
+            val name = if (ok) "guest" else s"user ${id}"
+            val role = if (verbose) "admin" else s"group ${id}"
+            name + role
+        }'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(1, depth)
+
     def test_multiline_literal_starting_on_the_next_line(self):
         expression = '''
             """status:
