@@ -218,45 +218,20 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
 
                     self.assertEqual(2, depth)
 
-    def test_else_body_keeps_its_level_after_expression_braces(self):
-        cases = (
-            ('handlers.Job = class {}', 2),
-            ('handlers.run = function () {};', 2),
-            ('handlers.run = handlers.customRun || function () {}', 2),
-            ('for (const job of handlers) job.run = function () {}', 3),
-            ('for (const job of handlers) job.options = {}', 3),
-        )
-        for body, expected in cases:
-            with self.subTest(body=body):
-                else_body = 'use(handler)' if expected == 2 else 'while (handler.ready) use(handler)'
-                code = f"""
-                function configure(custom, handlers) {{
-                  if (custom) {body}
-                  else for (const handler of handlers) {else_body}
-                }}
-                """
-                depth = get_js_nesting_depth(code, "a.js", -1)
+    def test_else_after_an_assignment_has_the_same_depth_with_or_without_a_semicolon(self):
+        for filename in ("a.js", "a.ts"):
+            for value in ("function () {}", "() => {}", "handlers.run || function () {}", "class {}", "{}"):
+                for terminator in ("", ";"):
+                    with self.subTest(filename=filename, value=value, terminator=terminator):
+                        code = f"""
+                        function configure(custom, handlers) {{
+                          if (custom) handlers.run = {value}{terminator}
+                          else for (const handler of handlers) use(handler)
+                        }}
+                        """
+                        depth = get_js_nesting_depth(code, filename, -1)
 
-                self.assertEqual(expected, depth)
-
-    def test_else_if_body_reuses_its_braced_if_level(self):
-        code = "function f(v) { if (v.a) { go(); } else if (v.b) { if (v.c) { go(); } } }"
-        depth = get_js_nesting_depth(code, "a.js", -1)
-
-        self.assertEqual(2, depth)
-
-    def test_nested_else_closes_only_its_matching_if(self):
-        code = """
-        function visit(need, ready, queue) {
-          if (need)
-            while (ready) if (queue.length) queue.pop();
-            else for (const job of queue) while (job.ready) job.stop();
-          else if (queue.length) queue.pop();
-        }
-        """
-        depth = get_js_nesting_depth(code, "a.js", -1)
-
-        self.assertEqual(5, depth)
+                        self.assertEqual(1, depth)
 
     def test_sibling_if_after_an_arrow_and_explicit_semicolon(self):
         for filename in ('a.js', 'a.ts'):

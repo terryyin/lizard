@@ -300,73 +300,9 @@ browser tests.
 Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
 Rust missed the bound. A combined rerun cannot identify which PR to admit.
 Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and the Rust corrections for
+the TS/JS corpus. The remaining Rust corrections are
 [#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-[Already merged changes](#merged-batch-performance) have fixed historical
-endpoints. Each group can finish independently.
-
-<a id="scala-pr-qualification"></a>
-
-### Qualify the Scala backtick and signature fixes together
-
-**Identity:** SEED-091#scala-pr-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"f04166ed3c6f631c74f52e75e0807676d9242ceabb20d137e56bbfee2b65bfb4","plan":"65a88321dbc9e55ed3b90c9fc02ad8ba19e66f88b9f9a2b8894aa0807c8fcbff"}}
-```
-
-**Goal** — Give Scala users complete method names, correct parameters and
-accurate CCN while protecting analysis speed. Give the contributor a
-separate decision on each fix deferred from SEED-089.
-
-**Scope** — Qualify [#823](https://github.com/terryyin/lizard/pull/823)
-(`10e11898`) and [#826](https://github.com/terryyin/lizard/pull/826)
-(`0ae4221f`, including its tokenizer correction). Compare each simulated
-merge with the master it would enter. If both land, the second must
-preserve both fixes. Other PRs and cumulative batch cost belong elsewhere.
-
-Merge only with correct results, passing current checks and quiet-host
-measurements where the paired 95% upper slowdown bound is strictly below
-3% for each of Scala `api` and `api-parameters`. Retry inconclusive runs.
-For a confirmed failure, leave that PR open with a reproducible reason
-and a linked correction. Either decision can stand alone.
-
-**Key examples**
-
-- In #823's `Requests`, report `request#42 keeps the default status` on
-  line 2 and `timeout` on line 3. Keep the spaces and hash in the name.
-- In #826's `Mailbox`, the tuple default belongs to the second parameter
-  list. Report `send` on lines 2–5 with CCN 2 and two parameters,
-  `message` and `options`, followed by `stop` on line 6. A type projection
-  such as `Bus#Event` must leave the rest of the line visible.
-- With both fixes, give `send` the quoted name from `Requests`. Keep its
-  complete name, parameters, range, CCN and the following `stop`.
-- A valid 3% upper bound for parameter access blocks that PR even if plain
-  analysis passes. A run disrupted by competing work leaves it pending.
-
-<a id="merged-batch-performance"></a>
-
-### Settle the cumulative cost of 22 PRs merged in the December 15 review
-
-**Identity:** SEED-091#merged-batch-performance
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"not-ready","reasons":["Refine the historical comparison and verify corpus reconstruction and attribution before realigning the conditional repair slices."],"basis":{"document":"a1a8a994d3d11579d31f556089941571e879c26fe0a41950dad6abb700f34348","plan":"cf308ffa5f682d6a1967473bca210c5518fb46ddcfb599bec4ec91c34b1a5f9a"}}
-```
-
-**Goal** — Determine whether the 22 PRs merged in SEED-089 collectively
-slowed users' analysis and remove confirmed overhead at its source.
-
-**Scope** — From the original SEED-091 performance batch. On a quiet host
-compare `8830a9b3` with `426fee21` using the paired 95% upper slowdown
-bound below 3%. The earlier TS/JS API control passed [−1.09%, 2.02%].
-Resolve TS/JS `-Ecognitive` [1.53%, 4.07%], Rust API [1.15%, 13.69%] and
-Ruby API [−1.28%, 3.55%]. Individual results cannot settle their sum.
-Keep the historical comparison separate from later master and open PRs.
-
-**Example** — If Rust confirms a cumulative slowdown, profile it, isolate
-the responsible change, correct the owner where the cost remains and
-remeasure with the same inputs. Preserve the merged analysis fixes.
-A noisy interval alone cannot justify a parser edit.
+Each group can finish independently.
 
 <a id="pr-858-rust-tuple-fields"></a>
 
