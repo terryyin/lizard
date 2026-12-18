@@ -291,23 +291,37 @@ endpoints. Each group can finish independently.
 
 **Identity:** SEED-091#scala-pr-qualification
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"not-ready","reasons":["Refine the Scala story and verify the combined backtick and signature controls before realigning the mapped slices."],"basis":{"document":"e04db27781fc26950a8c41d2f4681d682faf16664ae813691d8393db46e895f6","plan":"21652789a025332d01b322d8c2df56720ad4feb7b58792d7e0f49994addbd519"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"f04166ed3c6f631c74f52e75e0807676d9242ceabb20d137e56bbfee2b65bfb4","plan":"65a88321dbc9e55ed3b90c9fc02ad8ba19e66f88b9f9a2b8894aa0807c8fcbff"}}
 ```
 
-**Goal** — Give Scala users accurate method names and parameters without
-slower analysis. Resolve [#823](https://github.com/terryyin/lizard/pull/823) `10e11898` and
-[#826](https://github.com/terryyin/lizard/pull/826) `0ae4221f` from SEED-089, including #826's tokenizer correction.
+**Goal** — Give Scala users complete method names, correct parameters and
+accurate CCN while protecting analysis speed. Give the contributor a
+separate decision on each fix deferred from SEED-089.
 
-**Scope** — From the original SEED-091 performance batch. Compare each
-simulated merge separately against current master on a quiet host with
-Scala API and `api-parameters`. Require both paired 95% upper slowdown
-bounds below 3%, correctness and current checks for merge. Document and
-link a confirmed deferral. Retry inconclusive runs. If both land, keep
-#823's backtick token rule in #826's rewritten `generate_tokens`.
+**Scope** — Qualify [#823](https://github.com/terryyin/lizard/pull/823)
+(`10e11898`) and [#826](https://github.com/terryyin/lizard/pull/826)
+(`0ae4221f`, including its tokenizer correction). Compare each simulated
+merge with the master it would enter. If both land, the second must
+preserve both fixes. Other PRs and cumulative batch cost belong elsewhere.
 
-**Example** — After both fixes the backtick name containing `#42` and the
-following `timeout` survive. The separate `send` example has parameters
-`message` and `options`, ends at line 5 with CCN 2 and retains `stop`.
+Merge only with correct results, passing current checks and quiet-host
+measurements where the paired 95% upper slowdown bound is strictly below
+3% for each of Scala `api` and `api-parameters`. Retry inconclusive runs.
+For a confirmed failure, leave that PR open with a reproducible reason
+and a linked correction. Either decision can stand alone.
+
+**Key examples**
+
+- In #823's `Requests`, report `request#42 keeps the default status` on
+  line 2 and `timeout` on line 3. Keep the spaces and hash in the name.
+- In #826's `Mailbox`, the tuple default belongs to the second parameter
+  list. Report `send` on lines 2–5 with CCN 2 and two parameters,
+  `message` and `options`, followed by `stop` on line 6. A type projection
+  such as `Bus#Event` must leave the rest of the line visible.
+- With both fixes, give `send` the quoted name from `Requests`. Keep its
+  complete name, parameters, range, CCN and the following `stop`.
+- A valid 3% upper bound for parameter access blocks that PR even if plain
+  analysis passes. A run disrupted by competing work leaves it pending.
 
 <a id="rust-pr-qualification"></a>
 
