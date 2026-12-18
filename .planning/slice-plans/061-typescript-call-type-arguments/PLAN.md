@@ -192,7 +192,7 @@ reader files passed. The slice used 18.9 active minutes.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: The same inputs on current master and this candidate stay
 within the paired runner's 3% bound for `api`, `api-parameters`, and
@@ -202,6 +202,20 @@ Proof: Freeze the corpus in Verification. Run the three workloads one
 at a time on a quiet host, each to its own output outside the corpus.
 Report each 20-pair 95% interval. Record the disposition of GitHub
 PR #800 and do not close it.
+
+Accepted: the frozen corpus has 125 files (46 `.js`, 48 `.ts`, 31
+`.tsx`), including the four frontend scripts and the seed cases.
+Baseline is `aea5e426`. On a quiet host the 20-pair 95% intervals were
+`api` `[0.61, 2.23]`, `api-parameters` `[1.78, 2.54]`, and `api` with
+the cognitive extension `[-0.06, 0.62]`, each under 3%
+(`slice7-api-4.json`, `slice7-api-parameters-4.json`,
+`slice7-cognitive-4.json`). A busier host put cognitive above the
+bound; the quiet rerun is the qualification. The cognitive comma check
+reads the mark on the token's class, because an instance lookup on
+every comma was slower and another comma subclass has no instance
+attribute. `nix develop -c python -m pytest` passed 4843 tests and
+skipped 6. `nix develop -c make` passed, pylint 9.07. GitHub PR #800
+stays open. This slice used 6.0 active minutes.
 
 ## Verification and PR disposition
 
@@ -268,6 +282,9 @@ is not sent for review.
 - Slice 3 used 15.9 active minutes and recorded one story overrun after
   the split and its proof were already complete. The promises were met,
   so the split was kept.
+- The cognitive comma check reads `is_type_argument_comma` on the
+  token's class. A plain `str` skips that lookup. Other subclasses
+  that spell `,` do not carry the mark.
 - `typeof this.min` stays a qualified reference only when
   `TypeArguments` is constructed with `qualify_query_operand=True`.
   That flag is the confirmed-call reader and its lookahead. A call
