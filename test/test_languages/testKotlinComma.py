@@ -95,6 +95,19 @@ fun third(flag: Boolean, value: Int) = Triple(
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
 
+    def test_second_argument_callback_returns_a_map_with_function_keys(self):
+        result = get_kotlin_function_list('''\
+fun handlers(flag: Boolean) = Triple(
+    0,
+    fun() = emptyMap<(Int) -> Int, String>(),
+    if (flag) 1 else 0,
+)
+        ''')
+        self.assertEqual(
+            [("", 3, 3, 1), ("handlers", 1, 5, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
     def test_anonymous_function_argument_after_a_comma(self):
         result = get_kotlin_function_list('''
 fun outer() {
