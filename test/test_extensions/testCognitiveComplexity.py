@@ -812,6 +812,65 @@ class TestJavaScriptNestedFunctions(unittest.TestCase):
               }
             }"""))
 
+    def test_quoted_arrow_default_belongs_to_the_callback(self):
+        self.assertEqual([2, 1, 2], cogc("a.js", """
+            function configure(ready) {
+              return {
+                'write': ({ttl = ready ? 10 : 20} = {}) => ready ? ttl : 0,
+                read: ({ttl = ready ? 10 : 20} = {}) => ttl,
+                'value': (ready ? 1 : 2) || 0,
+              };
+            }"""))
+
+    def test_quoted_arrow_return_type_keeps_the_default_in_the_callback(self):
+        self.assertEqual([1, 0], cogc("a.ts", """
+            function configure(ready: boolean) {
+              return {
+                'write': ({ttl = ready ? 10 : 20}: {ttl?: number} = {}): number => ttl,
+              };
+            }"""))
+
+    def test_quoted_grouped_value_keeps_its_decision_in_the_factory(self):
+        self.assertEqual([2], cogc("a.js", """
+            function configure(ready) {
+              return {'value': (ready ? 1 : 2) || 0};
+            }"""))
+
+    def test_parameter_and_body_expressions_have_independent_scores(self):
+        forms = (
+            "return {'entry': (x = %s) => %s};",
+            "return {entry: (x = %s) => %s};",
+            "const entry = (x = %s) => %s; return entry;",
+            "const entry = async (x = %s) => %s; return entry;",
+            "function entry(x = %s) { return %s; } return entry;",
+            "return {entry(x = %s) { return %s; }};",
+        )
+        cases = (
+            ('a || b', 'x || b'),
+            ('a ? 1 : 2', 'b ? x : 0'),
+        )
+        for form in forms:
+            for default, body in cases:
+                with self.subTest(form=form, default=default):
+                    code = "function factory(a, b) { " + (form % (default, body)) + " }"
+                    self.assertEqual([2, 0], cogc("a.js", code))
+
+    def test_quoted_async_arrow_owns_its_parameter_default(self):
+        for filename, parameter, return_type in (
+                ("a.js", "x", ""),
+                ("a.ts", "x: boolean", ": Promise<boolean>")):
+            with self.subTest(filename=filename):
+                self.assertEqual([2, 0], cogc(filename, """
+                    function factory(a = false, b = false) {
+                      return {'entry': async (%s = a || b)%s => x || b};
+                    }""" % (parameter, return_type)))
+
+    def test_call_to_async_after_quoted_key_keeps_its_argument_in_the_factory(self):
+        self.assertEqual([1], cogc("a.js", """
+            function factory(a, b, async) {
+              return {'entry': async(a || b)};
+            }"""))
+
     def test_nested_function_keeps_its_own_score(self):
         self.assertEqual([3, 2], cogc("a.js", """
             function report(errors) {
@@ -1027,6 +1086,24 @@ sub catch {
   return 0;
 }
 """))
+
+    def test_constructor_operator_does_not_recurse_into_new_method(self):
+        self.assertEqual([0, 1, 2, 2, 2], cogc("factory.js", """
+            class Factory {
+              static new(Ctor) { return new (Ctor)(); }
+            }
+            class Collection {
+              static new(useSet) { return new (useSet ? Set : Map)(); }
+            }
+            class Direct {
+              static new(n) { if (n === 0) return []; return this.new(n - 1); }
+            }
+            class Optional {
+              static new(n) { if (n === 0) return []; return this?.new(n - 1); }
+            }
+            class Grouped {
+              static new(n) { if (n === 0) return []; return (this)?.new(n - 1); }
+            }"""))
 
     def test_goto_is_no_jump(self):
         code = """
@@ -1496,7 +1573,7 @@ sub f { unless ($a) { x(); } until ($b) { y(); } if ($c) { } elsif ($d) { } }
 function f($a) { if ($a) { } elseif ($b) { } foreach ($x as $y) { } $z = match($a) { 1 => 2 }; }
 """))
 
-    def test_ruby_unless_is_added_to_what_the_reader_lists(self):
+    def test_ruby_unless_comes_from_its_reader(self):
         self.assertEqual([1], cogc("a.rb", """
 def f(a)
   unless a
