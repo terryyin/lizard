@@ -25,7 +25,6 @@ _CONTINUES_AT_LINE_END = frozenset((
 _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
-_NAME_PART = re.compile(r'[\w$]+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 
 
@@ -63,33 +62,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         if not custom:
             # Match common separators before trying the signature patterns.
             addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
-        tokens = ScalaReader._tokens(source_code, addition, token_class)
-        if not custom and '$' in source_code:
-            return ScalaReader._join_dollar_names(tokens)
-        return tokens
-
-    @staticmethod
-    def _join_dollar_names(tokens):
-        """Join adjacent name parts only after def. Leave macro splices alone."""
-        for token in tokens:
-            yield token
-            if token != 'def':
-                continue
-            token = next(tokens, '')
-            while token.isspace() or token.startswith(_COMMENT_STARTS):
-                yield token
-                token = next(tokens, '')
-            parts = []
-            while _NAME_PART.fullmatch(token):
-                parts.append(token)
-                token = next(tokens, '')
-            if parts:
-                yield ''.join(parts)
-            if token:
-                yield token
-
-    @staticmethod
-    def _tokens(source_code, addition, token_class):
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
@@ -105,15 +77,25 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1)
         line_start = 0
         keywords = self._member_name_keywords()
-        after_def = False
+        # After def, wait for the first name part across spaces and comments.
+        # Subsequent parts of apply$default$3 must be adjacent.
+        name_part = None
         for token in tokens:
+            if name_part is not None:
+                if name_part == '':
+                    if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                        name_part = token
+                        if token in keywords:
+                            token = code_reader.MemberName(token)
+                elif token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token)):
+                    name_part = token
+                    yield _NameContinuation(token)
+                    continue
+                else:
+                    name_part = None
             if not token.isspace():
-                if after_def and not token.startswith(_COMMENT_STARTS):
-                    if token in keywords:
-                        token = code_reader.MemberName(token)
-                    after_def = False
-                if token == 'def':
-                    after_def = True
+                if token == 'def' and name_part is None:
+                    name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
                 if line_start:
@@ -173,6 +155,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._state = self._first_parameter
         elif token == '[':
             super()._expect_function_dec(token)
+        elif isinstance(token, _NameContinuation):
+            self.context.add_to_function_name(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
@@ -342,3 +326,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def statemachine_before_return(self):
         if self._state in (self._expect_function_body, self._function_body):
             self.context.end_of_function()
+
+
+class _NameContinuation(code_reader.MemberName):
+    """An adjacent part of a method name split at a dollar sign."""
