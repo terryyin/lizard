@@ -383,3 +383,35 @@ Keep the historical comparison separate from later master and open PRs.
 the responsible change, correct the owner where the cost remains and
 remeasure with the same inputs. Preserve the merged analysis fixes.
 A noisy interval alone cannot justify a parser edit.
+
+<a id="pr-858-rust-tuple-fields"></a>
+
+### Preserve Rust tuple fields across whitespace and comments
+
+**Identity:** SEED-091#pr-858-rust-tuple-fields
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
+`5ef71dfe`, deferred during SEED-091#rust-pr-qualification.
+
+**Outcome** — Rust users get the same token count and warnings when
+formatting chained tuple accesses. For example, save this as `fields.rs`.
+
+```rust
+pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }
+```
+
+Run `python lizard.py -w -T token_count=22 fields.rs` under Nix.
+Master `d0b4863f` reports 23 tokens and warns. The simulated merge reports
+21 and drops the warning. Require 23 and a warning for each of `t.0.1`,
+`t .0.1`, `t. 0.1`, `t /*...*/.0.1` and a newline before `.0.1`.
+
+**Remaining work** — Keep the two indices separate in the Rust reader
+when the decimal rule cannot see the operand immediately before the dot.
+Cover the variants above and preserve true decimals, ranges, assignments
+and the 29-token `scale`. Recheck consumers, then qualify the corrected
+head against current master on a quiet host with the plain Rust API
+(paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
+local and applicable hosted checks before merge.

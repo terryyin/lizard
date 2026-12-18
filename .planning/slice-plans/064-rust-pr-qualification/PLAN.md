@@ -14,7 +14,8 @@ Other PRs, historical attribution and a redesign of match guards are out.
 
 ## Current decisions
 
-Use Trunk Mode (`--trunk`) for authorized delivery. Follow the
+The established start selected Story Branch Mode for qualification records.
+Follow the
 [PR process](../../../.agents/skills/lizard-process-pr/SKILL.md).
 Preparation grants no merge or comment authority. A deferral of #858
 does not prevent qualifying #861 against unchanged master.
@@ -132,13 +133,34 @@ nix develop -c python .agents/skills/lizard-process-pr/scripts/paired_benchmark.
 ### 1. Count Rust ranges, decimal literals and assignments (#858)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testRustNumberAndOperatorTokens.py`, plain Rust API and mixed CLI under the procedure above.
 
 Behavior: Qualify `scale` at 29 tokens. Check `0.5..1.5` as three tokens,
 `2.0e-3`, `1.0f64`, `*=`, `/=` and `%=` as one each. Preserve `1.max(2)`
 and separate fields in `t.0.1`, `x?.1.0` and `{ (1, (2,)) }.1.0`.
 Check effects on token warnings and duplicate detection. Record #858's decision.
+
+**Decision on December 18** — Leave [#858](https://github.com/terryyin/lizard/pull/858)
+open for [the tuple field correction](../../seeds/SEED-091-deferred-pr-corrections.md#pr-858-rust-tuple-fields).
+The change fits maintenance scope. Against `d0b4863f`, head `5ef71dfe`
+gave merge tree `a4e8d7ffcbcfca1715151236cb1c8b4a38b55a2d`.
+The focused command above passed 174 tests with two skips. Hosted run
+`49529088427` passed changes, Ubuntu 3.13 and CI proof, with web skipped.
+
+In separate Nix Python 3.9.11 exports the token controls above passed.
+`scale` fell from 34 to 29 tokens with lines 1–6, NLOC 6, CCN 2 and
+parameters unchanged. It cleared the warning at 30 and two identical
+copies fell below the duplicate detector's 31-token sample. The next
+function retained 9 tokens and CCN 1.
+
+Rust 1.94.1 accepted all five cases in the linked reproducer with
+`rustc --edition=2021 --crate-type lib --emit=metadata fields.rs`.
+The negative lookbehind merged tuple indices as `0.1` in four cases.
+The API and website counted 21 instead of 23, and the CLI lost four
+warnings at 22. The compact chain still counted 23. This correctness
+failure stopped timing and premerge clearance. No reader changes were
+made here. Only planning records changed, so no refactor was needed.
 
 ### 2. Recognize Rust match and loop structures (#861)
 
@@ -151,6 +173,22 @@ containing a `for` and `if`, 1 for a simple match, 2 with an `if` in an
 arm and 0 for the `with` call. Arms alone add no level. Check NS warnings,
 plain metrics and the next file's keyword selection. If #858 landed,
 retain its token results. Record #861's decision separately.
+
+## Story obligations
+
+### G1. Formatting a tuple access loses two tokens on #858
+Reported: slice 1 — "The candidate counts 21 instead of 23 tokens when the tuple access spans lines."
+Story clause: "Leave a confirmed failure open with a reproducer and a linked correction."
+Disposition: proved by slice 1: PR #858 remains open and SEED-091#pr-858-rust-tuple-fields records the compiler-checked reproducer, expected warning and remaining qualification.
+
+## Execution observation
+
+GitHub Actions `python-app.yml` (Python application) on
+`terryyin/lizard:codex/qualify-rust-token-counts-and-nested-structures`.
+Codex coordinator `hitomi-44cbe0ac`, checkout
+`/Users/terryyin/git/lizard/.worktrees/qualify-rust-token-counts-and-nested-structures`,
+cell `g50:8`, session 86716, PID 12596, `/tmp/dough-ci-501/watch-Y1SvGj`.
+The earlier trunk claim was unobserved by this stream.
 
 ## Planning review
 
