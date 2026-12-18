@@ -130,7 +130,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(tokens[index])
             elif _BRANCH_WORDS.get(tokens[index]) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
-                    prefix[0] != '"' or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
+                    not getattr(prefix, 'is_inline_text', False)
+                    or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
                 # A closing tag ends the statement before this branch.
                 tokens[index] = _AfterClosingTag(tokens[index])
         return tokens
