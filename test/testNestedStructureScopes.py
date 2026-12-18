@@ -216,6 +216,20 @@ def test_conditional_expression_else(suffix, expression, depth):
     ]
 
 
+def test_kotlin_if_after_a_lambda_call_starts_a_new_statement():
+    source = """
+    fun show(ready: Boolean, done: Boolean) {
+        if (ready) print(listOf(1).map { it }.first())
+        if (done) println("done")
+    }
+    """
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+
+    functions = analyzer.analyze_source_code('show.kt', source).function_list
+
+    assert [(f.name, f.max_nested_structures) for f in functions] == [('show', 1)]
+
+
 def test_an_alias_keeps_the_readers_plain_else_semantics(monkeypatch):
     monkeypatch.setattr(KotlinReader, 'language_names', ['kotlin_alias', 'kotlin'])
     source = 'fun shippingTier(rush: Boolean): Int = if (rush) 10 else 0'
