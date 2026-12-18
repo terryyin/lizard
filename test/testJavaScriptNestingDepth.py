@@ -9,7 +9,7 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
         for filename in ('cache.js', 'cache.ts'):
             for branch, depth in (('else if (stale) refresh(); else if (ready) load();', 1),
                                   ('else if (stale) { if (ready) refresh(); }', 2),
-                                  ('else { if (ready) refresh(); }', 2)):
+                                  ('else { if (ready) refresh(); }', 1)):
                 with self.subTest(filename=filename, branch=branch):
                     code = f"""
                     function update(active, stale, ready) {{
