@@ -122,3 +122,38 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
 
         self.assertEqual([('(anonymous)', 3, 2), ('clear', 4, 1)], [
             (f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+
+def _class_member_metrics(filename, source):
+    """Name, start line, parameters, CCN, and token count from the language reader."""
+    return [
+        (function.name, function.start_line, function.parameters,
+         function.cyclomatic_complexity, function.token_count)
+        for function in analyze_file.analyze_source_code(filename, source).function_list
+    ]
+
+
+class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
+    """A field that has already ended leaves the next keyword-named method."""
+
+    def test_semicolon_field_keeps_the_method_in_typescript(self):
+        source = "class K { n = 1;\n catch(e) { if (e) {} } }"
+        for filename in ("member.ts", "member.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [("catch", 2, ["e"], 2, 11)],
+                    _class_member_metrics(filename, source))
+
+    def test_generic_constructor_field_keeps_the_method_in_typescript(self):
+        source = "class K { n = new Map<string, number>();\n catch(e) { if (e) {} } }"
+        for filename in ("member.ts", "member.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [("catch", 2, ["e"], 2, 11)],
+                    _class_member_metrics(filename, source))
+
+    def test_semicolon_field_keeps_the_method_in_javascript(self):
+        source = "class K { n = 1;\n catch(e) { if (e) {} } }"
+        self.assertEqual(
+            [("catch", 2, ["e"], 2, 11)],
+            _class_member_metrics("a.js", source))

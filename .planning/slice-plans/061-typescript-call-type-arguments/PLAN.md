@@ -51,7 +51,7 @@ They tested the behavior, leaving the module moves and final timing for executio
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: In `javascript_objects.py` (353), group member context,
 field endings, modifiers and class `new` handling in a class-member mixin.
@@ -63,6 +63,14 @@ Proof: Before moving code, pin the working semicolon and Map examples
 through `analyze_file` in `testJavaScriptClassFields.py`. Run the focused
 suites below before and after the move. Compare names, ranges, parameters,
 CCN and token counts on the frozen inputs.
+
+Accepted: `Test_keyword_method_after_a_completed_class_field` in
+`test/test_languages/testJavaScriptClassFields.py` observes one `catch`
+on line 2 with parameter `e`, CCN 2 and 11 tokens for the semicolon field
+in JavaScript, TypeScript and TSX, and for `new Map<string, number>()` in
+TypeScript and TSX. The focused language and cognitive suites passed
+before and after the move (3961 passed, 4 skipped). Run records:
+`slice1-before.log.run.json` and `slice1-after.log.run.json`.
 
 ### 2. Recognize a method after a semicolonless field
 
@@ -167,6 +175,25 @@ Investigate a miss and repeat an inconclusive measurement under quieter
 conditions before claiming qualification. Recheck the PR head and record
 the merge or replacement disposition against the verified change. Close a
 superseded PR only after its fix lands and with authority for that action.
+
+## Execution
+
+Story Branch mode in `/tmp/lizard-pr-800-ts-call-type-arguments` on
+`cursor/typescript-call-type-arguments-279d`. Publisher
+`cursor-bc-2bf8e8a2-e542-4e51-bcbc-7d638ddd279d` (Maki-chan). The claim
+`ff7f16dc2b5435d2ca0109393a5b83894179768b` is on `origin/master` and on this
+branch; its base is `1d2979c56d4269e0552c5b773a6cd90f14fc3f67`. GitHub Actions
+workflow `python-app.yml` (Python application) observes this branch from
+`/tmp/dough-ci-1000/watch-wPwiQE`. The trunk claim itself is unobserved.
+Overrun replanning was not granted.
+
+## Learnings
+
+- Field completion for the next slice is `_ends_field_value` on
+  `JavaScriptClassMembersMixin` in `lizard_languages/javascript_class_members.py`.
+- `lizard_languages/javascript_objects.py` stays at 265 lines. The planned
+  seam keeps object entry, computed names and object dispatch together, so
+  that file was not split again.
 
 ## Plan review
 
