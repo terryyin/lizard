@@ -188,6 +188,27 @@ class TestScala(unittest.TestCase):
         self.assertEqual(2, result[0].cyclomatic_complexity)
         self.assertEqual(1, result[0].parameter_count)
 
+    def test_unclosed_nested_comment_keeps_following_methods(self):
+        source = '''object Files {
+  /** Reads dir/*.scala files. */
+  def read() = 1
+  def limit(n: Int) = if (n > 0) n else 0
+}'''
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([('read', 3, 1), ('limit', 4, 2)],
+                         [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_custom_pattern_keeps_the_same_comment_boundaries_as_a_callback(self):
+        source = '/* outer /* inner */ rest */ @@'
+        addition = r'|@@'
+
+        tokens = ScalaReader.generate_tokens(source, addition)
+        matches = ScalaReader.generate_tokens(source, addition, lambda match: match[0])
+
+        self.assertEqual(list(matches), list(tokens))
+
     def test_join_hint_doc_keeps_following_methods(self):
         source = '''object ResolveHints {
   /**
