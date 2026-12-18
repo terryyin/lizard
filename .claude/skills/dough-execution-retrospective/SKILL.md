@@ -187,6 +187,9 @@ or repeated work with qualified cost; brevity/skipped investigation alone proves
 records limit conclusions: invent no events, edit no guidance, require no measurements or recursive
 review. Process proposals stay outside correction plans.
 
+Before reporting or recording a process finding, omit any part fully explained
+by a [listed design choice](references/finding-exemptions.md).
+
 ### Record supported process findings
 
 When enabled process review produces supported findings, read and follow

@@ -13,6 +13,7 @@ from lizard import FunctionInfo
 from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
 from .extension_base import ExtensionBase
+from .indented_structures import count_indented_structures
 
 
 DEFAULT_NS_THRESHOLD = 3
@@ -86,6 +87,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
+        self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
         super(LizardExtension, self)._start_file(reader)
         self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self._if_head = False
@@ -165,51 +167,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             yield token
 
     def _indented_structures(self, tokens, reader):
-        """Python has no braces: a structure is a statement that starts a
-        line, and its depth comes from the indentation, which the Python
-        reader keeps as the nesting level of the context.
-
-        For each function, the levels of the structures still open are kept
-        in a list: a structure closes the open ones at its level or deeper.
-        Structures inside brackets (comprehensions) or after the start of a
-        statement (ternary 'x if c else y') are not structures here."""
         self.context = reader.context
-        open_levels = {}
-        brackets = 0
-        last_line = None
-        statement_start = True
-        for token in tokens:
-            line = self.context.current_line
-            if line != last_line and brackets == 0:
-                statement_start = True
-            last_line = line
-            if not hasattr(self.context.current_function,
-                           "max_nested_structures"):
-                self.context.current_function.max_nested_structures = 0
-            if statement_start and token == 'async':
-                yield token
-                continue
-            if statement_start and (
-                    token in self.structures or
-                    (token == 'match' and
-                     getattr(reader, '_keyword_match', False))):
-                self._open_indented_structure(open_levels)
-            if token in ('(', '[', '{'):
-                brackets += 1
-            elif token in (')', ']', '}'):
-                brackets = max(brackets - 1, 0)
-            statement_start = False
-            yield token
-
-    def _open_indented_structure(self, open_levels):
-        function = self.context.current_function
-        level = self.context.current_nesting_level
-        levels = open_levels.setdefault(id(function), [])
-        while levels and levels[-1] >= level:
-            levels.pop()
-        levels.append(level)
-        if function.max_nested_structures < len(levels):
-            function.max_nested_structures = len(levels)
+        yield from count_indented_structures(tokens, reader, self.context, self.structures)
 
     def _push_scope(self):
         """Push a new scope level. Safe to call anytime."""
@@ -240,12 +199,18 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def pile_up_within_block(self):
         self._increment_current_scope()
-        cur_level = sum(self.structure_piles)
+        function = self.context.current_function
+        levels = self.structure_piles
+        # Java's nesting stack records the brace depth at the method
+        # declaration. Slot zero is the scope outside those braces.
+        if self._use_function_scope:
+            levels = levels[function.top_nesting_level + 1:]
+        cur_level = sum(levels)
         # Is there a path around _state_global?
-        if not hasattr(self.context.current_function, "max_nested_structures"):
-            self.context.current_function.max_nested_structures = 0
-        if self.context.current_function.max_nested_structures < cur_level:
-            self.context.current_function.max_nested_structures = cur_level
+        if not hasattr(function, "max_nested_structures"):
+            function.max_nested_structures = 0
+        if function.max_nested_structures < cur_level:
+            function.max_nested_structures = cur_level
 
     def _state_global(self, token):
         if token not in self._global_tokens:

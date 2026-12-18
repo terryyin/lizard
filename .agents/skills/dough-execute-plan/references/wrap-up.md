@@ -5,7 +5,7 @@ The coordinator runs this sequence after implementation, including owned CI repa
 ## Accept proof
 
 For planned Story Branch work, first [settle freshness](deliver-the-change.md#settle-freshness-before-dependent-work).
-Apply [proof ownership](../../dough-story-refinement/references/planning.md#own-executable-proof).
+Apply [proof ownership](../../dough-story-refinement/references/executable-proof.md).
 Read the complete selected story, bounded correction or quick instruction,
 including developer amendments.
 
@@ -42,38 +42,11 @@ Reuse a trustworthy recorded selection and result when they still match the
 claimed command, filter, and candidate; do not rerun solely for process.
 
 When the change alters an operation or contract, a message or value, a
-default, rendered output, or shared text, return a slice without its
-[consumer-trace record](../../dough-story-refinement/references/executable-proof.md#record-the-consumer-trace)
-for the trace. When the change has consumers, as
-[own executable proof](../../dough-story-refinement/references/planning.md#own-executable-proof)
-defines them, compare the record's terms with the diff's removals, renames, or
-relocations of symbols or modules, changes to callable contracts, and the changed
-behavior, including retired behavior, altered preconditions, and a too-broad
-derived term naming the changed contract that was not resupplied. Do not accept
-a record with a listed consumer lacking a disposition, or with an exclusion the
-effect reaches. Inspect discovered consumers, including
-unchanged tests and fixtures, then follow the changed effect through the reported
-surface or entry points and compare the reached consumers with the return's
-selection and proof. Apply the common record rule to each affected purpose's
-boundary, proof type and actual observation or gap; a `run` label alone does not
-settle it. Name the consumer and missing proof type when obtaining or returning
-an observation before dependent acceptance.
-A return that stops at file, selector, or helper matches leaves that trace
-incomplete: inspect the enclosing observations or caller scenarios and their
-setup before accepting it. Confirm sufficient current observations for the
-affected purposes, including newly reached consumers. Do not accept on a prior
-unaffected-suite or unused-consumer exclusion when the change reaches that
-boundary. Do not accept or publish until proof for the record's unexcluded
-consumers and any other known affected consumer ran or was reused, including
-one left unrun for CI: obtain the missing observation or
-return the slice for it. Preserve sufficient reused or equivalent-purpose proof
-and accepted evidence for unrelated consumers and unchanged boundaries. Require
-the suites that
-[executable proof](../../dough-story-refinement/references/executable-proof.md)
-selects, not every suite. A discovered failure keeps the
-[failure policy](failure-policy.md) and the consumer's legitimate promise;
-passing by supplying the outcome in setup or weakening the assertion is not
-sufficient proof.
+default, rendered output, or shared text, compare the return's named effect
+with the diff and the plan's affected behavior, then accept under
+[choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect).
+A discovered failure keeps the [failure policy](failure-policy.md) and the
+consumer's legitimate promise.
 
 For a required behavior or observation missing from the product or return, obtain
 it within authority or return it for correction before dependent acceptance. If
@@ -95,11 +68,10 @@ story's examples. Check a reshaped example in its real shape, file or input;
 green on a different fixture does not accept it. A neighbouring case's guidance
 does not authorize a different promised consequence.
 
-Retain the promise, accepted boundary, consumer trace, inspected setup/assertion
-locations, results and literal commands for refactoring. When a named mismatch
-or evidence gap remains, inspect the smallest relevant callers or
-implementation for that gap. Return incomplete or contradictory evidence with the
-promise, inspected locations and gap; refactoring cannot supply missing behavior.
+When a named mismatch or evidence gap remains, inspect the smallest relevant
+callers or implementation for that gap. Return incomplete or contradictory
+evidence with the promise, inspected locations and gap; refactoring cannot
+supply missing behavior.
 
 Judge substance under [the return contract](return-report.md).
 Equivalent layouts carrying literal commands, results, owned changes, promise

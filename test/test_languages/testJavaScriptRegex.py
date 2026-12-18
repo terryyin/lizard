@@ -1,6 +1,8 @@
 import unittest
 
 from lizard import FileAnalyzer, analyze_file, get_extensions
+from lizard_languages.javascript import JavaScriptReader
+from lizard_languages.typescript import TypeScriptReader
 
 
 class TestJavaScriptRegex(unittest.TestCase):
@@ -75,6 +77,196 @@ class TestJavaScriptRegex(unittest.TestCase):
             'function b() { return "str"; }\n'
         )
         self.assert_functions(source, [('a', 1, 7, 2), ('b', 8, 8, 1)])
+
+    def test_regex_literals_as_right_operands(self):
+        source = '''\
+function isInPrefix(label, offset) {
+  return offset >= 0 && offset < /^[a-z]+ ?/i.exec(label)?.[0].length;
+}
+function exceedsPrefix(label, offset) {
+  return offset > /^[a-z]+ ?/i.exec(label)?.[0].length;
+}
+function averageWords(length, label, fallback) {
+  return length / /^[a-z]+ ?/i.exec(label)?.[0].length || fallback;
+}
+'''
+        for suffix in ('js', 'cjs', 'mjs'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('label.' + suffix, source).function_list
+                self.assertEqual(
+                    [('isInPrefix', 2, 27), ('exceedsPrefix', 1, 23), ('averageWords', 2, 27)],
+                    [(f.name, f.cyclomatic_complexity, f.token_count) for f in functions])
+
+    def test_regex_operands_keep_only_real_decisions(self):
+        cases = (
+            ('"" + /colou?r/.source', 1, 12, 0),
+            ('n < /colou?r/.source.length', 1, 14, 0),
+            ('n > /colou?r/.source.length', 1, 14, 0),
+            ('n / /colou?r/.source.length', 1, 14, 0),
+            ('n > /colou?r/.source.length ? n : 0', 2, 18, 1),
+            ('n < 10 && n > /colou?r/.source.length', 2, 18, 1),
+            ('n < 10 ? true : n > /colou?r/.source.length', 2, 20, 1),
+            ('n++ / (n || 1) / 100', 2, 17, 1),
+            ('n > 1 && n < 4 ? n / 2 : 0', 3, 20, 2),
+        )
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+        for prefix in ('', 'async function ready() { return true; }\n'):
+            for expression, ccn, tokens, cognitive in cases:
+                for suffix in self.script_extensions:
+                    with self.subTest(expression=expression, suffix=suffix, prefix=prefix):
+                        source = prefix + f'function sample(n){{return {expression};}}'
+                        function = analyzer.analyze_source_code('sample.' + suffix, source).function_list[-1]
+                        self.assertEqual(('sample', ccn, tokens, cognitive), (
+                            function.name, function.cyclomatic_complexity,
+                            function.token_count, function.cognitive_complexity))
+
+    def test_top_level_await_does_not_turn_regex_end_into_a_divisor(self):
+        source = '''
+const active = await / /g.test(format(() => enabled ? primary : fallback)) / divider;
+function stable() { return 1; }
+'''
+        for prefix in ('', '// Wait for the value.\n', 'for (const value of []) {}\n'):
+            with self.subTest(prefix=prefix):
+                info = analyze_file.analyze_source_code('preview.mjs', prefix + source)
+                self.assertEqual([('(anonymous)', 2), ('stable', 1)], [
+                    (function.name, function.cyclomatic_complexity)
+                    for function in info.function_list])
+
+    def test_control_header_keeps_its_role_across_trivia(self):
+        for trivia in (' // Allow a missing label.\n    ', ' /* optional */ ', '\u00a0', '\ufeff'):
+            for prefix in ('', '// Check for a missing label.\n'):
+                with self.subTest(trivia=trivia, prefix=prefix):
+                    source = prefix + (
+                        'function checkLabel(label, allowed, report) {\n'
+                        f'  if{trivia}(allowed) / /g.test(label ? label : "/") && report();\n'
+                        '}\n'
+                        'function stable() { return 1; }\n'
+                    )
+                    start = 2 if prefix else 1
+                    end = start + 2 + trivia.count('\n')
+                    self.assert_functions(
+                        source, [('checkLabel', start, end, 4), ('stable', end + 1, end + 1, 1)],
+                        extensions=self.script_extensions)
+                    self.assert_regex_token(source, '/ /g')
+
+    def test_jump_line_break_starts_a_regex_statement(self):
+        jumps = (
+            ('outer', 'continue\n'),
+            ('outer', 'continue outer\n'),
+            ('outer', 'break /* stop\n    */ '),
+            ('outer', 'break /* exit */ outer // no more labels\n'),
+            ('cafe\u0301', 'continue cafe\u0301\n'),
+            ('label\u309b', 'continue label\u309b\n'),
+            (r'\u{6f}uter', 'continue ' + r'\u{6f}uter' + '\n'),
+        )
+        for label, jump in jumps:
+            for prefix in ('', '// Look for the next label.\n'):
+                with self.subTest(jump=jump, prefix=prefix):
+                    source = prefix + (
+                        'function checkLabels(labels, report) {\n'
+                        '  let index = 0;\n'
+                        f'  {label}: while (index < labels.length) {{\n'
+                        '    const label = labels[index++];\n'
+                        f'    if (!label) {jump}'
+                        '    / /g.test(label.startsWith("/") ? label.slice(1) : label) && report(label);\n'
+                        '  }\n'
+                        '}\n'
+                        'function stable() { return 1; }\n'
+                    )
+                    start = 2 if prefix else 1
+                    end = start + 7
+                    self.assert_functions(
+                        source, [('checkLabels', start, end, 5), ('stable', end + 1, end + 1, 1)],
+                        extensions=self.script_extensions)
+                    self.assert_regex_token(source, '/ /g')
+
+    def test_member_names_keep_their_regex_divisors(self):
+        for prefix in ('', '// Check for wide labels.\n'):
+            with self.subTest(prefix=prefix):
+                source = prefix + (
+                    'function measure(store, label) {\n'
+                    '  const a = store?.if /* cached */ (label) / /[ ?]/.source.length;\n'
+                    '  const b = store.continue\n'
+                    '    / /[ ?]/.source.length;\n'
+                    '  return a || b;\n'
+                    '}\n'
+                )
+                start = 2 if prefix else 1
+                self.assert_functions(
+                    source, [('measure', start, start + 5, 2)], extensions=self.script_extensions)
+                self.assert_regex_token(source, '/[ ?]/', count=2)
+
+    def test_for_property_leaves_later_call_as_dividend(self):
+        source = (
+            'function requestsPerSecond(read, rule) {\n'
+            '  const { for: minutes } = rule;\n'
+            '  return read() / (minutes || 1) / 60;\n'
+            '}\n'
+            'function hasSpace(label) { return / /g.test(label); }\n'
+        )
+        self.assert_functions(
+            source, [('requestsPerSecond', 1, 4, 2), ('hasSpace', 5, 5, 1)],
+            extensions=self.script_extensions)
+        self.assert_regex_token(source, '/', count=2)
+
+    def test_jsx_for_headers_keep_regexes_after_unicode_whitespace(self):
+        for modifier, header in (('', 'for\u00a0'), ('async ', 'for\ufeffawait\ufeff')):
+            with self.subTest(header=header):
+                source = (
+                    f'{modifier}function check(labels, label, report) {{\n'
+                    f'  {header}(const item of /[ ?]/.test(label) ? labels : []) report(item);\n'
+                    '}\n'
+                    'function stable() { return 1; }\n'
+                )
+                self.assert_functions(
+                    source, [('check', 1, 3, 3), ('stable', 4, 4, 1)],
+                    extensions=('jsx', 'tsx'))
+
+    def assert_regex_token(self, source, token, count=1):
+        for reader in (JavaScriptReader, TypeScriptReader):
+            with self.subTest(reader=reader.__name__):
+                self.assertEqual(count, list(reader.generate_tokens(source)).count(token))
+
+    def test_yield_operand_and_comparison_regex_in_the_forward_scan(self):
+        source = '''
+// Normalize totals for display.
+function percent(total, count, yield, scale, label) {
+  return total / count > yield / (scale || 1) / 100 && label.length < /colou?r/.test(label);
+}
+'''
+        self.assert_functions(source, [('percent', 3, 5, 3)], extensions=('js',))
+
+    def test_call_and_comment_before_a_regex_divisor(self):
+        for left, trivia in (('total()', ' '), ('total', ' /* average */ ')):
+            for prefix in ('', '// Adjust for wide labels.\n'):
+                with self.subTest(left=left, trivia=trivia, prefix=prefix):
+                    source = prefix + f'''
+function average(text, total) {{
+  return {left} /{trivia}/colou?r/i.exec(text)?.[0].length;
+}}
+'''
+                    line = 3 if prefix else 2
+                    self.assert_functions(source, [('average', line, line + 2, 1)],
+                                          extensions=('js', 'cjs', 'mjs'))
+
+    def test_division_after_a_generic_type_assertion(self):
+        cases = (
+            ('(scale || 1) / 100', 2, 27),
+            ('"text/?".length / 100', 1, 25),
+            ('/colou?r/.source.length', 1, 25),
+        )
+        for prefix in ('', 'async function ready() { return true; }\n'):
+            for divisor, ccn, tokens in cases:
+                with self.subTest(divisor=divisor, prefix=prefix):
+                    source = prefix + f'''\
+type Unit<T> = number;
+function proportion(total: number, scale: number) {{
+  return total as Unit<'cent'> / {divisor};
+}}
+'''
+                    function = analyze_file.analyze_source_code('amount.ts', source).function_list[-1]
+                    self.assertEqual(('proportion', ccn, tokens), (
+                        function.name, function.cyclomatic_complexity, function.token_count))
 
     def test_whitespace_before_regex_preserves_lines(self):
         source = (
@@ -355,6 +547,26 @@ export function* afterInstantiation() {
 }
 '''
         self.assert_functions(source, [('afterInstantiation', 4, 7, 1)], extensions=('ts',))
+
+    def test_call_division_does_not_hide_a_later_commented_regex(self):
+        for operand in ('total()', 'total(value) /* recorded above */'):
+            with self.subTest(operand=operand):
+                source = f'''
+function normalize(value, text) {{
+  return {operand} / 2 + (/* alternate spelling */ /colou?r/.test(text) ? 1 : 0);
+}}
+'''
+                self.assert_functions(source, [('normalize', 2, 4, 2)],
+                                      extensions=('js', 'ts'))
+
+    def test_regex_statement_after_a_control_header(self):
+        source = '''
+function report(text) {
+  if (ready(text)) /colou?r/.test(text) && print(text);
+  return text;
+}
+'''
+        self.assert_functions(source, [('report', 2, 5, 3)], extensions=('js', 'ts'))
 
     def test_delegated_yield_in_a_nested_block_keeps_following_functions(self):
         source = '''\

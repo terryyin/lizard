@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -222,6 +224,104 @@ class Test_TypeScript_function_scopes(unittest.TestCase):
         functions = get_ts_function_list(code)
         names = [f.name for f in functions]
         self.assertIn("helper", names)
+
+    def test_namespace_class_methods_named_like_keywords(self):
+        code = '''
+namespace Network {
+  export class Retry {
+    catch(error: Error) {
+      if (error.name === "TimeoutError") return null;
+      return error;
+    }
+  }
+}
+
+function retry() { return new Network.Retry(); }
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('catch', 2), ('retry', 1)],
+            [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_abstract_namespace_keyword_method_leaves_global_parameters_empty(self):
+        code = '''
+namespace Network {
+  export abstract class Retry {
+    abstract catch(error: Error): void;
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        for filename in ('retry.ts', 'retry.tsx'):
+            with self.subTest(filename=filename):
+                functions = analyzer.analyze_source_code(filename, code).function_list
+
+                self.assertEqual([('*global*', 1, [])], [
+                    (f.name, f.cyclomatic_complexity, f.parameters) for f in functions
+                ])
+
+    def test_abstract_namespace_keyword_method_retains_qualified_parameter_type(self):
+        code = '''namespace Network {
+  export namespace Protocol {
+    export interface Failure { code: number }
+  }
+  export abstract class Retry {
+    abstract catch(error: Protocol.Failure): void;
+    close(): boolean { return true; }
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        functions = analyzer.analyze_source_code('retry.ts', code).function_list
+
+        self.assertEqual([('close', 1), ('*global*', 10)],
+                         [(f.name, f.nloc) for f in functions])
+
+    def test_namespace_identifier_in_expression_keeps_the_object_method(self):
+        code = '''
+const namespace = "name";
+namespace in {
+  name: "listen",
+  catch(error: Error) { return error; }
+};
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('catch', 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_nested_namespaces_keep_class_methods(self):
+        code = '''
+namespace Network.Retry {
+  export namespace Transports {
+    export class Http {
+      catch(error: Error) { return error; }
+    }
+  }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('catch', 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_namespace_keyword_methods_require_an_implementation(self):
+        code = '''
+namespace Network {
+  export declare class Deferred {
+    catch(error: Error): void;
+  }
+
+  export class Retry {
+    catch(error: Error): void;
+    catch(error: Error, reset = false): void {
+      if (reset) console.log(error.message);
+    }
+  }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('catch', 9, 3)],
+            [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
 
     def test_iife(self):
         """Immediately invoked function expressions should be detected"""

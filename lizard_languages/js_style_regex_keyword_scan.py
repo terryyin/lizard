@@ -3,12 +3,20 @@
 import re
 
 from .js_style_regex_context import (
+    _CONTROL_HEADERS,
     _EXPRESSION_KEYWORDS,
     _EXPRESSION_PUNCTUATION,
+    _LINE_BREAK,
     _LINE_TERMINATORS,
+    _OPERAND_OPERATOR,
+    _REGEX_DIVISOR,
     _REGEX_LITERAL_RE,
     _STRING_LINE_ENDS,
+    _after_jump_statement,
     _apply_marks,
+    _before_comments,
+    _follows_type_arguments,
+    _is_js_dividend,
     _is_property_before,
     _skip_ws_and_comments_back,
     _skip_ws_back,
@@ -16,12 +24,6 @@ from .js_style_regex_context import (
 )
 
 _COMMENT = re.compile(rf'//[^{_LINE_TERMINATORS}]*|/\*.*?(?:\*/|\Z)', re.S)
-_LINE_BREAK = re.compile(rf'[{_LINE_TERMINATORS}]')
-# Match an operator before an operand. Compound assignments and arrows can
-# precede yield, as can a single question mark in a conditional expression.
-_OPERAND_OPERATOR = re.compile(r'(?:[=!]=|(?<!<)<=|(?<!>)>=|(?<!=)>|\?\?|[<+*/%~!&|^-])\Z')
-
-
 # The scope scan only runs for ambiguous yield spellings.
 _SCOPE_TRIVIA = rf'(?:[\s\ufeff]|/\*(?:[^*]|\*(?!/))*\*/|//[^{_LINE_TERMINATORS}]*[{_LINE_TERMINATORS}])*'
 _FUNCTION_HEAD = (
@@ -33,6 +35,10 @@ _BODY_OPEN = re.compile(_SCOPE_TRIVIA + r'\{')
 _ANNOTATED_BODY_OPEN = re.compile(rf'{_SCOPE_TRIVIA}:{_SCOPE_TRIVIA}[$\w]+{_SCOPE_TRIVIA}\{{')
 _CONTROL_HEADS = frozenset(('if', 'while', 'for', 'with', 'switch', 'catch'))
 _AMBIGUOUS_YIELD = re.compile(rf'(?:\byield\s*\*\s*|>\s*[{_LINE_TERMINATORS}]\s*)yield\b')
+
+
+_AFTER_PAREN = re.compile(r'\)\s*(?:(?:' + _COMMENT.pattern + r')\s*)*/(?![/*])', re.S)
+_PAREN_EVENTS = re.compile(r"""[/()`"']""")
 
 
 class _FunctionScopes:
@@ -113,25 +119,29 @@ class _FunctionScopes:
             self.arrows.pop()
 
 
-def mark_keyword_slashes(source, *, jsx=False):
+def mark_keyword_slashes(source, *, jsx=False, operator_language=None):
     """Find-jump scan: C-level seeks between quotes, templates and slashes."""
     marks = []
     # The JSX tokenizer identifies element text after this scan has run.
     comments = None if jsx else {}
     literal_ends = None if jsx else set()
-    generator_events = _GENERATOR_EVENT.search if (
-        not jsx and _AMBIGUOUS_YIELD.search(source) is not None) else None
-    scopes = _FunctionScopes(source) if generator_events else None
+    template_starts = {} if operator_language == 'typescript' else None
+    scan_generators = not jsx and _AMBIGUOUS_YIELD.search(source) is not None
+    scan_parens = not jsx and _AFTER_PAREN.search(source) is not None
+    events = _GENERATOR_EVENT if scan_generators else _PAREN_EVENTS if scan_parens else None
+    scopes = _FunctionScopes(source) if scan_generators else None
+    roles = []
+    closing = None
     n = len(source)
     i = 0
     find = source.find
     while i < n:
-        if generator_events:
-            event = generator_events(source, i)
+        if events:
+            event = events.search(source, i)
             if event is None:
                 break
             i = event.start()
-            if scopes.read(event, comments):
+            if scopes is not None and scopes.read(event, comments):
                 i = event.end()
                 continue
         else:
@@ -144,6 +154,21 @@ def mark_keyword_slashes(source, *, jsx=False):
                 break
             i = min(candidates)
         ch = source[i]
+        if scan_parens and ch == '(':
+            prev, _ = _before_comments(source, _skip_ws_back(source, i - 1), comments)
+            word, before = _word_before(source, prev)
+            control = word in _CONTROL_HEADERS
+            if control:
+                receiver, _ = _before_comments(source, _skip_ws_back(source, before), comments)
+                control = receiver < 0 or source[receiver] not in '.#'
+            roles.append(control)
+            i += 1
+            continue
+        if scan_parens and ch == ')':
+            if roles:
+                closing = i, roles.pop()
+            i += 1
+            continue
         if ch in '(){}[],;':
             i += 1
             continue
@@ -163,13 +188,16 @@ def mark_keyword_slashes(source, *, jsx=False):
                 i += 1
             continue
         if ch == '`':
-            i = _skip_template(source, i, n, marks, comments, literal_ends)
+            i = _skip_template(source, i, n, marks, comments, literal_ends, template_starts)
             continue
         if i + 1 < n and source[i + 1] in '/*':
             i = _read_comment(source, i, comments)
             continue
         in_generator = scopes is not None and scopes.in_generator()
-        i = _consider_slash(source, i, marks, comments, literal_ends, in_generator=in_generator)
+        i = _consider_slash(
+            source, i, marks, comments, literal_ends, closing,
+            in_generator=in_generator, operator_language=operator_language,
+            template_starts=template_starts)
     return _apply_marks(source, marks)
 
 
@@ -180,18 +208,11 @@ def _read_comment(source, i, comments):
     return end
 
 
-def _before_comments(source, i, comments):
-    line_comment = False
-    while i in comments:
-        start = comments[i]
-        line_comment = line_comment or source[start + 1] == '/'
-        i = _skip_ws_back(source, start - 1)
-    return i, line_comment
-
-
-def _consider_slash(source, i, marks, comments, literal_ends, *, in_generator=False):
+def _consider_slash(source, i, marks, comments, literal_ends, closing=None, *,
+                    in_generator=False, operator_language=None, template_starts=None):
     matched = _REGEX_LITERAL_RE.match(source, i)
-    if matched is None:
+    divisor = _REGEX_DIVISOR.match(source, i) if operator_language else None
+    if matched is None and divisor is None:
         return i + 1
     if comments is None:
         _mark_jsx_slash(source, i, marks)
@@ -204,17 +225,38 @@ def _consider_slash(source, i, marks, comments, literal_ends, *, in_generator=Fa
         while prev >= 0 and source[prev] == '!':
             prev, skipped_line = _before_comments(source, _skip_ws_back(source, prev - 1), comments)
             line_comment = line_comment or skipped_line
-    if prev < 0 or source[prev] in _EXPRESSION_PUNCTUATION:
+    if matched is not None and (prev < 0 or source[prev] in _EXPRESSION_PUNCTUATION):
         if commented:
             marks.append(i)
         literal_ends.add(matched.end() - 1)
         return matched.end()
-    if prev >= 1 and source[prev] == '>' and source[prev - 1] == '=':
+    if prev < 0:
+        return i + 1
+    if closing is not None and prev == closing[0]:
+        if closing[1] and matched is not None:
+            marks.append(i)
+            literal_ends.add(matched.end() - 1)
+            return matched.end()
+        if not closing[1] and divisor is not None:
+            marks.append(divisor.start(1))
+            literal_ends.add(divisor.end() - 1)
+            return divisor.end()
+        return i + 1
+    operand = source[prev]
+    arrow = operand == '>' and prev > 0 and source[prev - 1] == '='
+    type_close = (operand == '>' and not arrow and operator_language == 'typescript'
+                  and _follows_type_arguments(source, prev, comments, template_starts))
+    operator = operand in '<>' or operand == '+' and (prev == 0 or source[prev - 1] != '+')
+    if matched is not None and (arrow or operator_language and operator and not type_close):
         marks.append(i)
         literal_ends.add(matched.end() - 1)
         return matched.end()
     word, before_word = _word_before(source, prev)
-    if word in _EXPRESSION_KEYWORDS:
+    if operator_language and matched is not None and _after_jump_statement(source, i, prev, comments):
+        marks.append(i)
+        literal_ends.add(matched.end() - 1)
+        return matched.end()
+    if matched is not None and word in _EXPRESSION_KEYWORDS:
         prefix, _ = _before_comments(source, _skip_ws_back(source, before_word), comments)
         member = prefix >= 0 and (source[prefix] == '#'
                                   or source[prefix] == '.' and _is_property_before(source, prefix))
@@ -226,11 +268,16 @@ def _consider_slash(source, i, marks, comments, literal_ends, *, in_generator=Fa
             return matched.end()
     # A same-line operand makes this division. Resume at its right operand
     # so the normal scan can keep strings and comments in their own spans.
-    operand = source[prev]
+    if divisor is not None and (type_close or _is_js_dividend(source, prev, word)):
+        marks.append(divisor.start(1))
+        literal_ends.add(divisor.end() - 1)
+        return divisor.end()
+    if type_close:
+        return i + 1
     if (word not in ('await', 'default', 'extends', 'yield') and (operand.isalnum() or operand in '_$]`"\'')
             and _LINE_BREAK.search(source, prev + 1, i) is None):
         return i + 1
-    return matched.end()
+    return matched.end() if matched is not None else i + 1
 
 
 def _yield_starts_expression(source, prefix, before_word, line_comment, comments, literal_ends):
@@ -264,7 +311,8 @@ def _mark_jsx_slash(source, i, marks):
             marks.append(i)
 
 
-def _skip_template(source, i, n, marks, comments, literal_ends):
+def _skip_template(source, i, n, marks, comments, literal_ends, template_starts):
+    start = i
     i += 1
     while i < n:
         c = source[i]
@@ -272,6 +320,8 @@ def _skip_template(source, i, n, marks, comments, literal_ends):
             i += 2
             continue
         if c == '`':
+            if template_starts is not None:
+                template_starts[i] = start
             return i + 1
         if c == '$' and i + 1 < n and source[i + 1] == '{':
             i += 2
@@ -294,8 +344,7 @@ def _skip_template(source, i, n, marks, comments, literal_ends):
                         i += 1
                     continue
                 if ch == '`':
-                    i = _skip_template(
-                        source, i, n, marks, comments, literal_ends)
+                    i = _skip_template(source, i, n, marks, comments, literal_ends, template_starts)
                     continue
                 if ch == '{':
                     depth += 1
