@@ -771,3 +771,22 @@ local function schedule(task, report_error)
 end
 ''')
         self.assertEqual([0], [f.max_nesting_depth for f in result.function_list])
+
+    def test_nesting_keeps_calls_to_the_same_method(self):
+        for call in ('self:count(n - 1)', 'self.count(self, n - 1)'):
+            with self.subTest(call=call):
+                code = """
+local Cache = {}
+Cache.count = function(self, n)
+  if n == 0 then return 0 end
+  return 1 + CALL
+end
+local function following() return true end
+""".replace('CALL', call)
+                analyzer = FileAnalyzer(get_extensions(['nd', 'ns', 'cognitive']))
+
+                functions = analyzer.analyze_source_code('cache.lua', code).function_list
+
+                self.assertEqual([(2, 1, 1), (0, 0, 0)],
+                                 [(f.cognitive_complexity, f.max_nesting_depth, f.max_nested_structures)
+                                  for f in functions])
