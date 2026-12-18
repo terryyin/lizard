@@ -6,7 +6,7 @@ into spans reuses that pattern instead of compiling it for every span.
 
 import re
 from functools import reduce
-from operator import or_
+from operator import itemgetter, or_
 
 
 _COMPILED_PATTERNS = {}
@@ -117,7 +117,10 @@ def _token_text(match):
 
 def tokens_in_span(pattern, source, start, end, token_class=None,
                    macros=True):
-    return tokens_from_matches(pattern.finditer(source, start, end), token_class, macros)
+    matches = pattern.finditer(source, start, end)
+    if not macros and token_class is None:
+        return map(itemgetter(0), matches)
+    return tokens_from_matches(matches, token_class, macros)
 
 
 def tokens_from_matches(matches, token_class=None, macros=True):
