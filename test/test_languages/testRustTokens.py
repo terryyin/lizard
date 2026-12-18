@@ -8,6 +8,47 @@ from .testRust import get_rust_function_list
 
 class TestRustTokens(unittest.TestCase):
 
+    def test_raw_byte_string_keeps_the_return_type_macro_boundary(self):
+        result = get_rust_function_list('''macro_rules! bytes {
+            ($tag:literal) => { [u8; $tag.len()] };
+        }
+
+        pub fn header() -> bytes!(br#"RIFF"#) {
+            *b"RIFF"
+        }
+
+        pub fn chunk_count() -> usize {
+            4
+        }
+        ''')
+        self.assertEqual(
+            [('header', 5, 7), ('chunk_count', 9, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_text_string_counts_as_one_token(self):
+        result = get_rust_function_list('''fn example_source() -> &'static str {
+            r#"fn greet() { println!("hello"); }"#
+        }
+        ''')
+        self.assertEqual(
+            [('example_source', 1, 3, 11, 1)],
+            [(f.name, f.start_line, f.end_line, f.token_count,
+              f.cyclomatic_complexity) for f in result])
+
+    def test_raw_c_string_counts_as_one_token(self):
+        # Since Rust 2021, `cr` is a reserved prefix that starts a raw C string.
+        result = get_rust_function_list(r'''fn first() {
+            let text = cr##"a "# b
+            if x { fn fake() {}
+            "##;
+        }
+        fn next() { let _ = "ok"; }
+        ''')
+        self.assertEqual(
+            [('first', 1, 5, 1), ('next', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
     def test_closure_without_parameters_is_one_token(self):
         # `||` of a closure without parameters is one token of the source,
         # and not a logical or.
@@ -155,3 +196,88 @@ class TestRustTokens(unittest.TestCase):
             [('run', 1, 1, 24, 3), ('next', 2, 2, 17, 2)],
             [(f.name, f.start_line, f.end_line, f.token_count,
               f.cyclomatic_complexity) for f in result])
+
+    def test_macro_interpolation_keeps_the_enclosing_range(self):
+        result = get_rust_function_list('''macro_rules! capture {
+            ($($tokens:tt)*) => { stringify!($($tokens)*) };
+        }
+        fn fields() -> &'static str {
+            capture! {
+                Record { fields: #fields } }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('fields', 4, 7), ('after', 8, 8)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolation_without_a_space_keeps_the_enclosing_range(self):
+        # Rust editions before 2021 also allow for#suffix.
+        for prefix in ('"a"', 'r#"a"#', 'for'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''fn emit(suffix: TokenStream) -> TokenStream {
+                    quote! { %s#suffix }
+                }
+                fn after() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('emit', 1, 3, 17), ('after', 4, 4, 6)],
+                    [(f.name, f.start_line, f.end_line, f.token_count) for f in result])
+
+    def test_raw_lifetime_in_quote_is_one_token(self):
+        # Rust 2021 reads 'r#async as a lifetime, with no interpolation.
+        result = get_rust_function_list(
+            "fn emit() -> TokenStream { quote!('r#async) }\n"
+            "fn after() {}")
+        self.assertEqual(
+            [('emit', 1, 1, 13), ('after', 2, 2, 6)],
+            [(f.name, f.start_line, f.end_line, f.token_count) for f in result])
+
+    def test_quoted_function_name_keeps_the_enclosing_function(self):
+        for name in ('#name', '# name'):
+            with self.subTest(name=name):
+                result = get_rust_function_list('''fn generate(name: &Ident, flag: bool) -> TokenStream {
+                    quote! {
+                        fn %s() -> u8 {
+                            if #flag { 1 } else { 2 }
+                        }
+                    }
+                }
+                fn after() {}
+                ''' % name)
+                self.assertEqual(
+                    [('#name', 3, 5, 17, 2), ('generate', 1, 7, 21, 1),
+                     ('after', 8, 8, 6, 1)],
+                    [(f.name, f.start_line, f.end_line, f.token_count,
+                      f.cyclomatic_complexity) for f in result])
+
+    def test_repeated_macro_interpolation_keeps_the_enclosing_range(self):
+        # A name is one token. The repetition starts with two tokens, # and (.
+        for repetition, count in (('#( #fields ),*', 20), ('# ( || # r#type ),*', 21)):
+            with self.subTest(repetition=repetition):
+                result = get_rust_function_list('''macro_rules! capture {
+                    ($($tokens:tt)*) => { stringify!($($tokens)*) };
+                }
+                fn fields() -> &'static str {
+                    capture! { %s }
+                }
+                fn after() {}
+                ''' % repetition)
+                self.assertEqual(
+                    [('fields', 4, 6, count, 1), ('after', 7, 7, 6, 1)],
+                    [(f.name, f.start_line, f.end_line, f.token_count,
+                      f.cyclomatic_complexity) for f in result])
+
+    def test_executable_macro_keeps_its_condition(self):
+        analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+        result = analyzer.analyze_source_code('macro.rs', '''macro_rules! run {
+            ($value:expr) => { $value };
+        }
+        fn choose(flag: bool) -> usize {
+            run! { if flag { 1 } else { 0 } }
+        }
+        ''').function_list
+        self.assertEqual(
+            [('choose', 4, 6, 2, 1, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.max_nesting_depth, f.cognitive_complexity) for f in result])

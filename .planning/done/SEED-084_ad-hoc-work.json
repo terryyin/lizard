@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-084#ad-hoc-work",
+  "title": "Do the Lizard process issue and process …",
+  "completedAt": "2026-12-03T02:04:33.738Z",
+  "developer": "Terry Yin",
+  "agent": "Yui-chan",
+  "host": "claude",
+  "intentCoverage": {
+    "report": "Dough Intent Coverage — SEED-084#ad-hoc-work, revision 3364a05e (2026-12-03T02:03:51Z–02:04:22Z)\n\nPromise: PR #711 — a TypeScript conditional type in an arrow function's return annotation adds no CCN. The only rewritten existing assertion in this story (test_nested_annotation_types_preserve_formals_and_runtime_arrows, conditional-type case, CCN 5 -> 4) protects it.\nFault: TypeScriptTypeAnnotationStates ignores return_annotation (self._return_annotation = False).\nObservation: scratch witness `const f = (x: number, y = flag ? 1 : 0): T extends number ? {v: T} : string[] => x;` gives CCN 4 under the fault and 3 when restored. The plain-type control gives 3 both times.\nResult: the rewritten assertion failed for ts, tsx and vue (3 failed, 15 passed). After restoration the scratch tree was clean and 18 passed.\nVerdict: Caught, by test_nested_annotation_types_preserve_formals_and_runtime_arrows[T extends number ? {v: T} : string[]-4-*].\nNote: the remaining +1 in that case comes from the conditional type in the parameter annotation (`x: T extends ... ? ...`). That counting existed before #711 and #711 leaves it unchanged, so 4 is an improvement, not a weakened expectation.\n\nWrap-up disposition: 3364a05e, Caught, no follow-up.\n"
+  }
+}

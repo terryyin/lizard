@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "d052e825-1613-453e-a2aa-94382430d409",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T00:48:17.660Z",
+  "story": "SEED-091#pr-batch-performance-qualification",
+  "ranges": [
+    {
+      "base": "50fb7babf8047ce8ad26713ddd11d3ea71312ce4",
+      "candidate": "65b4c819e25133f08b599d0c80bd1fb6e278f556"
+    }
+  ]
+}
