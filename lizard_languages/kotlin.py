@@ -6,9 +6,11 @@ import re
 
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
-from .kotlin_literals import INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText, TemplateTokens, string_tokens
+from .kotlin_literals import (INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText,
+                              TemplateTokens, code_tokens, string_tokens)
 from .kotlin_states import KotlinExpressionBody, KotlinStates
 from .swift import SwiftReplaceLabel
+from .token_pattern import compiled_token_pattern
 
 
 # Raw strings may end in extra quotes: `"""a""""` holds `a"`.
@@ -89,20 +91,21 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         statement_ends = self._statement_ends
         tokens = SwiftReplaceLabel.preprocess(self, tokens)
         interpolation_scopes = []
+        outer_bodies = 0
         for index, token in enumerate(tokens):
             if token is INTERPOLATION_OPEN:
-                interpolation_scopes.append((len(bodies), line_start))
+                interpolation_scopes.append((outer_bodies, line_start))
+                outer_bodies = len(bodies)
                 line_start = False
                 yield token
                 continue
             if token is INTERPOLATION_CLOSE:
-                outer_bodies, line_start = interpolation_scopes.pop()
                 while len(bodies) > outer_bodies:
                     bodies[-1].end()
+                outer_bodies, line_start = interpolation_scopes.pop()
                 yield token
                 continue
-            outer_bodies = interpolation_scopes[-1][0] if interpolation_scopes else 0
-            if len(bodies) > outer_bodies:
+            if bodies and len(bodies) > outer_bodies:
                 if token == '\n':
                     line_start = True
                 elif ((line_start or token in enders or token in ('@', '<'))
@@ -131,19 +134,18 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        addition = (
+        pattern = compiled_token_pattern(
             "|" + _QUOTED_NAME +
-            r"|\w+\?" +
-            r"|\w+\!!" +
+            r"|\w+(?:\?|!!)" +
             r"|\?\?" +
             r"|\?:" +
             addition
         )
         if '${' in source_code:
-            return TemplateTokens(string_tokens(source_code, addition))
+            return TemplateTokens(string_tokens(source_code, pattern))
         if '"""' in source_code or '$$"' in source_code:
-            return string_tokens(source_code, addition)
-        return CodeReader.generate_tokens(_flatten_nested_comments(source_code), addition)
+            return string_tokens(source_code, pattern)
+        return code_tokens(pattern, _flatten_nested_comments(source_code), 0, len(source_code))
 
 
 class _TemplateStates:

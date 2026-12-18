@@ -3,17 +3,19 @@
 import re
 from itertools import chain
 
-from .token_pattern import compiled_token_pattern, tokens_in_span
+from .token_pattern import tokens_from_matches, tokens_in_span
 
 
 _BACKTICK_NAME = re.compile(r'`[^`\r\n]+`')
 _CODE_MARKS = (
-    r'\A#![^\r\n]*|//[^\r\n]*|/\*'
+    r'//[^\r\n]*|/\*'
     r"|'(?:\\.|[^'\\])'|" + _BACKTICK_NAME.pattern +
-    r'|(?:(?<!\$)\${2,})?"(?:"")?'
+    r'|"(?:"")?'
 )
 _STRING_START = re.compile(_CODE_MARKS, re.S)
-_EXPRESSION_MARK = re.compile(_CODE_MARKS + r'|[{}]', re.S)
+_PREFIXED_MARKS = r'\A#![^\r\n]*|(?<!\$)\${2,}"(?:"")?|' + _CODE_MARKS
+_PREFIXED_START = re.compile(_PREFIXED_MARKS, re.S)
+_EXPRESSION_MARK = re.compile(_PREFIXED_MARKS + r'|[{}]', re.S)
 _RAW_MARK = re.compile(r'"{3,}|\$+')
 _LINE_MARK = re.compile(r'\\.|"|\$+', re.S)
 _COMMENT_MARK = re.compile(r'/\*|\*/')
@@ -47,26 +49,37 @@ class _NullableQuestion(str):
 _NULLABLE_QUESTION = _NullableQuestion('?')
 
 
-def string_tokens(source, addition):
+def code_tokens(pattern, source, start, end):
+    """Keep whole matches even when a custom pattern has capture groups."""
+    if pattern.groups:
+        return tokens_in_span(pattern, source, start, end)
+    tokens = pattern.findall(source, start, end)
+    # Only a standalone hash starts a macro. The matches are already strings.
+    if '#' in tokens:
+        return tokens_from_matches(tokens, str)
+    return iter(tokens)
+
+
+def string_tokens(source, pattern):
     """Keep literal text opaque and tokenize code inside string templates."""
-    pattern = compiled_token_pattern(addition)
+    openings = _PREFIXED_START if source.startswith('#!') or '$$"' in source else _STRING_START
     code_start = pos = 0
     while True:
-        opening = _STRING_START.search(source, pos)
+        opening = openings.search(source, pos)
         if opening is None:
             break
         mark = opening.group()
         pos = opening.end()
         if mark != '/*' and not mark.startswith(('"', '$')):
             continue
-        yield from tokens_in_span(pattern, source, code_start, opening.start())
+        yield from code_tokens(pattern, source, code_start, opening.start())
         if mark == '/*':
             pos = _block_comment_end(source, pos)
             yield source[opening.start():pos]
         else:
             pos = yield from _string_tokens(source, opening, pattern)
         code_start = pos
-    yield from tokens_in_span(pattern, source, code_start, len(source))
+    yield from code_tokens(pattern, source, code_start, len(source))
 
 
 def _string_mode(opening, start):
