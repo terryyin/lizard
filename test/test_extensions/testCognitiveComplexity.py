@@ -1568,6 +1568,13 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([0, 0, 1], cogc(filename, source))
 
+    def test_using_can_name_a_recursive_function(self):
+        source = """
+            function using(n) { return n && using?.(n - 1); }
+            function run(n) { return using(n); }
+        """
+        self.assertEqual([2, 0], cogc('retry.js', source))
+
     def test_destructured_parameter_key_and_binding(self):
         source = """
             function run({run, n}) { if (n) run?.({run: n - 1}); }
