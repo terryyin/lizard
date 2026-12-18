@@ -1145,6 +1145,21 @@ class TestScala(unittest.TestCase):
                          [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
                           for f in functions])
 
+    def test_later_xml_pattern_does_not_open_a_new_match_in_a_guard(self):
+        source = """object View {
+          def classify(value: Any, ok: Boolean): Int = {
+            value match
+              case Some(x) if ok => 0
+              case <item/> => if (ok) 1 else 2
+              case _ => 3
+          }
+        }"""
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('View.scala', source).function_list
+
+        self.assertEqual([('classify', 4)], [(f.name, f.cognitive_complexity) for f in functions])
+
     def test_indented_xml_match_ends_with_the_interpolation(self):
         source = '''object View {
           def report(node: scala.xml.Node): String =
