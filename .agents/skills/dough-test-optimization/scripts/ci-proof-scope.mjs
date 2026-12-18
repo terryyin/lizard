@@ -1,30 +1,25 @@
 // The part of one attempt's CI proof summary (./ci-proof-contract.mjs) that a
 // requested scope holds, at the granularity the summary supports, for a lead
-// reading to rank (./ci-proof-ranking.mjs). A summary is read in the current
-// version (./ci-proof-check.mjs): each entry holds test cases or test files
-// as separate `evidence` for each unit. Of each
-// unit's results the scope holds each in-scope test file of its breakdown
-// and, as one block each, results without a breakdown, parts reported
-// without one, and results its reports could not place in a file. Its gaps
-// keep partial figures visible (./ci-proof-scope-gaps.mjs).
-import * as gapsOf from "./ci-proof-scope-gaps.mjs";
-
-/**
- * One declared unit's results, as a ranking groups them.
- * @typedef {{
- *   readonly unit: "case" | "file";
- * }} ScopeUnit
- */
+// reading to rank (./ci-proof-ranking.mjs), and the gaps that keep its
+// figures partial. A summary is read in the current version
+// (./ci-proof-check.mjs): each entry holds test cases or test files as
+// separate `evidence` for each unit. Of each unit's results the scope holds
+// each in-scope test file of its breakdown and, as one block each, results
+// without a breakdown, parts reported without one, and results its reports
+// could not place in a file. Each gap names its results in their unit; a
+// part names its unit when the same entry holds results in both units.
+import { unitNoun } from "./ci-proof-contract.mjs";
 
 /**
  * One rankable item of the scope: its path, its entry, what it is, the unit
  * of its results, its folder when it is a file, and its counted results, how
  * many failed, how many recorded no duration, and the summed time of the
  * rest, absent when none recorded one.
- * @typedef {ScopeUnit & {
+ * @typedef {{
  *   readonly path: string;
  *   readonly entry: string;
  *   readonly kind: "file" | "entry" | "parts" | "unassigned";
+ *   readonly unit: "case" | "file";
  *   readonly folder?: string;
  *   readonly parts?: readonly number[];
  *   readonly results: number;
@@ -32,21 +27,6 @@ import * as gapsOf from "./ci-proof-scope-gaps.mjs";
  *   readonly untimed: number;
  *   readonly durationMs?: number;
  * }} ScopeItem
- */
-
-/**
- * One in-scope entry as the attempt reported it: its path and, for each unit
- * it holds results in, how many parts that unit declares and the numbers of
- * those present, missing and ambiguous.
- * @typedef {{
- *   readonly path: string;
- *   readonly units: readonly (ScopeUnit & {
- *     readonly of: number;
- *     readonly present: number;
- *     readonly missing: readonly number[];
- *     readonly ambiguous: readonly number[];
- *   })[];
- * }} ScopeEntry
  */
 
 // Whether PATH is SCOPE or inside it.
@@ -80,65 +60,90 @@ function plus(one, other) {
 }
 
 const none = { results: 0, failed: 0, untimed: 0 };
-const measuredParts = (parts) => parts.map(measured).reduce(plus, none);
 
-function scopeUnit(evidence) {
-  const numbers = (status) =>
-    evidence.parts
-      .filter((part) => part.status === status)
-      .map(({ part }) => part);
-  return {
-    unit: evidence.unit,
-    of: evidence.parts.length,
-    present: numbers("present").length,
-    missing: numbers("missing"),
-    ambiguous: numbers("ambiguous"),
-  };
-}
+const partList = (numbers, of) =>
+  `part${numbers.length > 1 ? "s" : ""} ${numbers.slice(0, 8).join(", ")}${numbers.length > 8 ? ", …" : ""} of ${of}`;
 
-// The items and gaps of EVIDENCE, one unit's results at the entry AT names,
-// whole or, when AT names scope paths inside it, only for its files under
-// them.
-function unitScope(evidence, at) {
-  const { inside } = at;
-  const item = (path, kind, figures, extra = {}) => ({
-    path,
-    entry: at.path,
+const counted = (count, unit) => `${count} ${unitNoun(unit, count)}`;
+
+// The items and gaps of EVIDENCE, one unit's results at the entry PATH, whole
+// or, when INSIDE names scope paths inside it, only for its files under
+// them. NAMED says the entry holds another unit's results beside these.
+function unitScope(evidence, path, inside, named) {
+  const { unit } = evidence;
+  const where = inside
+    ? `${inside.join(", ")}: inside ${path}, whose`
+    : `${path}:`;
+  const ofUnit = named ? ` of its ${unitNoun(unit, 2)}` : "";
+  const block = inside
+    ? "some of its results may be"
+    : "they rank as one block";
+  const item = (at, kind, figures, extra = {}) => ({
+    path: at,
+    entry: path,
     kind,
-    unit: evidence.unit,
+    unit,
     ...extra,
     ...figures,
   });
-  const present = evidence.parts.filter((part) => part.status === "present");
-  if (evidence.files === undefined) {
-    const total = measuredParts(present);
-    const items =
-      inside || total.results === 0 ? [] : [item(at.path, "entry", total)];
-    return { items, gaps: [gapsOf.noBreakdown(at)] };
-  }
-  const items = evidence.files
-    .filter(
-      (file) => !inside || inside.some((scope) => isWithin(file.path, scope)),
-    )
-    .map((file) =>
-      item(file.path, "file", measured(file), {
-        folder: file.path.slice(0, file.path.lastIndexOf("/")),
-      }),
-    );
+  const withStatus = (status) =>
+    evidence.parts.filter((part) => part.status === status);
+  const of = evidence.parts.length;
+  const present = withStatus("present");
+  const items = [];
   const gaps = [];
-  const unbroken = present.filter((part) => part.breakdown !== true);
-  const unbrokenTotal = measuredParts(unbroken);
-  if (unbrokenTotal.results > 0) {
-    const parts = unbroken.map(({ part }) => part);
-    if (!inside) items.push(item(at.path, "parts", unbrokenTotal, { parts }));
-    gaps.push(gapsOf.unbrokenParts(at, parts, evidence.parts.length));
+  if (evidence.files === undefined) {
+    const total = present.map(measured).reduce(plus, none);
+    if (!inside && total.results > 0) items.push(item(path, "entry", total));
+    gaps.push(
+      inside
+        ? `${where} ${named ? unitNoun(unit, 2) : "results"} have no file breakdown, so they cannot be measured`
+        : `${path}: no file breakdown${named ? `${ofUnit}; they` : "; its results"} rank as one entry total`,
+    );
+  } else {
+    for (const file of evidence.files)
+      if (!inside || inside.some((scope) => isWithin(file.path, scope)))
+        items.push(
+          item(file.path, "file", measured(file), {
+            folder: file.path.slice(0, file.path.lastIndexOf("/")),
+          }),
+        );
+    const unbroken = present.filter((part) => part.breakdown !== true);
+    const unbrokenTotal = unbroken.map(measured).reduce(plus, none);
+    if (unbrokenTotal.results > 0) {
+      const parts = unbroken.map(({ part }) => part);
+      if (!inside) items.push(item(path, "parts", unbrokenTotal, { parts }));
+      gaps.push(
+        `${where} ${partList(parts, of)}${ofUnit} reported no file breakdown; ${inside ? `${block} there` : block}`,
+      );
+    }
+    const unassigned = evidence.unassigned && measured(evidence.unassigned);
+    if (unassigned && unassigned.results > 0) {
+      const count = unassigned.results;
+      if (!inside) items.push(item(path, "unassigned", unassigned));
+      gaps.push(
+        `${where} ${counted(count, unit)} ${count === 1 ? "was" : "were"} not placed in a file; ${inside ? `${block} among them` : block}`,
+      );
+    }
   }
-  const unassigned = evidence.unassigned && measured(evidence.unassigned);
-  if (unassigned && unassigned.results > 0) {
-    if (!inside) items.push(item(at.path, "unassigned", unassigned));
-    gaps.push(gapsOf.unassigned(at, unassigned.results));
+  const reported = [];
+  for (const status of ["missing", "ambiguous"]) {
+    const listed = withStatus(status).map(({ part }) => part);
+    if (listed.length > 0)
+      reported.push(
+        `${path}: ${partList(listed, of)}${ofUnit} ${status}${status === "ambiguous" ? " (reported more than once)" : ""}; their results are not counted`,
+      );
   }
-  return { items, gaps };
+  const { results, failed, untimed } = items.reduce(plus, none);
+  if (failed > 0)
+    reported.push(`${path}: ${counted(failed, unit)} failed in this attempt`);
+  if (untimed > 0)
+    reported.push(
+      untimed === results
+        ? `${path}: no duration recorded for its ${counted(results, unit)}; they cannot rank`
+        : `${path}: ${untimed} of ${counted(results, unit)} recorded no duration; its time sums are partial`,
+    );
+  return { items, gaps: [...reported, ...gaps] };
 }
 
 /**
@@ -148,16 +153,10 @@ function unitScope(evidence, at) {
  * holds results in some unit without a file breakdown.
  * @param {{ readonly entries: readonly any[] }} summary
  * @param {readonly string[] | undefined} scope
- * @returns {{
- *   entries: ScopeEntry[];
- *   items: ScopeItem[];
- *   gaps: string[];
- *   noBreakdown: string[];
- * }}
+ * @returns {{ items: ScopeItem[]; gaps: string[]; noBreakdown: string[] }}
  */
 export function scopeOf(summary, scope) {
   const paths = scope ?? summary.entries.map((entry) => entry.path);
-  const entries = [];
   const items = [];
   const gaps = [];
   const noBreakdown = [];
@@ -167,25 +166,18 @@ export function scopeOf(summary, scope) {
       (path) => path !== entry.path && isWithin(path, entry.path),
     );
     if (!whole && inside.length === 0) continue;
-    const units = entry.evidence.map(scopeUnit);
-    entries.push({ path: entry.path, units });
     if (entry.evidence.some((evidence) => evidence.files === undefined))
       noBreakdown.push(entry.path);
-    entry.evidence.forEach((evidence, index) => {
-      /** @type {import("./ci-proof-scope-gaps.mjs").GapAt} */
-      const at = {
-        path: entry.path,
-        ...(whole ? {} : { inside }),
-        named: entry.evidence.length > 1,
-        unit: evidence.unit,
-      };
-      const held = unitScope(evidence, at);
-      items.push(...held.items);
-      gaps.push(
-        ...gapsOf.reportGaps(at, units[index], held.items.reduce(plus, none)),
-        ...held.gaps,
+    for (const evidence of entry.evidence) {
+      const held = unitScope(
+        evidence,
+        entry.path,
+        whole ? undefined : inside,
+        entry.evidence.length > 1,
       );
-    });
+      items.push(...held.items);
+      gaps.push(...held.gaps);
+    }
   }
   for (const path of paths) {
     const covering = summary.entries.filter(
@@ -201,5 +193,5 @@ export function scopeOf(summary, scope) {
     )
       gaps.push(`${path}: the summary holds no results under it`);
   }
-  return { entries, items, gaps, noBreakdown };
+  return { items, gaps, noBreakdown };
 }
