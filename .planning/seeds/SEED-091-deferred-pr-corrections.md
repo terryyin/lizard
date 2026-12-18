@@ -329,22 +329,36 @@ and a linked correction. Either decision can stand alone.
 
 **Identity:** SEED-091#rust-pr-qualification
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/064-rust-pr-qualification/PLAN.md","assessment":"not-ready","reasons":["Refine the Rust story and verify the token and nested structure examples on current heads before realigning the mapped slices."],"basis":{"document":"db775d889eeb332d97320558828a4e1476f85a7bf365f4c0f90eb28a295d8a0f","plan":"bb0eb9ea5ff090c9cef559d1059fd793c9ce8eddddfc4121d9f6af66d3837be2"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/064-rust-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"273418cd43493f4e61cf36c09c622da1a158eb83721e0c042491a1cf2dd0d6ca","plan":"53adde088998e65e4cae979e567df3da60a9002c0ef0e47d473fd01a8ca97f3c"}}
 ```
 
-**Goal** — Protect Rust analysis speed while resolving token counts in
-[#858](https://github.com/terryyin/lizard/pull/858) `5ef71dfe` and nested structures in
-[#861](https://github.com/terryyin/lizard/pull/861) `f0d14aac` from SEED-089.
+**Goal** — Give Rust users accurate token counts and nested structure
+metrics while protecting analysis speed. Give the contributor a separate
+decision on each fix deferred by the SEED-089 review.
 
-**Scope** — From the original SEED-091 performance batch. Measure each
-simulated merge separately against current master on a quiet host. Use
-plain Rust API for #858 and Rust API with `-ENS` for #861. Require a paired
-95% upper slowdown bound below 3%, correctness and current checks for
-each merge. Document and link a confirmed deferral. Retry inconclusive runs.
+**Scope** — Compare each simulated merge with the master it would enter.
+Use the plain Rust API for [#858](https://github.com/terryyin/lizard/pull/858)
+(`5ef71dfe`) and the Rust API with `-ENS` for
+[#861](https://github.com/terryyin/lizard/pull/861) (`f0d14aac`).
+Check the reported behavior, nearby controls and mixed CLI. Merge only
+with current passing checks and a quiet-host paired 95% upper slowdown
+bound strictly below 3% for that API. Leave a confirmed failure open
+with a reproducer and a linked correction. Retry inconclusive runs.
+Other PRs, historical batch cost and changes to match guard handling
+stay outside these decisions.
 
-**Example** — Keep #858's tuple-field correction after `?` and a block.
-For #861, a labeled loop containing a `for` and an `if` gives 3 nested
-structures. A match with simple arms gives 1.
+**Key examples**
+
+- In #858's `scale`, the loop `for _ in 0..=n { a *= 1.5; }` brings the
+  function from 34 tokens to 29. Each range operator, decimal literal
+  and compound assignment such as `*=`, `/=` or `%=` counts once.
+  In `x?.1.0` and `{ (1, (2,)) }.1.0` the two tuple fields stay distinct.
+- With `-ENS`, a labeled `loop` containing a `for` and an `if` gives
+  `count` 3. A `match` with simple arms gives `name` 1. An `if` inside
+  an arm gives `pick` 2. Calling `with(...)` gives `scoped` 0.
+- If #858 passes and lands, compare #861 against the updated master.
+  A valid upper bound of exactly 3% misses the gate. Competing work
+  during the run leaves the decision pending for a quiet retry.
 
 <a id="merged-batch-performance"></a>
 

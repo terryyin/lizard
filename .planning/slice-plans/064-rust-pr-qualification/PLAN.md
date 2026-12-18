@@ -4,47 +4,156 @@
 
 **Source:** [Qualify Rust token counts and nested structures on a quiet host](../../seeds/SEED-091-deferred-pr-corrections.md#rust-pr-qualification)
 
-**Hold** — awaiting story refinement — not ready for slice-plan refinement or execution.
-Resume with `dough-story-refinement` on the identity above and realign this
-plan against current evidence before assessing it again.
-
 ## Goal and scope
 
-Give Rust users and contributors a separate decision on each linked fix.
-These are original slices 10 and 11 of SEED-091#pr-batch-performance-qualification.
-Each decision stands on its own. Other PRs and historical cost belong elsewhere.
+Give the contributor an independent decision on each Rust fix from
+SEED-089 (original batch slices 10 and 11). Protect users from incorrect
+metrics and slower analysis. Both changes fit the backlog's maintenance
+direction. They correct existing metrics without changing public signatures.
+Other PRs, historical attribution and a redesign of match guards are out.
 
-## Current decisions and outside-in proof
+## Current decisions
 
-Use Trunk Mode for authorized merges. Follow the
-[PR process](../../../.agents/skills/lizard-process-pr/SKILL.md) and
-[paired protocol](../../../.agents/skills/lizard-process-pr/references/performance.md).
-For each slice refresh the exact head, discussion and master, compare the
-report and nearby controls through the analyzer before timing the simulated
-merge. Freeze representative sources, examples, controls and mixed CLI inputs.
-Inspect load and competing work. Run serially on a quiet host. Record the
-revisions, commands, hashes and all intervals. Require each API's paired
-95% upper slowdown bound strictly below 3%. Keep invalid or noisy evidence
-pending for a quiet retry. Link confirmed deferrals with a reproducer.
-Check shared consumers, full pytest and make under Nix (AGENTS.md), review
-owned corrections and verify applicable current hosted checks. Revalidate
-tree, head and base, guard by SHA and confirm the merge before updating
-the baseline. Retain one evidenced disposition per PR.
+Use Trunk Mode (`--trunk`) for authorized delivery. Follow the
+[PR process](../../../.agents/skills/lizard-process-pr/SKILL.md).
+Preparation grants no merge or comment authority. A deferral of #858
+does not prevent qualifying #861 against unchanged master.
+
+Keep Rust lexical rules in `RustReader.generate_tokens`. Changing shared
+symbol order would move other languages' token counts. For NS use the
+reader's `nested_structure_keywords`, as Java and PHP do. The NS extension
+selects these per file in `_start_file` and already owns the stack.
+Keep CCN and nesting depth independent of NS, consistent with
+[ADR 0001, Ubiquitous language for Lizard domain concepts](../../../docs/adrs/0001-ubiquitous-language-accepted.md).
+
+These slices review contributor changes. If an owned correction edits
+an oversized file, the editing slice owns its reorganization and fresh
+proof. In `lizard_languages/rust.py` (323 lines) separate `RustStates`
+and its recursive match handling from tokenization, keeping the reader
+import and registration stable. Slice 1 owns this if needed first,
+otherwise slice 2 does. In `test/testNestedStructures.py` (399 lines)
+slice 2 can group reader and file-scope cases separately from C++ cases,
+moving braceless branch cases to their own suite. Preserve `process_cpp`
+for `testNestedStructureScopes.py`, test collection and the focused
+checks below. Reassess larger repairs before editing.
+
+## Premises checked on December 18
+
+Both PRs were open. Against `a8743a6b`, `git merge-tree --write-tree HEAD <head>`
+gave the trees below. In separate `git archive` exports under Nix Python
+3.9.11, run from each export's root and check the loaded Rust module
+path. Running `python -I -c` from another checkout can load its reader via
+`lizard.py`'s script directory search. Use the contributor functions as
+`.rs` inputs to `analyze_file.analyze_source_code` and
+`FileAnalyzer(get_extensions(['NS'])).analyze_source_code`. Read
+`token_count` and `max_nested_structures` respectively. The command
+`python -I lizard.py -ENS <rust-inputs>` agreed with the API.
+
+| PR and head | Merge tree | Master → candidate |
+| --- | --- | --- |
+| #858 `5ef71dfe` | `226ee148` | `scale` 34 → 29 tokens, lines 1–6 and CCN 2 unchanged. `count` 47 → 46 tokens from its range, NS stays 2. |
+| #861 `f0d14aac` | `2efeed1f` | NS for `count`, `name`, `pick`, `scoped` changed from 2, 0, 1, 1 to 3, 1, 2, 0. Plain metrics held. |
+
+On master with both test files overlaid, `python -m pytest -q --tb=no
+test/test_languages/testRustNumberAndOperatorTokens.py test/testNestedStructures.py`
+failed five token tests and all four new NS cases. Reversing just #858's
+last reader change to `87c348b8` on its merge made the tuple-field test
+fail alone. Both field chains then ended in a single `1.0` token.
+A match with two successive `if` guards went from NS 2 to 3 under #861.
+This retains the reported guard limitation. A following function with
+one `if` still scored 1.
+
+Focused check from each export in the same Nix shell:
+
+```sh
+python -m pytest -q --tb=no test/test_languages/*[Rr]ust*.py \
+  test/testNestedStruct*.py test/test_extensions/testDuplicate*.py
+```
+
+#858 passed 174, #861 passed 172. Applying `git diff -U1 a8743a6b 2efeed1f`
+to the #858 export passed 178 and retained both outcomes. Each run skipped
+the same two unspecified cases in `testNestedStructureScopes.py`.
+
+The [paired runner](../../../.agents/skills/lizard-process-pr/references/performance.md)
+loaded each export with `Worker.receive(), measure(1), request(0)` for
+plain API, NS API (six Rust files) and plain CLI (plus C++ and Python).
+All returned positive durations and stable observations. `evaluate` on
+20 equal pairs per case returned pass for (2, 2), bound not met for
+(2, 2.06) and inconclusive for (2, 0.5) seconds. The worker omits NS
+from its API digest, so assert NS separately. These are route checks.
+Live inputs, host load, intervals and hosted checks belong to each decision.
+
+## Outside-in proof for each decision
+
+1. Refresh the complete PR, discussion, checks, head and master. Freeze
+   the revisions and simulated merge in independent roots. Recheck the
+   examples above and the slice controls against both sides. Inspect
+   names, following functions, lines, NLOC, parameters, CCN and affected
+   consumers. Run the focused check on the candidate. Investigate unexpected
+   differences before timing.
+2. Freeze a representative UTF-8 Rust corpus with ordinary project sources,
+   reports and controls, plus a separate broad mixed-language CLI corpus.
+   Record source revisions and hashes. Check load, competing processes
+   and memory pressure before and during measurement. Wait for spare
+   capacity. Verify the worker loads the selected roots on the frozen
+   inputs first. Stop affected comparisons if the setup fails.
+3. Run serially on a quiet host. Use absolute paths and a fresh ignored
+   `.planning/evidence/<owner>/` result per run. Set `mode=api` with
+   `extension` unset for #858 or `NS` for #861. Also run `mode=cli`
+   with the mixed corpus and no extension for each PR.
+
+```sh
+nix develop -c python .agents/skills/lizard-process-pr/scripts/paired_benchmark.py \
+  --baseline "$base" --candidate "$merge" --corpus "$inputs" \
+  --workload "$mode" --pairs 20 --seconds 4 --limit-pct 3 \
+  --out "$result" ${extension:+--extension "$extension"}
+```
+
+4. Inspect all pairs, stderr, load, module paths and stability hashes.
+   Require the unrounded paired 95% upper slowdown bound below 3% for
+   the slice's API. Resolve mixed CLI regressions before delivery. Retain
+   contaminated, unstable or short (<1 s) runs as inconclusive. State the
+   changed conditions before retrying. Profile a valid miss before
+   attributing cost. Leave confirmed failures open with a linked
+   correction, reproducer, expected result and remaining work.
+5. Before merge, review owned corrections independently, run
+   `nix develop -c python -m pytest` and `nix develop -c make` per AGENTS.md
+   and the PR process, and verify applicable hooks and current required
+   hosted checks. Recheck head, target and tree. Redo affected proof on
+   drift. Guard an authorized merge by head SHA, confirm the landed
+   revision and refresh master.
+6. In the owning slice retain revisions, commands, hashes, observations,
+   intervals, gate result and merge SHA or linked deferral. Keep raw
+   evidence local. Missing authority, checks or valid measurements leave
+   that decision pending and the story open.
 
 ## Ordered slices
 
-### 1. Count Rust ranges, literals and assignments (#858)
+### 1. Count Rust ranges, decimal literals and assignments (#858)
 
 Type: Behavior
 Status: planned
-Proof: `test/test_languages/testRustNumberAndOperatorTokens.py`, plain Rust API and mixed CLI.
+Proof: `test/test_languages/testRustNumberAndOperatorTokens.py`, plain Rust API and mixed CLI under the procedure above.
 
-Behavior: Report 29 tokens in the contributor test and preserve distinct fields in `x?.1.0` and `}.1.0`.
+Behavior: Qualify `scale` at 29 tokens. Check `0.5..1.5` as three tokens,
+`2.0e-3`, `1.0f64`, `*=`, `/=` and `%=` as one each. Preserve `1.max(2)`
+and separate fields in `t.0.1`, `x?.1.0` and `{ (1, (2,)) }.1.0`.
+Check effects on token warnings and duplicate detection. Record #858's decision.
 
 ### 2. Recognize Rust match and loop structures (#861)
 
 Type: Behavior
 Status: planned
-Proof: `test/testNestedStructures.py`, Rust API with `NS` and mixed CLI.
+Proof: `TestReaderNestedStructureKeywords` in `test/testNestedStructures.py`, Rust API with NS, `-ENS` output and mixed CLI under the same procedure.
 
-Behavior: With `-ENS`, `count` reports 3, `name` 1, `pick` 2 and `scoped` 0. Arms add no level.
+Behavior: On the actual next master, require 3 for the labeled loop
+containing a `for` and `if`, 1 for a simple match, 2 with an `if` in an
+arm and 0 for the `with` call. Arms alone add no level. Check NS warnings,
+plain metrics and the next file's keyword selection. If #858 landed,
+retain its token results. Record #861's decision separately.
+
+## Planning review
+
+Slice-plan refinement was unnecessary. Each slice owns one PR decision
+with observed controls and the same qualification procedure. No remaining
+slice-specific concerns were identified.
