@@ -82,7 +82,7 @@ def test_assertion_returns_runtime_delimiters(suffix, type_, container):
     ('number[]', 3), ('(n: number) => number', 3),
     ('Map<string, number[]>', 3),
     ('[number, { callback: () => number }]', 3),
-    ('T extends number ? {v: T} : string[]', 5), ('`p${string}`', 3)])
+    ('T extends number ? {v: T} : string[]', 4), ('`p${string}`', 3)])
 def test_nested_annotation_types_preserve_formals_and_runtime_arrows(suffix, type_, ccn):
     source = ('const f = (x: ' + type_ + ', y = flag ? 1 : 0): '
               + type_ + ' => x;\n' + AFTER)

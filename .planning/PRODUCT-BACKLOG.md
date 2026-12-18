@@ -6,12 +6,23 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [ND re-opens else-if bodies in every brace language (PR #754)](seeds/SEED-082-deferred-pr-corrections.md#nd-else-if-all-languages) — SEED-082#nd-else-if-all-languages ([plan](slice-plans/050-nd-else-if-all-languages/PLAN.md))
-- [NS plain else in Kotlin/Scala without monkey-patching (PR #793)](seeds/SEED-082-deferred-pr-corrections.md#ns-plain-else-kotlin-scala) — SEED-082#ns-plain-else-kotlin-scala ([plan](slice-plans/051-ns-plain-else-kotlin-scala/PLAN.md))
+- [Preserve logical AND before assignments inside calls](seeds/SEED-094-parser-review.md#and-before-assignment) — SEED-094#and-before-assignment ([plan](slice-plans/060-logical-and-call-assignments/PLAN.md))
+- [Qualify seven JavaScript and TypeScript PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification ([plan](slice-plans/062-js-ts-pr-qualification/PLAN.md))
+- [Qualify the Scala backtick and signature fixes together](seeds/SEED-091-deferred-pr-corrections.md#scala-pr-qualification) — SEED-091#scala-pr-qualification ([plan](slice-plans/063-scala-pr-qualification/PLAN.md))
 
 ## Backlog list
 
-- [Forgive directives do not leak past bodyless declarations (PR #769)](seeds/SEED-082-deferred-pr-corrections.md#forgive-bodyless-declarations) — SEED-082#forgive-bodyless-declarations
-- [Python f-string format fields, lean tokenizer (PR #771)](seeds/SEED-082-deferred-pr-corrections.md#python-fstring-format-fields) — SEED-082#python-fstring-format-fields
-- [Quoted-key arrow parameters via existing key owner (PR #784)](seeds/SEED-082-deferred-pr-corrections.md#quoted-key-arrow-parameters) — SEED-082#quoted-key-arrow-parameters
-- [Nested ternary cognitive nesting in brace languages](seeds/SEED-082-deferred-pr-corrections.md#nested-ternary-cognitive-brace-languages) — SEED-082#nested-ternary-cognitive-brace-languages
+- [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
+- [Settle the cumulative cost of 22 PRs merged in the December 15 review](seeds/SEED-091-deferred-pr-corrections.md#merged-batch-performance) — SEED-091#merged-batch-performance
+- [Qualify the remaining parser fixes on a quiet host](seeds/SEED-094-parser-review.md#qualify-parser-prs) — SEED-094#qualify-parser-prs
+- [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments
+- [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies
+- [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types
+- [Preserve Rust tuple fields across whitespace and comments](seeds/SEED-091-deferred-pr-corrections.md#pr-858-rust-tuple-fields) — SEED-091#pr-858-rust-tuple-fields
+- [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions
+- [Count C# interpolation holes like other C# code](seeds/SEED-091-deferred-pr-corrections.md#pr-667-csharp-interpolation) — SEED-091#pr-667-csharp-interpolation
+- [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting
+- [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators
+- [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
+- [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
+- [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers

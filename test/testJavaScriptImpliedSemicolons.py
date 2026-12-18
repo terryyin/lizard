@@ -215,6 +215,24 @@ class StatementEnds:
 
 
 class TestAssertedFunctionExpressionBoundaries(unittest.TestCase):
+    def test_asserted_function_can_end_a_braceless_if_body(self):
+        code = """\
+function configure(ready: boolean, debug: boolean) {
+  let resolve: () => boolean = () => false
+  if (ready)
+    resolve = function () { return true }!
+  if (debug) resolve()
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+
+        functions = analyzer.analyze_source_code('configure.ts', code).function_list
+
+        configure = functions[-1]
+        self.assertEqual(('configure', 1, 1),
+                         (configure.name, configure.max_nesting_depth,
+                          configure.max_nested_structures))
+
     def test_following_identifier_starts_a_sibling_statement(self):
         for signature in ('function ()', 'function fallback()', 'async function ()'):
             for assertion in ('!', '!!'):

@@ -2,8 +2,9 @@
   "schemaVersion": 1,
   "agent": "Aino-chan",
   "email": "aino-chan@example.org",
-  "identity": "SEED-082#nd-else-if-all-languages",
+  "identity": "SEED-094#and-before-assignment",
   "mode": "story-branch",
-  "branch": "claude/nd-re-opens-else-if-bodies-in-every-brace-langua",
-  "host": "claude"
+  "branch": "codex/preserve-logical-and-before-assignments-inside-c",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
 }

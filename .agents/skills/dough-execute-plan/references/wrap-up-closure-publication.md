@@ -64,8 +64,8 @@ from a call that lacks it, with the `agent_id` its observer was claimed with; on
 Codex pass the observer note's coordinator and exact stream directory.
 `finish` registers on, completes, and stops only the observer that owner
 claimed. It prints one JSON line, exits 1 when `ok` is not true and 2 on a
-usage error. An `integrated_state` success gates retirement as any success
-does; report it as [completion mechanics](ci-completion-wait.md#completion-command-and-receipt-mechanics) describe.
+usage error. An `integrated_state` or `excluded_closure_parent` success gates
+retirement as any success does; report it as [completion mechanics](ci-completion-wait.md#completion-command-and-receipt-mechanics) describe.
 
 Pass the closed work's identity as `--supplier-identity` under the
 [visit rule](../../dough-product-backlog/references/supplier-dependencies.md#which-completed-work-takes-the-visit);
@@ -125,8 +125,8 @@ to the accepted before-cleanup revision without rewriting local work; for a
 no-change conclusion that is `admission.publishedSha`. Complete the story and
 commit the final closure, then run `finish` there with `--identity` and
 `--admitted-launch-context` naming that `landing-context.json`. It carries the
-accepted session evidence into the claim checkout, retires it, and leaves the
-borrowed checkout as it is. Keep the reporting directory for a retry.
+accepted session evidence into the claim checkout and retires it. Keep the
+reporting directory for a retry.
 
 ## Complete current-branch closure
 

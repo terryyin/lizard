@@ -2,7 +2,10 @@
 Language parser for C Sharp
 '''
 
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_tokens
+import re
+
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_tokens
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -22,6 +25,31 @@ _KEYWORDS = (
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
 
 
+class _UnconditionalTokens:
+    """Mark a token iterator that needs no branch tracking."""
+
+    def __init__(self, tokens):
+        self.raw = tokens
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self.raw)
+
+
+def _check_branches(tokenize):
+    """Only #if can start a branch, and only => can start an expression body."""
+    def generate_tokens(source_code, addition='', token_class=None):
+        tokens = tokenize(source_code, addition, token_class)
+        # A custom token factory can introduce arrows or directives.
+        if token_class is None and not addition and (
+                '=>' not in source_code or not re.search(r'#\s*if\b', source_code)):
+            return _UnconditionalTokens(tokens)
+        return tokens
+    return generate_tokens
+
+
 class CSharpReader(CLikeReader):
     # pylint: disable=R0903
 
@@ -38,10 +66,18 @@ class CSharpReader(CLikeReader):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
             CSharpStates(context),
-            CLikeNestingStackStates(context)
+            _CSharpNestingStackStates(context)
         ]
 
+    def preprocess(self, tokens):
+        if isinstance(tokens, _UnconditionalTokens):
+            return super().preprocess(tokens.raw)
+        # The shared preprocessor drops directives before the reader sees them.
+        declarations = self.parallel_states[0]
+        return super().preprocess(declarations.expression.preprocess(tokens, self.macro_pattern))
+
     @staticmethod
+    @_check_branches
     def generate_tokens(source_code, addition='', token_class=None):
         # A verbatim identifier, `@if`, is one name and never a keyword.
         # Verbatim strings double quotes; raw strings match their quote count.
@@ -60,6 +96,86 @@ def _name(token):
     return token
 
 
+class _CSharpNestingStackStates(TemplateIdentifierNestingStackStates):
+    # pylint: disable=too-few-public-methods
+
+    def __init__(self, context):
+        super().__init__(context)
+        self._nesting_tokens = self._global_state_tokens()
+
+    def _state_global(self, token):
+        # Keep custom token classes on the shared dispatch path.
+        if token.__class__ is str and token not in self._nesting_tokens:
+            return
+        # In "where T : class", the keyword is a constraint, not a type.
+        if token not in ("class", "struct") or self.last_token != ':':
+            super(_CSharpNestingStackStates, self)._state_global(token)
+
+
+class _ExpressionBody:
+    """Track braces shared by alternative bodies of a C# member."""
+
+    def __init__(self, declarations):
+        self.declarations = declarations
+        self.method = False
+        self.depth = 0
+        self.branches = []
+        self.pending_end = False
+
+    def read(self, token):
+        if token == '{':
+            self.depth += 1
+        elif token == '}' and self.depth:
+            self.depth -= 1
+        elif token == ';' and not self.depth:
+            # A second branch can close the same block with its own "};".
+            if any(self.branches):
+                self.pending_end = True
+            else:
+                self.declarations.end_expression()
+        elif token == '}' and not self.method:
+            # A lambda inside a field initializer can end at its enclosing brace.
+            self.declarations.end_expression(token)
+
+    def preprocess(self, tokens, macro_pattern):
+        alternate = False
+        for token in tokens:
+            if token[0] == '#':
+                macro = macro_pattern.match(token)
+                directive = macro and macro.group(1)
+                if directive == 'if':
+                    if alternate:
+                        self._restart_branch()
+                        alternate = False
+                    self.branches.append(self.depth)
+                elif self.branches and directive in ('else', 'elif'):
+                    # Wait for code. An #error branch has no braces to read.
+                    alternate = self.branches[-1] is not None
+                elif self.branches and directive == 'endif':
+                    self.branches.pop()
+                    alternate = False
+                    if self.pending_end and not any(self.branches):
+                        self.declarations.end_expression()
+            elif (alternate or self.pending_end) and not (
+                    token.isspace() or token.startswith(('//', '/*'))):
+                if alternate:
+                    self._restart_branch()
+                    alternate = False
+                else:
+                    self.declarations.end_expression()
+            yield token
+
+    def _restart_branch(self):
+        entry = self.branches[-1]
+        while self.depth > entry:
+            self.declarations.context.pop_nesting()
+            self.depth -= 1
+        while self.depth < entry:
+            self.declarations.context.add_bare_nesting()
+            self.depth += 1
+        self.pending_end = False
+
+
 class CSharpStates(CLikeStates):
     def __init__(self, context):
         super(CSharpStates, self).__init__(context)
@@ -69,6 +185,7 @@ class CSharpStates(CLikeStates):
         # type's own "{" is not counted; "{" seen in the global state is.
         self._enclosing_classes = []
         self._open_braces = 0
+        self.expression = _ExpressionBody(self)
 
     def try_new_function(self, name):
         if not self.in_primary_constructor:
@@ -77,22 +194,60 @@ class CSharpStates(CLikeStates):
                 self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_dec_to_imp(self, token):
-        """Override to handle C# expression-bodied members (=>)"""
-        if token == '=>':
-            # Expression-bodied member: confirm function and enter expression body
-            self.context.confirm_new_function()
-            self._state = self._state_expression_body
+        if token == 'where' and '<' in self.context.current_function.name:
+            self._constraint_tokens = [token]
+            self._state = self._state_constraints
+        elif token == '=>':
+            self._start_expression_body(method=True)
         else:
             super(CSharpStates, self)._state_dec_to_imp(token)
 
-    def _state_expression_body(self, token):
-        """Read the expression body until semicolon, processing tokens for complexity"""
-        if token == ';':
-            # End of expression-bodied method, finalize function and return to global state
-            self.context.end_of_function()
-            self._state = self._state_global
+    def _state_initialization_list(self, token):
+        # A constructor can have an expression body after base(...) or this(...).
+        if token == '=>':
+            self._state_dec_to_imp(token)
+        else:
+            super()._state_initialization_list(token)
+
+    def _state_constraints(self, token):
+        tokens = self._constraint_tokens
+        tokens.append(token)
+        # The tokenizer splits @T but keeps verbatim keywords such as @if whole.
+        size = len(tokens) - (tokens[1] == '@')
+        if (size == 2 and not _name(token).isidentifier()
+                or size == 3 and token != ':' or token == '}'):
+            # Not "where T :", e.g. a query: keep the existing parse.
+            self._constraint_tokens = []
+            super(CSharpStates, self)._state_dec_to_imp('where')
+            for previous in tokens[1:]:
+                self._state(previous)
+        elif size > 3 and token in (';', '{', '=>'):
+            self._constraint_tokens = []
+            self.next(self._state_dec_to_imp, token)
+
+    def _start_expression_body(self, method):
+        if method:
+            self.context.confirm_new_function()
+            # Claim the function's nesting so no later "{" adopts it.
+            self.context.add_bare_nesting()
+        self.expression.method = method
+        self._state = self.expression.read
+
+    def end_expression(self, token=None):
+        if self.expression.method:
+            self.context.pop_nesting()
+        self.expression.pending_end = False
+        # An outer #if still starts at zero. Keep inner entries only to
+        # match their #endif, since their braces belonged to this body.
+        if self.expression.branches:
+            self.expression.branches[:] = [
+                0 if depth == 0 else None for depth in self.expression.branches]
+        self.next(self._state_global, token)
 
     def _state_global(self, token):
+        if token == '=>':
+            self._start_expression_body(method=False)
+            return
         if token == '{':
             self._open_braces += 1
         elif token == '}':

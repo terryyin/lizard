@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sessionId": "44cbe0ac-aeaa-4aaa-9b85-cf21236b84e7",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-18T02:28:09.370Z",
+  "story": "SEED-091#rust-pr-qualification",
+  "ranges": [
+    {
+      "base": "d0b4863fd9c376d11e997d5e5bd8b81d6da28bf5",
+      "candidate": "3993ad6255814a5afce38c61bee9376b85ead443"
+    },
+    {
+      "base": "3993ad6255814a5afce38c61bee9376b85ead443",
+      "candidate": "6145cf97ab505480e4bf65e6fb93a817a695b9e9"
+    },
+    {
+      "base": "6145cf97ab505480e4bf65e6fb93a817a695b9e9",
+      "candidate": "e85a4154fe13b74819258cdb8fa9d0c8dcae0ba4"
+    },
+    {
+      "base": "e85a4154fe13b74819258cdb8fa9d0c8dcae0ba4",
+      "candidate": "d6ae6d968b91c2e36ea1c498ce2490bf59ce8525"
+    }
+  ]
+}
