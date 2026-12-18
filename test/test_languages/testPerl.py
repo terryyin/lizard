@@ -968,6 +968,22 @@ class TestPerlCoverageGaps(unittest.TestCase):
 
 
 class TestPerlDefinedOr(unittest.TestCase):
+    def test_left_shift_before_comparison_keeps_both_functions(self):
+        code = """sub over {
+    my ($n, $max) = @_;
+    if ((1 << $n) > $max) {
+        return 1;
+    }
+    return 0;
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("shift.pl", code).function_list
+
+        self.assertEqual(
+            [('over', 7, 2), ('marker', 8, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_a_typeglob_named_s_preserves_the_next_condition(self):
         code = """sub dispatch {
     my $handler = *s{CODE};
