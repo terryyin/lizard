@@ -17,6 +17,22 @@ class Test_TypeScript_typed_fields(unittest.TestCase):
         self.assertIn('helper', names)
         self.assertIn('exposed', names)
 
+    def test_keyword_or_computed_method_after_a_typed_field(self):
+        for name in ('is', 'catch', 'as', 'extends', '[Symbol.iterator]'):
+            with self.subTest(name=name):
+                code = f"""class Registry {{
+  items: number[]
+  {name}() {{ return this.items ? this.items.values() : [].values(); }}
+  clear() {{}}
+}}
+"""
+                functions = get_ts_function_list(code)
+
+                expected = 'symbol.iterator' if name == '[Symbol.iterator]' else name
+                self.assertEqual([(expected, 3, 3, 2), ('clear', 4, 4, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in functions])
+
     def test_typed_field_with_initializer_followed_by_methods(self):
         code = '''
         class Svc {
