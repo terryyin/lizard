@@ -24,9 +24,8 @@ apart, never as six results. Never split a file's outcome into cases, make a
 file outcome from case results, or count matched paths as test files. Each
 unit keeps its own counts, summed test execution time (`durationMs`),
 untimed results and missing or ambiguous parts, and Intent compares counts
-only within one unit. Outcomes published without `--unit`, and earlier
-collectors' schema version 1 summaries, stay readable as **legacy test
-results**, never read as either unit or compared by count.
+only within one unit. Readers require schema version 2 and declared units
+throughout. A summary with undeclared evidence is invalid.
 
 ## Check the project first
 
@@ -79,18 +78,14 @@ its repository, `attemptId` and revision equal the shown attempt's.
 
 ## 1. Copy the collector into this project
 
-Copy these seven modules, unchanged and side by side, from this skill's
+Copy these nine modules, unchanged and side by side, from this skill's
 installed `scripts/` directory into the directory this project keeps CI
 scripts in (written `<ci-scripts>` below), and commit them:
-[ci-proof-summary.mjs](../scripts/ci-proof-summary.mjs) (the command line),
-[ci-proof-options.mjs](../scripts/ci-proof-options.mjs),
-[ci-proof-contract.mjs](../scripts/ci-proof-contract.mjs),
-[ci-proof-evidence.mjs](../scripts/ci-proof-evidence.mjs),
-[ci-proof-figures.mjs](../scripts/ci-proof-figures.mjs),
-[ci-proof-fragments.mjs](../scripts/ci-proof-fragments.mjs) and
-[ci-proof-collect.mjs](../scripts/ci-proof-collect.mjs). The CI job runs
-these copies, never a path inside the installed skill. When a later guidance
-update changes them, copy them again.
+[ci-proof-summary.mjs](../scripts/ci-proof-summary.mjs) (the command line)
+and its `ci-proof-` siblings `options.mjs`, `contract.mjs`, `evidence.mjs`,
+`figures.mjs`, `cases.mjs`, `fragments.mjs`, `outcome-lines.mjs` and
+`collect.mjs`. The CI job runs these copies, never a path inside the
+installed skill. When a later guidance update changes them, copy them again.
 
 ## 2. Map test commands to entries
 
@@ -102,12 +97,12 @@ reported in both units numbers each unit's parts separately.
 
 `fragment` reads one of two report formats:
 
-- `--outcomes FILE --unit case|file`: one `<status><TAB><check path>` line
-  per result, status `passed`, `failed` or anything else (counted as other):
-  `--unit file` when each line is one file's aggregate outcome, as from a
+- `--outcomes FILE --unit case|file` reads one `<status><TAB><check path>` line
+  per result, with status `passed`, `failed` or anything else (counted as other).
+  Use `--unit file` when each line is one file's aggregate outcome, as from a
   runner that runs each test file as one job, `--unit case` when each is one
-  test case; without `--unit`, legacy test results. Each line counts toward
-  the `--entry` whose path contains it (the longest), so one job may report
+  test case. The command requires a unit before writing fragments. Each line
+  counts toward the `--entry` whose path contains it (the longest), so one job may report
   several entries, and toward none outside them. Optional `--times FILE`, one
   `<seconds><TAB><check path>` line per check, gives each matching entry's
   fragment `durationMs`, its checks' summed seconds in milliseconds.
@@ -133,6 +128,11 @@ unassigned; a check with no `--times` line, or a test with no attempt
 unassigned equal the fragment's counts in its unit, and `summarize` keeps
 each part's breakdown or its absence, which Intent shows as a gap. Without
 `--by-file`, Intent shows entry totals and says the breakdown is unavailable.
+For case results, `--by-case` (implies `--by-file`) also gives each file
+`cases`, its figures by line (`{line, …}`, summed per line across parts): an
+`--outcomes` label `<path>:<line>` (as `e2e/a.feature:3`), a record test's
+`location.line`. A file with a result naming no line, or from a part without
+`--by-case`, has no `cases`; summaries without `cases` stay valid.
 
 Write the conversion from the runner's own report into `<ci-scripts>` beside
 the collector — for example a JUnit XML `testcase` walk that prints
@@ -151,7 +151,7 @@ needed and run:
 
 ```sh
 node <ci-scripts>/ci-proof-summary.mjs fragment \
-  --outcomes <report> --unit <case|file> [--times <times>] [--by-file] \
+  --outcomes <report> --unit <case|file> [--times <times>] [--by-file|--by-case] \
   --entry <entry> [--entry <entry>…] \
   --part <part> --of <parts> --attempt "${GITHUB_RUN_ATTEMPT}" \
   --revision "${CI_PROOF_REVISION}" --out "${RUNNER_TEMP}/ci-proof"
@@ -186,14 +186,12 @@ node <ci-scripts>/ci-proof-summary.mjs summarize \
 
 Upload that file as `ci-proof-summary-attempt-${{ github.run_attempt }}`
 (`if-no-files-found: error`, retention from step 5). `--expect` lists proved
-entries in `intent.locations` order, once per unit (`case` or `file`) their
-reports give, with that unit's part count; fragments present never add an
-entry, unit or part. A `tests` location whose Playwright specs run in one
+entries in `intent.locations` order. Each declaration requires the unit
+(`case` or `file`) and its part count. A `tests` location whose Playwright specs run in one
 job and whose Node test files run one job per file across a three-part
-matrix declares `--expect tests=1:case --expect tests=3:file`. A fragment of
-an undeclared unit is excluded with a note, and a declared unit no fragment
-reached is missing in every part. Declare the unit: a declaration without
-`:<unit>` takes whichever one unit its entry's fragments report.
+matrix declares `--expect tests=1:case --expect tests=3:file`. Fragments can
+fill only declared parts for their own unit. The collector reports excluded
+fragments and marks each declared part with no matching fragment missing.
 
 The tab reads only that artifact name holding `ci-proof-summary.json`, at
 most 1 MiB; a file breakdown of about 1,400 test files measured about
