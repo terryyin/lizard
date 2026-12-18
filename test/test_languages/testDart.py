@@ -326,6 +326,11 @@ int f(int? x, [int fallback = 0]) {
 
 class TestDartTokenFactory(unittest.TestCase):
 
+    def test_custom_pattern_can_group_separators(self):
+        tokens = list(DartReader.generate_tokens('read();', addition=r'|\(\);'))
+
+        self.assertEqual(['read', '();'], tokens)
+
     def test_nullable_question_keeps_caller_class_and_span(self):
         class LocatedToken(str):
             def __new__(cls, match):
