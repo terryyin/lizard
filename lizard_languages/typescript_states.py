@@ -1,6 +1,5 @@
 """Shared JavaScript and TypeScript runtime state dispatch."""
 
-from .javascript_bindings import UsingDeclaration
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
@@ -64,8 +63,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         self._in_condition = False  # Inside `if (...)` / `for (...)`
 
     def __call__(self, token, reader=None):
-        if self._recursive_local_pattern is not None:
-            self._read_recursive_local_pattern(token)
         if self._binding_candidate:
             # Only named-formal readers need events for initializer dispatch.
             self._binding_candidate.read_token(token, report=False)
@@ -101,15 +98,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self._pop_function_from_stack()
 
     def _state_global(self, token):
-        if self._declaration_binding:
-            previous = self.last_token
-            starts_binding = previous in ('const', 'let', 'var') or isinstance(previous, UsingDeclaration)
-            if starts_binding:
-                self._recursive_declaration_kind = previous
-            if starts_binding or previous == ',':
-                kind = getattr(self, '_recursive_declaration_kind', None)
-                if kind is not None:
-                    self._record_recursive_local(token, kind)
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
         if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):
@@ -135,8 +123,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.last_tokens = token
                     self._prev_token = ''
                     return
-                if token == 'async' and hasattr(self.context, 'bare_recursive_functions'):
-                    self._async_declaration_start = not self.holds_members and self._at_function_declaration_start()
                 if token == 'static':
                     # Hot path: most `static`/`async` tokens are not inside an
                     # open field value; avoid the helper call overhead there.
@@ -146,6 +132,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._prev_token = token
                     return
                 if token == 'async':
+                    if hasattr(self.context, 'bare_recursive_functions'):
+                        self._async_declaration_start = (
+                            not self.holds_members and self._at_function_declaration_start())
                     if not self._async_seen:
                         self._async_named_prefix = False
                     if self.as_class:
@@ -167,17 +156,11 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                         return
                 if token != ':':
                     if token == '?' or not self.as_object:
-                        if token == 'case':
-                            self._binding_case_depth = self._ternary_depth + 1
                         self._ternary_depth += 1
                         if token == 'case':
                             self._case_colon_depth = self._ternary_depth
                 elif self._ternary_depth or (
                         self.last_tokens == 'default' and not self.as_object):
-                    self._case_body_start = not self.as_object and (
-                        self.last_tokens == 'default' or self._ternary_depth == self._binding_case_depth)
-                    if self._case_body_start:
-                        self._binding_case_depth = None
                     # Runtime colons must not swallow a following function type.
                     previous = token
                     if self.last_tokens != 'default':
@@ -190,12 +173,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                             previous = _CONDITIONAL_COLON
                         self._ternary_depth -= 1
                     self.last_tokens = token
+                    self._case_body_start = not self.as_object and previous is not _CONDITIONAL_COLON
                     self._prev_token = previous
                     return
-        if token == 'using' and isinstance(token, UsingDeclaration):
-            self._declaration_binding = True
-            self.last_tokens = self._prev_token = token
-            return
         if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
@@ -206,6 +186,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
+            if hasattr(self.context, 'bare_recursive_functions'):
+                self._explicit_function = True
+                self._local_function_declaration = self._starts_local_function_declaration()
             self._function_operand = self._starts_function_operand()
             if self.started_function and not self.as_object:
                 self._pop_function_from_stack()
@@ -344,14 +327,12 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             elif token == ',':
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
+                    if self._recursive_declaration_kind:
+                        self.next(self._read_declarator)
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
         if token == '<':
             self._generic_prefix = self._prev_token
-        if token == 'function' and self._state == self._function:
-            self._explicit_function = hasattr(self.context, 'bare_recursive_functions')
-            self._local_function_declaration = self._explicit_function and (
-                self._starts_local_function_declaration())
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
@@ -371,6 +352,15 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 and not self._pending_bindings
                 and self.last_tokens in ('', ';', '{'))
 
+    def starts_for_binding(self):
+        state = self
+        while isinstance(state._state, TypeScriptStates):
+            condition = state._state
+            if state._condition_kind == 'for' and condition._in_condition:
+                return condition.last_token in (None, 'await')
+            state = condition
+        return False
+
     def _expecting_condition_and_statement_block(self, token):
         if token == "await":
             return
@@ -381,33 +371,32 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
         if self._condition_kind == 'catch':
             function = self.context.current_function
-            tracks_name = function in getattr(self.context, 'bare_recursive_functions', ())
+            binding = None
 
             def catch_callback(summary):
                 self.context.add_condition(summary.defaults)
-                if tracks_name and not candidate._binding_candidate.recursive_name:
+                if binding and binding.shadowed:
                     self._read_scoped_body({function})
                 else:
                     self.next(self._expecting_statement_or_block)
 
             candidate = self._read_binding_candidate(')', catch_callback, track_complexity=False)
-            if tracks_name:
-                candidate._binding_candidate.recursive_name = function.unqualified_name
+            if function in getattr(self.context, 'bare_recursive_functions', ()):
+                binding = candidate.track_recursive_name(function.unqualified_name)
             return
 
         condition = self.__class__(self.context)
         condition._in_condition = True  # `for ({a = 1} of b)`: no block
 
         def callback():
-            self._read_scoped_body(getattr(condition, '_recursive_local_shadows', None))
+            if condition.recursive_local_shadows:
+                self._read_scoped_body(condition.recursive_local_shadows)
+            else:
+                self.next(self._expecting_statement_or_block)
 
         self.sub_state(condition, callback)
 
     def _read_scoped_body(self, shadows):
-        if not shadows:
-            self.next(self._expecting_statement_or_block)
-            return
-
         def read_body(token):
             self._expecting_statement_or_block(token, shadows)
             if token != '{':
@@ -426,7 +415,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 or self._prev_token == ':' and self._case_body_start
                 or self.context.newline and ends_expression(self._prev_token))
 
-    _binding_case_depth = None
     _case_body_start = False
     recursive_statement_scope = None
 
@@ -437,7 +425,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if token == "{":
             body = self.__class__(self.context)
             if shadows:
-                body._recursive_local_shadows = shadows
+                body.recursive_local_shadows = shadows
             self.sub_state(body, callback)
         else:
             self._prev_token = ''

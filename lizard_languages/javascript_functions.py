@@ -32,6 +32,8 @@ _ARROW_ENDING_COLON = _ArrowEndingColon(':')
 
 
 class JavaScriptFunctionsMixin:
+    _explicit_function = False
+    _local_function_declaration = False
     _arrow_only_signature = False
 
     def _read_parenthesis_group(self):
@@ -248,11 +250,10 @@ class JavaScriptFunctionsMixin:
         if token.startswith('<') and token.endswith('>') and len(token) > 1:
             # Single-token generic from TSX tokenizer (e.g., <T>, <Props>)
             return
-        if getattr(self, '_local_function_declaration', False):
-            self._local_function_declaration = False
-            if token != '(':
-                self._record_recursive_local(token, 'function')
         if token != '(':
+            if self._local_function_declaration:
+                self._local_function_declaration = False
+                self._record_recursive_local(token, 'function')
             # Only set function_name for valid identifiers
             if token and (token[0].isalpha() or token[0] in ('_', '$', '#')):
                 self.function_name = token
@@ -262,9 +263,10 @@ class JavaScriptFunctionsMixin:
             self._static_seen = False
             self._async_seen = False
         else:
-            recursive_name = (self.function_name
-                              if getattr(self, '_explicit_function', False) else '')
-            self._explicit_function = False
+            recursive_name = ''
+            if self._explicit_function:
+                recursive_name = self.function_name
+                self._explicit_function = self._local_function_declaration = False
             if self._expression_body:
                 function = self.context.current_function
                 self._arrow_signature = (
@@ -340,6 +342,8 @@ class JavaScriptFunctionsMixin:
             return
         event = self._read_parameter_binding(token)
         if event.ended:
+            if self._parameter_bindings.recursive_name and not self._parameter_bindings.shadowed:
+                self.context.bare_recursive_functions.add(self.context.current_function)
             if (self.started_function and not self._expression_body
                     and hasattr(self.context, 'cognitive_formals_end')):
                 self.context.cognitive_formals_end = self.context.current_function
