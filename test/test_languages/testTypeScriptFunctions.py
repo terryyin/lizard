@@ -163,6 +163,18 @@ class Test_TypeScript_generic_arrow_functions(unittest.TestCase):
                     ('create', 1, ['ready']), ('after', 6, [])],
                     [(f.name, f.start_line, f.parameters) for f in functions])
 
+    def test_comparison_before_a_declarator_comma_ends_the_arrow(self):
+        code = """function choose(ready: boolean, limit: number) {
+            const predicate: Predicate = ready ? load<Predicate>() : x => x < limit,
+                  next: number = 1;
+            return predicate(next);
+        }"""
+
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', ['x']), ('choose', ['ready', 'limit'])],
+                         [(f.name, f.parameters) for f in functions])
+
     def test_generic_call_is_not_a_generic_arrow(self):
         # `f<S>(...)` after a callee is a call, not `= <S>(...) =>`.
         # Misreading it as a generic arrow dropped the callback and later fn.
