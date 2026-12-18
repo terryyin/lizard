@@ -209,7 +209,8 @@ class _Counter(_FunctionCandidates):
             if state.frames and state.frames[-1].phase == BODY_PENDING:
                 state.receiver_prefix = None
         state.pdepth += 1
-        state.logical.pop(state.pdepth, None)
+        if state.logical:
+            state.logical.pop(state.pdepth, None)
 
     def _close_bracket(self):
         state = self.state
@@ -219,8 +220,9 @@ class _Counter(_FunctionCandidates):
             elif state.prev != ')':
                 state.grouped_receiver = None
         state.pdepth = max(0, state.pdepth - 1)
-        for depth in [d for d in state.logical if d > state.pdepth]:
-            del state.logical[depth]
+        if state.logical:
+            for depth in [d for d in state.logical if d > state.pdepth]:
+                del state.logical[depth]
 
     def _starts_receiver_group(self):
         state = self.state
