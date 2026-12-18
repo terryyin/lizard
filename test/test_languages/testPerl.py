@@ -696,6 +696,21 @@ class TestPerlCoverageGaps(unittest.TestCase):
         self.assertEqual(1, len(funcs))
         self.assertEqual("<anonymous>", funcs[0].name)
 
+    def test_each_callback_in_a_top_level_list_has_its_own_body(self):
+        code = """%handlers = (
+    start => sub { return initialize(1) },
+    stop => sub { return 2 },
+    retry => sub { return 3 if $ready },
+);
+sub marker { return 1; }
+"""
+        functions = self._funcs(code)
+
+        self.assertEqual(
+            [('<anonymous>', 2, 2, 1), ('<anonymous>', 3, 3, 1),
+             ('<anonymous>', 4, 4, 2), ('marker', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_top_level_call_with_nested_parens(self):
         # _state_function_call: nested '(' increments paren_count
         code = "print((1 + 2));\n"
@@ -983,6 +998,12 @@ sub marker { return 1; }
         self.assertEqual(
             [('over', 7, 2), ('marker', 8, 1)],
             [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_left_shift_keeps_a_statement_modifier(self):
+        functions = analyze_file.analyze_source_code(
+            "shift.pl", "sub mask { my $m = 1 << $bits if $n > 0; return $m; }").function_list
+
+        self.assertEqual([('mask', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
 
     def test_a_typeglob_named_s_preserves_the_next_condition(self):
         code = """sub dispatch {
