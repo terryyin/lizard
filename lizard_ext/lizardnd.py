@@ -51,6 +51,10 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            # The reader tracks groups and statement boundaries together.
+            tokens = reader.nesting_depth_tokens(tokens)
+            depth_tokens = depth_tokens.difference(('(', ')'))
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -147,6 +151,21 @@ def _open_expression_brace(function):
     function.levels_awaiting_body = 0
 
 
+class _ExpressionGroup(_ExpressionBrace):
+    """A group holds pending levels without suspending the enclosing condition."""
+
+    __slots__ = ('header',)
+    condition_depth = None
+
+    def __init__(self, enclosing_levels, header):
+        self.enclosing_levels = enclosing_levels
+        self.header = header
+
+
+# Ordinary calls need only a delimiter, even when nested.
+_ARGUMENT_GROUP = _ExpressionGroup(0, None)
+
+
 class NDFileInfoAddition(FileInfoBuilder):
 
     def add_nd_condition(self, inc=1):
@@ -167,6 +186,45 @@ class NDFileInfoAddition(FileInfoBuilder):
         """A structure opens a level that its body will close."""
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
+
+    def close_level(self):
+        """Release one decision without closing its enclosing loops."""
+        if self.current_function.levels_awaiting_body:
+            self.current_function.levels_awaiting_body -= 1
+            self.add_nd_condition(-1)
+
+    def open_expression(self, header):
+        function = self.current_function
+        if header is None and not function.levels_awaiting_body:
+            function.block_levels.append(_ARGUMENT_GROUP)
+            return
+        function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
+        function.levels_awaiting_body = 0
+
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
+        levels = self.current_function.block_levels
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
+
+    def has_pending_body(self, header):
+        """A matching expression can still own a body at depth zero."""
+        function = self.current_function
+        levels = function.block_levels
+        return bool(function.levels_awaiting_body or (
+            levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header))
+
+    def close_expression(self, header=None):
+        """Close a group, or just the matching body at the top of the stack."""
+        levels = self.current_function.block_levels
+        if levels and levels[-1] is _ARGUMENT_GROUP:
+            if header is None:
+                levels.pop()
+        elif levels and isinstance(levels[-1], _ExpressionGroup):
+            current = levels[-1].header
+            if header is None or header == current:
+                self.close_block()
+                return current
+        return None
 
     def open_block(self):
         """The block takes over the levels awaiting their body."""
