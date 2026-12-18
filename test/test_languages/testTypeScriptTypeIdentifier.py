@@ -264,6 +264,15 @@ function close() {{ return 'closed'; }}
 """
                     self.assertEqual([(expected, 3, 3, 1), ('run', 1, 5, 1)], summary(filename, code))
 
+    def test_generic_tsx_alias_after_an_alias_without_a_semicolon(self):
+        code = """type Label = string
+type Format = <U>(v: U) => U
+const widget = () => <span />
+function after(x: boolean) { if (x) { return 1 } return 2 }
+"""
+        self.assertEqual([('widget', 3, 3, 1), ('after', 4, 4, 2)],
+                         summary('panel.tsx', code))
+
     def test_single_generic_parameter_in_tsx_type_alias_keeps_later_jsx(self):
         code = """type Parse = <T>(value: T) => T
 const parse: Parse = (value) => value
