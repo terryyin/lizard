@@ -260,6 +260,7 @@ class _XmlIndentBoundary(str):
         boundary = super().__new__(cls, token)
         boundary.token = token
         boundary.xml_indent_events = opening, activating, closing
+        boundary.implied_braces = '}' * sum(closing) + ('{' if activating else '')
         return boundary
 
     def __getattr__(self, name):

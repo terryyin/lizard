@@ -5,7 +5,7 @@ from lizard_languages.python import PythonReader
 from .cognitive_brace import _BraceCounter
 from .cognitive_c_family import _CFamilyCounter
 from .cognitive_counter import _Counter
-from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
+from .cognitive_frames import BODY, HEAD, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -176,6 +176,16 @@ class _InterpolationCounter(_BraceCounter):
                 # A line break inside literal text continues the string.
                 if self.line - token.count('\n') == state.line:
                     state.line = self.line
+            if type(token) is not str:
+                for brace in getattr(token, 'implied_braces', ()):
+                    if brace == '}':
+                        self._close_block()
+                    elif (state.frames and state.frames[-1].kind == 'switch'
+                          and state.frames[-1].phase == HEAD):
+                        self._open_braced_body(state.frames[-1])
+                    else:
+                        # An earlier pattern may already have ended the head.
+                        self._open_block()
             _BraceCounter._process(self, token)
 
 
