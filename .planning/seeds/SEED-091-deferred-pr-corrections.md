@@ -21,21 +21,40 @@ on the contributor's branch or as a replacement.
 ### Count TypeScript call type arguments without losing keyword-named methods
 
 **Identity:** SEED-091#pr-800-ts-call-type-arguments
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/061-typescript-call-type-arguments/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"5b79168752f05cee8821ddf7d42310a07e01c60d0511459332e5c301487d0b96","plan":"05bcd3884dc2558acda88b57f634d2784a90643b58337c73c9640d89a39aaeed"}}
+```
 
 **Source:** [PR #800](https://github.com/terryyin/lizard/pull/800) at
 `9aaffa7a`.
 
-**Outcome:** `primary ? make<string, number>(a) : fallback ? 1 : 2` has
-cognitive complexity 3 (master gives 2). Keyword-named class methods after a
-field without a semicolon are still reported: for
-`class K { n = new Map<string, number>()\n catch(e) { if (e) {} } }`,
-`catch` has CCN 2. Master reports it; the PR loses it. No `tee` wrapper on
-every JS/TS token.
+**Goal** — TypeScript users get the same cognitive complexity when a call
+spells out its type arguments as when it infers them. They can still see
+the next class method and its CCN, even when its name is a keyword.
 
-**Remaining work:** fix the underlying defect on master first:
-`n = 1\n catch(e){}` already loses `catch`. Then replace the per-token
-`tokens, = tee(tokens, 1)` with the existing lookahead-and-break pattern.
-Then measure plain `api` and `api-parameters`, not only `-Ecognitive`.
+**Scope** — First recognize the next method after a complete class field
+without a semicolon. Then keep the surrounding conditional and property
+value open across commas in TS and TSX call type arguments. Preserve real
+expression separators, comparisons and generic async arrow signatures.
+Cover the PR's nested references, type queries and calls named `async`,
+including parameter defaults. General type parsing and unrelated automatic
+semicolon insertion cases are outside this correction.
+
+Use the reader's selective lookahead and resume the buffered iterator.
+Wrapping every JS/TS token in `tee` charges ordinary files for rare syntax.
+Qualify the replacement against master on a quiet host with paired JS/TS
+`api`, `api-parameters` and cognitive API measurements before resolving #800.
+
+**Key examples**
+
+- Analyze `class K { n = 1\n catch(e) { if (e) {} } }` with a line break
+  before `catch`. Report `catch` once with CCN 2. Replacing `1` with
+  `new Map<string, number>()` must give the same result.
+- With `-Ecognitive`, returning
+  `primary ? make<string, number>(a) : fallback ? 1 : 2` scores 3. The
+  fallback conditional is nested, just as it is with `make(a)`.
+- Returning `[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
+  The comma separates array elements, so the conditionals are siblings.
 
 <a id="pr-770-kotlin-expression-bodies"></a>
 
