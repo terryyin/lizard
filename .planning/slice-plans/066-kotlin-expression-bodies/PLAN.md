@@ -90,7 +90,7 @@ still disables the inherited `type` keyword.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a Kotlin block ends after job.type or a use of the parameter
 type, disable the inherited Go type-declaration transition in Kotlin so
@@ -99,6 +99,14 @@ the closing brace returns to the caller.
 Proof: Port the PR's type identifier test. Require label 3–5, normalize
 7–10 and fallback 12–14, with CCN 1, 2 and 1. Confirm the failure first.
 Keep Go coverage green.
+
+Accepted proof: `KotlinStates.TYPE_KEYWORD` is `None`.
+`GoLikeStates.TYPE_KEYWORD` stays `'type'`. Before the assignment the
+ported test failed with `[]` (`before-type-identifier.log.run.json`,
+exit 1). After it, `testKotlinTypeIdentifier.py` reports label 3–5 CCN 1,
+normalize 7–10 CCN 2 and fallback 12–14 CCN 1. Kotlin and Go focused
+pytest passed 79 tests (`after-type-module.log.run.json`, exit 0).
+The test lives in its own module so `testKotlin.py` stays 271 lines.
 
 ### 3. End the innermost expression before the next token is counted
 

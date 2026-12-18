@@ -11,6 +11,7 @@ from .kotlin_function_signature import FunctionSignature
 class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
 
     FUNC_KEYWORD = 'fun'
+    TYPE_KEYWORD = None
     _BEFORE_ACCESSOR_IDENTIFIER = {'.', '::', '@', ':', '=', 'typealias', '(', '[', '?:'}
     _EXPRESSION_BODY_ENDERS = {
         'fun', 'class', 'interface', 'val', 'var',
