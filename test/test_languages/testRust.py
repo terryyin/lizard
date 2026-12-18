@@ -464,6 +464,13 @@ class TestRust(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
+    def test_type_token_in_macro_keeps_the_condition_boundary(self):
+        result = get_rust_function_list('''fn parse(input: ParseStream, b: bool) -> usize {
+            if input.peek(Token![type]) { 1 } else if b { 2 } else { 3 }
+        }''')
+        self.assertEqual([('parse', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_type_metavariable_keeps_the_first_attributed_method(self):
         result = get_rust_function_list('''macro_rules! impl_id {
             ($type:ident) => {
