@@ -153,8 +153,12 @@ def _line_breaks_in_chains(tokens, reader):
             if not branch.levels_awaiting_body or branch is not context.current_function:
                 branch = None
             elif not branch.condition_depth:
-                if token == '}' or (line != context.current_line and not header
-                                    and reader.ends_branch(previous, token)):
+                if previous == 'else' and token != 'if':
+                    context.close_level()
+                    context.clear_prev_was_else()
+                    header = False
+                elif token == '}' or (line != context.current_line and not header
+                                      and reader.ends_branch(previous, token)):
                     context.end_statement()
                     branch = None
                 elif token == '(':

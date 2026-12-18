@@ -29,7 +29,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     def ends_branch(previous, token):
         return (token != 'else' and previous not in ('if', 'while', 'for', 'else', 'repeat')
                 and (is_r_identifier_token(previous) or previous in (')', ']', '}')
-                     or previous[0] in '"\'`'))
+                     or previous[-1] in '"\'`'))
 
     def __init__(self, context):
         super(RReader, self).__init__(context)
