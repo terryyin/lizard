@@ -1,5 +1,10 @@
 """Step through type arguments and aliases while preprocessing tokens."""
 
+from itertools import islice, tee
+
+from .javascript_expression import active_js_state
+from .typescript_signatures import (
+    ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import _COMMENT_STARTS
 from .typescript_type_annotation import (
     TypeArguments, packed_type_arguments)
@@ -24,12 +29,15 @@ def _read_type_alias(alias, token):
 
 def call_type_argument_list(tokens, state):
     """Whether tokens after an accepted '<' are type arguments and then '('."""
-    arguments = TypeArguments()
+    arguments = TypeArguments(qualify_query_operand=True)
     for token in tokens:
         if token.isspace():
             continue
-        arguments, closed, _simple = _read_type_arguments(arguments, token, state)
+        arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
+            # `this.score < this.min, other > (` is a comparison, not a call.
+            if not simple:
+                return False
             for follower in tokens:
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
@@ -38,6 +46,85 @@ def call_type_argument_list(tokens, state):
         if arguments is None:
             return False
     return False
+
+
+def _closes_with_call(tokens):
+    """Whether a type list ends at '>' and the next group is a call, not '=>'."""
+    # '<' was already consumed. The first '>' at this depth closes it.
+    depth = 1
+    closed = False
+    for token in tokens:
+        if token.isspace() or token.startswith(_COMMENT_STARTS):
+            continue
+        if not closed:
+            if token == '<':
+                depth += 1
+            elif token == '>':
+                depth -= 1
+                closed = depth == 0
+            elif depth == 0:
+                return False
+            continue
+        if token != '(':
+            return False
+        groups = 1
+        for token in tokens:
+            if token == '(':
+                groups += 1
+            elif token == ')':
+                groups -= 1
+                if groups == 0:
+                    break
+        else:
+            return False
+        for token in tokens:
+            if token.isspace() or token.startswith(_COMMENT_STARTS):
+                continue
+            return token != '=>'
+        return False
+    return False
+
+
+def _read_async_angle(tokens, state, arrow_state, member_access):
+    """Read '<' after async: a generic arrow first, otherwise a named call.
+
+    Return the iterator to resume, tokens that follow '<' inside a confirmed
+    arrow, and whether a call's type-argument commas should be marked.
+    """
+    depth_state = arrow_state or active_js_state(state)
+    if arrow_state is None:
+        # The open ternary is on the parameter initializer, not its owner.
+        initializer = getattr(depth_state, '_initializer_reader', None)
+        if initializer is not None:
+            depth_state = active_js_state(initializer)
+    tokens, lookahead = tee(tokens)
+    bounds = arrow_type_parameter_bounds(lookahead, depth_state._ternary_depth)
+    del lookahead
+    if bounds is not None and arrow_state is not None:
+        type_close, formal_open = bounds
+        marked = []
+        for index, item in enumerate(islice(tokens, formal_open)):
+            if item == '\n' or item.startswith(_COMMENT_STARTS):
+                marked.append(item)
+            elif not item.isspace():
+                marked.append(
+                    ArrowTypeParameter(item) if index < type_close else item)
+        marked.append(ArrowParameterOpen(next(tokens)))
+        return tokens, marked, False
+    if bounds is not None:
+        # Depth 0 can accept a later '=>' as an arrow return. A call's
+        # own group is still '(...)' followed by an expression.
+        tokens, lookahead = tee(tokens)
+        call = _closes_with_call(lookahead)
+        del lookahead
+        if not call or member_access:
+            return tokens, [], False
+    confirmed = False
+    if not member_access:
+        tokens, lookahead = tee(tokens)
+        confirmed = call_type_argument_list(lookahead, state)
+        del lookahead
+    return tokens, [], confirmed
 
 
 def _mapped_type_modifier(tokens):

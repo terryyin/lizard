@@ -165,7 +165,7 @@ class-field tests passed together (`slice5-after`, exit 0, 22 passed).
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: The mark from slice 5 covers nested references and
 `typeof this.min` in the call lookahead only. Elsewhere
@@ -179,6 +179,14 @@ Proof: Add those cases beside the slice 5 tests. The call forms score 3.
 The nested default is `[3, 0]`. The generic async arrow keeps parameters
 `x, y`, line 2 and 14 tokens, and `build` spans lines 1–3 with 16 tokens.
 Rerun the field assertions.
+
+Accepted: seven new assertions failed before the call-only query flag
+and the async-call confirmation (`slice6-before`, exit 1). After them,
+`testCognitivePeerCommaEndsTernary.py` and `testJavaScriptClassFields.py`
+passed together (`slice6-after`, exit 0, 38 passed). Nested
+`client.async<string, number>` inside `(w = …) => w` scores `[3, 0]`.
+The generic async arrow is unchanged. Product style on the touched
+reader files passed. The slice used 18.9 active minutes.
 
 ### 7. Qualify ordinary files against master
 
@@ -260,6 +268,11 @@ is not sent for review.
 - Slice 3 used 15.9 active minutes and recorded one story overrun after
   the split and its proof were already complete. The promises were met,
   so the split was kept.
+- `typeof this.min` stays a qualified reference only when
+  `TypeArguments` is constructed with `qualify_query_operand=True`.
+  That flag is the confirmed-call reader and its lookahead. A call
+  named `async` is confirmed in `_read_async_angle` after the generic
+  arrow check, and the lookahead is already past `<`.
 - A confirmed call type list is recognized in
   `call_type_argument_list`. The preprocess loop marks those commas only
   after that confirmation and resumes the buffered iterator either way.

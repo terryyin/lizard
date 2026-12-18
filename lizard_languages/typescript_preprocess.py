@@ -1,13 +1,12 @@
 """Preprocess TypeScript tokens before the state machine counts them."""
 
-from itertools import islice, tee
+from itertools import tee
 
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body,
     end_before_line_token)
 from .typescript_signatures import (
-    ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
-    arrow_type_parameter_bounds, constructor_has_function_type,
+    ArrowParameterOpen, ReturnTypeColon, constructor_has_function_type,
     is_arrow_parameter_group, is_generator_method,
     is_grouped_property_value, return_type_colon)
 from .typescript_tokens import (
@@ -18,8 +17,8 @@ from .typescript_tokens import (
 from .typescript_type_annotation import (
     TypeAliasContext, TypeArguments, followed_by_new_statement)
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_type_alias, _read_type_arguments,
-    call_type_argument_list)
+    _mapped_type_modifier, _read_async_angle, _read_type_alias,
+    _read_type_arguments, call_type_argument_list)
 
 
 class TypeScriptPreprocessMixin:
@@ -174,28 +173,23 @@ class TypeScriptPreprocessMixin:
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
                         arrow_state = state.parameter_initializer_arrow('async')
-                        if arrow_state is not None:
-                            tokens, lookahead = tee(tokens)
-                            bounds = arrow_type_parameter_bounds(
-                                lookahead, arrow_state._ternary_depth)
-                            del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
-                                    if item == '\n' or item.startswith(_COMMENT_STARTS):
-                                        yield item
-                                    elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
-                                yield ArrowParameterOpen(next(tokens))
-                            break
+                        tokens, marked, confirmed = _read_async_angle(
+                            tokens, state, arrow_state, member_access)
+                        if confirmed:
+                            type_arguments = TypeArguments(
+                                qualify_query_operand=True)
+                            mark_call_commas = True
+                        yield token
+                        yield from marked
+                        break
                     elif (call_type_open and not member_access
                           and state.type_argument_context()):
                         tokens, lookahead = tee(tokens)
                         confirmed = call_type_argument_list(lookahead, state)
                         del lookahead
                         if confirmed:
-                            type_arguments = TypeArguments()
+                            type_arguments = TypeArguments(
+                                qualify_query_operand=True)
                             mark_call_commas = True
                         yield token
                         break
