@@ -1,6 +1,6 @@
 import unittest
 
-from lizard import analyze_file
+from lizard import FileAnalyzer, analyze_file, get_extensions
 
 
 def get_ruby_function_list(source_code):
@@ -9,6 +9,34 @@ def get_ruby_function_list(source_code):
 
 
 class Test_parser_for_Ruby_ccn(unittest.TestCase):
+
+    def test_escaped_interpolation_markers_do_not_add_decisions(self):
+        code = r'''
+def account_template
+  "Account: \#{user.name if user}"
+end
+
+def rendered_template(user, active)
+  "Account: \#{user.name if user}; viewer: #{user.name if active}"
+end
+
+def path_label(user)
+  "labels\\#{user.name if user}"
+end
+
+def path_template
+  "labels\\\#{user.name if user}"
+end
+'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('labels.rb', code).function_list
+
+        self.assertEqual(
+            [('account_template', 1, 0), ('rendered_template', 2, 1),
+             ('path_label', 2, 1), ('path_template', 1, 0)],
+            [(fn.name, fn.cyclomatic_complexity, fn.cognitive_complexity)
+             for fn in functions])
 
     def test_basic_complexity(self):
         result = get_ruby_function_list('''
@@ -19,6 +47,29 @@ class Test_parser_for_Ruby_ccn(unittest.TestCase):
             end
                 ''')
         self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_unless_block_and_modifier_add_complexity(self):
+        code = '''
+def ship_order(order)
+  unless order.paid?
+    return :pending
+  end
+  order.ship
+end
+
+def retry_order(order)
+  return :skipped unless order.failed?
+  order.retry until order.shipped?
+end
+'''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        result = analyzer.analyze_source_code('a.rb', code).function_list
+
+        self.assertEqual(
+            [('ship_order', 2, 1), ('retry_order', 3, 2)],
+            [(f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+             for f in result])
 
 
 class Test_parser_for_Ruby_def(unittest.TestCase):

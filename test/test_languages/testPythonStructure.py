@@ -354,6 +354,48 @@ def reader_factory():
                     for f in functions
                 ])
 
+    def test_unindented_continuation_does_not_end_function(self):
+        functions = get_python_function_list("""
+def build_message(title):
+    message = (
+"Your account is ready. "
+"Open your dashboard to get started."
+    )
+    return title + message
+
+def send_notice(message):
+    return message
+""")
+        self.assertEqual(
+            [('build_message', 2, 7), ('send_notice', 9, 10)],
+            [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_closing_parenthesis_does_not_start_function_body(self):
+        functions = get_python_function_list("""
+class CookieSettings:
+    def __init__(self,
+                 secure_protocols=("https", "wss")
+                 ):
+        self.secure_protocols = secure_protocols
+
+    def accepts(self, protocol):
+        return protocol in self.secure_protocols
+""")
+        self.assertEqual(
+            [('__init__', 3, 6), ('accepts', 8, 9)],
+            [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_interpolation_lines_do_not_end_function_body(self):
+        source = (
+            'def render(label):\n'
+            '    return f"""{\n'
+            'label.upper() if label else ""\n'
+            '}"""\n')
+        functions = get_python_function_list(source)
+        self.assertEqual([('render', 4, 2)], [
+            (f.name, f.end_line, f.cyclomatic_complexity) for f in functions
+        ])
+
     def test_inline_suite_keeps_explicit_crlf_continuation(self):
         source = (
             "def isxdigit(c): return isdigit(c) or \\\r\n"
@@ -384,3 +426,28 @@ def reader_factory():
             (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
             for f in functions
         ])
+
+    def test_custom_tokenizers_keep_bracketed_inline_suite(self):
+        source = (
+            'def labels(name): return [name,\n'
+            '    name.upper()] if name else []\n'
+            'def fallback(): return []\n')
+        for options in ({'addition': r'|name\.upper'}, {'token_class': lambda match: match[0]}):
+            with self.subTest(options=options):
+                reader, processors = self.createTestContext()
+
+                tokens = reader.generate_tokens(source, **options)
+                for processor in processors:
+                    tokens = processor(tokens, reader)
+                list(reader(tokens, reader))
+
+                self.assertEqual([('labels', 1, 2, 2), ('fallback', 3, 3, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in reader.context.fileinfo.function_list
+                ])
+
+    def createTestContext(self):
+        from lizard import FileInfoBuilder, get_extensions
+        from lizard_languages.python import PythonReader
+
+        return PythonReader(FileInfoBuilder('labels.py')), get_extensions([])
