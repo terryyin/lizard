@@ -69,6 +69,14 @@ func after() {}
             [(f.name, f.parameters, f.parameter_count) for f in functions],
         )
 
+    def test_commas_in_types_and_defaults_stay_with_the_parameter(self):
+        functions = get_swift_function_list('''\
+func read(_ headers: Dictionary<String, String>, keys: [String] = ["id", "name"],
+          apply: (String, String) -> Void) {}
+''')
+        self.assertEqual(["headers", "keys", "apply"], functions[0].parameters)
+        self.assertEqual(3, functions[0].parameter_count)
+
     def test_one_function_with_return_value(self):
         result = get_swift_function_list('''
             func sayGoodbye() -> String { }
