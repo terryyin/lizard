@@ -212,10 +212,19 @@ passed. Wrong warning blocks timing and delivery.
 ### 3. Recover the class field callback (#811)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testJavaScriptClassFields.py`. Plain API.
 
 Behavior: Across the newline before `+`, report the line 6 callback with parameter `value` and CCN 2, then `read` on line 7.
+
+**Deferred** to [SEED-091#pr-811-escaped-members](../../seeds/SEED-091-deferred-pr-corrections.md#pr-811-escaped-members).
+Base `1f85cc9d`, head `f32354f9`, tree `b44d30b1`. The class-field fix
+restores the specified callback and `read`. In the linked example it loses
+the escaped method across all four variants. `nix develop -c node --check escaped.js`
+passed. `python -I "$merge/lizard.py" -C1 -w escaped.js` lost the line 3
+warning. Literal and semicolon controls retain it (cli811). Focused 9,
+full and make 4,857 each with 6 skips, [hosted checks](https://github.com/terryyin/lizard/actions/runs/49007565334)
+passed. Lost warning blocks timing and delivery.
 
 ### 4. Recognize awaited object methods (#818)
 

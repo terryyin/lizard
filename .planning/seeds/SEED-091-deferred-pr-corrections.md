@@ -205,6 +205,29 @@ observes the condition before the reader establishes the callback.
 Verify CCN attribution too, then qualify plain API, cognitive API
 and mixed CLI against master before resolving the PR.
 
+<a id="pr-811-escaped-members"></a>
+
+### Keep escaped methods after class fields while preserving continued callbacks
+
+**Identity:** SEED-091#pr-811-escaped-members
+
+JavaScript and TypeScript users need both the line 6 callback in
+[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
+(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
+
+```js
+class C {
+  a = 0
+  \u0072ead(x) { if (x) return 1; return 0; }
+  after(q) { return q; }
+}
+```
+
+Node accepts the escaped name. On `1f85cc9d` the warning disappears
+after applying the PR unless a semicolon or literal name is used.
+Distinguish an escaped member from a leading operator in JS, JSX, TS
+and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner
