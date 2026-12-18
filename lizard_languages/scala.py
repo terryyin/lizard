@@ -53,17 +53,21 @@ def _scala_tokens(pattern, source):
     """Suspend each string at a substitution and resume it at the matching brace."""
     strings = []
     depth = pos = 0
+    nested_comments = True
     while pos < len(source):
         for match in pattern.finditer(source, pos):
             token = match[0]
             if token[:1] not in '"/{}':
                 yield token
                 continue
-            if token.startswith('/*') and token.find('/*', 2) != -1:
+            if nested_comments and token.startswith('/*') and token.find('/*', 2) != -1:
                 start = match.start()
                 pos = _nested_comment_end(source, start)
-                yield source[start:pos]
-                break
+                if pos is not None:
+                    yield source[start:pos]
+                    break
+                # Keep the first close and avoid scanning the same suffix again.
+                nested_comments = False
             if token in _STRING_OPENERS:
                 special = _string_pattern(source, match.start(), token)
             elif token == '}' and strings and depth == strings[-1][0]:
@@ -115,7 +119,7 @@ def _nested_comment_end(source, start):
         depth += 1 if marker.group() == '/*' else -1
         if not depth:
             return marker.end()
-    return len(source)
+    return None
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
