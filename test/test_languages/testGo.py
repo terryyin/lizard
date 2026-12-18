@@ -1,6 +1,7 @@
 import unittest
 import inspect
-from lizard import analyze_file, FileAnalyzer, get_extensions
+from lizard import FileInfoBuilder, analyze_file, FileAnalyzer, get_extensions
+from lizard_languages.go import GoReader
 
 
 def get_go_function_list(source_code):
@@ -9,6 +10,18 @@ def get_go_function_list(source_code):
 
 
 class Test_parser_for_Go(unittest.TestCase):
+
+    def test_custom_reader_can_override_the_tokenizer(self):
+        class CustomGoReader(GoReader):
+            @staticmethod
+            def generate_tokens(source_code, addition='', token_class=None):
+                return GoReader.generate_tokens(source_code, addition + r'|<-', token_class)
+
+        reader = CustomGoReader(FileInfoBuilder('work.go'))
+
+        tokens = list(reader.generate_tokens('value := <-ch'))
+
+        self.assertIn('<-', tokens)
 
     def test_empty(self):
         functions = get_go_function_list("")
