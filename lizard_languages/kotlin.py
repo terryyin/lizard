@@ -75,11 +75,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         self.parallel_states = [KotlinStates(context, expression_bodies=self._expression_bodies)]
 
     def preprocess(self, tokens):
-        # Kotlin has optional semicolons, so the end of a line can end an
-        # expression body. Ending it here, before the next token is counted,
-        # counts that token in the enclosing scope.
-        # A body starts after `=`, never at the start of a line, so lines
-        # are tracked only while a body is open.
+        """End a body before the next statement reaches the counters."""
         bodies = self._expression_bodies
         line_start = False
         enders = KotlinExpressionBody.ENDERS
@@ -89,15 +85,14 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             if bodies:
                 if token == '\n':
                     line_start = True
-                elif ((line_start or token in enders)
-                      and not (line_start and token[:2] in ('//', '/*'))):
+                elif ((line_start or token in enders or token in ('@', '<'))
+                      and not token.startswith(('//', '/*'))):
                     ended = False
-                    while bodies and bodies[-1].ends_before(token, line_start, tokens, index):
-                        bodies[-1].end()
+                    while bodies and bodies[-1].end_body_before(tokens, index, line_start):
                         ended = True
                     line_start = False
-                    # A body that ends at a bracket or a comma is part
-                    # of a statement that goes on.
+                    # A bracket or comma ends the callback, but the
+                    # enclosing statement continues.
                     if ended and statement_ends is not None and token not in enders:
                         statement_ends.before_token = True
                         yield token
