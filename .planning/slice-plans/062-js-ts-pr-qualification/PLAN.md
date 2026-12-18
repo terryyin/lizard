@@ -115,6 +115,25 @@ comparisons and revise the setup if a required route fails. Each later
 slice repeats this check on its own live inputs. Prior trees establish
 neither stacked compatibility nor a timing or hosted verdict.
 
+## Shared inputs frozen on December 18
+
+Local evidence lives under `.planning/evidence/js091/` in the execution
+checkout. `selection.json` records the exact Git revisions, patterns and
+limits. Use Git tree order, UTF-8 blobs and relative paths. Hash the
+sorted JSON map of relative path to file SHA-256 with Python's
+`json.dumps(files, sort_keys=True).encode()`.
+
+- `api/` (88 files) contains all seven opening examples and 11 controls,
+  Rails `2b4feede` Action Cable and Active Storage JS sources, and the
+  first 28 TS and 20 TSX files under Open Dough `e0d22519` dashboard/src.
+  SHA-256 `e3cbb1707ffe116e38c3cf2a72bc1c13aa8558624f762ee7c29e6fa7d371b95d`.
+- `cli/` (145 files) adds Rails abstract controller Ruby, Istio
+  `8a7ac6f6` pilot Go, Doughnut `d660a930` backend Java and Lizard
+  `a8743a6b` core Python. SHA-256
+  `e0090421b824fe080e5ef0f94e91a1adbdd1f7d61ae99f0bd752c7e0cc793896`.
+- Runner SHA-256 `3dfa267eadc6e94f8ebc48556134951a8702278b301ba88fe1db8fb86c7f6e96`.
+  Worker SHA-256 `70ee06914ccf8156fe74570f29b8e92ca3398b7412d6d08fb1ebdb0333b28dda`.
+
 ## Ordered slices
 
 ### 1. Distinguish nested declarations from recursion (#743)
@@ -124,6 +143,39 @@ Status: planned
 Proof: `test/test_extensions/testCognitiveComplexity.py`, including the recursive property value (2). API with `cognitive`.
 
 Behavior: For the nested object method, qualify the change only if both `run` scores are zero and a real recursive call still counts.
+
+**In progress, December 18.** Base `a8743a6b82ae309decfdec447147c056d0851645`
+from `git ls-remote origin refs/heads/master`, head
+`d04105fdcdccf4a8669b4374e3f4dd0ecc05c232`, simulated tree
+`d3b11f7db5a8ece0cd29bf52275b76c2c8fa2b34`. The packet's historical
+base `3541e6a3` is unsuitable as the live target. This fixes existing
+cognitive scoring without changing the public interface, within the
+backlog's maintenance direction. [Hosted checks](https://github.com/terryyin/lizard/actions/runs/49002179488)
+passed for changes, Ubuntu Python 3.13 and ci-proof. Web was skipped.
+
+At the isolated API boundary, outer `run` (2–4) moved from 1 to 0 and
+inner `run` (3) stayed 0. Both retained CCN 1 and no parameters.
+Recursive property and class-field ternary scores stayed 2 and 3.
+`nix develop -c python -m pytest test/test_extensions/testCognitiveComplexity.py`
+passed all 168 tests from the simulated merge.
+
+The local `probe743`, `corpus743` and `worker743` run records under
+`git rev-parse --git-path open-dough/evidence` retain literal invocations.
+Of 518 functions, only the three expected outer declarations changed.
+One worker cycle per side on cognitive API and mixed CLI verified module
+paths, stable observations and empty stderr. On Territory.local, Playwright
+and other test suites competed for CPU despite 47–51% available memory.
+Resume timing serially on a developer-selected quiet host.
+
+On the merge, `nix develop -c python -m pytest` passed 4,821 with 6 skips.
+`nix develop -c make` failed in the persistent HTTP 500 test when the
+last retry exhausted its socket budget. The story branch now lets the
+deadline expire between requests and checks the HTTP 500 diagnostic and
+request count. `nix develop -c python -m pytest test/test_website_smoke.py`
+passed 11. Full pytest and make each passed 4,817 with 6 skips there.
+Master advanced to `709616a8` with planning changes only (tree with #743
+`34f8d144`). The launch uses Story Branch Mode. Obtain the trunk checkpoint
+decision before early repair landing or hosted merges.
 
 ### 2. Count template conditions (#745)
 
@@ -190,3 +242,13 @@ Reassess changed behavior or substantial reconciliation before extending
 a slice. No remaining slice-specific concern identified.
 
 ## Story obligations
+
+### G1. Exact candidate still needs full verification
+Reported: slice 1 — "The simulated merge failed make in the HTTP readiness test. The repair is on the story branch."
+Story clause: "Verify the example, nearby controls, full checks and current hosted checks."
+Disposition: return
+
+### G2. Performance and disposition remain open
+Reported: slice 1 — "Competing tests prevented quiet paired observations. The launch has no trunk checkpoint for a qualified merge."
+Story clause: "Compare each simulated merge with the master it would enter, one PR at a time on a quiet host."
+Disposition: return
