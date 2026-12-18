@@ -1,23 +1,19 @@
-"""Bracket routing, control frames, and shared cognitive increments."""
+"""Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
     _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
 
-HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
-
-_IF_LIKE = ('if', 'else if')
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
-_EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
 class _GroupedObjectDelimiter(str):
-    """Delimiters of a group recovered from a provisional parameter list."""
+    """Route object properties at their own expression depth."""
 
 
-_GROUPED_OBJECT_PAREN = _GroupedObjectDelimiter('(')
+_GROUPED_OBJECT_START = _GroupedObjectDelimiter('[')
 _GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
 
 
@@ -36,6 +32,10 @@ _ATTRIBUTE_END = _AttributeEnd(';')
 _ROUTED_ATTRIBUTE_END = _AttributeEnd(';')
 
 
+class _LogicalAfterObject(str):
+    """A logical sequence that spans an object operand."""
+
+
 def _is_markup(token):
     """JSX text is no code: ``<p>{name}({count})</p>``."""
     return getattr(token, 'is_jsx_markup', False)
@@ -46,35 +46,6 @@ def _markup_opens_jsx_attribute(markup):
     return markup.endswith('{')
 
 
-class _Frame(object):  # pylint: disable=R0903
-    """An open control structure (or lambda / ternary) nesting its body."""
-
-    __slots__ = ('kind', 'phase', 'braced', 'depth', 'pdepth', 'level',
-                 'closing', 'conditional_alternate')
-
-    def __init__(self, kind, phase, depth=0, pdepth=0, level=0):
-        self.kind = kind
-        self.phase = phase
-        self.braced = False
-        self.depth = depth      # brace depth of the body tokens
-        self.pdepth = pdepth    # bracket depth where the frame was opened
-        self.level = level      # lizard nesting level (indentation engine)
-        self.closing = False    # body finished; waiting for else/catch/...
-        self.conditional_alternate = False
-
-
-class _ObjectExpressionBrace(str):
-    """An opening brace that groups object properties in an expression."""
-
-
-_OBJECT_EXPRESSION = _ObjectExpressionBrace('{')
-_OBJECT_EXPRESSION_END = _ObjectExpressionBrace(']')
-
-
-class _LogicalAfterObject(str):
-    """A sequence that continues through an object operand."""
-
-
 class _Counter(_FunctionCandidates):
     """Route tokens and apply the rules shared by all cognitive counters."""
 
@@ -83,6 +54,8 @@ class _Counter(_FunctionCandidates):
         self.reader = reader
         self.context = reader.context
         self.profile = profile
+        if profile.nested_functions:
+            self.context.cognitive_formals_end = None
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -99,6 +72,11 @@ class _Counter(_FunctionCandidates):
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
+                if self.previous == ')' and context.cognitive_formals_end is not None:
+                    owner = context.cognitive_formals_end
+                    context.cognitive_formals_end = None
+                    if owner is context.current_function:
+                        self._end_parameters(owner)
                 in_brackets = (candidates and
                                len(self.openers) >= candidates[-1].depth)
                 read = token
@@ -162,15 +140,10 @@ class _Counter(_FunctionCandidates):
             if _markup_opens_jsx_attribute(token):
                 openers.append((_JSX_ATTRIBUTE, function))
         elif token in _CLOSER_OF:
-            if (token == '{' and self.previous in self.logical_ops
-                    and self._grouped_object_operand(function)):
+            if token == '{' and (self.previous == '?' or self.previous in self.logical_ops):
                 # Keep the outer sequence at its current expression depth.
                 openers.append((_GROUPED_OBJECT_BRACE, function))
-                return function, '['
-            if token == '{' and (self.previous == '?' or self.previous in self.logical_ops):
-                # Object properties have their own expression depth.
-                openers.append((_OBJECT_EXPRESSION, function))
-                return function, '['
+                return function, _GROUPED_OBJECT_START
             openers.append((token, function))
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
@@ -178,28 +151,11 @@ class _Counter(_FunctionCandidates):
                 token = _ATTRIBUTE_END
         elif openers and _CLOSER_OF[openers[-1][0]] == token:
             opener, function = openers.pop()
-            if opener is _OBJECT_EXPRESSION:
-                return function, _OBJECT_EXPRESSION_END
             if opener == '${':
                 token = _INTERPOLATION_END
             elif opener is _GROUPED_OBJECT_BRACE:
                 token = ']'
         return function, token
-
-    def _grouped_object_operand(self, function):
-        openers = self.openers
-        if not openers or openers[-1][0] != '(':
-            return False
-        delimiter, owner = openers[-1]
-        if delimiter is _GROUPED_OBJECT_PAREN:
-            return owner is function
-        if self.candidates:
-            grouped_owner = getattr(self.reader, 'grouped_logical_object_owner', None)
-            if grouped_owner and grouped_owner() is owner:
-                # Keep the group marked until its matching ')' pops it.
-                openers[-1] = (_GROUPED_OBJECT_PAREN, owner)
-                return True
-        return False
 
     def _process(self, token):
         raise NotImplementedError
@@ -226,8 +182,10 @@ class _Counter(_FunctionCandidates):
             self._fundamental()
             state.logical[state.pdepth] = token
 
-    def _open_bracket(self):
+    def _open_bracket(self, token=None):
         state = self.state
+        if token is _GROUPED_OBJECT_START and not state.pdepth and 0 in state.logical:
+            state.logical[0] = _LogicalAfterObject(state.logical[0])
         state.pdepth += 1
         state.logical.pop(state.pdepth, None)
 
@@ -266,7 +224,8 @@ class _Counter(_FunctionCandidates):
     def _is_structure(self, token):
         profile = self.profile
         return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches)
+                or token in profile.switches or token in profile.catches
+                or token in getattr(self.reader, 'reserved_operators', ()))
 
     def _resolve_pending(self, token):
         state = self.state
