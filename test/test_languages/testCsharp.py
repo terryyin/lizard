@@ -463,6 +463,20 @@ class Labels
         self.assertEqual([('Labels::Join', 6, 8), ('Labels::Next', 9, 9)], [
             (f.name, f.start_line, f.end_line) for f in functions])
 
+    def test_deep_interpolation_keeps_inner_condition_and_following_method(self):
+        expression = '$"{' * 550 + 'item?.Name' + '}"' * 550
+        source = f'''class Item {{
+    public string Name {{ get; set; }}
+    string Label(Item item) {{ return {expression}; }}
+    int Next() {{ return 1; }}
+}}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Item::Label', 3, 3, 2), ('Item::Next', 4, 4, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
     def test_interpolation_in_property_does_not_declare_a_function(self):
         source = """
 class Job
