@@ -2,7 +2,6 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { publishJson } from "./ci-mailbox-json-file.mjs";
 import {
-  effectiveRevisionState,
   readRevisionCoverage,
   revisionVerdicts,
 } from "./ci-mailbox-revision-records.mjs";
@@ -83,21 +82,16 @@ function mailboxEvidence(directory) {
   return { recordedThrough, deliveredThrough, unread };
 }
 
-// A revision is proved by a verdict of its effective state (its own, or an
-// ignored-only revision's applicable ancestor's `basis.state`), or by its
-// declared integrated-state evidence (see ci-integrated-state.mjs). An
-// unproved `not_required` revision stays visible with its `basis` so a reader
-// can see why no run exists for it and what its effective attempt's state is.
+// A revision is proved by a verdict of its own exact state or by its declared
+// integrated-state evidence (see ci-integrated-state.mjs).
 function unresolvedRevisions(directory) {
   return readRevisionCoverage(directory)
     .filter(
       (revision) =>
         revision.integrated?.state !== "success" &&
-        !revisionVerdicts.has(effectiveRevisionState(revision)),
+        !revisionVerdicts.has(revision.state),
     )
-    .map(({ sha, state, basis }) =>
-      state === "not_required" ? { sha, state, basis } : { sha, state },
-    );
+    .map(({ sha, state }) => ({ sha, state }));
 }
 
 // Latest CI_MONITOR_UNAVAILABLE on this mailbox, when observation ended that way.

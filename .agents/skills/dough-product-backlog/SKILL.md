@@ -164,7 +164,9 @@ or decision changes leave the review unchanged. A dependency is not a
 Start eligibility is derived, never stored: the assessment must be `ready` and
 every dependency satisfied. `read-state` reports `startEligibility`; the dashboard
 and start command show the same assessment, dependency, or unreadable-fact blockers.
-Eligibility grants no permission and launches nothing. Unresolved relationships
+Eligibility alone launches nothing; work starts on a developer's instruction or
+as the dashboard's automatic start of a
+[named next story](../dough-land/references/completion-attention.md#name-the-next-story). Unresolved relationships
 block new execution, including queued one-shot starts and canonical admission;
 refinement and planning remain possible. A blocker during existing execution
 requires a developer decision; it does not interrupt that execution automatically.
