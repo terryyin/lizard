@@ -590,6 +590,15 @@ fun handlers(flag: Boolean) = Pair(
         ''')
         self.assertEqual([("", 2, 2, 1), ("handlers", 1, 4, 2)], rows(result))
 
+    def test_callback_returns_a_map_with_function_keys(self):
+        result = get_kotlin_function_list('''\
+fun handlers(flag: Boolean) = Pair(
+    fun() = emptyMap<(Int) -> Int, String>(),
+    if (flag) 1 else 0,
+)
+        ''')
+        self.assertEqual([("", 2, 2, 1), ("handlers", 1, 4, 2)], rows(result))
+
     def test_expression_body_ends_after_nested_type_arguments_with_a_nullable_type(self):
         result = get_kotlin_function_list('''
 fun decode(value: Any) = value as? List<Pair<String, Int?>>

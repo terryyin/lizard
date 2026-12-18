@@ -3,11 +3,9 @@ Language parser for Apple Swift
 '''
 
 import re
-from itertools import compress
 
-from . import swift
 from .clike import CCppCommentsMixin
-from .code_reader import CodeReader, _previous_code
+from .code_reader import CodeReader
 from .kotlin_states import KotlinExpressionBody, KotlinStates
 from .swift import SwiftReplaceLabel
 
@@ -77,29 +75,24 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         self.parallel_states = [KotlinStates(context, expression_bodies=self._expression_bodies)]
 
     def preprocess(self, tokens):
-        # Kotlin has optional semicolons, so the end of a line can end an
-        # expression body. Ending it here, before the next token is counted,
-        # counts that token in the enclosing scope.
-        # A body starts after `=`, never at the start of a line, so lines
-        # are tracked only while a body is open.
+        """End a body before the next statement reaches the counters."""
         bodies = self._expression_bodies
         line_start = False
         enders = KotlinExpressionBody.ENDERS
         statement_ends = self._statement_ends
-        tokens = self._mark_labels(tokens)
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
         for index, token in enumerate(tokens):
             if bodies:
                 if token == '\n':
                     line_start = True
-                elif ((line_start or token in enders)
-                      and not (line_start and token[:2] in ('//', '/*'))):
+                elif ((line_start or token in enders or token in ('@', '<'))
+                      and not token.startswith(('//', '/*'))):
                     ended = False
-                    while bodies and bodies[-1].ends_before(token, line_start, tokens, index):
-                        bodies[-1].end()
+                    while bodies and bodies[-1].end_body_before(tokens, index, line_start):
                         ended = True
                     line_start = False
-                    # A body that ends at a bracket or a comma is part
-                    # of a statement that goes on.
+                    # A bracket or comma ends the callback, but the
+                    # enclosing statement continues.
                     if ended and statement_ends is not None and token not in enders:
                         statement_ends.before_token = True
                         yield token
@@ -110,25 +103,6 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             yield token
         while bodies:
             bodies[-1].end()
-
-    def _mark_labels(self, tokens):
-        tokens = self.mark_member_names(
-            tokens, self._BEFORE_MEMBER_NAME,
-            line_breaks=self._MEMBER_ACCESS_SPANS_LINES,
-            type_parameters=self._TYPE_PARAMETERS_BEFORE_NAME)
-        labels = {token for token in self.conditions if token.isalpha()}
-        labels.update(self._DECLARATION_LABELS)
-        # Keyword labels are rare. Check their neighbors only at their positions.
-        for index in compress(range(len(tokens)), map(labels.__contains__, tokens)):
-            previous = _previous_code(tokens, index, line_breaks=True)
-            if previous < 0 or tokens[previous] not in ('(', ','):
-                continue
-            colon = swift._next_significant(tokens, index + 1)
-            if colon is not None and swift.is_identifier(tokens[colon]):
-                colon = swift._next_significant(tokens, colon + 1)
-            if colon is not None and tokens[colon] == ':':
-                tokens[index] = '_' + tokens[index]
-        return tokens
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
