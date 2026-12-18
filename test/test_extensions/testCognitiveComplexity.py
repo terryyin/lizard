@@ -723,7 +723,15 @@ class TestOtherBraceLanguages(unittest.TestCase):
             }"""))
 
 
-class TestScalaLogicalOperatorSequences(unittest.TestCase):
+class TestQuestionMarkLogicalSequences(unittest.TestCase):
+
+    def test_rust_error_propagation_keeps_one_sequence(self):
+        self.assertEqual([1], cogc("allowed.rs", """
+            fn allowed(a: bool, b: bool, ready: Result<bool, ()>)
+                -> Result<bool, ()>
+            {
+                Ok(a && ready? && b)
+            }"""))
 
     def test_infix_question_mark_does_not_end_a_sequence(self):
         self.assertEqual([0, 1], cogc("Permissions.scala", """
