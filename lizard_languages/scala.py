@@ -91,9 +91,14 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
                 yield name
                 continue
             if xml_enabled and token == '<' and _XML_START.match(source, match.start()):
-                xml_end, parts = _complete_xml(pattern, source, match.start())
+                xml = _xml_tokens(pattern, source, match.start())
+                if xml_splice:
+                    xml_end = yield xml
+                else:
+                    xml_end, parts = _complete_xml(xml)
+                    if xml_end is not None:
+                        yield from parts
                 if xml_end is not None:
-                    yield from parts
                     pos = xml_end
                     break
                 xml_enabled = False
@@ -159,16 +164,31 @@ def _nested_comment_end(source, start):
     return len(source)
 
 
-def _complete_xml(code_pattern, source, start):
-    # The compiler also prints pseudo tags in generated output. Keep the
-    # original tokens if the apparent XML cannot close.
-    stream = _xml_tokens(code_pattern, source, start)
+def _complete_xml(xml):
+    """Buffer one candidate until its outer tag closes, including all splices."""
+    stack = []
     parts = []
-    try:
-        while True:
-            parts.append(next(stream))
-    except StopIteration as end:
-        return end.value, parts
+    stream = xml
+    resume = None
+    while True:
+        try:
+            part = stream.send(resume)
+            resume = None
+        except StopIteration as end:
+            if not stack:
+                return end.value, parts
+            stream, start = stack.pop()
+            # A comparison like x <limit can fail before the first splice.
+            # Never replay a failed subtree at each enclosing XML level.
+            if end.value is None and len(parts) != start:
+                return None, ()
+            resume = end.value
+            continue
+        if isinstance(part, str):
+            parts.append(part)
+        else:
+            stack.append((stream, len(parts)))
+            stream = part
 
 
 def _xml_tokens(code_pattern, source, start):
@@ -187,7 +207,7 @@ def _xml_tokens(code_pattern, source, start):
         if part == '{':
             yield _XmlText('"' + source[segment:match.start()] + '"')
             yield _INTERPOLATION_OPEN
-            pos = segment = yield from _scala_tokens(code_pattern, source, pos, xml_splice=True)
+            pos = segment = yield _scala_tokens(code_pattern, source, pos, xml_splice=True)
             yield _INTERPOLATION_CLOSE
         elif tag is not None:
             if part in ('>', '/>'):
@@ -195,10 +215,6 @@ def _xml_tokens(code_pattern, source, start):
                     if not tags or tags.pop() != tag or part != '>':
                         return None
                 elif part == '>':
-                    # A generated pseudo tag can have the same opening
-                    # shape. Reject it before scanning any Scala splices.
-                    if not tags and source.find('</' + tag, pos) < 0:
-                        return None
                     tags.append(tag)
                 tag = None
                 if not tags:
