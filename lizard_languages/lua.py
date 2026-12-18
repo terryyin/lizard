@@ -8,16 +8,11 @@ from .rubylike import RubylikeReader, RubylikeStateMachine
 from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
-_MEMBER_SEPARATORS = frozenset(('.', ':'))
-
-
 class LuaReader(RubylikeReader):
     # pylint: disable=R0903
 
     ext = ['lua']
     language_names = ['lua']
-    loops = frozenset(('if', 'for', 'while'))
-    recursive_member_separators = _MEMBER_SEPARATORS
 
     _control_flow_keywords = {'if', 'elseif', 'until', 'for', 'while'}
 
@@ -49,11 +44,6 @@ class LuaReader(RubylikeReader):
     def use_reader_nesting(self, metric):
         self.parallel_states[0].nesting_metrics += (metric,)
 
-    def is_recursive_member_call(self):
-        context = self.context
-        return (getattr(context, 'recursive_member_token', None)
-                == context.fileinfo.token_count - 1)
-
 
 class LuaStateMachine(RubylikeStateMachine):
     FUNC_KEYWORD = 'function'
@@ -71,8 +61,6 @@ class LuaStateMachine(RubylikeStateMachine):
         self.probable_function_name = None
         self.nesting_metrics = nesting_metrics
         self.nd_depth = self.ns_depth = 0
-        self._after_member_name = None
-        self._member_root_unresolved = False
 
     def statemachine_clone(self):
         clone = LuaStateMachine(self.context, self.nesting_metrics)
@@ -83,14 +71,11 @@ class LuaStateMachine(RubylikeStateMachine):
         if token == "=":
             self.next(self._assigning)
             return
-        if token in _MEMBER_SEPARATORS and self._start_member_name():
-            return
         self.probable_function_name = token
-        self._member_root_unresolved = False
         if token in self._STATE_TOKENS:
             if token == "do":
                 self._open_control_body(counts_for_nd=False)
-            elif token == "if":
+            elif token == "if" and not self.follows_value():
                 self._open_control_body()
             elif token == "repeat":
                 self._open_control_body(ends_at_until=True)
@@ -102,6 +87,14 @@ class LuaStateMachine(RubylikeStateMachine):
             else:
                 RubylikeStateMachine._state_global(self, token)
 
+    def _if(self, token):
+        # A Lua `if` always opens a block, even after a statement.
+        if token == "then" or self.is_newline():
+            self.next(self._state_global)
+            self._open_control_body(token=None if token == "then" else token)
+        else:
+            super()._if(token)
+
     def _for_while(self, token):
         if token == "do":
             self.next(self._state_global)
@@ -112,14 +105,12 @@ class LuaStateMachine(RubylikeStateMachine):
                 self.context, name, self.nesting_metrics))
         elif token == "=":
             self.probable_function_name = self.last_token
-        elif token not in _MEMBER_SEPARATORS or not self._start_member_name():
-            self.probable_function_name = token
-            self._member_root_unresolved = False
 
-    def _open_control_body(self, counts_for_nd=True, ends_at_until=False):
+    def _open_control_body(self, counts_for_nd=True, ends_at_until=False, token=None):
         # A standalone do scopes statements but adds only a structure.
         body = self.statemachine_clone()
         body.ends_at_until = ends_at_until
+        body.probable_function_name = self.probable_function_name
         function = self.context.current_function
         if counts_for_nd and "max_nesting_depth" in self.nesting_metrics:
             body.nd_depth += 1
@@ -127,42 +118,11 @@ class LuaStateMachine(RubylikeStateMachine):
         if "max_nested_structures" in self.nesting_metrics:
             body.ns_depth += 1
             function.max_nested_structures = max(function.max_nested_structures, body.ns_depth)
-        self.sub_state(body)
+        self.sub_state(body, token=token)
 
     def _def_body(self, token):
         body = LuaStateMachine(self.context, self.nesting_metrics)
         self.sub_state(body, self._end_def, token)
-
-    def _start_member_name(self):
-        previous = self.last_token
-        if previous is None:
-            return False
-        # A call can take a string or table argument without parentheses.
-        if previous in (')', ']', '}') or previous.startswith(('"', "'", '[[', '[=')):
-            self.probable_function_name = None
-            self._member_root_unresolved = True
-        elif not previous.isidentifier():
-            return False
-        self._after_member_name = self._state
-        self.next(self._member_name)
-        return True
-
-    def _member_name(self, token):
-        after = self._after_member_name
-        if token.isidentifier():
-            path = self.probable_function_name
-            self.probable_function_name = path + "." + token if path is not None else token
-            context = self.context
-            function = context.current_function
-            if (not self._member_root_unresolved
-                    and self.probable_function_name == function.name
-                    and not getattr(function, 'lua_member_root_unresolved', False)
-                    and function.name.partition('.')[0] not in function.parameters):
-                # The cognitive counter checks the path at the next token.
-                context.recursive_member_token = context.fileinfo.token_count
-            self.next(after)
-        else:
-            self.next(after, token)
 
     def _assigning(self, token):
         if token == self.FUNC_KEYWORD:
@@ -184,8 +144,6 @@ class LuaStateMachine(RubylikeStateMachine):
             self.next(self._def, token)
             return
         self.context.push_new_function(self.probable_function_name)
-        if self._member_root_unresolved:
-            self.context.current_function.lua_member_root_unresolved = True
         self.next(self._def_parameters)
 
 
