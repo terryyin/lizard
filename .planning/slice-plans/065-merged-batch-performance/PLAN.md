@@ -188,3 +188,12 @@ Plan refinement was not needed: the six earlier slices became two because the
 three measurements share one proof loop. Slice 2 cannot be sized until
 slice 1 reports. Slice 1 is the early probe that bounds it. No other
 slice-specific concern was identified.
+
+## Execution complete
+
+Product advice: no backlog or scope change is needed for this story. Suggest
+updating the paired-timing guidance in
+`.agents/skills/lizard-process-pr/references/performance.md` to judge a 3%
+gate from several fresh launches, because one launch's interval can be off by
+several points. Earlier single-launch passes and failures near 3% carry the
+same doubt. The developer decides whether to take this on.
