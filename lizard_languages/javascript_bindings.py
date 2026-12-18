@@ -31,6 +31,10 @@ class OptionalCallBinding(str):
         return reference
 
 
+class UsingDeclaration(str):
+    """A contextual `using` keyword that introduces a resource binding."""
+
+
 class JavaScriptBindings:
     """Recognize defaults in binding patterns, excluding initializer expressions."""
 

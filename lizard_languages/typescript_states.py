@@ -1,5 +1,6 @@
 """Shared JavaScript and TypeScript runtime state dispatch."""
 
+from .javascript_bindings import UsingDeclaration
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
@@ -101,9 +102,11 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     def _state_global(self, token):
         if self._declaration_binding:
-            if self.last_token in ('const', 'let', 'var'):
-                self._recursive_declaration_kind = self.last_token
-            if self.last_token in ('const', 'let', 'var', ','):
+            previous = self.last_token
+            starts_binding = previous in ('const', 'let', 'var') or isinstance(previous, UsingDeclaration)
+            if starts_binding:
+                self._recursive_declaration_kind = previous
+            if starts_binding or previous == ',':
                 kind = getattr(self, '_recursive_declaration_kind', None)
                 if kind is not None:
                     self._record_recursive_local(token, kind)
@@ -189,6 +192,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.last_tokens = token
                     self._prev_token = previous
                     return
+        if token == 'using' and isinstance(token, UsingDeclaration):
+            self._declaration_binding = True
+            self.last_tokens = self._prev_token = token
+            return
         if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
