@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-095_ad-hoc-work.json",
+      "identity": "SEED-095#ad-hoc-work",
+      "completedAt": "2026-12-18T00:14:36.616Z",
+      "blob": "b050a8ef5e93d16a27a91d5fa99b390299c1976a"
+    },
+    {
       "fileName": "SEED-090_c-family-brace-counter.json",
       "identity": "SEED-090#c-family-brace-counter",
       "completedAt": "2026-12-17T23:24:45.897Z",
