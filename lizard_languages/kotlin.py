@@ -3,12 +3,13 @@ Language parser for Apple Swift
 '''
 
 import re
+from operator import itemgetter
 
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
 from .kotlin_states import KotlinStates
 from .swift import SwiftReplaceLabel
-from .token_pattern import compiled_token_pattern
+from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
 # Raw strings may end in extra quotes: `"""a""""` holds `a"`.
@@ -100,7 +101,10 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             if token == 'else':
                 # Only an "else if" reuses the matched decision.
                 matched_if = bool(context.close_expression('branch'))
-            elif context.has_pending_body('branch') and self._ends_body(previous, token, needs_operand):
+            # No body can end before the first decision. A later branch
+            # can still be pending at depth zero after a semicolon.
+            elif (context.current_function.max_nesting_depth and context.has_pending_body('branch')
+                  and self._ends_body(previous, token, needs_operand)):
                 while context.close_expression('branch'):
                     pass
                 context.end_statement()
@@ -157,10 +161,11 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         source = _flatten_nested_comments(source_code)
-        if not addition and '#' not in source:
-            # Without directives or custom patterns each match is one token.
-            pattern = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS)
-            return (match[0] for match in pattern.finditer(source))
+        if not addition:
+            matches = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS).finditer(source)
+            if '#' in source:
+                return tokens_from_matches(matches, itemgetter(0))
+            return (match[0] for match in matches)
         return CodeReader.generate_tokens(
             source,
             _KOTLIN_TOKENS + addition
