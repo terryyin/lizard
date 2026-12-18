@@ -55,6 +55,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             # The reader tracks groups and statement boundaries together.
             tokens = reader.nesting_depth_tokens(tokens)
             depth_tokens = depth_tokens.difference(('(', ')'))
+        elif hasattr(reader, 'ends_branch'):
+            tokens = _line_breaks_in_chains(tokens, reader)
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -135,6 +137,39 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.reset_nd_complexity()
             previous = token
             yield token
+
+
+def _line_breaks_in_chains(tokens, reader):
+    """Release a reopened else-if level after its braceless body."""
+    context = reader.context
+    branch = previous = None
+    line = 0
+    header = False
+    for token in tokens:
+        if branch is not None:
+            if token.isspace():
+                yield token
+                continue
+            if not branch.levels_awaiting_body or branch is not context.current_function:
+                branch = None
+            elif not branch.condition_depth:
+                if token == '}' or (line != context.current_line and not header
+                                    and reader.ends_branch(previous, token)):
+                    context.end_statement()
+                    branch = None
+                elif token == '(':
+                    header = previous in reader.branch_headers
+                else:
+                    header = False
+        if token == 'if':
+            function = context.current_function
+            if function.prev_was_else is not False and not function.levels_awaiting_body:
+                branch = function
+                header = False
+        if branch is not None:
+            line = context.current_line
+            previous = token
+        yield token
 
 
 class _ExpressionBrace:

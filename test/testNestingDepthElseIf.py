@@ -38,6 +38,25 @@ class TestBraceNestingDepth(unittest.TestCase):
 
                 self.assertEqual([("resolve", 1)], [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_line_break_after_a_braceless_else_if_body(self):
+        for filename, signature in (
+                ("a.scala", "def update(a: Boolean, b: Boolean): Unit ="),
+                ("a.R", "update <- function(a, b)")):
+            call = "ifelse(a, 2, 3)" if filename == "a.R" else "save()"
+            for body, depth in ((call, 1), ("\n  if (a) save()", 2)):
+                with self.subTest(filename=filename, body=body):
+                    source = f"""{signature} {{
+                        if (a) {{ load() }} else if (check(b)) {body}
+                        if (b) refresh()
+                    }}
+                    {signature.replace('update', 'nextItem')} {{ load() }}"""
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                    functions = analyzer.analyze_source_code(filename, source).function_list
+
+                    self.assertEqual([("update", depth), ("nextItem", 0)],
+                                     [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_else_if_body_has_the_same_depth_as_the_if_body(self):
         functions = get_cpp_with_nestdepth("""
         bool allowed(bool blocked, bool cached, bool enabled) {

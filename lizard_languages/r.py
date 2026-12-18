@@ -23,6 +23,14 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     _case_keywords = set()
     _ternary_operators = set()
 
+    branch_headers = ('if', 'while', 'for')
+
+    @staticmethod
+    def ends_branch(previous, token):
+        return (token != 'else' and previous not in ('if', 'while', 'for', 'else', 'repeat')
+                and (is_r_identifier_token(previous) or previous in (')', ']', '}')
+                     or previous[0] in '"\'`'))
+
     def __init__(self, context):
         super(RReader, self).__init__(context)
         self.parallel_states = [RStates(context)]
