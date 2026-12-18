@@ -1027,6 +1027,18 @@ class TestScala(unittest.TestCase):
                 self.assertEqual([('render', 2, 2), ('next', 3, 1)],
                                  [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
 
+    def test_comparison_in_a_splice_keeps_the_surrounding_xml(self):
+        source = """object View {
+          def render(i: Int, limit: Int) =
+            <pre>def /%(n: Int): Int = n{if (i <limit) { 1 } else 2}</pre>
+          def next(): Int = 0
+        }"""
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([('render', 3, 2), ('next', 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_unclosed_xml_splices_keep_the_original_tokens(self):
         source = '<a>{' * 1200 + 'value' + '}</a>' * 1199
 
