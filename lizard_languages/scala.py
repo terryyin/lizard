@@ -79,7 +79,7 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
     strings = []
     depth = 0
     xml_enabled = True
-    nested_comments = True
+    unclosed = set()
     while pos < len(source):
         for match in pattern.finditer(source, pos):
             token = match[0]
@@ -99,14 +99,15 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
                     pos = xml_end
                     break
                 xml_enabled = False
-            if nested_comments and token.startswith('/*') and token.find('/*', 2) != -1:
+            if token.startswith('/*') and token.find('/*', 2) != -1:
                 start = match.start()
-                pos = _nested_comment_end(source, start)
+                pos = _nested_comment_end(source, start, unclosed)
                 if pos is not None:
                     yield source[start:pos]
                     break
-                # Keep the first close and avoid scanning the same suffix again.
-                nested_comments = False
+                # Keep the first close and resume normal tokenization.
+                yield token
+                continue
             if token in _STRING_OPENERS:
                 special = _string_pattern(source, match.start(), token)
             elif token == '}' and strings and depth == strings[-1][0]:
@@ -155,12 +156,20 @@ def _string_part(source, delimiter, special):
     return '"' + source[start:] + '"', len(source), False
 
 
-def _nested_comment_end(source, start):
-    depth = 1
+def _nested_comment_end(source, start, unclosed):
+    if start in unclosed:
+        return None
+    opened = [start]
     for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
-        depth += 1 if marker.group() == '/*' else -1
-        if not depth:
-            return marker.end()
+        if marker[0] == '/*':
+            opened.append(marker.start())
+        else:
+            opened.pop()
+            if not opened:
+                return marker.end()
+    # Do not rescan the suffix for another unmatched opener. Later balanced
+    # comments still need their own closing delimiter.
+    unclosed.update(opened)
     return None
 
 
