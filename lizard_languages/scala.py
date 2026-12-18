@@ -64,7 +64,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             # Match common separators before trying the signature patterns.
             addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
-        if token_class is None and source_code.count('/*') > 1:
+        if not custom and source_code.count('/*') > 1:
             return _tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
@@ -116,6 +116,11 @@ def _tokens_with_nested_comments(pattern, source):
             text = match[0]
             if text.startswith('/*') and text.find('/*', 2) != -1:
                 pos = _nested_comment_end(source, match.start())
+                if pos is None:
+                    # No outer close. Keep the original boundary and scan the rest only once.
+                    yield text
+                    yield from tokens_in_span(pattern, source, match.end(), len(source), macros=False)
+                    return
                 yield source[match.start():pos]
                 break
             yield text
@@ -129,7 +134,7 @@ def _nested_comment_end(source, start):
         depth += 1 if marker.group() == '/*' else -1
         if not depth:
             return marker.end()
-    return len(source)
+    return None
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
