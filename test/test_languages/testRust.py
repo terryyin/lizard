@@ -488,6 +488,45 @@ class TestRust(unittest.TestCase):
             [('id', 5, 5), ('sibling', 11, 11)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_bodyless_signature_in_macro_keeps_wrapper_and_next_function(self):
+        result = get_rust_function_list('''fn read(value: i32) -> i32 {
+    syscall! {
+        fn fetch(input: i32) via SYS_fetch -> i32
+    }
+    convert(unsafe { fetch(value) })
+}
+fn next(ok: bool) -> i32 { if ok { 1 } else { 0 } }''')
+
+        self.assertEqual(
+            [('read', 1, 6, 1), ('next', 7, 7, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_macro_signature_does_not_move_forgive_to_another_function(self):
+        forgive = '/* #lizard forgive */'
+        for before, inside, after, expected in (
+                (forgive, '', '', ['next']),
+                ('', forgive, '', ['read', 'next']),
+                ('', '', forgive, ['read'])):
+            with self.subTest(expected=expected):
+                result = get_rust_function_list('''%s
+                fn read() -> i32 {
+                    syscall! { %s fn fetch() via SYS_fetch -> i32 }
+                    convert(unsafe { fetch() })
+                }
+                %s
+                fn next() {}
+                ''' % (before, inside, after))
+                self.assertEqual(expected, [f.name for f in result])
+
+    def test_stringified_signature_can_end_a_function_body(self):
+        for expression in ('stringify!(fn read() -> i32)', 'stringify![fn read() -> i32]'):
+            with self.subTest(expression=expression):
+                result = get_rust_function_list('''fn label() -> &'static str { %s }
+                fn after() {}
+                ''' % expression)
+                self.assertEqual([('label', 1, 1), ('after', 2, 2)],
+                                 [(f.name, f.start_line, f.end_line) for f in result])
+
     def test_partial_return_type_in_macro_tokens_keeps_following_functions(self):
         for prefix in ('#[cfg_attr(any(), my_attr(fn fake() -> Vec<, {}))]',
                        'const S: &str = stringify!(fn fake() -> Vec<);',
