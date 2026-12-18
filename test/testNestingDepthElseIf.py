@@ -85,6 +85,16 @@ class TestBraceNestingDepth(unittest.TestCase):
 
                 self.assertEqual([("update", 1)], [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_closing_brace_ends_a_branch_before_the_next_expression(self):
+        source = """def update(xs: List[Int]): Unit = {
+            xs.map { x => if (x > 1) { load() } else if (x > 0) save() }.map { _ => if (ready) refresh() }
+        }"""
+        analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+        functions = analyzer.analyze_source_code("a.scala", source).function_list
+
+        self.assertEqual([("update", 1)], [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_else_if_body_has_the_same_depth_as_the_if_body(self):
         functions = get_cpp_with_nestdepth("""
         bool allowed(bool blocked, bool cached, bool enabled) {
