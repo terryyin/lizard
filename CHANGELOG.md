@@ -1,5 +1,28 @@
 # Change Log
 
+## 1.26.2
+
+### New Features
+- Analyze Groovy sources, Gradle scripts and Jenkinsfiles (PR #592), Twig templates (PR #596), and Svelte components (PRs #575, #589, #599). Svelte reports script functions, markup callbacks and snippets separately from the top-level `(component)`.
+- Use `--warnings-to-stderr` to send text warnings to stderr while keeping the report on stdout or in the output file (issue #383, PR #612).
+
+### Changes
+- Nesting depth (ND, `-END`) no longer counts `&&` and `||` inside or outside a condition. The ternary `?` still counts. Review `-N`/`--ND` thresholds because some functions may now fall below them. This rule affects ND alone (issue #693).
+
+### Bug Fixes
+- Consecutive unbraced `if` statements now stay at the same nesting depth, and an `else if` chain counts as one level for nested structures (`-ENS`) in C++ and JavaScript (issues #573, #574).
+- Cognitive complexity counts ternaries in control headers and separates sibling ternaries in argument lists. Both arms of a conditional expression have the same nesting level in brace languages (PRs #586, #684, #795).
+- Cognitive complexity no longer counts sibling `if` statements as nested in Java and C# lambda arguments or sibling ternaries as nested in parenthesized JSX.
+  In JavaScript, TypeScript and C#, it now counts nested ternaries correctly when an earlier arm contains an object literal or initializer.
+- Reports include extension metrics in HTML, preserve double quotes in CSV names and emit function averages once in XML. Serialized declarations retain zero cognitive complexity (issues #495, #570, PRs #689–#692).
+- JavaScript and TypeScript handle more semicolon-free statements, keyword-named members, regular expressions, class fields, arrow functions and overload signatures. Vue analyzes script blocks without counting surrounding markup.
+- Python recognizes inline function bodies, multiline annotations, continued lines and expressions in f-string format fields. Identifiers named `match` or `case` no longer create spurious decisions.
+- C and C++ preserve functions after global shifts and handle commas in the true arm of a ternary. C++ distinguishes rvalue references from logical AND in more declarations and lambda return types.
+- Java, Kotlin, Scala and C# preserve more method boundaries around annotations, initializers, bodyless declarations and expression bodies. PHP handles attributes, trait adaptations and reference parameters.
+- Rust counts `loop` in CCN and handles block expressions in `match` subjects and commas inside parameter types. Ruby counts `unless` and handles nested percent literals. Lua recognizes long string and comment delimiters and counts control-flow keywords.
+- Fortran counts mixed-case keywords and spaced `else if`, distinguishes fixed-form comments from free-form code, and preserves procedure boundaries (issue #863).
+- Additional fixes cover string and comment handling, function detection and decision counts in Dart, Erlang, GDScript, Go, Perl, PL/SQL, R, Solidity, Structured Text, Swift, TTCN-3 and Zig.
+
 ## 1.26.1
 
 ### Bug Fixes
@@ -236,24 +259,6 @@
 - Improved robustness of nested structures counting extension
 - Better error handling for edge cases in tokenization
 
-## 1.19.0
-
-### New Features
-- Add PL/SQL language support with comprehensive parsing for procedures, functions, and triggers
-- Add support for schema-qualified names in PL/SQL parser
-
-### Improvements
-- Enhanced JavaScript and TypeScript parsing with improved static and async method detection
-- Better method call detection to avoid false positives in JavaScript/TypeScript
-- Improved previous token context tracking for accurate function detection
-- Reorganized supported languages list in README alphabetically
-
-### Bug Fixes
-- Fix line count calculation issue when encountering empty lines after macro definition continuation markers
-
-### Documentation
-- Add contribution guidelines to README
-
 ## Earlier releases
 
-See [the changelog archive](docs/changelog-archive.md) for versions 1.18.0 and earlier.
+See [the changelog archive](docs/changelog-archive.md) for versions 1.19.0 and earlier.

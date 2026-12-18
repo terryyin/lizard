@@ -16,31 +16,14 @@ function assertExpectedWorkflowName(runs, workflow) {
     );
 }
 
-// Push/workflow checks shared by observed-branch matching and all-branch
-// applicability listings; only the observed-branch filter differs.
-function matchingApplicabilityPushRuns(runs, { sha, workflow }) {
+export function matchingCiRuns(runs, { branch, sha, workflow }) {
   assertExpectedWorkflowName(runs, workflow);
   return runs.filter(
-    (run) => (!sha || run.headSha === sha) && run.event === "push",
+    (run) =>
+      (!sha || run.headSha === sha) &&
+      run.event === "push" &&
+      run.headBranch === branch,
   );
-}
-
-export function matchingCiRuns(runs, { branch, sha, workflow }) {
-  return matchingApplicabilityPushRuns(runs, { sha, workflow }).filter(
-    (run) => run.headBranch === branch,
-  );
-}
-
-function dedupeRunsByAttempt(runs) {
-  const seen = new Set();
-  const out = [];
-  for (const run of runs) {
-    const key = `${run.databaseId}\0${run.attempt}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(run);
-  }
-  return out;
 }
 
 export function startupCiRuns(runs) {
@@ -83,33 +66,22 @@ export function createStartupRunFilter() {
   };
 }
 
-// Bounded-history lookup used only to find an applicable ancestor attempt
-// for CI-path-applicability classification (ci-path-applicability.mjs via
-// ci-mailbox-revision-coverage.mjs). Distinct from the polling acquisition
-// above: it is not part of the ordinary per-poll run/failure loop and is
-// called on demand when a revision without an exact verdict permits inherited
-// coverage. It lists the observed branch's recent push runs and, in one
-// extra listing of the same size, the selected workflow's recent push runs
-// on every branch, so an ignored-only story-branch tip can reuse a trunk
-// ancestor that never ran on the observed branch. History and current runs
-// are ranked together on each observation. `limit` bounds how far back the
+// Bounded-history lookup for integrated-state candidates (judged in
+// ci-integrated-state.mjs). Distinct from the polling acquisition above: it
+// is not part of the ordinary per-poll run/failure loop. It lists only the
+// observed target branch's recent push runs. `limit` bounds how far back the
 // search looks; it does not track state across calls the way
 // `createGitHubRunAcquisition` does.
-async function discoverApplicabilityCandidateRuns({
+async function discoverIntegratedCandidateRuns({
   branch,
   github,
   signal,
   limit = 100,
 }) {
-  const observedBranchRuns = matchingCiRuns(
-    await github.listRuns({ branch, limit }, signal),
-    { branch, workflow: github.selector },
-  );
-  const allBranchRuns = matchingApplicabilityPushRuns(
-    await github.listRuns({ limit }, signal),
-    { workflow: github.selector },
-  );
-  return dedupeRunsByAttempt([...observedBranchRuns, ...allBranchRuns]);
+  return matchingCiRuns(await github.listRuns({ branch, limit }, signal), {
+    branch,
+    workflow: github.selector,
+  });
 }
 
 function createGitHubRunAcquisition({ branch, startedAt, github }) {
@@ -154,19 +126,11 @@ function createGitHubRunAcquisition({ branch, startedAt, github }) {
 }
 
 // The GitHub default as the observer reads it: runs and failures over one
-// reader of GitHub Actions, asked through `gh`. CI-path applicability reuses
-// a proved ancestor attempt, and that ancestor is not always among the runs
-// the ordinary poll already surfaced (older completed runs intentionally drop
-// out of `matching` once seen, per createGitHubRunAcquisition's own
-// startup/observed-run pruning), so `discoverAncestorCandidates` finds them
-// on the observed branch and, with one extra listing, among recent push runs
-// of the selected workflow on every branch. Its candidates are deliberately
-// left run-shaped (not flattened to bare SHAs): coverage selection reuses
-// them to resolve a `not_required` revision's basis ancestor to its actual
-// attempt, so that ancestor's eventual failure stays actionable for every
-// revision that reuses it. The same bounded lookup supplies integrated-state
-// candidates (still filtered to the observed branch when judged), whose
-// current attempt `readCurrentAttempt` reads afresh.
+// reader of GitHub Actions, asked through `gh`. Older completed runs drop out
+// of `matching` once seen (createGitHubRunAcquisition's startup/observed-run
+// pruning), so `discoverIntegratedCandidates` supplies the observed branch's
+// bounded history as integrated-state candidates, whose current attempt
+// `readCurrentAttempt` reads afresh.
 export function createGitHubAcquisition({
   repo,
   branch,
@@ -179,8 +143,8 @@ export function createGitHubAcquisition({
   return {
     acquireRuns: createGitHubRunAcquisition({ branch, startedAt, github }),
     acquireFailure: createGitHubFailureAcquisition({ repo, github }),
-    discoverAncestorCandidates: async () =>
-      discoverApplicabilityCandidateRuns({ branch, github, signal }),
+    discoverIntegratedCandidates: async () =>
+      discoverIntegratedCandidateRuns({ branch, github, signal }),
     readCurrentAttempt: async (run, { jobs } = {}) =>
       readCurrentGitHubAttempt({ github, run, jobs, signal }),
   };
