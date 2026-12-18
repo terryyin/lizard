@@ -174,6 +174,16 @@ function label($ready, $pending) {
     assert php_nested_structures(source) == {'label': 1}
 
 
+def test_closing_tag_ends_a_string_statement_before_else():
+    source = """<?php
+function label($ready) {
+    if ($ready) : echo "Ready"; "done" ?><?php else : echo "Queued"; endif;
+}
+"""
+
+    assert php_nested_structures(source) == {'label': 1}
+
+
 def test_mixed_case_else_if_reuses_the_branch_level():
     source = """<?php
 function label($ready, $pending, $show) {
