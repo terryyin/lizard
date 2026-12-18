@@ -581,6 +581,31 @@ class TestLogicalStatementBoundaries(unittest.TestCase):
                 */ xor verified && online
         """))
 
+    def test_kotlin_second_block_comment_contains_the_line_break(self):
+        self.assertEqual([1], cogc("Permissions.kt", """
+            fun visible(enabled: Boolean, ready: Boolean, verified: Boolean, online: Boolean) =
+                enabled && ready /* cached */ /* compare with
+                the remote flag */ xor verified && online
+        """))
+
+    def test_kotlin_quoted_name_starts_another_when_entry(self):
+        self.assertEqual([3], cogc("Permissions.kt", """
+            fun priority(local: Boolean, `remote ready`: Boolean, online: Boolean) =
+                when {
+                    local && online -> 1
+                    `remote ready` && online -> 2
+                    else -> 0
+                }
+        """))
+
+    def test_completed_infix_call_ends_the_sequence(self):
+        self.assertEqual([2], cogc("Permissions.kt", """
+            fun audit(enabled: Boolean, ready: Boolean, verified: Boolean) {
+                enabled && ready xor verified
+                verified && enabled
+            }
+        """))
+
     def test_swift_logical_sequence_before_if(self):
         self.assertEqual([3], cogc("Permissions.swift", """
             func visible(_ enabled: Bool, _ verified: Bool) -> Bool {
@@ -600,7 +625,6 @@ class TestLogicalStatementBoundaries(unittest.TestCase):
                 ready && record()
               }
             }"""))
-
 
     def test_wrapped_named_infix_operator_continues_the_sequence(self):
         cases = (
