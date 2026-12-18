@@ -133,13 +133,52 @@ def test_unbraced_else_keeps_its_level_inside_a_callback():
     assert php_nested_structures(source) == {'names': 2}
 
 
-def test_elseif_after_closing_tag_keeps_its_level_with_a_match_condition():
+@pytest.mark.parametrize('branch', ('elseif', 'ElseIf'))
+def test_elseif_after_closing_tag_keeps_its_level_with_a_match_condition(branch):
     source = """<?php
 function label($ready, $status, $show) {
     if ($ready) echo "Ready" ?>
-<?php elseif (match ($status) { "pending" => true, default => false }) {
+<?php BRANCH (match ($status) { "pending" => true, default => false }) {
         if ($show) echo "Pending";
     }
+}
+""".replace("BRANCH", branch)
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
+@pytest.mark.parametrize('first', ('{ echo "Ready"; }', 'echo "Ready";'))
+@pytest.mark.parametrize('branch', ('else', 'elseif ($pending)'))
+def test_closing_tag_does_not_end_the_same_branch_twice(first, branch):
+    source = """<?php
+function label($ready, $pending, $show) {
+    if ($ready) FIRST ?>
+<?php BRANCH {
+        if ($show) echo "Pending";
+    }
+}
+""".replace('FIRST', first).replace('BRANCH', branch)
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
+@pytest.mark.parametrize('branch', ('else', 'elseif ($pending)'))
+def test_inline_html_keeps_alternative_branches_at_the_same_level(branch):
+    source = """<?php
+function label($ready, $pending) {
+    if ($ready) : ?><b><?php echo "Ready"; ?></b>
+    <?php BRANCH : ?><i>Queued</i><?php endif;
+}
+""".replace('BRANCH', branch)
+
+    assert php_nested_structures(source) == {'label': 1}
+
+
+def test_mixed_case_else_if_reuses_the_branch_level():
+    source = """<?php
+function label($ready, $pending, $show) {
+    if ($ready) { echo "Ready"; }
+    else IF ($pending) { if ($show) echo "Pending"; }
 }
 """
 
