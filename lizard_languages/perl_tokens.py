@@ -32,6 +32,7 @@ _TERM_PREFIX = frozenset((
 ))
 _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
+    r"|[^\S\n]+|[\n(){}\[\],;]"
     r"|\#[^\n]*"
     r"|\$\#(?=\$|\w|\{)|\$(?:\^[A-Z]|[!@?/'\"`\\<>|&+.,;:\-=~*%])"
     r"|`(?:\\.|[^`\\])*`"
@@ -85,7 +86,7 @@ def _tokens_in_span(source, pattern, token_class, start, stop):
                     before_previous, previous = previous, None
                     break
             yield token_class(match) if token_class else token
-            if not (token.isspace() or token.startswith('#')):
+            if not (token.isspace() or token and token[0] == '#'):
                 before_previous, previous = previous, token if literal_end is None else None
         else:
             return
