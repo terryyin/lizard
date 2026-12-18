@@ -2,11 +2,8 @@
 Language parser for PHP
 '''
 
-from functools import wraps
-from itertools import islice
-from operator import indexOf
 import re
-from itertools import compress
+from itertools import compress, product
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
@@ -22,11 +19,14 @@ _NUMBER = (
     r"0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*"
     rf"|(?:{_DECIMAL_DIGITS}(?:\.(?:{_DECIMAL_DIGITS})?)?|\.{_DECIMAL_DIGITS})(?:[eE][+-]?{_DECIMAL_DIGITS})?"
 )
-# Match whitespace and delimiters before trying the numeric and word rules.
-_WORD_TOKEN = (r"|\n|[^\S\n]+|[(){};,]"
-               rf"|(?=[aAoO0-9.])(?<![{_LABEL_CHAR}])(?P<left_number>{_NUMBER})?"
+_WORD_TOKEN = (rf"|(?=[aAoO0-9.])(?<![{_LABEL_CHAR}])(?P<left_number>{_NUMBER})?"
                rf"(?P<operator_word>(?ai:and|or)){_WORD_BOUNDARY}")
-_EXPLICIT_TAG = re.compile(r"<\?(?:=|(?i:php)(?=[ \t\r\n]|\Z))")
+# A name after <? can start an XML instruction. A call or variable
+# after the name indicates compact PHP such as <?if ($ready and $visible).
+_PHP_TAG = re.compile(r"<\?(?:(?i:php)\b|(?![\w:.-])|[\w:.-]+\s*[$(])")
+_BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
+_DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
+_COMMENT_STARTS = ('//', '/*', '#')
 
 
 class _WordOperator(str):
@@ -35,7 +35,12 @@ class _WordOperator(str):
     is_word_operator = True
 
 
-_WORD_OPERATORS = {'and': _WordOperator('&&'), 'or': _WordOperator('||')}
+# Keep the original spelling of names in the case-sensitive keyword pass.
+_WORD_OPERATORS = {
+    ''.join(spelling): _WordOperator(symbol)
+    for word, symbol in (('and', '&&'), ('or', '||'))
+    for spelling in product(*zip(word, word.upper()))
+}
 _NAME_PREFIX = MEMBER_ACCESS | {'\\'}
 
 
@@ -43,49 +48,10 @@ class _WordCandidate(str):
     """A word whose source boundaries allow it to be an operator."""
 
 
-def _normalize_word_operators(preprocess):
-    # Resolve words as the analyzer consumes the tokens. Converting earlier
-    # would mark the operator in `$rule->function or $fallback` as a name.
-    @wraps(preprocess)
-    def normalized(reader, tokens):
-        tokens = preprocess(reader, tokens)
-        # Search the types once and pass through runs of ordinary tokens.
-        types = map(type, tokens)
-        remaining = iter(tokens)
-        start = 0
-        while True:
-            try:
-                offset = indexOf(types, _WordCandidate)
-            except ValueError:
-                break
-            yield from islice(remaining, offset)
-            token = next(remaining, None)
-            index = start + offset
-            yield token if _is_operator_name(tokens, index) else _WORD_OPERATORS[token.lower()]
-            start = index + 1
-        yield from remaining
-    return normalized
-
-
-def _is_operator_name(tokens, index):
-    before = _nearby_code(tokens, range(index - 1, -1, -1))
-    previous = next(before, '')
-    if previous in _NAME_PREFIX:
-        return True
-    if previous == '&':
-        previous = next(before, '')
-    if previous.lower() == 'function' and next(before, '') not in _NAME_PREFIX:
-        return True
-    # A constant, named argument or enum case can use a keyword.
-    after = _nearby_code(tokens, range(index + 1, len(tokens)))
-    return next(after, '') in ('=', ':', ';')
-
-
-def _nearby_code(tokens, positions):
-    for index in positions:
-        token = tokens[index]
-        if token != '\n' and not token.startswith(('//', '/*', '#')):
-            yield token
+def _word_tokens(match):
+    if match['left_number']:
+        yield match['left_number']
+    yield _WordCandidate(match['operator_word'])
 
 
 def _literal_boundary(token, pending):
@@ -102,20 +68,14 @@ def _literal_boundary(token, pending):
     return pending
 
 
-_BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
-_DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
-_COMMENT_STARTS = ('//', '/*', '#')
-
-
-def _adjacent_php_code(tokens, index, step):
+def _nearby_php_code(tokens, index, step):
     end = -1 if step < 0 else len(tokens)
     index += step
     while index != end:
         token = tokens[index]
         if token != '\n' and not token.startswith(_COMMENT_STARTS):
-            return token
+            yield token
         index += step
-    return None
 
 
 class _AttributeStart(str):
@@ -148,10 +108,10 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        special_tokens = token_class is not None or '#[' in source_code
-        if addition == '' and token_class is None:
+        default = not addition and token_class is None
+        if default:
             # Match delimiters and whitespace before trying PHP-specific rules.
-            addition = r"|[()\[\]{},;\n]|[^\S\n]+"
+            addition = r"|[()\[\]{},;\n]|[^\S\n]+" + _WORD_TOKEN
         addition += r"|(?:\$\w+)"
         addition += (
             r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
@@ -163,39 +123,29 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         addition += r"|(?P<attribute_start>\#)(?=\[)"
         # A closing tag ends a line comment, but not a string or block comment.
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
+        pattern = compiled_token_pattern(addition)
         current_pos = 0
         opening_tag = re.compile(r"\<\?(?:php)?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield '"' + source_code[current_pos:match.start()] + '"'
-            # A bare opening tag can be an XML processing instruction.
-            words = token_class is None and _EXPLICIT_TAG.match(source_code, match.start())
-            pattern = compiled_token_pattern(addition + _WORD_TOKEN if words else addition)
+            words = default and _PHP_TAG.match(source_code, match.start())
             literal_end = None
             for token_match in pattern.finditer(source_code, match.end()):
                 token = token_match[0]
-                if words and token != '?>':
-                    if token and token[0] in ('"', '`'):
-                        literal_end = _literal_boundary(token, literal_end)
-                    if token_match.lastgroup is None:
-                        yield token
-                        continue
-                    if token_match.lastgroup == 'operator_word' and not literal_end:
-                        if token_match['left_number']:
-                            yield token_match['left_number']
-                        yield _WordCandidate(token_match['operator_word'])
-                        continue
                 if token == '?>':
                     current_pos = token_match.end()
                     break
-                if special_tokens:
-                    if token_class:
-                        yield token_class(token_match)
-                        continue
-                    if token_match.lastgroup == 'attribute_start':
-                        yield _AttributeStart(token_match[0])
-                        continue
-                yield token_match[0]
+                if token_class:
+                    yield token_class(token_match)
+                elif token_match.lastgroup == 'attribute_start':
+                    yield _AttributeStart(token)
+                elif words and token_match.lastgroup == 'operator_word' and not literal_end:
+                    yield from _word_tokens(token_match)
+                else:
+                    if words and token and token[0] in ('"', '`'):
+                        literal_end = _literal_boundary(token, literal_end)
+                    yield token
             else:
                 return
         if source_code[current_pos:]:
@@ -205,13 +155,22 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         super(PHPReader, self).__init__(context)
         self.parallel_states = [PHPLanguageStates(context)]
 
-    @_normalize_word_operators
     def preprocess(self, tokens):
         tokens = [token for token in tokens if not token.isspace() or token == '\n']
         keywords = _STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | self.control_flow_keywords | self.case_keywords
+        keywords |= _WORD_OPERATORS.keys()
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
-            prefix = _adjacent_php_code(tokens, index, -1)
-            if prefix in _BEFORE_MEMBER_NAME or (
-                    prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
-                tokens[index] = MemberName(tokens[index])
+            token = tokens[index]
+            before = _nearby_php_code(tokens, index, -1)
+            prefix = next(before, '')
+            if isinstance(token, _WordCandidate):
+                if prefix in _NAME_PREFIX or prefix == '&':
+                    continue
+                if prefix.lower() == 'function' and next(before, '') not in _NAME_PREFIX:
+                    continue
+                if next(_nearby_php_code(tokens, index, 1), '') not in ('=', ':', ';'):
+                    tokens[index] = _WORD_OPERATORS[token]
+            elif prefix in _BEFORE_MEMBER_NAME or (
+                    prefix in ('(', ',') and next(_nearby_php_code(tokens, index, 1), '') == ':'):
+                tokens[index] = MemberName(token)
         return tokens
