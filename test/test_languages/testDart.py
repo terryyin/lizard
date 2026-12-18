@@ -179,6 +179,28 @@ int chooseAndCache(Object value, int cached, int fallback) {
             [(f.name, f.cyclomatic_complexity, f.max_nesting_depth)
              for f in result.function_list])
 
+    def test_assignment_ternaries_after_generic_comparisons(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'cache.dart', """int pick(Type type, int cached, int fallback) {
+  return type == List<int> ? cached = fallback : cached;
+}
+
+int refresh(Function callback, int cached, int fallback) {
+  return callback != identity<int?> ? cached = fallback : cached;
+}
+
+int update(List<Codec> codecs, Function callback, int cached, int fallback) {
+  return callback == codecs[0].decode<int> ? cached = fallback : cached;
+}
+
+int? itemCount(List<int>? items) => items?.length;
+""")
+        self.assertEqual(
+            [('pick', 1, 3, 2, 1, 1), ('refresh', 5, 7, 2, 1, 1),
+             ('update', 9, 11, 2, 1, 1), ('itemCount', 13, 13, 1, 0, 0)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.max_nesting_depth, f.cognitive_complexity) for f in result.function_list])
+
     def test_spaced_ternary_still_counts(self):
         result = get_dart_function_list('''
 int f(x, y, z, w) {
