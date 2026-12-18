@@ -202,6 +202,37 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
         }
         """))
 
+    def test_else_reuses_its_if_level_after_a_braceless_loop(self):
+        for filename in ("a.js", "a.ts"):
+            for terminator in ('', ';'):
+                with self.subTest(filename=filename, terminator=terminator):
+                    code = f"""
+                    function setup(useDefaults, jobs) {{
+                      if (useDefaults)
+                        for (const job of jobs) job.run = function () {{}}{terminator}
+                      else
+                        for (const job of jobs) job.run()
+                    }}
+                    """
+                    depth = get_js_nesting_depth(code, filename, -1)
+
+                    self.assertEqual(2, depth)
+
+    def test_else_after_an_assignment_has_the_same_depth_with_or_without_a_semicolon(self):
+        for filename in ("a.js", "a.ts"):
+            for value in ("function () {}", "() => {}", "handlers.run || function () {}", "class {}", "{}"):
+                for terminator in ("", ";"):
+                    with self.subTest(filename=filename, value=value, terminator=terminator):
+                        code = f"""
+                        function configure(custom, handlers) {{
+                          if (custom) handlers.run = {value}{terminator}
+                          else for (const handler of handlers) use(handler)
+                        }}
+                        """
+                        depth = get_js_nesting_depth(code, filename, -1)
+
+                        self.assertEqual(1, depth)
+
     def test_trailing_while_after_a_callback_fallback(self):
         for filename in ("a.js", "a.ts"):
             for terminator in ('', ';'):

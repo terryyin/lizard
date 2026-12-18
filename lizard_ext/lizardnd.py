@@ -51,6 +51,12 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            # The reader tracks groups and statement boundaries together.
+            tokens = reader.nesting_depth_tokens(tokens)
+            depth_tokens = depth_tokens.difference(('(', ')'))
+        elif hasattr(reader, 'ends_branch'):
+            tokens = _line_breaks_in_chains(tokens, reader)
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -70,12 +76,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
-                # Don't add nesting for "if" when it immediately follows "else" (else if)
-                # Syntactically else if is equivalent to else {if} but should not increase depth
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
-                elif token == 'if' and token in loops and context.get_prev_was_else():
-                    context.clear_prev_was_else()
+                elif token == 'if' and token in loops and context.reuse_if_level(reader):
+                    pass
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
                     if (branch_prefixes is not None and before_word in branch_prefixes
@@ -110,10 +114,15 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
-                        context.open_block()
-                    else:
+                    if owner is not None:
                         _open_expression_brace(owner)
+                    elif token == '{':
+                        # A reader can start a function on its opening brace.
+                        yield token
+                        context.open_block()
+                        continue
+                    else:
+                        context.open_block()
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -130,6 +139,43 @@ class LizardExtension(object):  # pylint: disable=R0903
             yield token
 
 
+def _line_breaks_in_chains(tokens, reader):
+    """Release a reopened else-if level after its braceless body."""
+    context = reader.context
+    branch = previous = None
+    line = 0
+    header = False
+    for token in tokens:
+        if branch is not None:
+            if token.isspace():
+                yield token
+                continue
+            if not branch.levels_awaiting_body or branch is not context.current_function:
+                branch = None
+            elif not branch.condition_depth:
+                if previous == 'else' and token != 'if':
+                    context.close_level()
+                    context.clear_prev_was_else()
+                    header = False
+                elif token == '}' or (line != context.current_line and not header
+                                      and reader.ends_branch(previous, token)):
+                    context.end_statement()
+                    branch = None
+                elif token == '(':
+                    header = previous in reader.branch_headers
+                else:
+                    header = False
+        if token == 'if':
+            function = context.current_function
+            if function.prev_was_else is not False and not function.levels_awaiting_body:
+                branch = function
+                header = False
+        if branch is not None:
+            line = context.current_line
+            previous = token
+        yield token
+
+
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
@@ -142,6 +188,21 @@ class _ExpressionBrace:
 def _open_expression_brace(function):
     function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
     function.levels_awaiting_body = 0
+
+
+class _ExpressionGroup(_ExpressionBrace):
+    """A group holds pending levels without suspending the enclosing condition."""
+
+    __slots__ = ('header',)
+    condition_depth = None
+
+    def __init__(self, enclosing_levels, header):
+        self.enclosing_levels = enclosing_levels
+        self.header = header
+
+
+# Ordinary calls need only a delimiter, even when nested.
+_ARGUMENT_GROUP = _ExpressionGroup(0, None)
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -164,6 +225,45 @@ class NDFileInfoAddition(FileInfoBuilder):
         """A structure opens a level that its body will close."""
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
+
+    def close_level(self):
+        """Release one decision without closing its enclosing loops."""
+        if self.current_function.levels_awaiting_body:
+            self.current_function.levels_awaiting_body -= 1
+            self.add_nd_condition(-1)
+
+    def open_expression(self, header):
+        function = self.current_function
+        if header is None and not function.levels_awaiting_body:
+            function.block_levels.append(_ARGUMENT_GROUP)
+            return
+        function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
+        function.levels_awaiting_body = 0
+
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
+        levels = self.current_function.block_levels
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
+
+    def has_pending_body(self, header):
+        """A matching expression can still own a body at depth zero."""
+        function = self.current_function
+        levels = function.block_levels
+        return bool(function.levels_awaiting_body or (
+            levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header))
+
+    def close_expression(self, header=None):
+        """Close a group, or just the matching body at the top of the stack."""
+        levels = self.current_function.block_levels
+        if levels and levels[-1] is _ARGUMENT_GROUP:
+            if header is None:
+                levels.pop()
+        elif levels and isinstance(levels[-1], _ExpressionGroup):
+            current = levels[-1].header
+            if header is None or header == current:
+                self.close_block()
+                return current
+        return None
 
     def open_block(self):
         """The block takes over the levels awaiting their body."""
@@ -240,10 +340,23 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.condition_depth = 0
 
     def set_prev_was_else(self, value):
-        self.current_function.prev_was_else = value
+        function = self.current_function
+        function.prev_was_else = function.token_count if value else False
 
-    def get_prev_was_else(self):
-        return getattr(self.current_function, 'prev_was_else', False)
+    def reuse_if_level(self, reader):
+        function = self.current_function
+        else_position = function.prev_was_else
+        if else_position is False:
+            return False
+        function.prev_was_else = False
+        # A chain continuation needs a new level only after the prior body closes.
+        if (not getattr(reader, 'else_if_continues_chain', True)
+                or function.levels_awaiting_body > 0):
+            return True
+        if function.token_count == else_position + 1:
+            return False
+        # Some readers include whitespace in the token count.
+        return getattr(reader, 'previous_code_token', None) != 'else'
 
     def clear_prev_was_else(self):
         self.current_function.prev_was_else = False
@@ -280,7 +393,7 @@ def _init_nesting_depth_data(self, *_):
     self.levels_awaiting_body = 0  # structure levels closed by their body
     self.block_levels = []  # levels or expression frames owned by open braces
     self.condition_depth = 0   # Track nesting depth within conditions
-    self.prev_was_else = False  # Track "else if" to not add nesting for the if (Issue #418)
+    self.prev_was_else = False  # Token position when an "else" is pending
 
 
 patch(NDFileInfoAddition, FileInfoBuilder)

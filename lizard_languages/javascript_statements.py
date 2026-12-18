@@ -103,8 +103,6 @@ class ImpliedSemicolons:
                         found = token not in ('else', ';')
                     elif (previous != '}' or object_ended or (
                             _function_closed(context, last_closed_body)
-                            # A matching clause continues the structure.
-                            and token != 'else'
                             and not (token == 'while' and open_loops))):
                         if token == '}':
                             found = _expression_ended(
