@@ -11,6 +11,21 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
         tokens = list(KotlinReader.generate_tokens(source))
         self.assertEqual(expect, tokens)
 
+    def test_custom_capture_groups_keep_the_whole_match(self):
+        tokens = KotlinReader.generate_tokens('load()', r'|(\()(\))')
+
+        self.assertEqual(['load', '()'], list(tokens))
+
+    def test_script_keeps_the_whole_shebang(self):
+        for header, body in [
+            ('#!/usr/bin/env kotlin', 'println(1)'),
+            ('#!/usr/bin/env -S kotlin "-J-Xmx256m"', 'println("${1}")'),
+        ]:
+            with self.subTest(header=header):
+                tokens = KotlinReader.generate_tokens(header + '\n' + body)
+
+                self.assertEqual(header, next(iter(tokens)))
+
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
 
@@ -56,6 +71,15 @@ fun count(names: List<String>) { println(names.size) }
             [(f.name, f.start_line, f.end_line, f.nloc) for f in functions],
         )
         self.assertEqual(29, functions[0].token_count)
+
+    def test_single_dollar_is_literal_in_a_double_dollar_string(self):
+        functions = get_kotlin_function_list('''\
+fun literal() = $$"""${if (active) 1 else 2}"""
+fun after() = 0
+''')
+
+        self.assertEqual([('literal', 1), ('after', 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
 
     def test_raw_template_counts_code_and_skips_literal_text(self):
         analyzer = FileAnalyzer(get_extensions(["cognitive", "nd", "ns"]))
