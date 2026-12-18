@@ -7,11 +7,11 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Taken
 
 - [Preserve logical AND before assignments inside calls](seeds/SEED-094-parser-review.md#and-before-assignment) — SEED-094#and-before-assignment ([plan](slice-plans/060-logical-and-call-assignments/PLAN.md))
+- [Qualify seven JavaScript and TypeScript PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification ([plan](slice-plans/062-js-ts-pr-qualification/PLAN.md))
 
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
-- [Qualify seven JavaScript and TypeScript PRs on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#pr-batch-performance-qualification) — SEED-091#pr-batch-performance-qualification
 - [Qualify the Scala backtick and signature fixes together](seeds/SEED-091-deferred-pr-corrections.md#scala-pr-qualification) — SEED-091#scala-pr-qualification
 - [Qualify Rust token counts and nested structures on a quiet host](seeds/SEED-091-deferred-pr-corrections.md#rust-pr-qualification) — SEED-091#rust-pr-qualification
 - [Settle the cumulative cost of 22 PRs merged in the December 15 review](seeds/SEED-091-deferred-pr-corrections.md#merged-batch-performance) — SEED-091#merged-batch-performance
