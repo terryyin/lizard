@@ -163,6 +163,26 @@ lines of PHP tokenizer and preprocess handling should shrink toward adding
 PR's edge tests. Coordinate with #753, which rewrites the same PHP
 `generate_tokens` / `preprocess`.
 
+<a id="pr-743-recursion-cost"></a>
+
+### Distinguish nested declarations from recursion within the cognitive API budget
+
+**Identity:** SEED-091#pr-743-recursion-cost
+
+JavaScript and TypeScript users need correct recursion scores on
+[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
+For `class Task { run() { return { run() { return true } } } }` both
+methods should score 0. Keep the score of 2 for a guarded recursive
+`return { load: load(remaining - 1) }`.
+
+Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
+API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
+of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
+parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
+and the reader's declaration marker. Preserve genuine recursive calls.
+Recheck both workloads on current master with upper bounds below 3%
+before resolving the PR.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner
@@ -280,10 +300,9 @@ browser tests.
 Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
 Rust missed the bound. A combined rerun cannot identify which PR to admit.
 Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and [Rust](#rust-pr-qualification).
-[Already merged changes](#merged-batch-performance) have fixed historical
-endpoints. Each group can finish independently.
+the TS/JS corpus. The remaining Rust corrections are
+[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
+Each group can finish independently.
 
 <a id="scala-pr-qualification"></a>
 

@@ -22,6 +22,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [Count C# interpolation holes like other C# code](seeds/SEED-091-deferred-pr-corrections.md#pr-667-csharp-interpolation) — SEED-091#pr-667-csharp-interpolation
 - [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting
 - [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators
+- [Distinguish nested declarations from recursion within the cognitive API budget](seeds/SEED-091-deferred-pr-corrections.md#pr-743-recursion-cost) — SEED-091#pr-743-recursion-cost
 - [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
 - [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
 - [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers

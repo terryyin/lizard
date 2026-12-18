@@ -14,8 +14,10 @@ A valid deferral is a useful outcome even if all later work stops.
 
 ## Current decisions
 
-Use Trunk Mode (`--trunk`) for the hosted decisions. A preparation record
-grants no permission to merge or comment. Use the existing
+The developer authorized guarded hosted merges on December 19. Keep
+the plan and smoke-test repair on the established story branch until
+wrap-up. The authorization covers each passing head after refreshing
+its target, tree and checks. No PR comments. Use the existing
 [PR process](../../../.agents/skills/lizard-process-pr/SKILL.md) for review,
 guarded delivery and deferral. The [December review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
 supplies examples and prior decisions. Its combined run cannot clear an
@@ -134,48 +136,61 @@ sorted JSON map of relative path to file SHA-256 with Python's
 - Runner SHA-256 `3dfa267eadc6e94f8ebc48556134951a8702278b301ba88fe1db8fb86c7f6e96`.
   Worker SHA-256 `70ee06914ccf8156fe74570f29b8e92ca3398b7412d6d08fb1ebdb0333b28dda`.
 
+## Execution evidence
+
+On Territory.local (Nix Python 3.9.11), set `F=$PWD/.planning/evidence/js091`
+and `B=$HOME/.cache/lizard-SEED-091-edce50d5/$pr`. Step 3 uses
+`base=$B/base20`, `merge=$B/merge20`, `inputs=$F/$mode` and
+`result=$F/$pr/$id.json`. Result names start with the extension or
+plain workload name. Sidecar host logs and the JSON retain the command,
+20 pairs, hashes and isolated paths. Commands under the slice clock are
+in `git rev-parse --git-path open-dough/evidence`. From the simulated
+merge run `nix develop -c python -m pytest` with each slice's test paths,
+then without paths, and `nix develop -c make`.
+
 ## Ordered slices
 
 ### 1. Distinguish nested declarations from recursion (#743)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_extensions/testCognitiveComplexity.py`, including the recursive property value (2). API with `cognitive`.
 
 Behavior: For the nested object method, qualify the change only if both `run` scores are zero and a real recursive call still counts.
 
-**In progress, December 18.** Base `a8743a6b82ae309decfdec447147c056d0851645`
-from `git ls-remote origin refs/heads/master`, head
-`d04105fdcdccf4a8669b4374e3f4dd0ecc05c232`, simulated tree
-`d3b11f7db5a8ece0cd29bf52275b76c2c8fa2b34`. The packet's historical
-base `3541e6a3` is unsuitable as the live target. This fixes existing
-cognitive scoring without changing the public interface, within the
-backlog's maintenance direction. [Hosted checks](https://github.com/terryyin/lizard/actions/runs/49002179488)
-passed for changes, Ubuntu Python 3.13 and ci-proof. Web was skipped.
+**Deferred** to [SEED-091#pr-743-recursion-cost](../../seeds/SEED-091-deferred-pr-corrections.md#pr-743-recursion-cost).
+Head `d04105fdcdccf4a8669b4374e3f4dd0ecc05c232` fixes existing scores.
+Outer `run` moved from 1 to 0, inner stayed 0, both CCN 1 without
+parameters. Recursive property and ternary controls stayed 2 and 3.
+[PR checks](https://github.com/terryyin/lizard/actions/runs/49002179488)
+passed with web inapplicable.
 
-At the isolated API boundary, outer `run` (2–4) moved from 1 to 0 and
-inner `run` (3) stayed 0. Both retained CCN 1 and no parameters.
-Recursive property and class-field ternary scores stayed 2 and 3.
-`nix develop -c python -m pytest test/test_extensions/testCognitiveComplexity.py`
-passed all 168 tests from the simulated merge.
+The original merge on `a8743a6b` passed 4,821 tests but coverage
+exposed a socket timeout in the persistent HTTP 500 test. Story commit
+[`0f48b089`](https://github.com/terryyin/lizard/actions/runs/50203811537)
+lets the deadline expire between attempts and checks the diagnostic and
+request count. All 11 smoke tests passed, as did full pytest and make
+(4,817 each, 6 skipped). With #743 on `13287037`, both passed 4,821.
+On `9b787973`, 4,837 passed and the earlier cognitive and CLI intervals
+were [−1.51%, −0.18%] and [−0.77%, +0.52%]. The earlier CLI run
+overlapped Scala coverage and was retained for diagnosis.
 
-The local `probe743`, `corpus743` and `worker743` run records under
-`git rev-parse --git-path open-dough/evidence` retain literal invocations.
-Of 518 functions, only the three expected outer declarations changed.
-One worker cycle per side on cognitive API and mixed CLI verified module
-paths, stable observations and empty stderr. On Territory.local, Playwright
-and other test suites competed for CPU despite 47–51% available memory.
-Resume timing serially on a developer-selected quiet host.
+After Scala #826, base `fd039b3f373b3ff064cb77fff9e15e84e9e58c7d`,
+tree `172fe2d127691d371dfcc389fc2707a96a67414e`. The named cognitive
+suite passed 168 tests. Full pytest and make passed 4,859 each with 6
+skips. Later master `1f85cc9d` (tree `1f9f5aa6`) changed planning only.
+The first cognitive interval [−0.80%, +5.96%] overlapped setup and indexing.
+After a quiet window the upper bound still missed. The first CLI run
+[−1.69%, +1.20%] overlapped another benchmark. Retried after it ended.
 
-On the merge, `nix develop -c python -m pytest` passed 4,821 with 6 skips.
-`nix develop -c make` failed in the persistent HTTP 500 test when the
-last retry exhausted its socket budget. The story branch now lets the
-deadline expire between requests and checks the HTTP 500 diagnostic and
-request count. `nix develop -c python -m pytest test/test_website_smoke.py`
-passed 11. Full pytest and make each passed 4,817 with 6 skips there.
-Master advanced to `709616a8` with planning changes only (tree with #743
-`34f8d144`). The launch uses Story Branch Mode. Obtain the trunk checkpoint
-decision before early repair landing or hosted merges.
+| Local result | Paired 95% slowdown | Gate |
+| --- | --- | --- |
+| cognitivequiet | +1.593% to +3.629% | Miss |
+| cliquiet | −0.849% to +0.992% | Pass |
+
+One cProfile corpus pass saw 32,590 calls to the changed cognitive
+counter process method (self time 34 → 37 ms). This suggests investigating
+the marker check. It does not establish which operation caused the miss.
 
 ### 2. Count template conditions (#745)
 
@@ -246,9 +261,9 @@ a slice. No remaining slice-specific concern identified.
 ### G1. Exact candidate still needs full verification
 Reported: slice 1 — "The simulated merge failed make in the HTTP readiness test. The repair is on the story branch."
 Story clause: "Verify the example, nearby controls, full checks and current hosted checks."
-Disposition: return
+Disposition: proved by slice 1: December 19 full19 on 0da69376 and hosted run 49002179488. The separate test repair passed story CI and combined743.
 
-### G2. Performance and disposition remain open
+### G2. Hosted disposition
 Reported: slice 1 — "Competing tests prevented quiet paired observations. The launch has no trunk checkpoint for a qualified merge."
 Story clause: "Compare each simulated merge with the master it would enter, one PR at a time on a quiet host."
-Disposition: return
+Disposition: proved by slice 1: cognitivequiet missed the limit, cliquiet passed and the linked #743 correction preserves the open decision.
