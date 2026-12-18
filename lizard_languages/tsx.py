@@ -145,8 +145,8 @@ class TSXTokenizer(JSTokenizer):
         if token.startswith(('//', '/*')):
             token = '\n' if '\n' in token else ' '
         if (alias.last_token is None and not token.isspace()) or alias(token):
-            # 'type' may be the start of an escaped value identifier.
-            self._type_alias = None
+            # The next 'type' can end one alias and start another.
+            self._type_alias = TypeAliasContext() if token == 'type' else None
             return False
         return alias.in_body
 
