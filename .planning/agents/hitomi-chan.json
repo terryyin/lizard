@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Hitomi-chan",
+  "email": "hitomi-chan@example.org",
+  "identity": "SEED-091#rust-pr-qualification",
+  "mode": "story-branch",
+  "branch": "codex/qualify-rust-token-counts-and-nested-structures",
+  "host": "codex",
+  "model": "gpt-6.3-astra"
+}
