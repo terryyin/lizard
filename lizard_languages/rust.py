@@ -50,8 +50,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
             # Match a raw lifetime before its hash can start an interpolation.
             interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
+        # Default separators cannot start a Rust literal or interpolation.
+        separators = r"|[^\S\n]+|[\n(){}\[\],;]" if token_class is None else ''
         addition = (
-            interpolation +
+            separators + interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
@@ -95,7 +97,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
 
 def _rust_token_text(match):
-    token = match.group(0)
+    token = match[0]
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
@@ -275,9 +277,7 @@ _TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 
 def _quote_tokens(source, addition, token_class):
     """Keep macro delimiters visible and mark only the template as data."""
-    # Match whitespace and common delimiters before the Rust literal patterns.
-    separators = r"|[^\S\n]+|[\n(){}\[\],;]"
-    matches = compiled_token_pattern(separators + addition).finditer(source)
+    matches = compiled_token_pattern(addition).finditer(source)
     previous = before = prefix = qualifier = None
     depth = 0
     template = None
@@ -339,6 +339,21 @@ _CHAR_LITERAL = re.compile(
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
 
 
+def _may_nest_comments(source):
+    """Only scan literals and depth if two openers can precede a closer."""
+    start = source.find('/*')
+    while start >= 0:
+        end = source.find('*/', start + 2)
+        if end < 0:
+            return False
+        # The slash of a possible closer can also start a real comment
+        # if the earlier opener was inside a string.
+        start = source.find('/*', start + 2)
+        if 0 <= start < end:
+            return True
+    return False
+
+
 def _flatten_nested_comments(source):
     """Rust block comments nest: `/* a /* b */ c */` is one comment.
     The shared tokenizer ends a block comment at its first `*/`, so a nested
@@ -346,7 +361,7 @@ def _flatten_nested_comments(source):
     into the code. Break the inner `*/`s so the comment is read whole.
     Strings, raw strings, char literals and line comments are skipped, so a
     `/*` inside them does not open a comment."""
-    if '/*' not in source:
+    if not _may_nest_comments(source):
         return source
     out = []
     i, n = 0, len(source)
