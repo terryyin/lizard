@@ -57,6 +57,34 @@ class TestBraceNestingDepth(unittest.TestCase):
                     self.assertEqual([("update", depth), ("nextItem", 0)],
                                      [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_plain_else_ends_the_braceless_else_if_level(self):
+        for filename, signature in (
+                ("a.scala", "def update(a: Boolean, b: Boolean): Unit ="),
+                ("a.R", "update <- function(a, b)")):
+            for arm, depth in (("save() else { if (a) { refresh() } }", 1),
+                               ("save() else if (a) { if (b) refresh() }", 2),
+                               ("\n if (a) refresh()", 2)):
+                with self.subTest(filename=filename, arm=arm):
+                    source = f"{signature} {{ if (a) {{ load() }} else if (b) {arm} }}"
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                    functions = analyzer.analyze_source_code(filename, source).function_list
+
+                    self.assertEqual([("update", depth)], [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_r_raw_string_ends_a_braceless_branch(self):
+        for value in ('r"(path)"', 'R"[path]"'):
+            with self.subTest(value=value):
+                source = f"""update <- function(a, b) {{
+                    if (a) {{ load() }} else if (b) path <- {value}
+                    if (b) refresh()
+                }}"""
+                analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+
+                functions = analyzer.analyze_source_code("a.R", source).function_list
+
+                self.assertEqual([("update", 1)], [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_else_if_body_has_the_same_depth_as_the_if_body(self):
         functions = get_cpp_with_nestdepth("""
         bool allowed(bool blocked, bool cached, bool enabled) {
