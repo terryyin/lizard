@@ -5,6 +5,41 @@ from lizard_ext.lizardnd import LizardExtension as NestDepth
 
 class TestJavaScriptNestingDepth(unittest.TestCase):
 
+    def test_arrow_block_keeps_its_own_nesting_scope(self):
+        code = """
+        function refresh(authorized, stale, done) {
+          if (authorized) { load(() => { if (done) done(); }); }
+          if (stale) invalidate();
+        }
+        function schedule(authorized, stale) {
+          if (authorized) load(() => refreshCache());
+          if (stale) load(() => { refreshCache(); });
+          if (stale) invalidate();
+        }
+        """
+        for filename in ('cache.js', 'cache.ts'):
+            with self.subTest(filename=filename):
+                functions = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
+                    filename, code).function_list
+                self.assertEqual(
+                    [('(anonymous)', 1), ('refresh', 1), ('(anonymous)', 0),
+                     ('(anonymous)', 0), ('schedule', 1)],
+                    [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_arrow_block_before_an_alternate_branch(self):
+        for filename in ('cache.js', 'cache.ts'):
+            for branch, depth in (('else if (stale) refresh(); else if (ready) load();', 1),
+                                  ('else if (stale) { if (ready) refresh(); }', 2),
+                                  ('else { if (ready) refresh(); }', 2)):
+                with self.subTest(filename=filename, branch=branch):
+                    code = f"""
+                    function update(active, stale, ready) {{
+                        if (active) {{ load(() => {{}}); }}
+                        {branch}
+                    }}
+                    """
+                    self.assertEqual(depth, self.nesting_depth(code, 'update', filename))
+
     def test_sibling_braceless_ifs_do_not_nest(self):
         """Issue #573: consecutive braceless ifs are siblings, not nested"""
         result = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
@@ -217,7 +252,7 @@ class TestJavaScriptNestingDepth(unittest.TestCase):
                     self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in control])
                     self.assertEqual([(name, 2)], [(f.name, f.max_nesting_depth) for f in functions])
 
-    def nesting_depth(self, code, name):
+    def nesting_depth(self, code, name, filename="a.js"):
         result = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
-            "a.js", code).function_list
+            filename, code).function_list
         return next(f.max_nesting_depth for f in result if f.name == name)

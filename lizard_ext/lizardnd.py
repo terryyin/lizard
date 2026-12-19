@@ -3,6 +3,7 @@ This is an extension of lizard, that counts the 'Nesting Depth'
 in every function.
 """
 from lizard import FileInfoBuilder, FunctionInfo
+from lizard_languages.javascript_statements import ImpliedSemicolons
 
 DEFAULT_ND_THRESHOLD = 7
 
@@ -42,10 +43,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
-        if hasattr(reader, "indent_indicator"):
-            indent_indicator = reader.indent_indicator
-        else:
-            indent_indicator = ';'
+        indent_indicator = getattr(reader, 'indent_indicator', ';')
         # Most tokens cannot change the depth: one lookup skips them.
         depth_tokens = frozenset(
             (indent_indicator, 'else', 'if', '(', ')')
@@ -73,6 +71,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                 # Don't add nesting for "if" when it immediately follows "else" (else if)
                 # Syntactically else if is equivalent to else {if} but should not increase depth
                 if token == 'else' and not getattr(token, 'is_member_name', False):
+                    if (isinstance(implied_semicolons, ImpliedSemicolons)
+                            and not context.current_function.levels_awaiting_body):
+                        # A completed branch already released the level shared by its else.
+                        l_depth = context.open_level()
                     context.set_prev_was_else(True)
                 elif token == 'if' and token in loops and context.get_prev_was_else():
                     context.clear_prev_was_else()
@@ -111,6 +113,11 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and context.current_function in recovered_groups):
                         owner = context.current_function
                     if owner is None:
+                        if isinstance(implied_semicolons, ImpliedSemicolons):
+                            # An arrow function can begin when the reader consumes this brace.
+                            yield token
+                            context.open_block()
+                            continue
                         context.open_block()
                     else:
                         _open_expression_brace(owner)
