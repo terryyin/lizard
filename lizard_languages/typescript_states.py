@@ -177,6 +177,13 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.last_tokens = token
                     self._prev_token = previous
                     return
+        if token == '<':
+            self._generic_prefix = self._prev_token
+            if isinstance(token, ArrowTypeParameter):
+                # The formal list sees the closing angle and the original prefix.
+                self._prev_token = '>'
+                self._consume_generic_type_params()
+                return
         if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
@@ -328,8 +335,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._declaration_binding = True
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
-        if token == '<':
-            self._generic_prefix = self._prev_token
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':

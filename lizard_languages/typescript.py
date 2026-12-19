@@ -126,6 +126,8 @@ _STRUCTURE_KEYWORDS = frozenset((
     'else', 'do', 'switch', 'try', 'finally', 'break', 'continue', 'with'))
 
 
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 _NAMED_KEYWORDS = frozenset(('function',))
 # After a keyword, these show that it names a member: `{ if: a }`,
 # `catch = (e) => e`.  The start of a method's parameters, `catch(e)` or
@@ -481,6 +483,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token in name_keywords:
                             keyword = token
                             continue
+                    if (token == '<' and self.context.class_field_annotations
+                            and state.last_token in _GENERIC_ARROW_PREFIXES):
+                        # The async signature path above gets first choice.
+                        active = active_js_state(state)
+                        initializer = (state.parameter_initializer_arrow('=')
+                                       if state.last_token == '=' else None)
+                        if initializer is not None or active._state == active._state_global:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, (initializer or active)._ternary_depth,
+                                require_type_syntax=True)
+                            del lookahead
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                yield from self._arrow_type_parameters(tokens, bounds, initializer)
+                            break
                     yield token
                 elif token == '\n':
                     if keyword is not None:
@@ -497,6 +517,18 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if keyword is not None:
                     yield self._type_member_name(state, keyword)
                 return
+
+    @staticmethod
+    def _arrow_type_parameters(tokens, bounds, initializer):
+        type_close, formal_open = bounds
+        for index, item in enumerate(islice(tokens, formal_open)):
+            if item == '\n' or item.startswith(_COMMENT_STARTS):
+                yield item
+            elif not item.isspace():
+                yield ArrowTypeParameter(item) if index < type_close else item
+        # Only parameter initializers need an explicit formal-list marker.
+        if initializer is not None:
+            yield ArrowParameterOpen(next(tokens))
 
     @staticmethod
     def code_tokens(tokens):
