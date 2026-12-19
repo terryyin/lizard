@@ -64,6 +64,46 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.parameter_count)
              for f in get_js_function_list(code)])
 
+    def test_escaped_method_starts_after_a_field_without_a_semicolon(self):
+        for suffix in ('js', 'jsx', 'ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                code = r"""class C {
+  a = 0
+  \u0072ead(x) { if (x) return 1; return 0; }
+  after(q) { return q; }
+}"""
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([(3, 3, ['x'], 2), (4, 4, ['q'], 1)], [
+                    (f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_field_keeps_fallback_callback_after_line_break(self):
+        code = '''class Button {
+  handler = this.onClick
+    || (event => event && event.preventDefault())
+  read(enabled) { return enabled && this.handler; }
+}
+'''
+        functions = get_js_function_list(code)
+        self.assertEqual(
+            [('(anonymous)', 3, 3, ['event'], 2), ('read', 4, 4, ['enabled'], 2)],
+            [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])
+
+    def test_continued_field_keeps_nested_generic_constructor_callback(self):
+        source = '''class Chart {
+  series = 1
+    + Number(new (Metric)<number>(value => value || 2).normalize(0))
+  read() { return this.series; }
+}
+'''
+        functions = analyze_file.analyze_source_code('sample.ts', source).function_list
+        self.assertEqual(
+            [('(anonymous)', 3, 3, ['value'], 2), ('read', 4, 4, [], 1)],
+            [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])
+
     def test_async_value_on_the_next_line_is_still_the_field_value(self):
         code = (
             "class A {\n"

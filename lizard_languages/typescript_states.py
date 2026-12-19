@@ -2,7 +2,7 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace, ends_expression
+from .javascript_expression import JSXChildBrace, ends_expression, starts_statement
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
 from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
@@ -306,8 +306,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 # An object property value can continue across line breaks.
                 and (not self.as_object or self.as_class
                      or not self._in_prop_value or self.started_function)
-                # A ternary can continue a class field on the next line.
-                and (token != '?' or not (self.as_class and self._in_prop_value))
+                # A leading operator can continue a class field initializer.
+                and (not (self.as_class and self._in_prop_value) or starts_statement(token))
                 and (not self._expression_body or self.last_token == ',')):
             self._end_statement()
 
