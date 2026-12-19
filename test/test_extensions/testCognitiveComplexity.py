@@ -1518,6 +1518,221 @@ class TestJavaScriptReaderFailure(unittest.TestCase):
               next = %s) {}""" % self.DEEP))
 
 
+class TestMemberCallRecursion(unittest.TestCase):
+
+    def test_php_recursion_uses_the_instance_receiver(self):
+        self.assertEqual([0, 2], cogc("retry.php", """
+            <?php
+            class RetryPlan {
+                public function refresh($fallback) { $fallback?->refresh(null); }
+                public function run(int $remaining): int {
+                    if ($remaining > 0) return $this->run($remaining - 1);
+                    return 0;
+                }
+            }"""))
+
+    def test_groovy_safe_and_spread_calls_use_the_receiver(self):
+        self.assertEqual([0, 0, 2, 2], cogc("RetryPlan.groovy", """
+            class RetryPlan {
+                def run(Plugin fallback) { fallback?.run() }
+                def refresh(List<Plugin> plugins) { plugins*.refresh() }
+                def retry(int remaining) {
+                    if (remaining > 0) this?.retry(remaining - 1)
+                }
+                def retryGrouped(int remaining) {
+                    if (remaining > 0) (this)?.retryGrouped(remaining - 1)
+                }
+            }"""))
+
+    def test_kotlin_recursion_on_a_nullable_extension_receiver(self):
+        self.assertEqual([2, 2, 0], cogc("WorkQueue.kt", """
+            class WorkQueue
+
+            fun WorkQueue?.drain(limit: Int) {
+                if (limit > 0) this?.drain(limit - 1)
+            }
+
+            fun WorkQueue?.refill(limit: Int) {
+                if (limit > 0) this!!.refill(limit - 1)
+            }
+
+            fun drain(other: WorkQueue?) {
+                other?.drain(3)
+            }"""))
+
+    def test_lua_same_named_method_on_another_table(self):
+        self.assertEqual([0, 2], cogc("retry.lua", """
+            local function drain(fallback)
+                fallback:drain()
+            end
+
+            local function retry(remaining)
+                if remaining > 0 then return retry(remaining - 1) end
+            end"""))
+
+    def test_php_grouped_self_receiver_is_still_recursive(self):
+        self.assertEqual([2, 0], cogc("RetryPlan.php", """
+            <?php
+            class RetryPlan {
+                public function retry(int $remaining): bool {
+                    return $remaining > 0 && ($this)?->retry($remaining - 1);
+                }
+                public function refresh($fallback) {
+                    return getProvider($fallback)?->refresh(null);
+                }
+            }
+        """))
+
+    def test_php_grouped_receiver_after_word_operators(self):
+        source = """<?php
+            class RetryPlan {
+                function retry($n) { return $n > 0 and ($this)->retry($n - 1); }
+                function ready($n) { return $n <= 0 OR ($this)->ready($n - 1); }
+                function flip($n) { return $n > 0 && (true xor ($this)->flip($n - 1)); }
+                function run() { return $this->and($this)->run(); }
+            }
+        """
+        # Compare with calls to other methods so the logical operators
+        # contribute the same complexity on both sides.
+        control = source.replace("($this)->", "($this)->other_")
+        baseline = cogc("plan.php", control)
+        scores = cogc("plan.php", source)
+
+        self.assertEqual([1, 1, 1, 0], [score - base for score, base in zip(scores, baseline)])
+        self.assertEqual(0, scores[-1])
+
+    def test_groovy_grouped_foreign_receiver_is_not_recursive(self):
+        self.assertEqual([0, 0], cogc("RetryPlan.groovy", """
+            class RetryPlan {
+                def run(Plugin fallback) { (fallback)?.run() }
+                def refresh(Plugin fallback) { getProvider(fallback)?.refresh() }
+            }
+        """))
+
+    def test_lua_string_method_on_the_first_argument_is_not_recursion(self):
+        source = """
+            local M = {}
+            function M.find(path)
+                if path then return path:find("x") end
+            end
+            M.match = function(path)
+                return path:match("x")
+            end
+        """
+
+        self.assertEqual([1, 0], cogc("path.lua", source))
+
+    def test_lua_dotted_declarations_use_the_first_parameter_as_receiver(self):
+        source = """
+            local Plan = {}
+            function Plan.retry(self, n)
+                if n > 0 then return self:retry(n - 1) end
+                return n
+            end
+            function Plan.forward(self, fallback)
+                return fallback:forward()
+            end
+        """
+
+        self.assertEqual([2, 0], cogc("plan.lua", source))
+
+    def test_lua_assigned_methods_can_call_their_own_receiver(self):
+        self.assertEqual([2, 2, 1], cogc("RetryPlan.lua", """
+            local RetryPlan = {}
+            RetryPlan.retry = function(self, remaining)
+                if remaining > 0 then return self:retry(remaining - 1) end
+            end
+            RetryPlan.wrapped = function(self, remaining)
+                if remaining > 0 then return ((self)):wrapped(remaining - 1) end
+            end
+            local function run(self, remaining)
+                if remaining > 0 then return self:run(remaining - 1) end
+            end
+        """))
+
+    def test_lua_grouped_receiver_after_word_operators(self):
+        source = """
+            local Plan = {}
+            Plan.retry = function(self, n)
+                return n > 0 and (self):retry(n - 1)
+            end
+            Plan.ready = function(self, n)
+                return n <= 0 or ((self)):ready(n - 1)
+            end
+            Plan.flip = function(self, n)
+                return n > 0 and not (self):flip(n - 1)
+            end
+            Plan.run = function(self)
+                return await(self):run()
+            end
+        """
+        self.assertEqual([2, 2, 2, 0], cogc("plan.lua", source))
+
+    def test_lua_grouped_receiver_after_concat_and_control_blocks(self):
+        self.assertEqual([2, 2, 3], cogc("plan.lua", """
+            local Plan = {}
+            Plan.concat = function(self, n)
+                if n == 0 then return "" end
+                return "x" .. (self):concat(n - 1)
+            end
+            Plan.step = function(self, n)
+                if n < 0 then return end
+                (self):step(n - 1)
+            end
+            Plan.loop = function(self, n)
+                while true do
+                    if n == 0 then break end
+                    (self):loop(n - 1)
+                    break
+                end
+            end
+        """))
+
+    def test_lua_assigned_functions_can_forward_to_their_first_argument(self):
+        source = """
+            local M = {}
+            M.install = function(pkg)
+                return pkg:install()
+            end
+            M.status = function(task)
+                return ((task)):status()
+            end
+            M.describe = function(item)
+                return "product " .. item:describe()
+            end
+        """
+
+        self.assertEqual([0, 0, 0], cogc("product.lua", source))
+
+    def test_lua_assigned_method_can_recurse_through_its_table(self):
+        source = """
+            local Cache = {}
+            Cache.count = function(self, n)
+                if n == 0 then return 0 end
+                return 1 + Cache:count(n - 1)
+            end
+            Cache.forward = function(self, fallback)
+                return fallback:forward()
+            end
+        """
+
+        self.assertEqual([2, 0], cogc("cache.lua", source))
+
+    def test_lua_fields_named_after_receivers_are_different_objects(self):
+        source = """
+            local M = {}
+            function M.refresh(self, conn)
+                return conn.self:refresh()
+            end
+            local Cache = {}
+            Cache.count = function(self, conn)
+                return conn.Cache:count()
+            end
+        """
+
+        self.assertEqual([0, 0], cogc("connection.lua", source))
+
+
 class TestFlatLanguages(unittest.TestCase):
     """Blocks are not brace-delimited: increments without nesting penalty."""
 

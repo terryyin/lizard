@@ -55,6 +55,11 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         return word.lower() == 'elseif'
 
     @staticmethod
+    def precedes_operand(word):
+        return word.lower() in ('and', 'or', 'xor', 'return', 'throw', 'yield',
+                                'echo', 'print', 'else', 'do')
+
+    @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         special_tokens = token_class is not None or '#[' in source_code
         if addition == '' and token_class is None:

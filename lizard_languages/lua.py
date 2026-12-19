@@ -17,6 +17,11 @@ class LuaReader(RubylikeReader):
     _control_flow_keywords = {'if', 'elseif', 'until', 'for', 'while'}
 
     @staticmethod
+    def precedes_operand(word):
+        return word in ('and', 'or', 'not', 'return', 'then', 'else', 'do',
+                        'if', 'elseif', 'while', 'until', 'in', 'repeat', 'end', 'break')
+
+    @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         lua_patterns = r"|--(?:\[\[.*?\]\]|[^\n]+)|\[\[.*?\]\]"
         if "[=" in source_code:
@@ -43,6 +48,7 @@ class LuaReader(RubylikeReader):
 
 
 class LuaStateMachine(RubylikeStateMachine):
+    _member_table = None
     FUNC_KEYWORD = 'function'
     PARAMETERS_ON_DEF_LINE = False
     # Lua has no `case`, and its `until` ends a `repeat` loop.
@@ -61,6 +67,10 @@ class LuaStateMachine(RubylikeStateMachine):
         if token == "=":
             self.next(self._assigning)
             return
+        if token == '.':
+            self._member_table = self.last_token
+        elif self._member_table and self.last_token != '.':
+            self._member_table = None
         self.probable_function_name = token
         if token in self._STATE_TOKENS:
             RubylikeStateMachine._state_global(self, token)
@@ -87,6 +97,10 @@ class LuaStateMachine(RubylikeStateMachine):
         if token != ")":
             self.context.parameter(token)
             return
+        # A table function can also take an ordinary argument, as in M.find(path).
+        function = self.context.current_function
+        if (self._member_table or '.' in function.name) and function.parameters[:1] == ['self']:
+            function.method_receivers = ('self', self._member_table) if self._member_table else ('self',)
         self.context.add_to_long_function_name(" " + token)
         self.next(self._def_body)
 

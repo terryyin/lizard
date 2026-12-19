@@ -1,8 +1,9 @@
 """Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
+from .cognitive_frames import BODY_PENDING
 from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
+    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
 
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
@@ -49,6 +50,7 @@ class _Counter(_FunctionCandidates):
         super(_Counter, self).__init__()
         self.reader = reader
         self.context = reader.context
+        self.member_receivers = profile.member_receivers
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
@@ -196,40 +198,97 @@ class _Counter(_FunctionCandidates):
 
     def _open_bracket(self):
         state = self.state
+        if self.member_receivers and (
+                state.prev != '(' or state.prev2 in _MEMBER_ACCESS
+                or state.prev2 in self.member_receivers):
+            # A bare receiver can span only consecutive grouping parentheses.
+            # A member access breaks the group even before another opening.
+            # Defer the call check until the name matches the function.
+            state.receiver_depth = state.pdepth
+            state.receiver_prefix = (state.prev2, state.prev)
+            if state.frames and state.frames[-1].phase == BODY_PENDING:
+                state.receiver_prefix = None
         state.pdepth += 1
-        state.logical.pop(state.pdepth, None)
+        if state.logical:
+            state.logical.pop(state.pdepth, None)
 
     def _close_bracket(self):
         state = self.state
+        if self.member_receivers:
+            if state.prev2 == '(':
+                state.grouped_receiver = state.prev
+            elif state.prev != ')':
+                state.grouped_receiver = None
         state.pdepth = max(0, state.pdepth - 1)
-        for depth in [d for d in state.logical if d > state.pdepth]:
-            del state.logical[depth]
+        if state.logical:
+            for depth in [d for d in state.logical if d > state.pdepth]:
+                del state.logical[depth]
+
+    def _starts_receiver_group(self):
+        state = self.state
+        # A deeper pair is inside the group. A shallower one encloses
+        # more than the receiver. Only the outermost pair needs its prefix.
+        if state.pdepth != state.receiver_depth or state.receiver_prefix is None:
+            return state.pdepth >= state.receiver_depth
+        before, previous = state.receiver_prefix
+        if previous == '.' and before == '.' and ':' in self.member_receivers:
+            return True
+        if before in _MEMBER_ACCESS or before in self.member_receivers:
+            return False
+        previous = previous or ''
+        if _is_word(previous):
+            if hasattr(self.reader, 'precedes_operand'):
+                return self.reader.precedes_operand(previous)
+            return previous in ('return', 'throw', 'else', 'do', 'in')
+        # A variable, literal or computed value can be the target of a call.
+        return not (previous.startswith(('$', "'", '"', '`'))
+                    or previous in (')', ']', '}', '++', '--')
+                    or previous[:1].isdigit())
 
     def _arm_word(self, token):
         """Remember identifiers that may need the next token to be judged:
         a call to the function itself and a ``break``/``continue`` label."""
         state = self.state
         function = self.function
-        # The reader may still be appending to the name (``A`` -> ``A::f``),
-        # so it is compared on every candidate token.
-        if token in function.name and token == function.unqualified_name:
-            previous = state.prev
-            # A grouped or type-asserted optional receiver could be `this`.
-            if previous in _MEMBER_ACCESS or (
-                    previous == '?.' and self.profile.optional_chaining
-                    and state.prev2 not in (')', '!')):
-                calls = previous != '::' and state.prev2 in _SELF_REFERENCES
-            else:
-                calls = getattr(token, 'is_member_name', False) or not (
-                    self.profile.reserved_structures
-                    and self._is_structure(token))
-            if calls:
-                state.pending_call = True
-                state.pending += 1
-        if token in self.profile.jumps and \
-                not getattr(token, 'is_member_name', False):
+        if token in self.profile.jumps and not getattr(token, 'is_member_name', False):
             state.pending_jump_line = self.line
             state.pending += 1
+        # The reader may still be appending to the name (``A`` -> ``A::f``),
+        # so it is compared on every candidate token.
+        if token not in function.name:
+            return
+        previous = state.prev
+        member = self.member_receivers and previous in self.member_receivers
+        if token != function.unqualified_name and not (
+                member and previous == ':' and function.name.endswith('.' + token)):
+            return
+        if member:
+            calls = self._calls_current_receiver()
+        # A grouped or type-asserted optional receiver could be `this`.
+        elif previous in _MEMBER_ACCESS or (
+                previous == '?.' and self.profile.optional_chaining
+                and state.prev2 not in (')', '!')):
+            calls = previous != '::' and state.prev2 in _SELF_REFERENCES
+        else:
+            calls = getattr(token, 'is_member_name', False) or not (
+                self.profile.reserved_structures
+                and self._is_structure(token))
+        if calls:
+            state.pending_call = True
+            state.pending += 1
+
+    def _calls_current_receiver(self):
+        state = self.state
+        receiver = state.prev2
+        if receiver == ')':
+            if not state.grouped_receiver or not self._starts_receiver_group():
+                return False
+            receiver = state.grouped_receiver
+        elif state.prev == ':' and state.receiver_is_field:
+            return False
+        if state.prev == ':':
+            return receiver in getattr(self.function, 'method_receivers', ())
+        return receiver in self.member_receivers[state.prev]
 
     def _is_structure(self, token):
         profile = self.profile

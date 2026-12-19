@@ -136,7 +136,11 @@ class _BraceActions(object):
         if state.pending:
             self._resolve_pending(token)
         if _is_word(token):
-            self._arm_word(token)
+            if token in profile.jumps or token in self.function.name:
+                self._arm_word(token)
+            if profile.member_receivers:
+                # Lua reads concatenation as two dots. A single dot selects a field.
+                state.receiver_is_field = state.prev == '.' and state.prev2 != '.'
             if getattr(token, 'is_member_name', False):
                 return                  # `m.if`: the name of a method
         if token in self.logical_ops:
@@ -151,6 +155,8 @@ class _BraceActions(object):
             state.pending_ternary = 0
             if token not in self._not_ternary_next:
                 self._structural()
+        if token not in self.actions:
+            return
         if token in profile.ifs:
             # ``ELSE IF`` is one hybrid increment; `m.else` is a method.
             if state.prev != 'else' or \

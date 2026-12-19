@@ -25,6 +25,8 @@ class _ParameterEnd:
 class _FunctionState(object):  # pylint: disable=R0902,R0903
     """Everything the counter remembers about one function."""
 
+    receiver_is_field = False
+
     def __init__(self):
         self.body_started = False
         self.frames = []
@@ -33,6 +35,9 @@ class _FunctionState(object):  # pylint: disable=R0902,R0903
         self.logical = {}       # pdepth -> last binary logical operator
         self.prev = None
         self.prev2 = None
+        self.receiver_depth = 0
+        self.receiver_prefix = None
+        self.grouped_receiver = None
         self.line = None
         self.continued = False
         self.after_async = False
