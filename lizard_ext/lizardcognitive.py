@@ -30,8 +30,8 @@ fundamental increments are counted but the nesting penalty is not applied.
 C preprocessor conditionals (``#if``, ``#ifdef``) are not counted, because
 lizard's C reader resolves them before any extension sees the tokens.
 
-The extension never changes the token stream or the language readers, so
-enabling it leaves every other metric untouched.
+Readers can share the conditions in opaque interpolations. The extension
+passes the original tokens on to the other metrics.
 """
 import sys
 
@@ -65,6 +65,8 @@ class LizardExtension(object):  # pylint: disable=R0903
     def __call__(self, tokens, reader):
         _add_default_field(type(reader.context.global_pseudo_function))
         counter = _counter_for(reader)
+        if hasattr(reader, 'observe_interpolations'):
+            reader.observe_interpolations(counter.process_interpolation)
         for token in tokens:
             counter.process(token)
             yield token
