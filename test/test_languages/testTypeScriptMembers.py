@@ -142,6 +142,21 @@ class Test_TypeScript_members(unittest.TestCase):
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
 
+    def test_escaped_return_type_accepts_generic_arguments(self):
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                code = r"""type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }"""
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([('test', 2, 5, 2), ('after', 6, 6, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in functions])
+
     def test_braced_escape_in_return_type_keeps_the_method_body(self):
         code = r"""type Score = number;
 class Rating {
