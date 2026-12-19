@@ -86,6 +86,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         self._in_abstract_context = False
         self._in_prop_value = False
         self._prev_token = ''
+        self.recursive_statement_scope = None
         if self.last_token != ',':
             self._declaration_binding = None
 
@@ -137,6 +138,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._prev_token = token
                     return
                 if token == 'async':
+                    if getattr(self.context, 'bare_recursive_functions', None) is not None:
+                        self._async_declaration_start = (
+                            not self.holds_members and self._at_function_declaration_start())
                     if not self._async_seen:
                         self._async_named_prefix = False
                     if self.as_class:
@@ -175,6 +179,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                             previous = _CONDITIONAL_COLON
                         self._ternary_depth -= 1
                     self.last_tokens = token
+                    self._case_body_start = not self.as_object and previous is not _CONDITIONAL_COLON
                     self._prev_token = previous
                     return
         if token == '<':
@@ -194,6 +199,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
+            if getattr(self.context, 'bare_recursive_functions', None) is not None:
+                self._explicit_function = True
+                self._local_function_declaration = self._starts_local_function_declaration()
             self._function_operand = self._starts_function_operand()
             if self.started_function and not self.as_object:
                 self._pop_function_from_stack()
@@ -333,6 +341,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             elif token == ',':
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
+                    if self._recursive_declaration_kind:
+                        self.next(self._read_declarator)
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
         self.last_tokens = token
@@ -354,10 +364,16 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 and not self._pending_bindings
                 and self.last_tokens in ('', ';', '{'))
 
-    def _expecting_condition_and_statement_block(self, token):
-        def callback():
-            self.next(self._expecting_statement_or_block)
+    def starts_for_binding(self):
+        state = self
+        while isinstance(state._state, TypeScriptStates):
+            condition = state._state
+            if state._condition_kind == 'for' and condition._in_condition:
+                return condition.last_token in (None, 'await')
+            state = condition
+        return False
 
+    def _expecting_condition_and_statement_block(self, token):
         if token == "await":
             return
 
@@ -366,24 +382,64 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             return
 
         if self._condition_kind == 'catch':
+            function = self.context.current_function
+            binding = None
+
             def catch_callback(summary):
                 self.context.add_condition(summary.defaults)
-                callback()
+                if binding and binding.shadowed:
+                    self._read_scoped_body({function})
+                else:
+                    self.next(self._expecting_statement_or_block)
 
-            self._read_binding_candidate(')', catch_callback, track_complexity=False)
+            candidate = self._read_binding_candidate(')', catch_callback, track_complexity=False)
+            functions = getattr(self.context, 'bare_recursive_functions', None)
+            if functions is not None and function in functions:
+                binding = candidate.track_recursive_name(function.unqualified_name)
             return
 
         condition = self.__class__(self.context)
         condition._in_condition = True  # `for ({a = 1} of b)`: no block
+
+        def callback():
+            if condition.recursive_local_shadows:
+                self._read_scoped_body(condition.recursive_local_shadows)
+            else:
+                self.next(self._expecting_statement_or_block)
+
         self.sub_state(condition, callback)
 
-    def _expecting_statement_or_block(self, token):
+    def _read_scoped_body(self, shadows):
+        def read_body(token):
+            self._expecting_statement_or_block(token, shadows)
+            if token != '{':
+                self.recursive_statement_scope = shadows
+
+        self.next(read_body)
+
+    def _starts_local_function_declaration(self):
+        if (self.last_token == 'async' and self._prev_token == 'async'
+                and not self.context.newline):
+            return getattr(self, '_async_declaration_start', False)
+        return self._at_function_declaration_start()
+
+    def _at_function_declaration_start(self):
+        return (self._prev_token in ('', ';', '{', '}')
+                or self._prev_token == ':' and self._case_body_start
+                or self.context.newline and ends_expression(self._prev_token))
+
+    _case_body_start = False
+    recursive_statement_scope = None
+
+    def _expecting_statement_or_block(self, token, shadows=None):
         def callback():
             self._prev_token = ''
             self.next(self._state_global)
         if token == "{":
-            self.sub_state(
-                self.__class__(self.context), callback)
+            body = self.__class__(self.context)
+            if shadows:
+                body.recursive_local_shadows = shadows
+            self.sub_state(body, callback)
         else:
             self._prev_token = ''
             self.next(self._state_global, token)
