@@ -7,7 +7,7 @@ from operator import itemgetter
 
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
-from .kotlin_states import KotlinStates
+from .kotlin_states import KotlinExpressionBody, KotlinStates
 from .swift import SwiftReplaceLabel
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -156,7 +156,44 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
-        self.parallel_states = [KotlinStates(context)]
+        self._expression_bodies = []
+        self._statement_ends = None
+        self.parallel_states = [KotlinStates(context, expression_bodies=self._expression_bodies)]
+
+    def preprocess(self, tokens):
+        """End a body before the next statement reaches the counters."""
+        bodies = self._expression_bodies
+        line_start = False
+        enders = KotlinExpressionBody.ENDERS
+        statement_ends = self._statement_ends
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
+        for index, token in enumerate(tokens):
+            if bodies:
+                if token == '\n':
+                    line_start = True
+                elif ((line_start or token in enders or token in ('@', '<'))
+                      and not token.startswith(('//', '/*'))):
+                    ended = False
+                    while bodies and bodies[-1].end_body_before(tokens, index, line_start):
+                        ended = True
+                    line_start = False
+                    # A bracket or comma ends the callback, but the
+                    # enclosing statement continues.
+                    if ended and statement_ends is not None and token not in enders:
+                        statement_ends.before_token = True
+                        yield token
+                        statement_ends.before_token = False
+                        continue
+            elif line_start:
+                line_start = False
+            yield token
+        while bodies:
+            bodies[-1].end()
+
+    def implied_semicolons(self, tokens):
+        if self._statement_ends is None:
+            self._statement_ends = _ExpressionBodyEnds()
+        return tokens, self._statement_ends
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -170,3 +207,10 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             source,
             _KOTLIN_TOKENS + addition
         )
+
+
+class _ExpressionBodyEnds:  # pylint: disable=R0903
+    '''An expression body ends without a `;` or a `}`. The extensions that
+    count nested structures and nesting depth read a `;` there.'''
+
+    before_token = False
