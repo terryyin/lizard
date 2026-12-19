@@ -9,7 +9,7 @@ from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates
 from .clike_brackets import COLON_PUNCTUATION
-from .clike_rvalue_ref import CppRValueRefStates
+from .clike_rvalue_ref import CppRValueRefStates, _MacroPrefixDefinitions
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
@@ -79,6 +79,12 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
             source_code, addition + _C_LINE_COMMENT + COLON_PUNCTUATION,
             token_class)
 
+    def _read_macro_directive(self, directive, definition):
+        for state in self.parallel_states:
+            if isinstance(state, CppRValueRefStates):
+                state.read_macro_directive(directive, definition)
+                break
+
     def preprocess(self, tokens):
         tilde = False
         for token in tokens:
@@ -97,6 +103,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         yield macro.group(2) or "\"\""
                     for _ in macro.group(2).split('\n')[1:]:
                         yield '\n'
+                    if macro.group(1) in _MacroPrefixDefinitions.DIRECTIVES:
+                        self._read_macro_directive(macro.group(1), macro.group(2))
                 else:
                     yield token
 
