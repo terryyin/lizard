@@ -251,6 +251,14 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Neither run could be trusted. Twelve fresh launches per comparison, read as 12 observations, gave [0.92%, 1.85%], and a same-code control gave [-0.58%, 1.00%]. All 72 launches were kept under a rule written before they started.
   - Inference: Speed shifts between worker launches, which one launch's interval leaves out. More pairs in one launch narrow the interval without covering that shift. The cause of the shift was not established.
 
+- Execution: SEED-091#pr-batch-performance-qualification at `0f48b089`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: GPT-6
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 062 at `e9476d65`, slice 1. Setup and indexing overlapped #743's cognitive run. Another benchmark overlapped its CLI run.
+  - Observed effect: Both runs needed repeating. The quiet CLI upper bound was +0.992%. The quiet cognitive bound still exceeded 3% at +3.629%, so #743 stayed open.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.

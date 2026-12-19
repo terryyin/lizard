@@ -206,6 +206,119 @@ lines of PHP tokenizer and preprocess handling should shrink toward adding
 PR's edge tests. Coordinate with #753, which rewrites the same PHP
 `generate_tokens` / `preprocess`.
 
+<a id="pr-743-recursion-cost"></a>
+
+### Distinguish nested declarations from recursion within the cognitive API budget
+
+**Identity:** SEED-091#pr-743-recursion-cost
+
+JavaScript and TypeScript users need correct recursion scores on
+[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
+For `class Task { run() { return { run() { return true } } } }` both
+methods should score 0. Keep the score of 2 for a guarded recursive
+`return { load: load(remaining - 1) }`.
+
+Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
+API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
+of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
+parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
+and the reader's declaration marker. Preserve genuine recursive calls.
+Recheck both workloads on current master with upper bounds below 3%
+before resolving the PR.
+
+<a id="pr-745-template-owner"></a>
+
+### Attribute template decisions to the arrow callback in JSX and TSX
+
+**Identity:** SEED-091#pr-745-template-owner
+
+For users of [#745](https://github.com/terryyin/lizard/pull/745)
+at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
+For both JSX and TSX analyze this function with
+`-Ecognitive -Tcognitive_complexity=0 -w`.
+
+```jsx
+function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
+```
+
+Warn on the callback alone. Its cognitive score should be 1 and
+`outer` should score 0, just as when the template has parentheses.
+The candidate reverses those scores. The atomic template scan
+observes the condition before the reader establishes the callback.
+Verify CCN attribution too, then qualify plain API, cognitive API
+and mixed CLI against master before resolving the PR.
+
+<a id="pr-811-escaped-members"></a>
+
+### Keep escaped methods after class fields while preserving continued callbacks
+
+**Identity:** SEED-091#pr-811-escaped-members
+
+JavaScript and TypeScript users need both the line 6 callback in
+[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
+(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
+
+```js
+class C {
+  a = 0
+  \u0072ead(x) { if (x) return 1; return 0; }
+  after(q) { return q; }
+}
+```
+
+Node accepts the escaped name. On `1f85cc9d` the warning disappears
+after applying the PR unless a semicolon or literal name is used.
+Distinguish an escaped member from a leading operator in JS, JSX, TS
+and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+
+<a id="pr-838-escaped-generic"></a>
+
+### Keep functions with escaped generic return types in the TypeScript report
+
+**Identity:** SEED-091#pr-838-escaped-generic
+
+For TypeScript users, keep the original assertion example in
+[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
+line 5 with CCN 2, and accept a braced escape before type arguments.
+
+```ts
+type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }
+```
+
+TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
+The candidate loses it in TS and spans the next function in TSX.
+Match literal `Value<number>` in both variants. Report `test(x)` on
+lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
+plain API and mixed CLI performance on the corrected merge.
+
+<a id="pr-845-modified-ccn"></a>
+
+### Ignore type member names when counting modified CCN in generic calls
+
+**Identity:** SEED-091#pr-845-modified-ccn
+
+For users of [#845](https://github.com/terryyin/lizard/pull/845) at
+`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
+nesting depth and nested structures 0) without changing modified CCN.
+
+```ts
+declare function lookup<K,V>(x:K,y:V):V;
+function foo(x:any, y:string) {
+  return { text: lookup<{ case: boolean }, string>(x, y) };
+}
+```
+
+With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
+`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
+Align modified CCN with the reader's type argument markers. Preserve
+real switch behavior and check custom marked tokens across readers.
+Qualify plain API, NS, ND and mixed CLI after the fix.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner
@@ -273,59 +386,6 @@ affects Go. The combined 4-second paired runs against master gave
 whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
-
-<a id="pr-batch-performance-qualification"></a>
-
-### Qualify seven JavaScript and TypeScript PRs on a quiet host
-
-**Identity:** SEED-091#pr-batch-performance-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
-```
-
-**Goal** — Give seven contributors a decision on their parser fixes while
-protecting JavaScript and TypeScript users from slower analysis.
-
-**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
-and the December 18 refresh. The reviewed heads and required TS/JS
-workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
-from `6b7d3c1a` after review, so recheck its changed code.
-
-| PR and December 18 head | API workloads |
-| --- | --- |
-| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
-| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
-| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
-| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
-
-**Scope** — Compare each simulated merge with the master it would enter,
-one PR at a time on a quiet host. Verify the example, nearby controls,
-full checks and current hosted checks. Merge a qualified head or leave it
-open with a reproducible reason and linked correction for a confirmed
-problem. Each required workload must have a paired 95% upper slowdown
-bound strictly below 3%. Contention, short batches or stale evidence
-leave the decision pending. New submissions and unrelated fixes stay out.
-
-**Key examples**
-
-- For #743 a nested object method named `run` leaves its outer namesake at
-  cognitive complexity 0. A recursive call still counts.
-- If #745 passes plain API but cognitive has a valid upper bound of exactly
-  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
-  host before drawing a conclusion.
-- A passing #845 plain API cannot cover a missing nesting depth result.
-  If master advances, verify the actual combination before merging.
-
-**Batch boundaries** — The December 15 review found the expected behavior
-and a passing `make` on all eleven simulated merges. The 34-PR simulation
-also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
-browser tests.
-Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
-Rust missed the bound. A combined rerun cannot identify which PR to admit.
-Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The remaining Rust corrections are
-[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-Each group can finish independently.
 
 <a id="pr-858-rust-tuple-fields"></a>
 
