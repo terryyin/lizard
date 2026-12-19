@@ -962,6 +962,17 @@ class TestJavaScriptNestedFunctions(unittest.TestCase):
 class TestJavaScriptTemplateLiterals(unittest.TestCase):
     """The ``}`` of an interpolation ends no block."""
 
+    def test_callback_owns_its_template_decision(self):
+        for suffix in ('js', 'jsx', 'ts', 'tsx'):
+            for body in ('`${y ? 1 : 2}`', '(`${y ? 1 : 2}`)'):
+                with self.subTest(suffix=suffix, body=body):
+                    code = 'function outer(x) { return x.map(y => ' + body + '); }'
+                    functions = analyze('example.' + suffix, code).function_list
+
+                    self.assertEqual([('(anonymous)', 2, 1), ('outer', 1, 0)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions])
+
     def test_conditions_inside_template_interpolations(self):
         code = """
             function status(ready, enabled) {
