@@ -3,6 +3,7 @@
 import unittest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.rust import RustReader
 from .testRust import get_rust_function_list
 
 
@@ -155,6 +156,28 @@ class TestRustTokens(unittest.TestCase):
             [('real', 6, 6)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_nested_doc_comment_after_a_license_hides_example_functions(self):
+        source = '''/* Licensed under MIT. */
+        /** Matches paths like `src/**/foo.rs`.
+            fn example() {}
+        */
+        pub fn real() {}
+        '''
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual(['real'], [f.name for f in functions])
+
+    def test_nested_comment_after_multiplication_ignores_an_opener_in_a_string(self):
+        source = '''pub fn pattern() -> &'static str { "src/**" }
+        pub fn scale(x: i32) -> i32 { x */* a /* b */ if c */ 2 }
+        '''
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('pattern', 1), ('scale', 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_empty_closure_has_twelve_tokens(self):
         function = get_rust_function_list('fn run() { let f = || 1; }')[0]
         self.assertEqual(12, function.token_count)
@@ -196,6 +219,408 @@ class TestRustTokens(unittest.TestCase):
             [('run', 1, 1, 24, 3), ('next', 2, 2, 17, 2)],
             [(f.name, f.start_line, f.end_line, f.token_count,
               f.cyclomatic_complexity) for f in result])
+
+    def test_quote_repetition_counts_the_hash_and_opening_parenthesis(self):
+        source = """use proc_macro2::TokenStream;
+        use quote::quote;
+        fn emit(xs: Vec<TokenStream>) -> TokenStream {
+            quote! { #( #xs ),* }
+        }"""
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('emit', 24)], [(f.name, f.token_count) for f in functions])
+
+    def test_quote_arm_keeps_the_guard_separate_from_the_next_if(self):
+        source = """use quote::quote;
+        fn dispatch(form: u8, flat: bool, named: bool) -> proc_macro2::TokenStream {
+            let call = match form {
+                1 if flat => quote! { map() },
+                _ => quote! { any() },
+            };
+            if named { return quote! { named(#call) }; }
+            call
+        }"""
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('dispatch.rs', source).function_list
+
+        self.assertEqual([('dispatch', 4)], [(f.name, f.cognitive_complexity) for f in functions])
+
+    def test_quote_imports_with_nested_groups_and_precise_capture(self):
+        capture = """use quote::quote;
+        fn items(v: &[u8]) -> impl use<'_> + Iterator<Item = u8> { v.iter().copied() }"""
+        for imports in ('use quote::*;', 'use {quote::quote, std::{fmt, io}};', capture):
+            with self.subTest(imports=imports):
+                source = imports + """
+                fn emit() -> proc_macro2::TokenStream { quote! { fn generated() {} } }
+                fn after() {}
+                """
+
+                functions = get_rust_function_list(source)
+
+                expected = ['items', 'emit', 'after'] if imports == capture else ['emit', 'after']
+                self.assertEqual(expected, [f.name for f in functions])
+
+    def test_quote_repetition_keeps_the_rest_of_the_template_inside_the_macro(self):
+        for repeat in ('#(#fields)*', '# ( #fields )*'):
+            with self.subTest(repeat=repeat):
+                source = """use proc_macro2::TokenStream;
+                fn render(fields: Vec<TokenStream>) -> TokenStream {
+                    quote! { %s fn generated() {} }
+                }
+                fn after() {}
+                use quote::quote;""" % repeat
+
+                result = get_rust_function_list(source)
+
+                self.assertEqual(
+                    [('render', 2, 4), ('after', 5, 5)],
+                    [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_c_string_with_a_quote_keeps_generated_functions_hidden(self):
+        source = '''use quote::quote;
+        fn messages() -> proc_macro2::TokenStream {
+            quote! { const BANNER: &CStr = cr#"a " b"#; fn other() {} }
+        }
+        fn after() {}'''
+
+        result = get_rust_function_list(source)
+
+        self.assertEqual(
+            [('messages', 2, 4), ('after', 5, 5)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_quote_macro_preserves_custom_token_matches(self):
+        source = 'quote::quote! { if ready {} }'
+
+        matches = RustReader.generate_tokens(source, token_class=lambda match: match)
+
+        self.assertEqual([('if', 16)], [(m.group(), m.start()) for m in matches if m.group() == 'if'])
+
+    def test_quote_interpolation_keeps_the_closing_brace(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn wrap(value: TokenStream) -> TokenStream {
+            quote! { #value }
+        }
+
+        fn empty() -> TokenStream {
+            quote! {}
+        }
+        ''')
+        self.assertEqual(
+            [('wrap', 4, 6, 1), ('empty', 8, 10, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_keeps_raw_string_text_out_of_complexity(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn template() -> TokenStream {
+            quote! {
+                writer.push_str(r#"one " if flag {} fn example() {} "#);
+            }
+        }
+
+        fn empty() -> TokenStream {
+            quote! {}
+        }
+        ''')
+        self.assertEqual(
+            [('template', 4, 8, 1), ('empty', 10, 12, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quoted_condition_does_not_add_complexity(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+
+        fn checks(value: TokenStream) -> TokenStream {
+            quote::quote! {
+                #value; if condition {}
+            }
+        }
+        ''')
+        self.assertEqual(
+            [('checks', 3, 7, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quoted_function_does_not_create_a_report(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+
+        fn declarations(value: TokenStream) -> TokenStream {
+            quote::quote! {
+                #value fn generated() {}
+            }
+        }
+
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('declarations', 3, 7), ('after', 9, 9)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_quote_raw_string_keeps_the_later_delimiters(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn template(value: TokenStream) -> TokenStream {
+            quote! { { let label = r#"text " { "#; #value } }
+        }
+
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('template', 4, 6), ('after', 8, 8)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_c_spelling_outside_quote_does_not_hide_function(self):
+        for prefix in (
+                '// Rust C literals can begin with cr#"',
+                'const RAW_C_PREFIX: &str = r##"cr#""##;',
+                'const LABEL: &std::ffi::CStr = cr#"label"#;'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list(prefix + '''
+        use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn emit(value: TokenStream) -> TokenStream {
+            quote! { /* cr#" in a comment */ #value }
+        }
+
+        fn after() {}
+        ''')
+                self.assertEqual(
+                    [('emit', 5, 7), ('after', 9, 9)],
+                    [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_c_fallback_is_local_to_the_macro_with_the_literal(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn retained(value: TokenStream) -> TokenStream {
+            quote! {
+                let banner = cr#"text " { "#;
+                #value
+            }
+        }
+
+        fn recovered(value: TokenStream) -> TokenStream {
+            quote! { #value }
+        }
+        ''')
+        self.assertEqual(
+            [('retained', 4, 9), ('recovered', 11, 13)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_local_quote_macro_can_execute_its_argument(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn choose(flag: bool) -> usize {
+            macro_rules! quote { ($body:expr) => { $body }; }
+            quote!(if flag { 1 } else { 0 })
+        }
+
+        fn emit(value: TokenStream) -> TokenStream {
+            quote! { #value }
+        }
+        ''')
+        self.assertEqual(
+            [('choose', 4, 7, 2), ('emit', 9, 11, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_grouped_import_shadows_quote_until_the_end_of_the_function(self):
+        source = """use quote::quote;
+        mod other {
+            macro_rules! evaluate { ($e:expr) => { $e }; }
+            pub(crate) use evaluate as mac;
+        }
+        fn choose(flag: bool) -> i32 {
+            use other::{mac as quote};
+            quote!(if flag { 1 } else { 0 })
+        }
+        fn emit() -> proc_macro2::TokenStream { quote! { fn generated() {} } }
+        """
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('choose', 2), ('emit', 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_foreign_quote_call_keeps_its_condition_beside_a_template(self):
+        source = """use quote::quote;
+        mod other {
+            macro_rules! evaluate { ($e:expr) => { $e }; }
+            pub(crate) use evaluate as quote;
+        }
+        fn choose(flag: bool) -> i32 {
+            let _ = quote! { if generated {} };
+            other::quote!(if flag { 1 } else { 0 })
+        }"""
+
+        functions = get_rust_function_list(source)
+
+        self.assertEqual([('choose', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_unresolved_quote_invocations_keep_executable_conditions(self):
+        for source in (
+                '''macro_rules! evaluate { ($body:expr) => { $body }; }
+                use evaluate as quote;
+                fn choose(flag: bool) -> usize { quote!(if flag { 1 } else { 0 }) }
+                ''',
+                '''#[macro_use]
+                mod local {
+                    macro_rules! quote { ($body:expr) => { $body }; }
+                }
+                fn choose(flag: bool) -> usize { quote!(if flag { 1 } else { 0 }) }
+                ''',
+                '''macro_rules! define_chooser {
+                    ($quote:ident) => {
+                        fn choose(flag: bool) -> usize { $quote!(if flag { 1 } else { 0 }) }
+                    };
+                }
+                macro_rules! eval { ($body:expr) => { $body }; }
+                define_chooser!(eval);
+                '''):
+            with self.subTest(source=source):
+                result = get_rust_function_list(source)
+                self.assertEqual(
+                    [('choose', 2)],
+                    [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_feature_selected_quote_alias_preserves_executable_metrics(self):
+        evaluate = '''#[cfg(feature = "proc-macro")]
+        use evaluate as render;
+        '''
+        interpolate = '''#[cfg(not(feature = "proc-macro"))]
+        use quote::quote as render;
+        '''
+        calls = '''
+        #[cfg(feature = "proc-macro")]
+        fn choose(flag: bool) -> usize {
+            render!(if flag { 1 } else { 0 })
+        }
+
+        #[cfg(not(feature = "proc-macro"))]
+        fn emit(value: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+            render! { #value }
+        }
+        '''
+        analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+        for items in ((evaluate, interpolate, calls), (interpolate, evaluate, calls),
+                      (interpolate, calls, evaluate)):
+            with self.subTest(items=items):
+                source = 'macro_rules! evaluate { ($value:expr) => { $value }; }\n' + ''.join(items)
+                functions = analyzer.analyze_source_code('feature_alias.rs', source).function_list
+                self.assertEqual(
+                    [('choose', 2, 1, 2), ('emit', 1, 0, 0)],
+                    [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
+                      f.cognitive_complexity) for f in functions])
+
+    def test_quote_import_after_the_call_is_visible(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+
+        fn emit(value: TokenStream) -> TokenStream {
+            quote! { #value fn generated() {} }
+        }
+
+        fn choose(flag: bool) -> usize {
+            macro_rules! evaluate { ($body:expr) => { $body }; }
+            use evaluate as quote;
+            quote!(if flag { 1 } else { 0 })
+        }
+
+        use quote::quote;
+        ''')
+        self.assertEqual(
+            [('emit', 3, 5, 1), ('choose', 7, 11, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_reexport_keeps_function_delimiters(self):
+        result = get_rust_function_list('''mod reexport {
+            pub(crate) use quote::quote;
+        }
+
+        fn emit(value: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+            reexport::quote! { #value }
+        }
+
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('emit', 5, 7, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_bare_function_cast_before_quote_keeps_next_function(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn convert(value: usize) -> TokenStream {
+            let id = (|value: usize| value) as fn(_) -> _;
+            let value = id(value);
+            quote! { #value }
+        }
+
+        fn after() -> TokenStream { quote!(fixed) }
+        ''')
+        self.assertEqual(
+            [('convert', 4, 8, 1), ('after', 10, 10, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_with_raw_c_text_keeps_the_closing_brace(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::quote;
+
+        fn emit(value: TokenStream) -> TokenStream {
+            quote! { let label = cr#"default"#; #value }
+        }
+
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('emit', 4, 6, 1), ('after', 8, 8, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_in_span_expression_keeps_generated_function_out(self):
+        result = get_rust_function_list('''use proc_macro2::TokenStream;
+        use quote::{quote, quote_spanned};
+
+        fn emit(value: TokenStream) -> TokenStream {
+            quote_spanned!(quote!(fn generated() { if ready {} })
+                .into_iter().next().unwrap().span()=> #value)
+        }
+
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('emit', 4, 7, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_spanned_counts_the_span_expression(self):
+        result = get_rust_function_list('''use proc_macro2::{Span, TokenStream};
+        use quote::quote_spanned;
+
+        fn annotate(value: TokenStream, cached: bool) -> TokenStream {
+            quote_spanned! {
+                if cached { Span::call_site() } else { Span::mixed_site() } =>
+                #value; if condition {}
+            }
+        }
+        ''')
+        self.assertEqual(
+            [('annotate', 4, 9, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
 
     def test_macro_interpolation_keeps_the_enclosing_range(self):
         result = get_rust_function_list('''macro_rules! capture {

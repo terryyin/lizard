@@ -7,6 +7,7 @@ import re
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
+from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
@@ -49,18 +50,23 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
             # Match a raw lifetime before its hash can start an interpolation.
             interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
+        # Default separators cannot start a Rust literal or interpolation.
+        separators = r"|[^\S\n]+|[\n(){}\[\],;]" if token_class is None else ''
         addition = (
-            interpolation +
+            separators + interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
+        custom = token_class is not None
         if 'r"' in source_code or 'r#' in source_code:
             addition += _RAW_STRING_TOKEN
             if token_class is None:
                 token_class = _rust_token_text
-        return CodeReader.generate_tokens(
-            _flatten_nested_comments(source_code), addition, token_class)
+        source_code = _flatten_nested_comments(source_code)
+        if custom or 'quote' not in source_code or not _QUOTE_PATH.search(source_code):
+            return CodeReader.generate_tokens(source_code, addition, token_class)
+        return _quote_tokens(source_code, addition, token_class)
 
     def preprocess(self, tokens):
         """Normalize macro interpolations and empty closure openers."""
@@ -91,7 +97,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
 
 def _rust_token_text(match):
-    token = match.group(0)
+    token = match[0]
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
@@ -262,9 +268,90 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 # Raw identifiers and strings match at their prefix, before the hash.
 # A hash immediately after a string can start an interpolation.
 _INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
+_QUOTE_PATH = re.compile(
+    r'\bquote\s*::\s*(?:quote(?:_spanned)?\b|\*|\{[^}]*\bquote(?:_spanned)?\b)'
+    r'|\bextern\s+crate\s+quote\b')
+_QUOTE_MACROS = {'quote', 'quote_spanned'}
+_TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
+
+
+def _quote_tokens(source, addition, token_class):
+    """Keep macro delimiters visible and mark only the template as data."""
+    matches = compiled_token_pattern(addition).finditer(source)
+    previous = before = prefix = qualifier = None
+    depth = 0
+    template = None
+    spans = []
+    shadows = []
+    import_depth = None
+
+    def read_token(match):
+        nonlocal previous, before, prefix, qualifier, depth, template, import_depth
+        token = match[0]
+        if token.isspace() or token[:2] in ('//', '/*'):
+            return token
+        if token in _TOKEN_TREE_DEPTH:
+            depth += _TOKEN_TREE_DEPTH[token]
+        elif token[0] == '#' and token.endswith('('):
+            # The lexer joins the hash and parenthesis of a repetition.
+            depth += 1
+        if template is not None:
+            if depth > template:
+                return '"' + token
+            template = None
+        elif spans and depth == spans[-1] and token == '=>':
+            template = spans.pop() - 1
+            return '"=>'
+        elif previous == '!' and before in _QUOTE_MACROS and token in ('(', '[', '{'):
+            direct = prefix == '::' and qualifier == 'quote'
+            bare = prefix not in ('$', '::') and not any(name == before for _, name in shadows)
+            if direct or bare:
+                if before == 'quote_spanned':
+                    spans.append(depth)
+                else:
+                    template = depth - 1
+        elif token == 'use':
+            import_depth = depth
+        elif token == ';' or (previous == 'use' and token == '<'):
+            import_depth = None
+        elif token in _QUOTE_MACROS:
+            if previous == 'as' and import_depth is not None:
+                # Import groups do not introduce a scope for their aliases.
+                shadows.append((import_depth, token))
+            elif (before, previous) == ('macro_rules', '!'):
+                shadows.append((depth, token))
+        elif token == '}':
+            while shadows and shadows[-1][0] > depth:
+                shadows.pop()
+        qualifier, prefix, before, previous = prefix, before, previous, token
+        return token if token_class is None else token_class(match)
+
+    for token in tokens_from_matches(matches, read_token):
+        if token[:2] == '"#' and token.endswith('('):
+            yield '"#'
+            yield '"('
+        else:
+            yield token
+
+
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
+
+
+def _may_nest_comments(source):
+    """Only scan literals and depth if two openers can precede a closer."""
+    start = source.find('/*')
+    while start >= 0:
+        end = source.find('*/', start + 2)
+        if end < 0:
+            return False
+        # The slash of a possible closer can also start a real comment
+        # if the earlier opener was inside a string.
+        start = source.find('/*', start + 2)
+        if 0 <= start < end:
+            return True
+    return False
 
 
 def _flatten_nested_comments(source):
@@ -274,7 +361,7 @@ def _flatten_nested_comments(source):
     into the code. Break the inner `*/`s so the comment is read whole.
     Strings, raw strings, char literals and line comments are skipped, so a
     `/*` inside them does not open a comment."""
-    if '/*' not in source:
+    if not _may_nest_comments(source):
         return source
     out = []
     i, n = 0, len(source)
