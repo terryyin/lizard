@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Yui-chan",
-  "email": "yui-chan@example.org",
-  "identity": "SEED-094#qualify-parser-prs",
-  "mode": "story-branch",
-  "branch": "claude/qualify-the-remaining-parser-fixes-on-a-quiet-ho",
-  "host": "claude"
-}
