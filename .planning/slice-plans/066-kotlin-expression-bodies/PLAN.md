@@ -59,7 +59,7 @@ integration path. Execution must verify the reorganized change.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Isolate the parameter collector and signature states, including
 receiver and type tracking, from the 337-line kotlin_states.py. Keep
@@ -72,11 +72,25 @@ names, parameters, ranges, token counts and CCN on the same Kotlin inputs,
 including defaults, receivers, annotations and accessors. Preserve the
 existing type failure in a scratch check until slice 2.
 
+Accepted proof: `FunctionSignature(GoLikeStates)` in
+`lizard_languages/kotlin_function_signature.py` reads formal parameters,
+the receiver and an open type. `KotlinStates` subclasses it and still
+ends expression bodies. Focused Kotlin pytest, including
+`testKotlinComma.py`, passed 106 tests after the split
+(`after-signature-init.log.run.json`, exit 0). Direct `analyze_file`
+names, long names, parameters, ranges, NLOC, token counts and CCN
+matched the pre-split run except a Nix dirty-tree warning. The
+`type-keyword-scratch` source still reports no functions.
+
+Learning: later expression-body slices edit `kotlin_states.py`. Signature
+and parameter-comma work edits `kotlin_function_signature.py`. Slice 2
+still disables the inherited `type` keyword.
+
 ### 2. Preserve block boundaries after a name spelled type
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a Kotlin block ends after job.type or a use of the parameter
 type, disable the inherited Go type-declaration transition in Kotlin so
@@ -85,6 +99,14 @@ the closing brace returns to the caller.
 Proof: Port the PR's type identifier test. Require label 3–5, normalize
 7–10 and fallback 12–14, with CCN 1, 2 and 1. Confirm the failure first.
 Keep Go coverage green.
+
+Accepted proof: `KotlinStates.TYPE_KEYWORD` is `None`.
+`GoLikeStates.TYPE_KEYWORD` stays `'type'`. Before the assignment the
+ported test failed with `[]` (`before-type-identifier.log.run.json`,
+exit 1). After it, `testKotlinTypeIdentifier.py` reports label 3–5 CCN 1,
+normalize 7–10 CCN 2 and fallback 12–14 CCN 1. Kotlin and Go focused
+pytest passed 79 tests (`after-type-module.log.run.json`, exit 0).
+The test lives in its own module so `testKotlin.py` stays 271 lines.
 
 ### 3. End the innermost expression before the next token is counted
 
