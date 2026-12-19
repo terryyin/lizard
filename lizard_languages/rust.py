@@ -52,6 +52,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
         addition = (
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
+            r"|\.\.\.|\.\.=|\.\."  # ranges
+            # float literals, but not the fields in t.0.1, x?.0.1 or {..}.0.1
+            r"|(?<![\w)\]}?]\.)\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
+            r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
