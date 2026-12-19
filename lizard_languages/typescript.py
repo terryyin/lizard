@@ -5,6 +5,8 @@ Language parser for TypeScript
 from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
+from .typescript_signatures import (
+    TypeArgumentComma, call_type_argument_span, can_start_call_type_arguments)
 from .clike import CCppCommentsMixin
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
@@ -34,6 +36,7 @@ OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
                  r"\?(?=\s*(?:[:,)]|\Z)))")
 # JavaScript identifiers can contain dollar signs as well as word characters.
 JS_IDENTIFIER = r"|(?:[\w$]+)"
+_TYPE_ARGUMENT_COMMA = TypeArgumentComma(',')
 
 
 class Tokenizer(object):
@@ -306,6 +309,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         A '\n' is consumed by line_counter, and comments by comment_counter,
         before the state machine sees them, so expression_arrows cannot
         change between a newline and the next code token."""
+        type_argument_span = 0
         arrows = self.context.expression_arrows = []
         signatures = self.context.ended_signatures = []
         line_start = False
@@ -326,6 +330,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         type_arguments = None
         special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         while True:
+            # Peek at call type arguments without replacing the loop iterator.
+            tokens, = tee(tokens, 1)
             for token in tokens:
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
@@ -370,6 +376,25 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     signature._begin_grouped_async_expression()
                                 yield token
                                 break
+                    if type_argument_span:
+                        type_argument_span -= 1
+                        if token == ',':
+                            token = _TYPE_ARGUMENT_COMMA
+                    elif (token == '<' and self.context.class_field_annotations
+                          and can_start_call_type_arguments(state.last_token)):
+                        # On Python 3.8 the first iterator can be the original.
+                        lookahead = tee(tokens)[1]
+                        type_argument_span = call_type_argument_span(lookahead)
+                        if type_argument_span and state.last_token == 'async':
+                            # Distinguish a generic arrow from a call to a function named async.
+                            lookahead = tee(tokens)[1]
+                            expression = active_js_state(state)
+                            while expression._initializer_reader is not None:
+                                expression = active_js_state(expression._initializer_reader)
+                            if arrow_type_parameter_bounds(lookahead, expression._ternary_depth):
+                                type_argument_span = 0
+                        del lookahead
+                    if signatures and not token.startswith(_COMMENT_STARTS):
                         signatures.pop().end_signature_before(token)
                     # Only TSX can pack '<Name>' into a single token.
                     # Ordinary tokens need neither type nor member dispatch.

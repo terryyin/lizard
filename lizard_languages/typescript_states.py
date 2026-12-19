@@ -333,7 +333,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             elif token == ',':
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
-                if self.as_object:
+                if self.as_object and not getattr(token, 'is_type_argument_comma', False):
                     self._in_prop_value = self._default_value = False
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
