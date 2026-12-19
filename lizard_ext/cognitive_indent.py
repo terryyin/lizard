@@ -143,6 +143,42 @@ class _GoCounter(_BraceCounter):
                 or token in cls._STATEMENT_ENDS)
 
 
+class _InterpolationCounter(_BraceCounter):
+    """Count decisions in substitutions without ending the surrounding statement."""
+
+    def __init__(self, reader, profile, gated):
+        super().__init__(reader, profile, gated)
+        self._opening, self._closing = reader.interpolation_braces
+        self._interpolations = []
+
+    def _process(self, token):
+        state = self.state
+        if token is self._opening:
+            self._interpolations.append(
+                (state, state.frames, state.depth, state.pdepth, state.logical))
+            # Only bodies add nesting. The outer condition cannot consume
+            # keywords or suppress statement boundaries in the substitution.
+            state.frames = [frame for frame in state.frames if frame.phase == BODY]
+            state.pdepth = 0
+            state.logical = {}
+            self._open_block()
+        elif token is self._closing:
+            if state.pending:
+                self._resolve_pending(token)
+            outer, frames, depth, pdepth, logical = self._interpolations.pop()
+            outer.frames = frames
+            outer.depth = depth
+            outer.pdepth = pdepth
+            outer.logical = logical
+            outer.line = self.line
+        else:
+            if state.line != self.line and '\n' in token:
+                # A line break inside literal text continues the string.
+                if self.line - token.count('\n') == state.line:
+                    state.line = self.line
+            _BraceCounter._process(self, token)
+
+
 def _counter_for(reader):
     if isinstance(reader, PythonReader):
         return _IndentCounter(reader, _PYTHON.for_reader(reader), gated=True)
@@ -150,5 +186,10 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    counter = _CFamilyCounter if name in ('cpp', 'objectivec') else _BraceCounter
+    if name in ('cpp', 'objectivec'):
+        counter = _CFamilyCounter
+    elif getattr(reader, 'interpolation_braces', None):
+        counter = _InterpolationCounter
+    else:
+        counter = _BraceCounter
     return counter(reader, profile, gated=name in _GATED_LANGUAGES)

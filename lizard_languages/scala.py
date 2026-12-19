@@ -2,6 +2,7 @@
 Language parser for Scala
 '''
 import re
+from functools import partial
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -33,11 +34,110 @@ _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 _COMMENT_STARTS = ('//', '/*')
 
 
+_STRING_OPENERS = frozenset(('"', '"""'))
+_STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
+_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
+_RAW_END = re.compile(r'"""+')
+_RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
+_INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
+
+
+class _InterpolationBrace(str):
+    pass
+
+
+_INTERPOLATION_OPEN = _InterpolationBrace('{')
+_INTERPOLATION_CLOSE = _InterpolationBrace('}')
+
+
+def _scala_tokens(pattern, source):
+    """Suspend each string at a substitution and resume it at the matching brace."""
+    strings = []
+    depth = pos = 0
+    unclosed = set()
+    while pos < len(source):
+        for match in pattern.finditer(source, pos):
+            token = match[0]
+            if token[0] not in '"/{}':
+                yield token
+                continue
+            if token.startswith('/*') and token.find('/*', 2) != -1:
+                start = match.start()
+                pos = _nested_comment_end(source, start, unclosed)
+                if pos is not None:
+                    yield source[start:pos]
+                    break
+                # Keep the first close and resume normal tokenization.
+                yield token
+                continue
+            if token in _STRING_OPENERS:
+                special = _string_pattern(source, match.start(), token)
+            elif token == '}' and strings and depth == strings[-1][0]:
+                yield _INTERPOLATION_CLOSE
+                _, special = strings.pop()
+            else:
+                if token == '{':
+                    depth += 1
+                elif token == '}':
+                    depth -= 1
+                yield token
+                continue
+            text, pos, substitution = _string_part(source, match, special)
+            yield text
+            if substitution:
+                strings.append((depth, special))
+                yield _INTERPOLATION_OPEN
+            break
+        else:
+            return
+
+
+def _string_pattern(source, start, opener):
+    if opener == '"':
+        return _INTERPOLATION
+    if start and (source[start - 1].isalnum() or source[start - 1] in '_$`'):
+        return _RAW_INTERPOLATION
+    return _RAW_END
+
+
+def _string_part(source, delimiter, special):
+    """Return literal text, the next offset and whether Scala code follows."""
+    resumed = delimiter[0] == '}'
+    start = delimiter.end() if resumed else delimiter.start()
+    prefix = '"' if resumed else ''
+    for match in special.finditer(source, delimiter.end()):
+        marker = match[0]
+        if marker == '${':
+            return prefix + source[start:match.start()] + '$', match.end(), True
+        if marker[0] == '"' or marker == '\n':
+            end = match.start() if marker == '\n' else match.end()
+            return prefix + source[start:end], end, False
+    return '"' + source[start:] + '"', len(source), False
+
+
+def _nested_comment_end(source, start, unclosed):
+    if start in unclosed:
+        return None
+    opened = [start]
+    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
+        if marker[0] == '/*':
+            opened.append(marker.start())
+        else:
+            opened.pop()
+            if not opened:
+                return marker.end()
+    # Do not rescan the suffix for another unmatched opener. Later balanced
+    # comments still need their own closing delimiter.
+    unclosed.update(opened)
+    return None
+
+
 class ScalaReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
     ext = ['scala']
     language_names = ['scala']
+    interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
 
     # Separated condition categories
@@ -51,9 +151,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
+        # Select extension hooks before analysis without changing custom tokenizers.
+        if self.generate_tokens is ScalaReader.generate_tokens:
+            self.generate_tokens = partial(self.generate_tokens, reader=self)
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None):
+    def generate_tokens(source_code, addition='', token_class=None, *, reader=None):
+        if reader is not None:
+            reader.interpolation_braces = None
         custom = token_class is not None or addition
         # Quoted macro arguments such as `'input` do not start character literals.
         if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
@@ -61,7 +166,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
             # Match common separators before trying the signature patterns.
-            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
+            # A name ending in an underscore or followed by a dollar sign
+            # can still be part of an operator definition.
+            addition = r'|[^\S\n]+|[\n(){}\[\],;]|[^\W\d]\w*(?<!_)(?![\w$])' + addition
+            if '"""' in source_code or '${' in source_code or '$"' in source_code:
+                if reader is not None:
+                    reader.interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
+                return _scala_tokens(compiled_token_pattern(addition + _STRING_DELIMITERS), source_code)
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
@@ -112,6 +223,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
+        self._interpolations = 0
         self._brackets = 0
         self._using = False
         self._named = False
@@ -131,6 +243,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
+
+    def _state_global(self, token):
+        # Nested substitutions need no new parser while already inside a block.
+        if token is _INTERPOLATION_OPEN:
+            self._interpolations += 1
+        elif token is _INTERPOLATION_CLOSE and self._interpolations:
+            self._interpolations -= 1
+        else:
+            GoLikeStates._state_global(self, token)
 
     def _function_name(self, token):
         if token.startswith('`') and len(token) > 2:
