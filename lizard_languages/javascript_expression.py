@@ -23,7 +23,7 @@ class TypeArgumentEnd(str):
 
 
 _OPERAND_STARTS = frozenset(('_', '$', '#', "'", '"', '`'))
-_STATEMENT_STARTS = frozenset(('_', '$', '#', "'", '"'))
+_STATEMENT_STARTS = frozenset(('_', '$', '#', "'", '"', '\\'))
 _EXPRESSION_ENDS = frozenset((')', ']', '}', '++', '--'))
 _LINE_START_OPERATORS = frozenset((
     '++', '--', '!', '~', '{', '@', '}', ')', ']'))
