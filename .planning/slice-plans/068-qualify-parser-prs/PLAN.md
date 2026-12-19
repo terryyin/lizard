@@ -149,6 +149,40 @@ merge, record #808 as superseded, and close it only with authority.
 
 Proof: the story's Kotlin examples and four `passes` verdicts.
 
+## Qualification results
+
+Measured December 19 from 16:47 to 19:02, 12 launches per comparison on this
+host, with the rebuilt corpora at the recorded hashes and counts. No launch was
+replaced or added. Master was `4e1e0910`, whose production code and tests equal
+`520844b4`. #831 was measured against master plus #696, the master it enters
+if #696 merges first.
+
+| PR | Corpus | Workload | Change | Combined 95% interval | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| #696 | jsts | `api`, `cognitive` | +0.60% | −0.75% to +1.97% | `passes` |
+| #696 | java | `api`, `cognitive` | −0.14% | −1.55% to +1.30% | `passes` |
+| #696 | mixed | `cli`, `cognitive` | −0.14% | −0.37% to +0.10% | `passes` |
+| #831 | kotlin | `api`, `nd` | +0.18% | −0.61% to +0.98% | `passes` |
+| #831 | kotlin | `api` | −8.98% | −9.50% to −8.46% | `passes` |
+| #831 | jsts | `api`, `nd` | +0.13% | −0.41% to +0.66% | `passes` |
+| #831 | mixed | `cli`, `nd` | +0.20% | +0.02% to +0.38% | `passes` |
+
+- The host was not fully idle. A dashboard preview used about one of 16 cores
+  throughout, and 27 of the 84 launches overlapped another process above 50%
+  of a core, mostly Spotlight. They stay in the verdicts. Without them, every
+  upper bound is still at most 1.61%.
+- The story examples give the expected values on master, each merge and both.
+- `python -m pytest` on master plus #696 (tree `15704628`): 4,877 passed. On
+  both (tree `99691774`): 4,903 passed. Each with 6 skipped. `make` on both:
+  exit 0.
+- Both diffs were reviewed against the current decisions with no finding.
+- At 19:02 both PRs were open at the recorded heads, mergeable and clean.
+
+**Remaining for both slices:** authority to merge. Then merge #696 and #831 in
+that order with their exact heads as guards, confirm the examples on updated
+master, and record #808 as superseded. If production code on master changes
+first, or #831 merges without #696, recheck what that affects.
+
 ## When a comparison does not pass
 
 - `confirmed-slowdown`: profile, then correct it on the contributor's branch if
