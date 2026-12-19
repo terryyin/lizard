@@ -338,10 +338,13 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
 class TypeArguments:  # pylint: disable=too-few-public-methods
     """Follow a possible '<...>' while its tokens pass through the reader."""
 
-    def __init__(self):
+    def __init__(self, *, qualify_query_operand=False):
         self._argument = TypeScriptTypeAnnotationStates(None)
         self._previous = '<'
         self.simple = True
+        # Call lookahead only: `typeof this.min` stays a qualified reference.
+        self._qualify_query_operand = qualify_query_operand
+        self._query_operand = False
 
     def __call__(self, token):
         """Return the next state and whether this token closes the list."""
@@ -350,7 +353,16 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         if token in _NON_TYPE_OPERATORS or isinstance(token, JSXMarkup):
             return None, False
         if self.simple:
-            self.simple = _simple_type_token(self._previous, token)
+            # A query operand is a qualified reference only for call lookahead.
+            qualified_query = (
+                self._query_operand and token == '.'
+                and self._previous.replace('$', '_').isidentifier())
+            if not qualified_query:
+                self.simple = _simple_type_token(self._previous, token)
+        self._query_operand = (
+            self._qualify_query_operand and self._previous == 'typeof'
+            and token not in _EXPRESSION_PREFIXES
+            and token.replace('$', '_').isidentifier())
         self._previous = token
         argument = self._argument
         if argument is None:

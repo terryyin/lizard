@@ -5,96 +5,28 @@ from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
 from .javascript_expression import JSXChildBrace, ends_expression
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
-from .typescript_declarations import (
-    DECLARATION_WORDS, TypeScriptDeclarationsMixin)
-from .typescript_type_annotation import TypeScriptTypeAnnotationStates, can_take_type_arguments
+from .typescript_declaration_markers import (
+    TypeScriptDeclarationMarkersMixin, _CONDITIONAL_COLON)
+from .typescript_declarations import TypeScriptDeclarationsMixin
+from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter
+from .typescript_state_lifecycle import TypeScriptStateLifecycleMixin
+from .typescript_type_annotation import (
+    TypeScriptTypeAnnotationStates, can_take_type_arguments)
 
-# Ordinary tokens skip declaration and marker dispatch together.
-_MARKER_TOKENS = frozenset(('static', 'async', 'new', '?', 'case', ':'))
-_SPECIAL_TOKENS = DECLARATION_WORDS | _MARKER_TOKENS
 _TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/'))
-
-
 _BODY_AND_TAIL_TOKENS = _TAIL_TOKENS | {'{'}
 # These operators require a value on their right.
 _FUNCTION_OPERAND_PREFIXES = frozenset(('=', '||', '&&', '??', '?'))
 
 
-class _ConditionalColon(str):
-    """The colon that starts the alternate of a conditional expression."""
-
-
-_CONDITIONAL_COLON = _ConditionalColon(':')
-
-
-class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
-                       JavaScriptObjectsMixin, TypeScriptDeclarationsMixin,
-                       CodeStateMachine):
-    def __init__(self, context):
-        super().__init__(context)
-        self.last_tokens = ''
-        self.function_name = ''
-        self.started_function = None
-        self._signature = False     # the "(" of _function can't open a group
-        self.as_object = False
-        self.as_class = False
-        self._class_body_pending = 0  # Class headers awaiting their bodies.
-        self._declaration_binding = None
-        self._getter_setter_prefix = None
-
-        self._ts_declare = False  # Track if 'declare' was seen
-        self._static_seen = False  # Track if 'static' was seen
-        self._async_seen = False  # Track if 'async' was seen
-        self._async_signature = False
-        self._async_named_prefix = False
-        self._prev_token = ''  # Track previous token to detect method calls
-        # Token before the last '<': a generic arrow `x = <T>(...)` follows
-        # '=' or 'async'; a generic call `x = f<T>(...)` follows a callee.
-        self._generic_prefix = ''
-        self._in_prop_value = False  # Track if inside property value (after ':')
-        self._in_abstract_context = False  # Track abstract method declarations
-        self._condition_kind = None
-        self._ternary_depth = 0
-        self._expression_body = False  # An open expression-bodied arrow
-        self._arrow_line = None  # Line of `=>` for expression-body start
-        self._call_group = False  # Argument commas end expression arrows
-        self._open_groups = 0  # "(" of a group read as parameters
-        self._in_condition = False  # Inside `if (...)` / `for (...)`
-
-    def __call__(self, token, reader=None):
-        if self._binding_candidate:
-            # Only named-formal readers need events for initializer dispatch.
-            self._binding_candidate.read_token(token, report=False)
-        return CodeStateMachine.__call__(self, token, reader)
-
-    def next(self, state, token=None):
-        self._state = state
-        if token is not None:
-            return self._replay_token(token)
-        return None
-
-    def _replay_token(self, token):
-        """Dispatch a token this state's binding candidate has already read."""
-        return CodeStateMachine.__call__(self, token)
-
-    def _end_statement(self):
-        self.function_name = ''
-        self._pop_function_from_stack()
-        self._static_seen = False
-        self._async_seen = False
-        self._in_abstract_context = False
-        self._in_prop_value = False
-        self._prev_token = ''
-        if self.last_token != ',':
-            self._declaration_binding = None
-
-    def statemachine_before_return(self):
-        if self.started_function:
-            if getattr(self._state, 'discard_signature', None):
-                self._state.statemachine_before_return()
-            else:
-                self._pop_function_from_stack()
+class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
+                       JavaScriptFunctionsMixin, JavaScriptObjectsMixin,
+                       TypeScriptDeclarationMarkersMixin,
+                       TypeScriptDeclarationsMixin, CodeStateMachine):
+    _async_function_operand = False
+    _case_colon_depth = 0
+    _function_operand = False
+    function_operand_body = False
 
     def _async_arrow_prefix(self):
         return (self.last_token == 'async' and not self.context.newline
@@ -111,72 +43,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 self._async_named_prefix = (
                     self.last_token == 'async' and not self.context.newline
                     and token.replace('$', '_').isidentifier())
-        if self._ts_declare or token in _SPECIAL_TOKENS:
-            if ((self._ts_declare or token in DECLARATION_WORDS)
-                    and self._handle_type_declaration(token)):
-                return
-
-            if token in _MARKER_TOKENS:
-                if isinstance(token, ReturnTypeColon):
-                    self._consume_type_annotation(return_annotation=True)
-                    return
-                if token == 'new' and getattr(token, 'is_member_name', False):
-                    # Only the signature confirms a generator after a field
-                    # ending in '>', which could also be a comparison.
-                    if self._in_prop_value:
-                        self._end_statement()
-                    self.last_tokens = token
-                    self._prev_token = ''
-                    return
-                if token == 'static':
-                    # Hot path: most `static`/`async` tokens are not inside an
-                    # open field value; avoid the helper call overhead there.
-                    if self._in_prop_value:
-                        self._end_field_before_modifier()
-                    self._static_seen = True
-                    self._prev_token = token
-                    return
-                if token == 'async':
-                    if not self._async_seen:
-                        self._async_named_prefix = False
-                    if self.as_class:
-                        if self._in_prop_value:
-                            self._end_field_before_modifier()
-                            self._class_async_modifier = not self._in_prop_value
-                        else:
-                            self._class_async_modifier = self._starts_class_member()
-                    self._async_seen = True
-                    self._async_function_operand = self._starts_function_operand()
-                    self._prev_token = token
-                    return
-                if token == 'new':
-                    if not self.as_class or not self._read_class_new(token):
-                        self._prev_token = token
-                    return
-                if token == '?' and self.as_class:
-                    if self._optional_class_member():
-                        return
-                if token != ':':
-                    if token == '?' or not self.as_object:
-                        self._ternary_depth += 1
-                        if token == 'case':
-                            self._case_colon_depth = self._ternary_depth
-                elif self._ternary_depth or (
-                        self.last_tokens == 'default' and not self.as_object):
-                    # Runtime colons must not swallow a following function type.
-                    previous = token
-                    if self.last_tokens != 'default':
-                        if (self._expression_body and self._ternary_depth
-                                == self._expression_ternary_depth):
-                            self._pop_function_from_stack()
-                        if self._ternary_depth == self._case_colon_depth:
-                            self._case_colon_depth = 0
-                        else:
-                            previous = _CONDITIONAL_COLON
-                        self._ternary_depth -= 1
-                    self.last_tokens = token
-                    self._prev_token = previous
-                    return
+        if self._read_declaration_or_marker(token):
+            return
         if token == '<':
             self._generic_prefix = self._prev_token
             if isinstance(token, ArrowTypeParameter):
@@ -297,6 +165,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 # A binding/object/call reader owns an arrow's enclosing comma.
                 # Global expression arrows retain commas in generic calls.
                 token == ',' and self._expression_body
+                and not getattr(token, 'is_type_argument_comma', False)
                 and (self.as_object or self._binding_candidate
                      or self._call_group)
         ) or (
@@ -308,7 +177,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                      or not self._in_prop_value or self.started_function)
                 # A ternary can continue a class field on the next line.
                 and (token != '?' or not (self.as_class and self._in_prop_value))
-                and (not self._expression_body or self.last_token == ',')):
+                and (not self._expression_body or self.last_token == ','
+                     and not getattr(self.last_token, 'is_type_argument_comma', False))):
             self._end_statement()
 
         if token in _BODY_AND_TAIL_TOKENS:
@@ -330,7 +200,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 if (not self._prev_token or self.last_token in ('}', 'return', 'throw')
                         or not ends_expression(self.last_token or '')):
                     self._possible_regex_line = line
-            elif token == ',':
+            elif token == ',' and not getattr(token, 'is_type_argument_comma', False):
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
                 if self.as_object:
@@ -339,68 +209,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
             self._prev_token = token
-
-    def _end_function_body(self):
-        self.context.last_closed_function_body = self.context.current_function
-        self._pop_function_from_stack()
-
-    def _statement_block_start(self):
-        """Whether a '{' here starts a statement: right after a ';' or at
-        the start of a function body or block, outside any expression."""
-        return (self._prev_token in ('', ';') and not self.started_function
-                and not self.as_object and not self._binding_candidate
-                and not self._call_group and not self._open_groups
-                and not self._in_condition
-                and not self._pending_bindings
-                and self.last_tokens in ('', ';', '{'))
-
-    def _expecting_condition_and_statement_block(self, token):
-        def callback():
-            self.next(self._expecting_statement_or_block)
-
-        if token == "await":
-            return
-
-        if token != '(':
-            self.next(self._state_global, token)
-            return
-
-        if self._condition_kind == 'catch':
-            def catch_callback(summary):
-                self.context.add_condition(summary.defaults)
-                callback()
-
-            self._read_binding_candidate(')', catch_callback, track_complexity=False)
-            return
-
-        condition = self.__class__(self.context)
-        condition._in_condition = True  # `for ({a = 1} of b)`: no block
-        self.sub_state(condition, callback)
-
-    def _expecting_statement_or_block(self, token):
-        def callback():
-            self._prev_token = ''
-            self.next(self._state_global)
-        if token == "{":
-            self.sub_state(
-                self.__class__(self.context), callback)
-        else:
-            self._prev_token = ''
-            self.next(self._state_global, token)
-            # pylint: disable-next=comparison-with-callable
-            if token == 'function' and self._state == self._function:
-                self.next(self._braceless_function_declaration)
-
-    def _braceless_function_declaration(self, token):
-        """Record a declaration allowed as an if body in non-strict JS."""
-        self._function(token)
-        if token == '(' and self.started_function:
-            self.context.current_function.is_braceless_declaration = True
-
-    _async_function_operand = False
-    _case_colon_depth = 0
-    _function_operand = False
-    function_operand_body = False
 
     def type_argument_context(self):
         if isinstance(self._state, TypeScriptStates):

@@ -1,0 +1,303 @@
+diff --git a/lizard_ext/cognitive_brace.py b/lizard_ext/cognitive_brace.py
+index e2218b27..ee74ed1a 100644
+--- a/lizard_ext/cognitive_brace.py
++++ b/lizard_ext/cognitive_brace.py
+@@ -39,6 +39,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
+             return
+         if token == '?' and getattr(token, 'is_optional', False):
+             return
++        if token == ',' and getattr(token, 'is_type_argument_comma', False):
++            return
+         state = self.state
+         line = self.line
+         if line != state.line:
+diff --git a/lizard_languages/typescript_states.py b/lizard_languages/typescript_states.py
+index d2782c46..3867b246 100644
+--- a/lizard_languages/typescript_states.py
++++ b/lizard_languages/typescript_states.py
+@@ -151,7 +151,9 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
+         elif token == ';' or (
+                 # A binding/object/call reader owns an arrow's enclosing comma.
+                 # Global expression arrows retain commas in generic calls.
+-                token == ',' and self._expression_body
++                token == ',' and not getattr(
++                    token, 'is_type_argument_comma', False)
++                and self._expression_body
+                 and (self.as_object or self._binding_candidate
+                      or self._call_group)
+         ) or (
+@@ -185,7 +187,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
+                 if (not self._prev_token or self.last_token in ('}', 'return', 'throw')
+                         or not ends_expression(self.last_token or '')):
+                     self._possible_regex_line = line
+-            elif token == ',':
++            elif token == ',' and not getattr(
++                    token, 'is_type_argument_comma', False):
+                 if self._declaration_binding is not None:
+                     self._declaration_binding = True
+                 if self.as_object:
+diff --git a/lizard_languages/typescript_tokens.py b/lizard_languages/typescript_tokens.py
+index 6ad124cd..e93f67f5 100644
+--- a/lizard_languages/typescript_tokens.py
++++ b/lizard_languages/typescript_tokens.py
+@@ -87,6 +87,15 @@ _MAPPED_TYPE_QUESTION = _MappedTypeQuestion('?')
+ _ANNOTATION_PUNCTUATION = frozenset(('?', ':'))
+ 
+ 
++class _TypeArgumentComma(str):
++    """A comma between a call's type arguments, not an expression separator."""
++
++    is_type_argument_comma = True
++
++
++_TYPE_ARGUMENT_COMMA = _TypeArgumentComma(',')
++
++
+ class _MemberName(str):
+     """A keyword that names a member, `promise.catch(f)`, `{ if: a }` or
+     `catch(e) {}` in a class, which no metric counts as a structure."""
+diff --git a/lizard_languages/typescript_type_annotation.py b/lizard_languages/typescript_type_annotation.py
+index 4bdf3727..059a4227 100644
+--- a/lizard_languages/typescript_type_annotation.py
++++ b/lizard_languages/typescript_type_annotation.py
+@@ -338,10 +338,13 @@ class TypeAliasContext(TypeScriptTypeAnnotationStates):
+ class TypeArguments:  # pylint: disable=too-few-public-methods
+     """Follow a possible '<...>' while its tokens pass through the reader."""
+ 
+-    def __init__(self):
++    def __init__(self, *, qualify_query_operand=False):
+         self._argument = TypeScriptTypeAnnotationStates(None)
+         self._previous = '<'
+         self.simple = True
++        # Call lookahead only: `typeof this.min` stays a qualified reference.
++        self._qualify_query_operand = qualify_query_operand
++        self._query_operand = False
+ 
+     def __call__(self, token):
+         """Return the next state and whether this token closes the list."""
+@@ -350,7 +353,16 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
+         if token in _NON_TYPE_OPERATORS or isinstance(token, JSXMarkup):
+             return None, False
+         if self.simple:
+-            self.simple = _simple_type_token(self._previous, token)
++            # A query operand is a qualified reference only for call lookahead.
++            qualified_query = (
++                self._query_operand and token == '.'
++                and self._previous.replace('$', '_').isidentifier())
++            if not qualified_query:
++                self.simple = _simple_type_token(self._previous, token)
++        self._query_operand = (
++            self._qualify_query_operand and self._previous == 'typeof'
++            and token not in _EXPRESSION_PREFIXES
++            and token.replace('$', '_').isidentifier())
+         self._previous = token
+         argument = self._argument
+         if argument is None:
+diff --git a/test/test_extensions/testCognitivePeerCommaEndsTernary.py b/test/test_extensions/testCognitivePeerCommaEndsTernary.py
+index 3fee76eb..feeb1842 100644
+--- a/test/test_extensions/testCognitivePeerCommaEndsTernary.py
++++ b/test/test_extensions/testCognitivePeerCommaEndsTernary.py
+@@ -5,6 +5,8 @@ pops that frame. Nested ternaries (deeper brackets) still nest.
+ """
+ import unittest
+ 
++from lizard import analyze_file
++
+ from .testCognitiveComplexity import cogc, cpp
+ 
+ 
+@@ -31,3 +33,194 @@ class TestPeerCommaEndsTernary(unittest.TestCase):
+     def test_cpp_peer_argument_ternaries_are_siblings(self):
+         self.assertEqual([2], cpp(
+             "void f(int a, int b) { go(a ? 1 : 2, b ? 3 : 4); }"))
++
++
++class TestCallTypeArgumentCommas(unittest.TestCase):
++    """Commas inside a TypeScript call's type arguments stay in that call."""
++
++    def test_generic_call_scores_like_the_inferred_call(self):
++        inferred = """
++            declare function make(key: string): number;
++            function select(primary: boolean, fallback: boolean) {
++                return primary ? make("total") : fallback ? 1 : 2;
++            }
++        """
++        generic = """
++            declare function make<Key, Value>(key: Key): Value;
++            function select(primary: boolean, fallback: boolean) {
++                return primary ? make<string, number>("total") : fallback ? 1 : 2;
++            }
++        """
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, inferred))
++                self.assertEqual([3], cogc(filename, generic))
++
++    def test_nested_reference_keeps_the_conditional_open(self):
++        source = """
++            declare function make<Key, Value>(key: Key): Value;
++            function select(primary: boolean, fallback: boolean) {
++                return primary ? make<string, ReadonlyArray<number>>("total") : fallback ? 1 : 2;
++            }
++        """
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source))
++
++    def test_type_query_can_qualify_this_in_call_arguments(self):
++        source = """
++            declare function make<Key, Value>(key: Key): Value;
++            class Limits {
++                min = 2;
++                select(primary: boolean, fallback: boolean) {
++                    return primary ? make<typeof this.min, number>(this.min) : fallback ? 1 : 2;
++                }
++            }
++        """
++        self.assertEqual([3], cogc("limits.ts", source))
++
++    def test_property_call_keeps_the_outer_conditional_open(self):
++        source = """
++            declare function make<K, V>(key: K): V;
++            function select(p: boolean, q: boolean) {
++                return { value: p ? make<string, number>("t") : q ? 1 : 2 };
++            }
++        """
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source))
++
++    def test_property_call_chain_counts_each_argument_condition(self):
++        source = """
++            declare function lookup<K, V>(key: K, value: V): V;
++            function label(a: string, b: string) {
++                return { text: a || lookup<number, string>(0, b || "New")
++                                 || lookup<number, string>(1, a || "Untitled") };
++            }
++        """
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source))
++
++    def test_comparison_keeps_the_array_separator(self):
++        source = """
++            function select(primary: boolean, score: number, low: number, high: number) {
++                return [primary ? 1 : score < low + 1, high > (score) ? 2 : 3];
++            }
++        """
++        self.assertEqual([2], cogc("report.ts", source))
++
++    def test_javascript_angle_comparisons_keep_the_array_separator(self):
++        source = """
++            function select(primary, score, low, high) {
++                return [primary ? 1 : score < low, high > (score) ? 2 : 3];
++            }
++        """
++        self.assertEqual([2], cogc("report.js", source))
++
++    def test_comparison_with_this_keeps_the_array_separator(self):
++        source = """
++            class Limits {
++                score = 1;
++                min = 2;
++                max = 3;
++                within(preferDefault: boolean) {
++                    return [preferDefault ? false : this.score < this.min,
++                        this.max > (this.score) ? 1 : 0];
++                }
++            }
++        """
++        for filename in ("limits.ts", "limits.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([2], cogc(filename, source))
++
++    def test_comparison_with_string_member_keeps_the_array_separator(self):
++        source = """
++            class Limits {
++                score = 1;
++                within(preferDefault: boolean) {
++                    return [preferDefault ? false : this.score < "low".length,
++                        "high".length > (this.score) ? 1 : 0];
++                }
++            }
++        """
++        for filename in ("limits.ts", "limits.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([2], cogc(filename, source))
++
++    def test_comparison_keeps_its_conditional(self):
++        source = "function f(x: number, y: number) { return x < y ? 1 : 0; }"
++        self.assertEqual([1], cogc("report.ts", source))
++
++    def test_call_named_async_keeps_the_outer_conditional_open(self):
++        source = """
++            declare function async<K, V>(key: K): V;
++            function select(p: boolean, q: boolean) {
++                return p ? async<KEY, number>("t") : q ? 1 : 2;
++            }
++        """
++        for filename, key_type in (("report.ts", "string"), ("report.tsx", '"t"')):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source.replace("KEY", key_type)))
++
++    def test_call_named_async_in_property_value(self):
++        source = """
++            declare function async<K, V>(key: K): V;
++            function select(p: boolean, q: boolean) {
++                return { value: p ? async<KEY, number>("t") : q ? 1 : 2 };
++            }
++        """
++        for filename, key_type in (("report.ts", "string"), ("report.tsx", '"t"')):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source.replace("KEY", key_type)))
++
++    def test_call_named_async_in_parameter_default(self):
++        source = """
++            declare function async<K, V>(key: K): V;
++            function select(p: boolean, q: boolean, v = p ? async<KEY, number>("t") : q ? 1 : 2) {
++                return v;
++            }
++        """
++        for filename, key_type in (("report.ts", "string"), ("report.tsx", '"t"')):
++            with self.subTest(filename=filename):
++                self.assertEqual([3], cogc(filename, source.replace("KEY", key_type)))
++
++    def test_async_member_call_in_parameter_default(self):
++        source = """
++            declare const client: { async<K, V>(key: K): V };
++            function report(p: boolean, q: boolean, v = p ? clientACCESSasync<string, number>("k") : q ? 1 : 2) {
++                return v;
++            }
++        """
++        for extension in ("ts", "tsx"):
++            for access in (".", "?."):
++                with self.subTest(extension=extension, access=access):
++                    self.assertEqual(
++                        [3], cogc("report." + extension, source.replace("ACCESS", access)))
++
++    def test_async_member_call_in_nested_parameter_default(self):
++        source = """
++            declare const client: { async<K, V>(key: K): V };
++            function report(p: boolean, q: boolean, v = (w = p ? client.async<string, number>("k") : q ? 1 : 2) => w) {
++                return v;
++            }
++        """
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                self.assertEqual([3, 0], cogc(filename, source))
++
++    def test_generic_async_arrow_keeps_its_parameters(self):
++        source = """function build() {
++        return { run: async <T, U>(x: T, y: U) => x || y };
++    }"""
++        for filename in ("report.ts", "report.tsx"):
++            with self.subTest(filename=filename):
++                functions = analyze_file.analyze_source_code(filename, source).function_list
++                arrow, build = functions
++                self.assertEqual(["x", "y"], arrow.parameters)
++                self.assertEqual(2, arrow.start_line)
++                self.assertEqual(14, arrow.token_count)
++                self.assertEqual("build", build.name)
++                self.assertEqual(1, build.start_line)
++                self.assertEqual(3, build.end_line)
++                self.assertEqual(16, build.token_count)
