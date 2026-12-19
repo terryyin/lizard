@@ -42,6 +42,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
+        interpolation = getattr(reader, 'interpolation_braces', None)
         if hasattr(reader, "indent_indicator"):
             indent_indicator = reader.indent_indicator
         else:
@@ -69,6 +70,13 @@ class LizardExtension(object):  # pylint: disable=R0903
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
+                    if interpolation and token is interpolation[0]:
+                        # Save the enclosing branch before a brace clears it.
+                        _open_expression_brace(context.current_function, interpolation=True)
+                        context.clear_prev_was_else()
+                        context.reset_condition_tracking()
+                        yield token
+                        continue
                     context.clear_prev_was_else()
                 # Don't add nesting for "if" when it immediately follows "else" (else if)
                 # Syntactically else if is equivalent to else {if} but should not increase depth
@@ -133,14 +141,16 @@ class LizardExtension(object):  # pylint: disable=R0903
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels',)
+    __slots__ = ('enclosing_levels', 'condition_depth', 'prev_was_else')
 
-    def __init__(self, enclosing_levels):
-        self.enclosing_levels = enclosing_levels
+    def __init__(self, function, interpolation):
+        self.enclosing_levels = function.levels_awaiting_body
+        self.condition_depth = function.condition_depth if interpolation else None
+        self.prev_was_else = function.prev_was_else
 
 
-def _open_expression_brace(function):
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+def _open_expression_brace(function, interpolation=False):
+    function.block_levels.append(_ExpressionBrace(function, interpolation))
     function.levels_awaiting_body = 0
 
 
@@ -178,6 +188,9 @@ class NDFileInfoAddition(FileInfoBuilder):
         released = levels.pop() if levels else 1
         if isinstance(released, _ExpressionBrace):
             # The enclosing levels have remained part of the nesting depth.
+            if released.condition_depth is not None:
+                function.condition_depth = released.condition_depth
+                function.prev_was_else = released.prev_was_else
             enclosing_levels = released.enclosing_levels
             released = function.levels_awaiting_body
             function.levels_awaiting_body = enclosing_levels
