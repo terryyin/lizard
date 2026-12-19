@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-batch-performance-qualification.json",
+      "identity": "SEED-091#pr-batch-performance-qualification",
+      "completedAt": "2026-12-19T00:41:53.559Z",
+      "blob": "dcdbc3fa40e14874f49f05391d400ccf5c4c8f38"
+    },
+    {
       "fileName": "SEED-095_ad-hoc-work.json",
       "identity": "SEED-095#ad-hoc-work",
       "completedAt": "2026-12-18T00:14:36.616Z",

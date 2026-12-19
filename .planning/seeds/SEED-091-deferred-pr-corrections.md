@@ -344,59 +344,6 @@ whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
 
-<a id="pr-batch-performance-qualification"></a>
-
-### Qualify seven JavaScript and TypeScript PRs on a quiet host
-
-**Identity:** SEED-091#pr-batch-performance-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
-```
-
-**Goal** — Give seven contributors a decision on their parser fixes while
-protecting JavaScript and TypeScript users from slower analysis.
-
-**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
-and the December 18 refresh. The reviewed heads and required TS/JS
-workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
-from `6b7d3c1a` after review, so recheck its changed code.
-
-| PR and December 18 head | API workloads |
-| --- | --- |
-| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
-| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
-| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
-| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
-
-**Scope** — Compare each simulated merge with the master it would enter,
-one PR at a time on a quiet host. Verify the example, nearby controls,
-full checks and current hosted checks. Merge a qualified head or leave it
-open with a reproducible reason and linked correction for a confirmed
-problem. Each required workload must have a paired 95% upper slowdown
-bound strictly below 3%. Contention, short batches or stale evidence
-leave the decision pending. New submissions and unrelated fixes stay out.
-
-**Key examples**
-
-- For #743 a nested object method named `run` leaves its outer namesake at
-  cognitive complexity 0. A recursive call still counts.
-- If #745 passes plain API but cognitive has a valid upper bound of exactly
-  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
-  host before drawing a conclusion.
-- A passing #845 plain API cannot cover a missing nesting depth result.
-  If master advances, verify the actual combination before merging.
-
-**Batch boundaries** — The December 15 review found the expected behavior
-and a passing `make` on all eleven simulated merges. The 34-PR simulation
-also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
-browser tests.
-Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
-Rust missed the bound. A combined rerun cannot identify which PR to admit.
-Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The remaining Rust corrections are
-[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-Each group can finish independently.
-
 <a id="scala-pr-qualification"></a>
 
 ### Qualify the Scala backtick and signature fixes together
