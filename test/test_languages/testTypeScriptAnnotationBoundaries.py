@@ -382,3 +382,19 @@ def createTestContext(source, suffix, order=('nd', 'ns', 'cognitive')):
     if suffix == 'vue':
         source = '<script lang="ts">' + source + '</script>'
     return FileAnalyzer(get_extensions(order)), 'labels.' + suffix, source
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('member', ('case', 'switch'))
+def test_modified_ccn_ignores_call_type_members(suffix, member):
+    source = f"""declare function lookup<K,V>(x: K, y: V): V;
+function foo(x: any, y: string) {{
+  return {{ text: lookup<{{ {member}: boolean }}, string>(x, y) }};
+}}
+function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }} }}
+"""
+    analyzer = FileAnalyzer(get_extensions(['modified']))
+    result = analyzer.analyze_source_code('sample.' + suffix, source)
+
+    assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('foo', 1), ('next', 2)]
