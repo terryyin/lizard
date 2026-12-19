@@ -224,3 +224,9 @@ raw output in the ignored `.planning/evidence/`.
 Slice-plan refinement was not needed: each slice is one PR decision with one
 proof loop. Review found no remaining slice-specific concerns. A missed limit
 has its own path above.
+
+## Execution complete
+
+Product advice: no change to direction, priorities or the queue. Review found
+no correction to make. #770 (plan 066) now lands after #831, so its
+qualification should recheck the Kotlin nesting examples from this story.

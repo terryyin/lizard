@@ -259,6 +259,15 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Evidence: Plan 062 at `e9476d65`, slice 1. Setup and indexing overlapped #743's cognitive run. Another benchmark overlapped its CLI run.
   - Observed effect: Both runs needed repeating. The quiet CLI upper bound was +0.992%. The quiet cognitive bound still exceeded 3% at +3.629%, so #743 stayed open.
 
+- Execution: SEED-094#qualify-parser-prs at `0652418f`
+  - Timestamp: 2026-12-19T19:02:07+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 068 at `a5d2b693`, Qualification results. Seven comparisons of 12 fresh launches each. 27 of the 84 launches overlapped another process above half a core, mostly Spotlight.
+  - Observed effect: All seven passed the 3% limit without replacing a launch. Leaving out the overlapped launches gave the same verdicts, with upper bounds of at most 1.61%. Single launches of one comparison ranged from -5.4% to +2.6%.
+  - Inference: Judging from 12 launches settled the gate on a host that was not fully idle.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
