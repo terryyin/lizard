@@ -263,10 +263,19 @@ passed. Lost function blocks timing and delivery.
 ### 6. Exclude generic constraints from the function list (#841)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testTypeScriptFunctions.py` with TS and TSX. Plain API.
 
 Behavior: For the mapped type in `dual`, report only `dual` and the callback at lines 5–7. Keep both callback parameters.
+
+**Merged** [ee02d541](https://github.com/terryyin/lizard/commit/ee02d541325040778f35749e79ed1313f04b0d4b).
+Verified parents `d154a6c3`, `3d1e8341` and tree `a30ebbc6`. Both TS
+and TSX lose the spurious function on line 4. The line 5–7 callback
+keeps `error` and `cases`, CCN 2. #818 unchanged. Focused 41, full and
+make 4,869 each with 6 skips. [Hosted checks](https://github.com/terryyin/lizard/actions/runs/49024396870)
+passed. Playwright and ffmpeg interrupted apiq [−12.51%, +5.23%].
+After 45 seconds clear, apiquiet [−0.732%, +0.275%] and cliq
+[−0.376%, +0.884%] passed with stable hashes.
 
 ### 7. Keep generic calls in object properties (#845)
 
