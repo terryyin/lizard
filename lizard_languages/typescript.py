@@ -179,6 +179,19 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _ternary_operators = {'?'}
     reserved_operators = frozenset(('new',))
 
+    _infix_continuations = frozenset((
+        '&&', '||', '??', '==', '!=', '===', '!==', '<=', '>=', '<', '>',
+        '+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>'))
+
+    @classmethod
+    def continues_conditional(cls, previous, token, in_ternary):
+        """A comparison needs its operand. A type argument list can end a statement."""
+        if token in ('?', ':') or previous in ('?', ':'):
+            return True
+        return in_ternary and (
+            token in cls._infix_continuations or
+            previous in cls._infix_continuations and not isinstance(previous, TypeArgumentEnd))
+
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
@@ -414,7 +427,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             annotation = state.return_annotation_context()
                             if annotation is not None:
                                 depth, unambiguous_signature = annotation
-                                if unambiguous_signature:
+                                if unambiguous_signature and not depth:
                                     token = ReturnTypeColon(token)
                                 else:
                                     tokens, lookahead = tee(tokens)

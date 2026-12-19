@@ -103,6 +103,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
 
+    @property
+    def owns_colon(self):
+        return bool(self._brackets or self._conditional_questions)
+
     def statemachine_before_return(self):
         if self.discard_signature and self.saved_token not in ('{', '=>'):
             self.discard_signature(self)

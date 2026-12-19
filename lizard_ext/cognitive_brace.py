@@ -42,7 +42,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         state = self.state
         line = self.line
         if line != state.line:
-            self._new_line(line)
+            self._new_line(line, token)
         if state.pending:
             self._resolve_pending(token)
         bracket = token  # The lambda scan keeps the original spelling.
@@ -60,11 +60,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         if frames and frames[-1].closing:
             if self._resolve_closing(token):
                 return
-        # GNU ``?:`` omits the middle operand.
-        if token == ':' and frames and (
-                getattr(token, 'is_conditional_colon', False)
-                or not self.profile.tagged_colons and state.prev != '?'):
-            self._conditional_alternate()
+        if token == ':' and frames:
+            if getattr(token, 'is_case_label_colon', False):
+                self._pop_expression_frames(peer_separator=True, same_brace=True)
+            elif (getattr(token, 'is_conditional_colon', False) or
+                  not self.profile.tagged_colons and state.prev != '?'):
+                # ``?:`` is GNU C's omitted middle operand.
+                self._conditional_alternate()
         if token in self.logical_ops:
             if token == '&&' and self._consume_double_ampersand():
                 return
@@ -111,7 +113,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
 
     # -- statement boundaries ---------------------------------------------------
 
-    def _new_line(self, line):
+    def _new_line(self, line, token):
         state = self.state
         state.line = line
         if not self.profile.newline_ends_statement or state.pdepth or \
@@ -121,6 +123,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             top = state.frames[-1]
             if top.phase == BODY and not top.braced:
                 if top.kind == 'ternary' and self._head_phase(BRACE_HEAD):
+                    return
+                if self.profile.nested_functions and self.reader.continues_conditional(
+                        state.prev, token, top.kind == 'ternary'):
                     return
                 self._statement_end()
 
