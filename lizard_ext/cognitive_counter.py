@@ -1,5 +1,7 @@
 """Bracket routing and shared cognitive increments."""
 
+from weakref import WeakSet
+
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
     _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
@@ -52,9 +54,11 @@ class _Counter(_FunctionCandidates):
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
+            self.context.bare_recursive_functions = WeakSet()
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
+        self.optional_recursions = []
         self.line = None
         self.openers = []       # (bracket, function) of each open bracket
 
@@ -239,6 +243,16 @@ class _Counter(_FunctionCandidates):
 
     def _resolve_pending(self, token):
         state = self.state
+        scopes = state.pending_optional_scopes
+        if scopes is not None:
+            if token == '(' and not state.recursed:
+                self.optional_recursions.append((self.function, state, scopes))
+            state.pending_optional_scopes = None
+            state.pending -= 1
+        if (state.pending_call and token == '?.' and state.prev2 not in ('.', '?.')
+                and getattr(token, 'function', None) is self.function):
+            state.pending_call = False
+            state.pending_optional_scopes = token.scopes
         if state.pending_call:
             state.pending_call = False
             state.pending -= 1
@@ -251,3 +265,10 @@ class _Counter(_FunctionCandidates):
                 self._fundamental()
             state.pending_jump_line = None
             state.pending -= 1
+
+    def finish_optional_calls(self):
+        """Resolve optional calls after all of their bindings are known."""
+        for function, state, scopes in self.optional_recursions:
+            if not state.recursed and not any(function in scope for scope in scopes):
+                state.recursed = True
+                function.cognitive_complexity += 1
