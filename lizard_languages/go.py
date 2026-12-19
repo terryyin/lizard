@@ -2,12 +2,25 @@
 Language parser for Go lang
 '''
 
+from functools import partial
+
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
 from .go_function import (
-    GoToken, function_signature, starts_declaration, variable_declaration)
+    CompositeLiteralBrace, GoToken, composite_literal_braces,
+    function_signature, starts_declaration, variable_declaration)
 from .token_pattern import compiled_token_pattern
+
+
+# A bracket after an operand can index it. After these tokens a new
+# operand can start with an explicit array, slice, map or struct type.
+_OPERAND_STARTS = frozenset((
+    'if', ';', '(', '[', '{', ',', ':', '=', ':=',
+    '&&', '||', '==', '!=', '<', '<=', '>', '>=',
+    '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
+))
+_LOOKAHEAD_TOKENS = frozenset(('func', 'var', '[', 'map', 'struct'))
 
 
 class GoReader(CodeReader, CCppCommentsMixin):
@@ -18,35 +31,118 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
     def __init__(self, context):
         super(GoReader, self).__init__(context)
-        self.parallel_states = [GoStates(context)]
+        state = GoStates(context)
+        self.parallel_states = [state]
+        state.reading_tokens = False
+        # The analyzer consumes tokens lazily. It can tell us when an if
+        # header needs literal braces. Standalone tokenizers mark all of them.
+        if self.generate_tokens is GoReader.generate_tokens:
+            self.generate_tokens = partial(self.generate_tokens, state=state)
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None):
-        addition += r"|`[^`]*`"
-        pattern = compiled_token_pattern(addition)
+    def generate_tokens(source_code, addition='', token_class=None, *, state=None):
+        # Match common delimiters and whitespace before the shared operator list.
+        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
+        matches = pattern.finditer(source_code)
+        if state is None or not state.reading_tokens or addition or token_class is not None:
+            yield from _literal_tokens(matches, token_class)
+            return
 
-        for match in pattern.finditer(source_code):
-            token = token_class(match) if token_class else match.group(0)
-            if token == 'func':
-                if not starts_declaration(source_code, match.end()):
-                    signature = function_signature(
-                        pattern.finditer(source_code, match.end()))
-                    token = GoToken(token, signature)
-            elif token == 'var':
-                declaration = variable_declaration(
-                    pattern.finditer(source_code, match.end()))
-                token = GoToken(token, declaration)
+        for match in matches:
+            token = match[0]
+            if token == 'if':
+                yield token
+                # A processor that reads ahead has not passed this if to
+                # the depth counter yet. Keep marking the remaining stream.
+                if state.last_token is not token:
+                    yield from _literal_tokens(matches, None, token)
+                    return
+                function = state.context.current_function
+                if getattr(function, 'go_if_braces', None) is not None:
+                    yield from _literal_tokens(matches, None, token, function)
+                continue
+            if token in ('func', 'var'):
+                token = _signature_token(token, match)
             yield token
+
+    def handle_nesting_boundary(self, token):
+        """Keep initializer semicolons and literal braces inside the if header."""
+        function = self.context.current_function
+        if token == 'if':
+            function.go_if_braces = 0
+        elif token in ('{', '}', ';'):
+            braces = getattr(function, 'go_if_braces', None)
+            if braces is None:
+                # A case can end at a closing brace without a semicolon.
+                if token == '}' and function.levels_awaiting_body and not function.condition_depth:
+                    self.context.end_statement()
+            elif token == ';':
+                return True
+            elif token == '}':
+                function.go_if_braces -= 1
+                return True
+            elif braces or function.condition_depth or getattr(token, 'is_composite_literal_brace', False):
+                function.go_if_braces += 1
+                return True
+            else:
+                # The body brace takes ownership of the pending if level.
+                function.go_if_braces = None
+        return False
 
     def __call__(self, tokens, reader):
         self.context = reader.context
         state = self.parallel_states[0]
         consume = state.__call__
-        for token in tokens:
-            consume(token)
-            yield token
+        state.reading_tokens = True
+        try:
+            for token in tokens:
+                consume(token)
+                yield token
+        finally:
+            state.reading_tokens = False
         state.statemachine_before_return()
         self.eof()
+
+
+def _literal_tokens(matches, token_class, last_token=None, header=None):
+    """Read through the body brace, including any nested function literals."""
+    literal_braces = set()
+    for match in matches:
+        token = token_class(match) if token_class else match[0]
+        if token.isspace():
+            # A line break can separate the initializer from the test.
+            if token == '\n':
+                last_token = ';'
+            yield token
+            continue
+        if token and token[0] == '/' and token.startswith(('//', '/*')):
+            if '\n' in token:
+                last_token = ';'
+            yield token
+            continue
+        if token in _LOOKAHEAD_TOKENS:
+            if token in ('func', 'var'):
+                token = _signature_token(token, match)
+            elif last_token in _OPERAND_STARTS:
+                literal_braces.update(composite_literal_braces(
+                    match.re.finditer(match.string, match.start())))
+        elif literal_braces and token == '{' and match.start() in literal_braces:
+            literal_braces.remove(match.start())
+            token = CompositeLiteralBrace(token)
+        last_token = token
+        yield token
+        if header is not None and header.go_if_braces is None:
+            return
+
+
+def _signature_token(token, match):
+    if token == 'func':
+        if starts_declaration(match.string, match.end()):
+            return token
+        signature = function_signature(match.re.finditer(match.string, match.end()))
+    else:
+        signature = variable_declaration(match.re.finditer(match.string, match.end()))
+    return GoToken(token, signature)
 
 
 class GoStates(GoLikeStates):  # pylint: disable=R0903
