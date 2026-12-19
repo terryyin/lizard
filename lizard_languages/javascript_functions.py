@@ -76,6 +76,14 @@ class JavaScriptFunctionsMixin:
         return (isinstance(annotation, TypeScriptTypeAnnotationStates)
                 and annotation.owns_return_type_question)
 
+    def generic_async_arrow(self):
+        """Only an async value can open a generic arrow, not a method named async."""
+        state = self.parameter_initializer_arrow('async') or active_js_state(self)
+        if (state._state == state._state_global and state._prev_token == 'async'
+                and (not state.as_object or state._in_prop_value)):
+            return state
+        return None
+
     def parameter_initializer_arrow(self, previous):
         """Find the initializer state that can open an arrow signature."""
         initializer = active_js_state(self)._initializer_reader
