@@ -253,6 +253,29 @@ Match literal `Value<number>` in both variants. Report `test(x)` on
 lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
 plain API and mixed CLI performance on the corrected merge.
 
+<a id="pr-845-modified-ccn"></a>
+
+### Ignore type member names when counting modified CCN in generic calls
+
+**Identity:** SEED-091#pr-845-modified-ccn
+
+For users of [#845](https://github.com/terryyin/lizard/pull/845) at
+`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
+nesting depth and nested structures 0) without changing modified CCN.
+
+```ts
+declare function lookup<K,V>(x:K,y:V):V;
+function foo(x:any, y:string) {
+  return { text: lookup<{ case: boolean }, string>(x, y) };
+}
+```
+
+With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
+`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
+Align modified CCN with the reader's type argument markers. Preserve
+real switch behavior and check custom marked tokens across readers.
+Qualify plain API, NS, ND and mixed CLI after the fix.
+
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner

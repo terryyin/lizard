@@ -280,10 +280,25 @@ After 45 seconds clear, apiquiet [−0.732%, +0.275%] and cliq
 ### 7. Keep generic calls in object properties (#845)
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_languages/testTypeScriptAnnotationBoundaries.py`. Plain API, API with `NS` and with `ND` separately. Check shared consumers and reconcile all seven decisions.
 
 Behavior: For `label`, observe cognitive complexity 2 with nesting depth and nested structures both 0. Recheck the updated core marker path on ordinary JS.
+
+**Deferred** to [SEED-091#pr-845-modified-ccn](../../seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn).
+Base `ee02d541`, head `c0f98b2d`, tree `4c3e870c`. The call fix gives
+`label` cognitive 1 → 2, ND and NS 0. Ordinary JS, #818 and #841 hold.
+Compared to `6b7d3c1a`, exact strings bypass marker checks. Marking a C
+`if` as a type argument changes CCN 2 → 1. More directly,
+`python -I "$merge/lizard.py" -m --csv "$F/845/case.ts"` gives modified
+CCN 0, or 2 for `switch`, instead of 1 (cli845). Focused 228, full and
+make 4,894 each with 6 skips. [Hosted checks](https://github.com/terryyin/lizard/actions/runs/49649229124)
+passed. Incorrect modified CCN blocks timing and delivery.
+
+GitHub reconciliation confirmed the five deferred heads remain open,
+and [#818](https://github.com/terryyin/lizard/actions/runs/50412144842)
+and [#841](https://github.com/terryyin/lizard/actions/runs/50418239157)
+both passed CI on master.
 
 ## Learnings
 
