@@ -43,6 +43,8 @@ class _Counter(_FunctionCandidates):
         self.reader = reader
         self.context = reader.context
         self.profile = profile
+        if profile.nested_functions:
+            self.context.cognitive_formals_end = None
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -59,6 +61,11 @@ class _Counter(_FunctionCandidates):
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
+                if self.previous == ')' and context.cognitive_formals_end is not None:
+                    owner = context.cognitive_formals_end
+                    context.cognitive_formals_end = None
+                    if owner is context.current_function:
+                        self._end_parameters(owner)
                 in_brackets = (candidates and
                                len(self.openers) >= candidates[-1].depth)
                 read = token
@@ -236,7 +243,8 @@ class _Counter(_FunctionCandidates):
     def _is_structure(self, token):
         profile = self.profile
         return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches)
+                or token in profile.switches or token in profile.catches
+                or token in getattr(self.reader, 'reserved_operators', ()))
 
     def _resolve_pending(self, token):
         state = self.state

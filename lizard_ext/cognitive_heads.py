@@ -6,7 +6,6 @@ from .cognitive_counter import (
 from .cognitive_frames import (
     BODY, BODY_ATTRIBUTE, BODY_PENDING, BODY_PREFIX, BRACE_HEAD, HEAD,
     PAREN_HEAD)
-from .cognitive_profile import _is_word
 
 
 class _BraceHeads(object):
@@ -15,7 +14,7 @@ class _BraceHeads(object):
     def _in_head(self, top, token):
         """Advance the head of the innermost structure; True if consumed."""
         state = self.state
-        if top.phase == BODY_PENDING:
+        if top.phase in (BODY_PENDING, BODY_PREFIX, BODY_ATTRIBUTE):
             return self._start_body(top, token)
         if top.phase == HEAD:
             # In a ternary-capable brace header, '(' can group just an operand.
@@ -36,8 +35,6 @@ class _BraceHeads(object):
               and state.pdepth == top.pdepth and state.depth == top.depth):
             self._pop_ternaries()
             self._open_braced_body(top)
-        elif top.phase in (BODY_PREFIX, BODY_ATTRIBUTE):
-            return self._body_prefix(top, token)
         else:
             return self._in_head_expression(top, token)
         return True
@@ -66,32 +63,10 @@ class _BraceHeads(object):
             top.phase = HEAD
             top.pdepth = self.state.pdepth
             return True
-        # A leading word or '[' needs one more token to identify a label or attribute.
-        if self.profile.track_ternary_arms and (
-                (token == '[' and self.profile.lambda_style == 'cpp') or
-                (token not in self.actions and _is_word(token))):
-            top.phase = BODY_PREFIX
-            return True
         top.phase = BODY
         top.braced = False
         top.depth = self.state.depth
         return False
-
-    def _body_prefix(self, top, token):
-        """Keep the body pending across a label or a balanced attribute."""
-        state = self.state
-        if top.phase == BODY_ATTRIBUTE:
-            if state.pdepth == top.pdepth:
-                state.lambda_scan = None  # The final ] does not end a capture.
-                top.phase = BODY_PENDING
-        elif token == '[' and state.pdepth == top.pdepth + 2:
-            top.phase = BODY_ATTRIBUTE
-        elif token == ':' and _is_word(state.prev):
-            top.phase = BODY_PENDING
-        else:
-            top.phase = BODY
-            return False
-        return True
 
     def _open_braced_body(self, frame):
         self.state.depth += 1

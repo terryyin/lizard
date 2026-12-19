@@ -1,5 +1,8 @@
 """Brace, parenthesis, and semicolon nesting for cognitive complexity."""
 
+from lizard_languages.clike_brackets import (
+    BRACKET_DIGRAPHS, BRACKET_DIGRAPH_STARTS, SPLICED_DIGRAPH_LENGTH)
+
 from .cognitive_actions import _BraceActions
 from .cognitive_counter import _Counter, _ROUTED_ATTRIBUTE_END
 from .cognitive_expression import _ExpressionFrames
@@ -7,10 +10,10 @@ from .cognitive_frames import (
     BODY, BODY_PENDING, BRACE_HEAD, PAREN_HEAD, _Frame, _IF_LIKE)
 from .cognitive_heads import _BraceHeads
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
-from lizard_languages.clike_brackets import bracket_spelling
 
 
-class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  # pylint: disable=R0904
+class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: disable=R0904
+                    _Counter):
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
     A structure is a frame: its *head* (``if (...)``) is followed by a body
@@ -18,6 +21,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
     token before its frame is popped, so that ``else``, ``catch``,
     ``finally`` and the ``while`` of a ``do`` bind to the right structure.
     """
+
+    _operator_keyword = ''
 
     def __init__(self, reader, profile, gated):
         super(_BraceCounter, self).__init__(reader, profile, gated)
@@ -43,41 +48,41 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
         bracket = token  # The lambda scan keeps the original spelling.
         if _is_word(token):
             self._arm_word(token)
-        elif self.profile.track_ternary_arms:
-            bracket = bracket_spelling(token) or token
-        if state.pending_logical is not None:
-            if self._resolve_pending_logical(token):
-                return
+        elif (token in BRACKET_DIGRAPHS or
+              len(token) >= SPLICED_DIGRAPH_LENGTH and
+              token[0] in BRACKET_DIGRAPH_STARTS):
+            bracket = self._bracket_spelling(token)
+        if state.pending_logical is not None and state.pending_logical(token):
+            return
         if state.pending_ternary:
             self._resolve_pending_ternary(token)
         frames = state.frames
         if frames and frames[-1].closing:
             if self._resolve_closing(token):
                 return
-        alternate = token == ':' and (  # GNU ``?:`` omits the middle operand
-            getattr(token, 'is_conditional_colon', False) or
-            not self.profile.tagged_colons and state.prev != '?')
-        if alternate and not self.profile.track_ternary_arms:
+        # GNU ``?:`` omits the middle operand.
+        if token == ':' and frames and (
+                getattr(token, 'is_conditional_colon', False)
+                or not self.profile.tagged_colons and state.prev != '?'):
             self._conditional_alternate()
         if token in self.logical_ops:
-            if token == '&&' and self.profile.rvalue_refs:
-                if state.lambda_scan != 'params':   # ``[](T&& t)``: a type
-                    state.pending_logical = token
-                    state.pending_logical_word = False
+            if token == '&&' and self._consume_double_ampersand():
                 return
             self._logical_operator(token)
         elif token in _EXPRESSION_BREAKERS:
-            state.logical.pop(state.pdepth, None)
+            if state.prev == self._operator_keyword and self._operator_punctuation(token):
+                return
+            if state.logical:
+                state.logical.pop(state.pdepth, None)
         if bracket in ('(', '['):
             self._open_bracket()
         elif bracket in (')', ']'):
             self._close_bracket()
-            self._pop_expression_frames()
+            if frames and frames[-1].kind == 'ternary':
+                self._pop_expression_frames()
         if state.lambda_scan is not None or token in self.lambda_triggers:
             if self._scan_lambda(token):
                 return
-        if alternate and self.profile.track_ternary_arms:
-            self._conditional_alternate()   # once the lambda scan saw it
         if frames:
             top = frames[-1]
             if top.kind == 'ternary':
@@ -85,12 +90,24 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
             if top is not None and top.phase != BODY and \
                     self._in_head(top, bracket):
                 return
-        if token == ',':
-            self._pop_expression_frames(peer_separator=True)
+            if token == ',' and frames[-1].kind == 'ternary':
+                self._separate_peers()
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
             action()
+
+    def _bracket_spelling(self, token):
+        return token
+
+    def _consume_double_ampersand(self):
+        return False
+
+    def _after_operator_name(self):
+        return False
+
+    def _operator_punctuation(self, token):
+        return False
 
     # -- statement boundaries ---------------------------------------------------
 
@@ -123,12 +140,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
 
     def _at_statement_depth(self, frame):
         state = self.state
-        return frame.depth == state.depth and (
-            not self.profile.track_ternary_arms or frame.pdepth == state.pdepth)
+        return frame.depth == state.depth and frame.pdepth == state.pdepth
 
     def _statement_end(self):
         """Finish the braceless bodies around a statement boundary."""
-        self._pop_ternaries(same_statement=self.profile.track_ternary_arms)
+        self._pop_ternaries(same_statement=True)
         frames = self.state.frames
         for frame in reversed(frames):
             if frame.braced or not self._at_statement_depth(frame) or \
@@ -150,8 +166,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
                 closed_control_body = True
                 break
             frames.pop()               # lived inside the closed block
-        if state.pdepth and not (
-                self.profile.track_ternary_arms and closed_control_body):
+        if state.pdepth and not closed_control_body:
             return
         index = len(frames) - 1
         while index >= 0 and frames[index].closing:
@@ -159,8 +174,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
             if (frame.braced or not self._at_statement_depth(frame)
-                    or frame.phase != BODY or
-                    (self.profile.track_ternary_arms and frame.kind == 'ternary')):
+                    or frame.phase != BODY or frame.kind == 'ternary'):
                 break
             frame.closing = True
             index -= 1
@@ -224,6 +238,5 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames, _Counter):  #
         self._block_closed()
 
     def _semicolon(self):
-        state = self.state
-        if state.frames and (not state.pdepth or self.profile.track_ternary_arms):
+        if self.state.frames:
             self._statement_end()

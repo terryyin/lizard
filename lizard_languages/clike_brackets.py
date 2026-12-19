@@ -1,6 +1,9 @@
 """C bracket digraphs and the scope punctuation that resembles them."""
 
 BRACKET_DIGRAPHS = {'<:': '[', ':>': ']'}
+# Any other spelling is spliced: it starts like a digraph and is longer.
+BRACKET_DIGRAPH_STARTS = '<:'
+SPLICED_DIGRAPH_LENGTH = 4   # the shortest: '<', '\\', newline, ':'
 
 _LINE_SPLICES = r'(?:(?:\\|\?\?/)[^\S\r\n]*\r?\n)*'
 # C++ lex.pptoken: <:: starts with a lone < unless followed by : or >.

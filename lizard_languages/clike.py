@@ -6,6 +6,7 @@ import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
+from .clike_states import CppStates
 from .clike_states import CLikeStates
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates
@@ -16,6 +17,7 @@ _CPP_RAW_STRING_TOKEN = (
     r'\(.*?\)(?P=cpp_raw_delimiter)"')
 # In C and C++, a backslash at the end of a line continues a // comment on the next line.
 _C_LINE_COMMENT = r"|\/\/(?:\\\n|[^\n])*"
+_HEADER_OPERATOR_COMMA_FOLLOWERS = frozenset(('?', '==', '!='))
 
 
 class CCppCommentsMixin(object):  # pylint: disable=R0903
@@ -43,16 +45,33 @@ def clike_token_pattern(addition=''):
 class CLikeReader(CodeReader, CCppCommentsMixin):
     ''' This is the reader for C, C++ and Java. '''
 
+    has_do_while = True
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
     macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    semicolon_terminated_branches = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
         self.parallel_states = (
-                CLikeStates(context),
+                CppStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
+
+    @property
+    def cpp_operator_names(self):
+        """Whether ``operator`` names a C++ operator rather than a C identifier."""
+        filename = self.context.fileinfo.filename
+        return filename.endswith('.C') or filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
+
+    @property
+    def operator_comma_followers(self):
+        """Tokens after ``operator,`` that make it a C++ operator name in a
+        header shared by C and C++: they cannot start a C operand."""
+        if self.context.fileinfo.filename.lower().endswith('.h'):
+            return _HEADER_OPERATOR_COMMA_FOLLOWERS
+        return frozenset()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -101,6 +120,14 @@ class CLikeNestingStackStates(CodeStateMachine):
     __namespace_separators = ['<', ":", "final", "[", "extends", 'implements']
     _TYPE_KEYWORDS = ("struct", "class", "namespace", "union")
     _reads_cpp_templates = True
+
+    @classmethod
+    def _global_state_tokens(cls):
+        """Return the tokens that can change nesting or leave _state_global."""
+        tokens = {*cls._TYPE_KEYWORDS, ".", "{", "}"}
+        if cls._reads_cpp_templates:
+            tokens.add("template")
+        return tokens
 
     def _state_global(self, token):
         """Dual-purpose state for global and structure bodies."""
