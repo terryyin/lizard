@@ -50,6 +50,7 @@ Coordinator base/candidate probes found gaps that green parser tests missed. Kee
 - `SEED-082#forgive-remaining-bodyless-shapes` (2026-12-01 +08:00, time unknown, Claude Code claude-opus-5-5, 0.3.117 via `3c2181eb`): slice 2 returned green with `begun=False` at three TypeScript hooks but no row distinguishing it from `begun=True`. The coordinator required a guard row (`TypeScript local interface and type alias`, red with `begun=True`, evidence `s2-pin-red.log`) before `8e1cebfc`. Slice 3's brief asked for the same control up front, and its guard row caught the plan's own default-call decision (`82b33ecc`).
 - `SEED-082#forgive-bodyless-declarations` (2026-12-01+08:00, Claude Code Opus 5.5, 0.3.117; plan 054, first implementation commit `e309575b`): all key-example rows were green, but a retrospective probe of goal-level shapes still found the directive leaking past C++ `int read() override;`, a TypeScript interface method, TypeScript `declare function read(): number;` and Scala `def size: Int`, all pre-existing at base `4d49f0aa`. The plan's design premise was checked against the key-example rows only, although the Goal names "interface method". Correction story `SEED-082#forgive-remaining-bodyless-shapes`, plan 055.
 - `SEED-029#ocaml-support` (2026-11-04, time unknown, same tool/release as F#): depth-zero `then`/`else`/`->` and literal one-line module examples corrected proof at `e8ecf8a`/`59ddc71` without product edits. The original depth-nested test also satisfied the bracket rule.
+- `SEED-091#rust-pr-qualification` (2026-12-18T02:14:39.029000+00:00, Codex GPT-6, Open Dough release unknown, guidance at `d0b4863f`): both focused suites passed. Changing only whitespace in a Rust tuple access lost a token warning on #858 (`3993ad62`). Moving a local function into a loop added a false NS warning on #861 (`6145cf97`). Compiler-checked controls against master caught both before timing.
 
 ## DD-012 — Absolute CLI corpus paths bind historical output hashes
 
@@ -216,12 +217,61 @@ Former local code: DD-497.
 [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
+- Execution: SEED-091#scala-pr-qualification at `c856e81e`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 063 at `a320b1a4`, December 18. Headless browser suites restarted during three #823 API comparisons. All three upper bounds were below 3%. A suite was present in all 120 #826 preflight samples from 16:46 to 16:57 Singapore time.
+  - Observed effect: The three disrupted runs were inconclusive and #826 waited. Monitoring throughout the later quiet window let both reviews clear the timing gate.
+
+- Execution: SEED-090#c-family-brace-counter at `752c564e`
+  - Timestamp: 2026-12-18T07:00:44.789+08:00
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 059 at `752c564e`, G1. Paired API timing on 350 C-family inputs gave upper bounds of +9.42%, +6.71% and +4.94% for 24, 30 and 40 pairs.
+  - Observed effect: Longer runs alone did not settle the 3% gate. After removing repeated header dispatch and empty delimiter work, the integrated code passed at +0.40% over 30 pairs.
+  - Inference: Host load also fell. These comparisons cannot isolate the effect of the code change from contention.
+
+- Execution: SEED-094#and-before-assignment at `12626996`
+  - Timestamp: 2026-12-18T15:16:24+08:00
+  - Tool: Codex
+  - Model: GPT-6
+  - Open Dough release: unknown
+  - Evidence: Plan 060 at `12626996`, Timing results. The developer requested starting with a voice worker active. The four 20-pair comparisons returned stable outputs and 95% upper bounds from +7.50% to +15.92%.
+  - Observed effect: All four commands exited 1 for the tool's 3% bound. This story requested measurement only. Alternating the real scanners in one process confirmed the CCN changes and showed smaller median CPU differences than the elapsed estimates on the examples.
+
+- Execution: SEED-091#merged-batch-performance at `ed045768`
+  - Timestamp: 2026-12-19T00:38:37+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 065 at `ed045768`, slice 1 result. The same TS/JS cognitive comparison of `6207deb0` with `8830a9b3` gave [-1.91%, 0.20%] over 20 pairs, then [3.69%, 4.51%] over 40.
+  - Observed effect: Neither run could be trusted. Twelve fresh launches per comparison, read as 12 observations, gave [0.92%, 1.85%], and a same-code control gave [-0.58%, 1.00%]. All 72 launches were kept under a rule written before they started.
+  - Inference: Speed shifts between worker launches, which one launch's interval leaves out. More pairs in one launch narrow the interval without covering that shift. The cause of the shift was not established.
+
+- Execution: SEED-091#pr-batch-performance-qualification at `0f48b089`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: GPT-6
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 062 at `e9476d65`, slice 1. Setup and indexing overlapped #743's cognitive run. Another benchmark overlapped its CLI run.
+  - Observed effect: Both runs needed repeating. The quiet CLI upper bound was +0.992%. The quiet cognitive bound still exceeded 3% at +3.629%, so #743 stayed open.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
 
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-090#lambda-argument-statement-depth at `56cd34a9`
+  - Timestamp: unknown
+  - Tool: Codex
+  - Model: gpt-6.3-astra
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 058 at `b0f1b74a` checked the counter and test sizes but omitted the 264-line `CHANGELOG.md` from the reorganization decision required by slice planning.
+  - Observed effect: Execution caught the omission before delegation. Moving release 1.19.0 intact to the existing archive kept both files within 250 lines. The version check still returned 1.26.1.
 
 ## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
@@ -257,9 +307,23 @@ Former local code: DD-501.
 [Account and evidence at ODF-623](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-623.md#evidence-2026-12-07-lizard-dd-501).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
+## DD-502 — Refactor subsystem gate stopped for a placement the plan left implicit
+
+Other — Slice 4's plan named the reader's punctuation role but not where operator-name file classification lives. The implementer mapped the contributor's split, so C++ suffixes sat in the reader and the `.h` test in the extension. The independent refactor pass then stopped at its cross-subsystem gate. The behavior did not change; the gate asked whether the developer would authorize the move.
+
+### Occurrences
+- Execution: SEED-088#c-family-ternary-comma
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: `ea22fbda:.planning/slice-plans/057-c-family-ternary-comma/PLAN.md` slice 4 and "Current decisions"; commit `bbe20fb1` (`CLikeReader.operator_comma_followers`, `_OperatorNames._init_operator_names`); first refactor pass ended `## REFACTOR JIDOKA STOP` on 2026-12-15.
+  - Observed effect: a background execution waited on one developer question, then ran a second refactor round before the slice 4 commit.
+  - Inference: when a slice adds rules spanning a reader and an extension, planning that names the owning subsystem would let the implementer place them there and avoid the stop.
+
 ## Retention
 
-- Highest allocated local number: 501
+- Highest allocated local number: 502
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.

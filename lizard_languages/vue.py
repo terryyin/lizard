@@ -13,11 +13,12 @@ from .tsx import TSXReader
 # The markup around the script blocks: a comment, an interpolation (up to
 # the first '}}', as in Vue) or a tag. A quoted attribute value, or a
 # Svelte one in braces, can hold a '>'; a '<' ends a tag.
-_MARKUP = re.compile(
-    r'<!--.*?(?:-->|\Z)'
-    r'|\{\{.*?\}\}'
-    r'|<(/?)([A-Za-z][^\s/<>]*)(?:=\s*(?:"[^"]*"|\'[^\']*\'|\{[^}]*\})|[^<>])*>?',
-    re.S)
+_MARKUP_COMMENT = r'<!--.*?(?:-->|\Z)'
+_MARKUP_INTERPOLATION = r'\{\{.*?\}\}'
+_MARKUP_TAG = r"""<(/?)([A-Za-z][^\s/<>]*)(?:=\s*(?:"[^"]*"|'[^']*'|\{[^}]*\})|[^<>])*>?"""
+_MARKUP = re.compile('|'.join((_MARKUP_COMMENT, _MARKUP_INTERPOLATION, _MARKUP_TAG)), re.S)
+_CDATA = r'<!\[CDATA\[.*?(?:\]\]>|\Z)'
+_V_PRE_MARKUP = re.compile('|'.join((_MARKUP_COMMENT, _CDATA, _MARKUP_TAG)), re.S)
 _ATTRIBUTE = re.compile(
     r'''([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?''')
 _SCRIPT_END_LOWERCASE = re.compile(r'</script(?=[\s/>]|\Z)')
@@ -33,6 +34,11 @@ _SCRIPT_END_TAIL = re.compile(r'[\t\n\f\r ]*>')
 # The blocks of reused source objects (warmed analyzer batches): the same
 # code strings keep their memoized regex marks.
 _BLOCK_CACHE = {}
+
+_VOID_TAGS = frozenset((
+    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
+    'meta', 'param', 'source', 'track', 'wbr',
+))
 
 
 def _attributes(tag):
@@ -86,9 +92,11 @@ def _find_script_blocks(source, end_pattern):
             continue
         if name == 'template' and _attribute(
                 match.group(), 'lang') in (None, 'html'):
-            # Markup read wrongly can leave the template open; the scan then
-            # goes on after its tag rather than losing the rest of the file.
-            pos = _markup_end(source, pos) or pos
+            # Svelte shares the block finder but has no v-pre directive.
+            template_v_pre = end_pattern is _SCRIPT_END
+            literal = name if template_v_pre and _has_v_pre(match.group(), name) else None
+            # Recover after the opening tag if the template did not close.
+            pos = _markup_end(source, pos, template_v_pre, literal) or pos
         elif name == 'script':
             end = _script_end(source, pos, end_pattern)
             yield match.start(), pos, end
@@ -133,28 +141,40 @@ def _script_end(source, pos, end_pattern):
             pos = match.end()
 
 
-def _markup_end(source, pos):
-    """The end of a <template>, or None when it does not close. Text
-    elements and v-pre elements hold only text."""
+def _markup_end(source, pos, template_v_pre, literal=None):
+    """Count nested tags of the same name. Only v-pre makes braces literal."""
+    markup = _V_PRE_MARKUP if literal else _MARKUP
+    target = literal or 'template'
     depth = 1
     while True:
-        match = _MARKUP.search(source, pos)
+        match = markup.search(source, pos)
         if match is None:
             return None
         pos = match.end()
         name, tag = match.group(2), match.group()
         if name is None or tag.endswith('/>'):
             continue
-        if name == 'template':
+        if template_v_pre and not literal and not match.group(1) and _has_v_pre(tag, name):
+            # One level suffices because the whole subtree inherits v-pre.
+            pos = _markup_end(source, pos, template_v_pre, name.lower()) or pos
+        elif (name.lower() if literal else name) == target:
             depth += -1 if match.group(1) else 1
             if depth == 0:
                 return pos
         elif not match.group(1) and (
                 name.lower() in _TEXT_ELEMENTS
-                or ('v-pre' in tag and _attribute(tag, 'v-pre') is not None)):
+                or (not template_v_pre and 'v-pre' in tag and _attribute(tag, 'v-pre') is not None)):
             end = source.find('</' + name, pos)
             if end >= 0:
                 pos = end
+
+
+def _has_v_pre(tag, name):
+    """Only an attribute can start v-pre, never the element name or a value."""
+    if 'v-pre' not in tag or name in _VOID_TAGS or name.lower() in _TEXT_ELEMENTS:
+        return False
+    return any(attr.group(1) == 'v-pre'
+               for attr in _ATTRIBUTE.finditer(tag, 1 + len(name)))
 
 
 class VueReader(TypeScriptReader):
