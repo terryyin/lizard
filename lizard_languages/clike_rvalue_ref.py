@@ -15,12 +15,13 @@ class CppRValueRefStates(CodeStateMachine):
     }
     _REFERENCE_END = {">", ")", ",", ";"}
     _IDLE_TOKENS = {"&&", "typedef", "(", "["}
-    _REFERENCE_SCAN_TOKENS = {"=", ";", "{", "}", ")", "&&", "[", "("}
+    _REFERENCE_SCAN_TOKENS = {"=", ";", "{", "}", ")", "&&", "[", "(", "!", "not", ".", "->"}
     _LAMBDA_BEFORE = {"=", "(", "return", "co_return", "?", "&&", "||", "!", "+", "{", ",", ":"}
     _LAMBDA_GROUP_TOKENS = set("[](){}<>;=")
     _LAMBDA_IDLE_TOKENS = _LAMBDA_GROUP_TOKENS | _IDLE_TOKENS
     _LAMBDA_SCAN_TOKENS = _LAMBDA_GROUP_TOKENS | _REFERENCE_SCAN_TOKENS
     _LABEL_ADDRESS_PREFIX = {"(", "==", "!=", "not_eq", "!", "not", "sizeof", "__extension__"}
+    _LABEL_OPERAND_PREFIX = {"=", "==", "!=", "not_eq", "{", ",", "return", "?", ":", "&&", "||"}
     _PARAMETER_TYPE_KEYWORDS = _REFERENCE_TYPE_KEYWORDS | {"bool", "wchar_t", "char8_t", "char16_t", "char32_t"}
     _NON_LOGICAL_AND = "operator or label"
     _POSSIBLE_CALL = "possible logical call"
@@ -34,6 +35,7 @@ class CppRValueRefStates(CodeStateMachine):
         # Track whether a counted && can still be deducted at an initializer.
         self._initializer_deduction = None
         self._before_last = None
+        self._label_probe_fallback = None
         self._type_before_paren = False
         self._lambda = None
         self._events = self._IDLE_TOKENS
@@ -75,6 +77,12 @@ class CppRValueRefStates(CodeStateMachine):
         if (self._initializer_deduction is not False and
                 (previous in self._LABEL_ADDRESS_PREFIX or (previous == "operator" and self._recognize_references))):
             self._initializer_deduction = self._NON_LOGICAL_AND
+        if previous in self._LABEL_OPERAND_PREFIX:
+            self._label_probe_fallback = (self._read_reference_end
+                                          if self._recognize_references and previous != ","
+                                          else self._continue_reference)
+            self._set_state(self._read_label_operand)
+            return
         # A stand-alone && can be a macro argument. An operator name is also separate.
         if not self._recognize_references or previous in ("operator", ","):
             return
@@ -86,6 +94,13 @@ class CppRValueRefStates(CodeStateMachine):
             self._initializer_deduction = False
         else:
             self._set_state(self._read_reference_end)
+
+    def _read_label_operand(self, token):
+        if token.isidentifier():
+            self.context.add_condition(-1)
+            self._set_state(self._state_global, self._IDLE_TOKENS)
+        else:
+            self._label_probe_fallback(token)
 
     def _read_unnamed_reference_end(self, token):
         if token == ")":
@@ -112,6 +127,14 @@ class CppRValueRefStates(CodeStateMachine):
         if token == "&&":
             self._read_reference(token)
             return
+        if token in ("!", "not"):
+            if self.last_token == "&&":
+                self._set_state(self._state_global, self._IDLE_TOKENS)
+            return
+        if token in (".", "->"):
+            if self._initializer_deduction == self._GROUPED_SUBSCRIPT and self.last_token == "]":
+                self._initializer_deduction = self._GROUPED_OPERAND
+            return
         if token in ("[", "("):
             if token == "(":
                 if self._initializer_deduction == self._POSSIBLE_CALL and self.last_token.isidentifier():
@@ -134,6 +157,9 @@ class CppRValueRefStates(CodeStateMachine):
         self._set_state(self._state_global, self._IDLE_TOKENS)
 
     def _read_grouped_argument(self, token):
+        if self.last_token == "(" and token.isdecimal():
+            self._set_state(self._state_global, self._IDLE_TOKENS)
+            return
         # A default argument includes a parameter declaration before '='.
         if self.last_token == "(" and token.isidentifier() and token not in self._PARAMETER_TYPE_KEYWORDS:
             return
