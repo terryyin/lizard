@@ -77,15 +77,25 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1)
         line_start = 0
         keywords = self._member_name_keywords()
-        after_def = False
+        # After def, wait for the first name part across spaces and comments.
+        # Subsequent parts of apply$default$3 must be adjacent.
+        name_part = None
         for token in tokens:
+            if name_part is not None:
+                if name_part == '':
+                    if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                        name_part = token
+                        if token in keywords:
+                            token = code_reader.MemberName(token)
+                elif token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token)):
+                    name_part = token
+                    yield _NameContinuation(token)
+                    continue
+                else:
+                    name_part = None
             if not token.isspace():
-                if after_def and not token.startswith(_COMMENT_STARTS):
-                    if token in keywords:
-                        token = code_reader.MemberName(token)
-                    after_def = False
-                if token == 'def':
-                    after_def = True
+                if token == 'def' and name_part is None:
+                    name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
                 if line_start:
@@ -145,6 +155,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._state = self._first_parameter
         elif token == '[':
             super()._expect_function_dec(token)
+        elif isinstance(token, _NameContinuation):
+            self.context.add_to_function_name(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
@@ -314,3 +326,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def statemachine_before_return(self):
         if self._state in (self._expect_function_body, self._function_body):
             self.context.end_of_function()
+
+
+class _NameContinuation(code_reader.MemberName):
+    """An adjacent part of a method name split at a dollar sign."""
