@@ -33,7 +33,9 @@ OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
 OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
                  r"\?(?=\s*(?:[:,)]|\Z)))")
 # JavaScript identifiers can contain dollar signs as well as word characters.
-JS_IDENTIFIER = r"|(?:[\w$]+)"
+# Keep the braces of a Unicode escape out of block and JSX tag detection.
+# The preceding backslash still marks the start of an escaped member.
+JS_IDENTIFIER = r"|(?:(?<=\\)u\{[0-9a-fA-F]+\}|[\w$]+)"
 
 
 class Tokenizer(object):
