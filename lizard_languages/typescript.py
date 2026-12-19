@@ -298,6 +298,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         after_interpolation = previous == '${'
         scan_atomic = type(self)._scan_atomic_templates
         for token in tokens:
+            # A template can start an arrow body. Enter the callback
+            # before charging it for conditions in the template.
+            consume(token)
             if after_interpolation:
                 self._count_interpolation_conditions(token, True)
                 after_interpolation = False
@@ -306,7 +309,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             elif scan_atomic and token[:1] == '`' and '${' in token:
                 self._count_interpolation_conditions(token, False)
             previous = token
-            consume(token)
             yield token
         self._previous_token = previous
         state.statemachine_before_return()
