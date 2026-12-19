@@ -54,6 +54,8 @@ class LizardExtension(object):  # pylint: disable=R0903
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
+        braces = getattr(reader, 'interpolation_braces', None)
+        interpolations = []
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -67,7 +69,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.end_statement()
             if token in depth_tokens:
                 if token in block_ends:
-                    l_depth = context.close_block()
+                    if braces and token is braces[1]:
+                        l_depth = interpolations.pop().restore()
+                    else:
+                        l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
                 # Don't add nesting for "if" when it immediately follows "else" (else if)
@@ -110,7 +115,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
+                    if braces and token is braces[0]:
+                        interpolations.append(_InterpolationNesting(context))
+                    elif owner is None:
                         context.open_block()
                     else:
                         _open_expression_brace(owner)
@@ -128,6 +135,25 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.reset_nd_complexity()
             previous = token
             yield token
+
+
+class _InterpolationNesting:  # pylint: disable=R0903
+    """A template expression inherits depth, but owns its statements and parentheses."""
+
+    def __init__(self, context):
+        function = self.function = context.current_function
+        self.levels = function.nesting_depth, function.levels_awaiting_body, function.block_levels
+        self.condition = function.condition_depth
+        function.levels_awaiting_body = 0
+        function.block_levels = []
+        context.reset_condition_tracking()
+
+    def restore(self):
+        function = self.function
+        function.nesting_depth, function.levels_awaiting_body, function.block_levels = self.levels
+        function.condition_depth = self.condition
+        function.prev_was_else = False
+        return function.nesting_depth
 
 
 class _ExpressionBrace:
