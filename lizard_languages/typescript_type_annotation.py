@@ -234,6 +234,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
             self._function_arrow = False
         elif (token in self.END_TOKENS
+              or (token == '\\' and newline and not self._expect_type
+                  and not self._qualified_type)
               or token == '{' and not self._expect_type
               or token == '<' and not self.accepts_type_arguments()):
             self.saved_token = token
