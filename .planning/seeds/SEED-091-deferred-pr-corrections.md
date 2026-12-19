@@ -61,43 +61,86 @@ Qualify the replacement against master on a quiet host with paired JS/TS
 ### End Kotlin expression bodies through the existing continuation pattern
 
 **Identity:** SEED-091#pr-770-kotlin-expression-bodies
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/066-kotlin-expression-bodies/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"46a16a8b278afbc747c8d3882c113db123f1a675bef61d5caa17cf8e2baf955b","plan":"acd752ef9aea1e379c04cb6e748cd821bcb86f75992c2aad594cf8441d35fb1e"}}
+```
 
-**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770) at
-`f0d65df4`.
+**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770), originally
+reviewed at `f0d65df4` and revised at `7e84e582`.
 
-**Outcome:** the reported example: `receive` spans lines 2–2 and
-`tryReceive` spans 6–10. Expression bodies that use `when`, `try`, `if`/`else`,
-`?:`, `.` and infix continuations end at the next statement. The change
-reaches this through a line-continuation owner like Scala's
-`preprocess` / `end_body_before_line` / `_continues_on`, not through a second
-mechanism.
+**Goal** — Kotlin users can trust the range and complexity of a function
+with an expression body. Its metrics include the entire expression and
+leave the next statement or argument to its owner.
 
-**Remaining work:** the PR's behavior passed about 45 probes without a
-regression. Its design does not fit: `kotlin_states.py` grows from 267 to
-601 lines, overrides the per-token `__call__`, adds lookahead scans and
-naming heuristics, and accesses the protected `swift._next_significant`
-(9× W0212). Rewrite it smaller, keeping the PR's tests. Estimate: 2–4 hours.
+**Scope** — End functions, accessors and anonymous callbacks before the
+next statement or enclosing delimiter reaches the counters. Keep nested
+functions separate and preserve multiline control flow, operators, infix
+calls, annotations and trailing lambdas. Treat `type` as a Kotlin name.
+Keep the PR's tests, including nesting and cognitive complexity checks.
+
+Use one Kotlin continuation decision following Scala's preprocessing
+pattern. The revised PR already does this and drops the private Swift call.
+Adapt it to the current parameter reader and keep the change small. General
+Kotlin grammar, changes to other languages and new metric rules are out of
+scope.
+
+**Key examples**
+
+- Analyze the PR's `Call` example. Report `receive` on line 2 and
+  `tryReceive` on lines 6–10 with CCN 1 and 2 respectively. Keep `get`
+  and `set` on lines 13 and 14.
+- In a block, follow `fun score() = 1` with `if (ok) return` on the next
+  line. Only the enclosing function gains a decision. In contrast, a new
+  line starting with `.map` or `?:`, or following `0 until`, continues
+  the expression.
+- In `Pair(fun() = emptyMap<String, (Int) -> Int>(), if (flag) 1 else 0)`,
+  the callback owns the complete map call. The second argument raises
+  the caller's CCN to 2. The same decision stays with the caller after
+  `fun(n: Int) = n < LIMIT`.
 
 <a id="pr-703-rust-braced-return-types"></a>
 
 ### Find Rust function bodies after braced return types without a per-token filter
 
 **Identity:** SEED-091#pr-703-rust-braced-return-types
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
+```
 
 **Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`418dcbee` (rechecked December 18).
+`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
 
-**Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
-`-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
-keep their bodies. Ordinary Rust files gain no extra per-token pass.
+**Goal** — Rust users get the whole function, with its decisions, when its
+signature holds braces or an attribute. The contributor gets a decision on
+the PR. Analyzing ordinary Rust stays as fast as before.
 
-**Remaining work** — The revised head uses shared hash grouping and passes
-the signature, following function and attribute controls. Its parameter API
-took 2.78% to 5.34% longer in a 20-pair comparison against `6a2d7fc4`
-on the Rust examples and tests. A profile found 21,740 calls to
-`_rust_tokens` in ten corpus passes. Isolate that cost and the signature
-grouping cost, then verify ordinary Rust and attribute-heavy code with
-both API workloads and the mixed CLI before merging.
+**Scope** — Keep const arguments, braced type macros and const bounds inside
+the signature. A signature cut short inside a macro leaves the enclosing
+and following functions intact. Read code that follows an attribute on the
+same line, and keep documentation examples out of the metrics. The PR
+contains all of this, so accept its head if it still qualifies and correct
+it only for a confirmed defect.
+
+Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
+bound strictly below 3%. The PR's attribute grouping may replace the shared
+token loop for files containing `#`, but may not add another pass over the
+tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
+closes generics (master also loses that function), and the sibling fixes for
+[tuple fields](#pr-858-rust-tuple-fields) and
+[local functions](#pr-861-rust-local-functions).
+
+**Key examples**
+
+- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
+  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
+  line 3 only, with CCN 1.
+- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
+  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
+  is still reported.
+- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
+  next function.
+- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
+  omits it.
 
 <a id="pr-667-csharp-interpolation"></a>
 
@@ -162,6 +205,119 @@ lines of PHP tokenizer and preprocess handling should shrink toward adding
 `'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
 PR's edge tests. Coordinate with #753, which rewrites the same PHP
 `generate_tokens` / `preprocess`.
+
+<a id="pr-743-recursion-cost"></a>
+
+### Distinguish nested declarations from recursion within the cognitive API budget
+
+**Identity:** SEED-091#pr-743-recursion-cost
+
+JavaScript and TypeScript users need correct recursion scores on
+[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
+For `class Task { run() { return { run() { return true } } } }` both
+methods should score 0. Keep the score of 2 for a guarded recursive
+`return { load: load(remaining - 1) }`.
+
+Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
+API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
+of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
+parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
+and the reader's declaration marker. Preserve genuine recursive calls.
+Recheck both workloads on current master with upper bounds below 3%
+before resolving the PR.
+
+<a id="pr-745-template-owner"></a>
+
+### Attribute template decisions to the arrow callback in JSX and TSX
+
+**Identity:** SEED-091#pr-745-template-owner
+
+For users of [#745](https://github.com/terryyin/lizard/pull/745)
+at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
+For both JSX and TSX analyze this function with
+`-Ecognitive -Tcognitive_complexity=0 -w`.
+
+```jsx
+function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
+```
+
+Warn on the callback alone. Its cognitive score should be 1 and
+`outer` should score 0, just as when the template has parentheses.
+The candidate reverses those scores. The atomic template scan
+observes the condition before the reader establishes the callback.
+Verify CCN attribution too, then qualify plain API, cognitive API
+and mixed CLI against master before resolving the PR.
+
+<a id="pr-811-escaped-members"></a>
+
+### Keep escaped methods after class fields while preserving continued callbacks
+
+**Identity:** SEED-091#pr-811-escaped-members
+
+JavaScript and TypeScript users need both the line 6 callback in
+[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
+(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
+
+```js
+class C {
+  a = 0
+  \u0072ead(x) { if (x) return 1; return 0; }
+  after(q) { return q; }
+}
+```
+
+Node accepts the escaped name. On `1f85cc9d` the warning disappears
+after applying the PR unless a semicolon or literal name is used.
+Distinguish an escaped member from a leading operator in JS, JSX, TS
+and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+
+<a id="pr-838-escaped-generic"></a>
+
+### Keep functions with escaped generic return types in the TypeScript report
+
+**Identity:** SEED-091#pr-838-escaped-generic
+
+For TypeScript users, keep the original assertion example in
+[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
+line 5 with CCN 2, and accept a braced escape before type arguments.
+
+```ts
+type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }
+```
+
+TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
+The candidate loses it in TS and spans the next function in TSX.
+Match literal `Value<number>` in both variants. Report `test(x)` on
+lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
+plain API and mixed CLI performance on the corrected merge.
+
+<a id="pr-845-modified-ccn"></a>
+
+### Ignore type member names when counting modified CCN in generic calls
+
+**Identity:** SEED-091#pr-845-modified-ccn
+
+For users of [#845](https://github.com/terryyin/lizard/pull/845) at
+`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
+nesting depth and nested structures 0) without changing modified CCN.
+
+```ts
+declare function lookup<K,V>(x:K,y:V):V;
+function foo(x:any, y:string) {
+  return { text: lookup<{ case: boolean }, string>(x, y) };
+}
+```
+
+With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
+`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
+Align modified CCN with the reader's type argument markers. Preserve
+real switch behavior and check custom marked tokens across readers.
+Qualify plain API, NS, ND and mixed CLI after the fix.
 
 <a id="pr-729-receiver-recursion"></a>
 
@@ -230,123 +386,6 @@ affects Go. The combined 4-second paired runs against master gave
 whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
-
-<a id="pr-batch-performance-qualification"></a>
-
-### Qualify seven JavaScript and TypeScript PRs on a quiet host
-
-**Identity:** SEED-091#pr-batch-performance-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
-```
-
-**Goal** — Give seven contributors a decision on their parser fixes while
-protecting JavaScript and TypeScript users from slower analysis.
-
-**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
-and the December 18 refresh. The reviewed heads and required TS/JS
-workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
-from `6b7d3c1a` after review, so recheck its changed code.
-
-| PR and December 18 head | API workloads |
-| --- | --- |
-| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
-| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
-| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
-| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
-
-**Scope** — Compare each simulated merge with the master it would enter,
-one PR at a time on a quiet host. Verify the example, nearby controls,
-full checks and current hosted checks. Merge a qualified head or leave it
-open with a reproducible reason and linked correction for a confirmed
-problem. Each required workload must have a paired 95% upper slowdown
-bound strictly below 3%. Contention, short batches or stale evidence
-leave the decision pending. New submissions and unrelated fixes stay out.
-
-**Key examples**
-
-- For #743 a nested object method named `run` leaves its outer namesake at
-  cognitive complexity 0. A recursive call still counts.
-- If #745 passes plain API but cognitive has a valid upper bound of exactly
-  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
-  host before drawing a conclusion.
-- A passing #845 plain API cannot cover a missing nesting depth result.
-  If master advances, verify the actual combination before merging.
-
-**Batch boundaries** — The December 15 review found the expected behavior
-and a passing `make` on all eleven simulated merges. The 34-PR simulation
-also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
-browser tests.
-Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
-Rust missed the bound. A combined rerun cannot identify which PR to admit.
-Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and the Rust corrections for
-[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-[Already merged changes](#merged-batch-performance) have fixed historical
-endpoints. Each group can finish independently.
-
-<a id="scala-pr-qualification"></a>
-
-### Qualify the Scala backtick and signature fixes together
-
-**Identity:** SEED-091#scala-pr-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"f04166ed3c6f631c74f52e75e0807676d9242ceabb20d137e56bbfee2b65bfb4","plan":"65a88321dbc9e55ed3b90c9fc02ad8ba19e66f88b9f9a2b8894aa0807c8fcbff"}}
-```
-
-**Goal** — Give Scala users complete method names, correct parameters and
-accurate CCN while protecting analysis speed. Give the contributor a
-separate decision on each fix deferred from SEED-089.
-
-**Scope** — Qualify [#823](https://github.com/terryyin/lizard/pull/823)
-(`10e11898`) and [#826](https://github.com/terryyin/lizard/pull/826)
-(`0ae4221f`, including its tokenizer correction). Compare each simulated
-merge with the master it would enter. If both land, the second must
-preserve both fixes. Other PRs and cumulative batch cost belong elsewhere.
-
-Merge only with correct results, passing current checks and quiet-host
-measurements where the paired 95% upper slowdown bound is strictly below
-3% for each of Scala `api` and `api-parameters`. Retry inconclusive runs.
-For a confirmed failure, leave that PR open with a reproducible reason
-and a linked correction. Either decision can stand alone.
-
-**Key examples**
-
-- In #823's `Requests`, report `request#42 keeps the default status` on
-  line 2 and `timeout` on line 3. Keep the spaces and hash in the name.
-- In #826's `Mailbox`, the tuple default belongs to the second parameter
-  list. Report `send` on lines 2–5 with CCN 2 and two parameters,
-  `message` and `options`, followed by `stop` on line 6. A type projection
-  such as `Bus#Event` must leave the rest of the line visible.
-- With both fixes, give `send` the quoted name from `Requests`. Keep its
-  complete name, parameters, range, CCN and the following `stop`.
-- A valid 3% upper bound for parameter access blocks that PR even if plain
-  analysis passes. A run disrupted by competing work leaves it pending.
-
-<a id="merged-batch-performance"></a>
-
-### Settle the cumulative cost of 22 PRs merged in the December 15 review
-
-**Identity:** SEED-091#merged-batch-performance
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"not-ready","reasons":["Refine the historical comparison and verify corpus reconstruction and attribution before realigning the conditional repair slices."],"basis":{"document":"a1a8a994d3d11579d31f556089941571e879c26fe0a41950dad6abb700f34348","plan":"cf308ffa5f682d6a1967473bca210c5518fb46ddcfb599bec4ec91c34b1a5f9a"}}
-```
-
-**Goal** — Determine whether the 22 PRs merged in SEED-089 collectively
-slowed users' analysis and remove confirmed overhead at its source.
-
-**Scope** — From the original SEED-091 performance batch. On a quiet host
-compare `8830a9b3` with `426fee21` using the paired 95% upper slowdown
-bound below 3%. The earlier TS/JS API control passed [−1.09%, 2.02%].
-Resolve TS/JS `-Ecognitive` [1.53%, 4.07%], Rust API [1.15%, 13.69%] and
-Ruby API [−1.28%, 3.55%]. Individual results cannot settle their sum.
-Keep the historical comparison separate from later master and open PRs.
-
-**Example** — If Rust confirms a cumulative slowdown, profile it, isolate
-the responsible change, correct the owner where the cost remains and
-remeasure with the same inputs. Preserve the merged analysis fixes.
-A noisy interval alone cannot justify a parser edit.
 
 <a id="pr-858-rust-tuple-fields"></a>
 
