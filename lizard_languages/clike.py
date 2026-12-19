@@ -6,8 +6,8 @@ import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CppStates
-from .clike_states import CLikeStates
+from .clike_states import CppStates, _CppTemplateAngles
+from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates
 
@@ -58,6 +58,9 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
 
+        function_reader, nesting_reader, _ = self.parallel_states
+        nesting_reader.on_class_alignment = function_reader.expect_class_alignment
+
     @property
     def cpp_operator_names(self):
         """Whether ``operator`` names a C++ operator rather than a C identifier."""
@@ -90,9 +93,15 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
             elif not token.isspace() or token == '\n':
                 macro = self.macro_pattern.match(token)
                 if macro:
-                    if macro.group(1) in ('if', 'ifdef', 'elif'):
+                    directive = macro.group(1)
+                    if directive in CPP_CONDITIONAL_DIRECTIVES:
+                        for state in self.parallel_states:
+                            if isinstance(state, CLikeStates):
+                                state.read_preprocessor_branch(directive)
+                                break
+                    if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
-                    elif macro.group(1) == 'include':
+                    elif directive == 'include':
                         yield "#include"
                         yield macro.group(2) or "\"\""
                     for _ in macro.group(2).split('\n')[1:]:
@@ -102,7 +111,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
 
 # pylint: disable=R0903
-class CLikeNestingStackStates(CodeStateMachine):
+class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
     """Machinery to track nesting levels of tokens.
 
     The main indicators of nesting are braces: '{' and '}'.
@@ -145,13 +154,32 @@ class CLikeNestingStackStates(CodeStateMachine):
     def _dot(self, _):
         self._state = self._state_global
 
+    on_class_alignment = None
+
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""
-        if token == "[":
+        if token == "alignas" and self.on_class_alignment is not None:
+            self.on_class_alignment()
+            self._state = self._read_alignment_or_type_name
+            return
+        elif token == "[":
             self._state = self._read_attribute
         else:
             self._state = self._read_namespace_name
         self._state(token)
+
+    def _read_alignment_or_type_name(self, token):
+        if token == "(":
+            self._state = self._read_alignment
+        else:
+            # Before C++11, alignas can be a class name.
+            self._state = self._read_namespace_name
+            self._state("alignas")
+        self._state(token)
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_read_namespace")
+    def _read_alignment(self, _):
+        """Resume the class head after the alignment specifier."""
 
     @CodeStateMachine.read_until_then(')({;')
     def _read_namespace_name(self, token, saved):
@@ -161,10 +189,20 @@ class CLikeNestingStackStates(CodeStateMachine):
             self.context.add_namespace(''.join(itertools.takewhile(
                 lambda x: x not in self.__namespace_separators, saved)))
 
-    @CodeStateMachine.read_inside_brackets_then("<>", "_state_global")
-    def _template_declaration(self, _):
-        """Ignores template parameters."""
-        pass
+    def _template_declaration(self, token):
+        # A template parameter list can only start outside a function.
+        if token == "<" and self.context.last_function is None:
+            self._state = self._read_template_parameters
+        else:
+            self._state = self._state_global
+        self._state(token)
+
+    def _read_template_parameters(self, token):
+        if self._read_template_angle(token):
+            self._state = self._state_global
+            self._state_global(token)
+        elif not self.br_count:
+            self._state = self._state_global
 
     @CodeStateMachine.read_inside_brackets_then("[]", "_read_namespace")
     def _read_attribute(self, _):
