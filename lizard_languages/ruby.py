@@ -4,7 +4,7 @@ Language parser for Ruby
 
 import re
 
-from .rubylike import RubylikeReader
+from .rubylike import RubylikeReader, RubylikeStateMachine
 from .js_style_regex_expression import js_style_regex_expression
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
 from .source_documentation import tokens_ignoring_documentation
@@ -35,6 +35,68 @@ _KEYWORDS = frozenset((
     'try', 'catch', 'finally', 'except', 'switch', 'with', 'return',
     'yield'))
 _NAME_BEFORE = frozenset(('.', 'def'))
+
+
+class _Nesting:
+    """One block of a Ruby nesting metric, owned by its parser state."""
+
+    keywords = frozenset(('if', 'while', 'for', 'case', '?'))
+
+    def __init__(self, function, depth=0, parent=None):
+        self.function = function
+        self.depth = self.peak = self.statement_peak = depth
+        self.parent = parent
+        self.pending = 0
+
+    def read(self, state, token):
+        # A new statement only matters after a decision in this one.
+        if self.statement_peak == self.depth and token not in self.keywords:
+            return
+        if getattr(token, 'is_member_name', False):
+            return
+        if self.statement_peak > self.depth and state.starts_statement(token):
+            self.start_statement()
+        if token == '?' or (token in ('if', 'while') and state.follows_value()):
+            # A modifier encloses the whole preceding expression, including
+            # any blocks that have already closed, as in end.compact if ready.
+            self.pending += 1
+            self.record(self.statement_peak + 1)
+
+    def start_statement(self):
+        self.statement_peak = self.depth
+        self.pending = 0
+
+    def condition(self, token, loop=None):
+        # A decision in the header ends before the body starts.
+        if token in self.keywords and not getattr(token, 'is_member_name', False):
+            self.record(self.depth + self.pending + (loop in self.keywords) + 1)
+
+    def block(self, function, opener):
+        parent = self if function is self.function else None
+        depth = self.depth + self.pending if parent else 0
+        if opener in self.keywords:
+            depth += 1
+            function.max_nesting_depth = max(function.max_nesting_depth, depth)
+        return _Nesting(function, depth, parent)
+
+    def finish(self):
+        if self.parent is not None:
+            if self.peak > self.parent.statement_peak:
+                self.parent.record(self.peak)
+            return self.parent
+        return self
+
+    def end_default(self):
+        root = self
+        while root.parent is not None:
+            root = root.parent
+        root.start_statement()
+        return root
+
+    def record(self, depth):
+        self.statement_peak = max(self.statement_peak, depth)
+        self.peak = max(self.peak, depth)
+        self.function.max_nesting_depth = max(self.function.max_nesting_depth, depth)
 
 
 def _paired(opening, closing):
@@ -109,6 +171,14 @@ class RubyReader(RubylikeReader):
             yield token
         if context.at_line_end is not None:
             context.at_line_end()
+
+    def track_nesting_depth(self):
+        parser = self.parallel_states[0]
+        nesting = _Nesting(self.context.current_function)
+        if isinstance(parser, RubylikeStateMachine):
+            parser.track_nesting_depth(nesting)
+        else:
+            parser.nesting = nesting
 
     def _after_line_end(self, tokens):
         """Find the next token after blank and comment lines.  Unless it
