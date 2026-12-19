@@ -58,6 +58,7 @@ class LizardExtension(object):  # pylint: disable=R0903
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
+        expression_blocks = not {'cpp', 'java'}.isdisjoint(getattr(reader, 'language_names', ()))
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -114,10 +115,13 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
-                        context.open_block()
-                    else:
+                    if owner is not None:
                         _open_expression_brace(owner)
+                    elif expression_blocks and context.get_condition_depth():
+                        # An initializer or lambda inside parentheses does not open the control body.
+                        _open_expression_brace(context.current_function, suspend_condition=True)
+                    else:
+                        context.open_block()
                 elif token == '${' and context.current_function in recovered_groups:
                     _open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -137,14 +141,19 @@ class LizardExtension(object):  # pylint: disable=R0903
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels',)
+    __slots__ = ('enclosing_levels', 'condition_depth')
 
-    def __init__(self, enclosing_levels):
+    def __init__(self, enclosing_levels, condition_depth):
+        self.condition_depth = condition_depth
         self.enclosing_levels = enclosing_levels
 
 
-def _open_expression_brace(function):
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+def _open_expression_brace(function, suspend_condition=False):
+    depth = function.condition_depth if suspend_condition else None
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body, depth))
+    if suspend_condition:
+        # Semicolons end statements inside a lambda, even in a call argument.
+        function.condition_depth = 0
     function.levels_awaiting_body = 0
 
 
@@ -236,6 +245,8 @@ class NDFileInfoAddition(FileInfoBuilder):
         released = levels.pop() if levels else 1
         if isinstance(released, _ExpressionBrace):
             # The enclosing levels have remained part of the nesting depth.
+            if released.condition_depth is not None:
+                function.condition_depth = released.condition_depth
             enclosing_levels = released.enclosing_levels
             released = function.levels_awaiting_body
             function.levels_awaiting_body = enclosing_levels
