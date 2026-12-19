@@ -340,6 +340,16 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         if self._prev_token != 'new':
             self._prev_token = token
 
+    def read_call_type_arguments(self):
+        """Keep the callee until the first token after the marked types."""
+        def consume(token):
+            if getattr(token, 'is_type_argument', False):
+                self.last_tokens = token
+            else:
+                self.next(self._state_global, token)
+
+        self.next(consume)
+
     def _end_function_body(self):
         self.context.last_closed_function_body = self.context.current_function
         self._pop_function_from_stack()

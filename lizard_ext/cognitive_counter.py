@@ -65,6 +65,11 @@ class _Counter(_FunctionCandidates):
             context = self.context
             line, function = context.current_line, context.current_function
             if self.profile.nested_functions:
+                if type(token) is not str and getattr(token, 'is_type_argument', False):
+                    # A line break inside the types cannot end the expression.
+                    if function is self.function:
+                        self.state.line = line
+                    return token
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()

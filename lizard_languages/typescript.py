@@ -17,6 +17,7 @@ from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
     arrow_type_parameter_bounds, constructor_has_function_type, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
+from .typescript_signatures import CallTypeArgument, property_call_type_span
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
@@ -197,6 +198,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
+    # Braces and conditions in call type arguments have no runtime depth.
+    handle_nesting_boundary = CallTypeArgument.__instancecheck__
+
     def grouped_logical_object_owner(self):
         """Return the enclosing function when this brace ends a provisional signature."""
         context = self.context
@@ -216,6 +220,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         return self.generate_tokens(code)
 
     def _count_interpolation_conditions(self, token, in_expression):
+        if isinstance(token, CallTypeArgument):
+            return
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
@@ -332,6 +338,23 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     # when the runtime reader has left a multiline alias.
                     type_alias = _read_type_alias(type_alias, token)
                 if not token.isspace():
+                    if (token == '<' and keyword is None and self.context.class_field_annotations
+                            and state.property_call_context()):
+                        # A type comma must not end the property before the call.
+                        tokens, lookahead = tee(tokens)
+                        span = property_call_type_span(lookahead)
+                        del lookahead
+                        if span:
+                            active_js_state(state).read_call_type_arguments()
+                            yield CallTypeArgument(token)
+                            for part in islice(tokens, span):
+                                if part == '\n' or part.startswith(_COMMENT_STARTS):
+                                    yield part
+                                elif not part.isspace():
+                                    yield CallTypeArgument(part)
+                        else:
+                            yield token
+                        break
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
                         if token in _NAME_FOLLOWERS or (

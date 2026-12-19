@@ -40,6 +40,7 @@ class LizardExtension(object):  # pylint: disable=R0903
             loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
             if '?' in getattr(reader, 'ternary_operators', ('?',)):
                 loops.add('?')
+        handle_boundary = getattr(reader, 'handle_nesting_boundary', None)
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
         if hasattr(reader, "indent_indicator"):
@@ -60,12 +61,14 @@ class LizardExtension(object):  # pylint: disable=R0903
             depth_tokens = depth_tokens.union(('${',))
         previous = None
         for token in tokens:
-            if implied_semicolons and implied_semicolons.before_token:
+            # A line break inside a type can precede even an ordinary name.
+            if (implied_semicolons and implied_semicolons.before_token
+                    and not getattr(token, 'is_type_argument', False)):
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens:
+            if token in depth_tokens and not (handle_boundary and handle_boundary(token)):
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:

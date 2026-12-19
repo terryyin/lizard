@@ -52,6 +52,12 @@ class JavaScriptObjectsMixin:
                 and (state.as_class or state.last_token in _MEMBER_STARTS)
                 or state.as_class and getattr(state._state, 'can_end_class_field', False))
 
+    def property_call_context(self):
+        state = active_js_state(self)
+        return (state.holds_members and not state.as_class and state._in_prop_value
+                and state._state == state._state_global and state.last_token != 'async'
+                and ends_expression(state.last_token or ''))
+
     def pending_property_arrow(self):
         """Find the property reader waiting for an arrow or grouped value."""
         state = active_js_state(self)
