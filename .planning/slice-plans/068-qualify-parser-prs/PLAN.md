@@ -137,7 +137,7 @@ Proof: the story's JS/TS and Java examples and three `passes` verdicts.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a Kotlin `if` sits inside an `else if`, Lizard reports depth 2,
 the next statement and function start at their own depth, and analysis stays
