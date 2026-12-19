@@ -48,6 +48,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
 
+    named_infix = True
+
+    @staticmethod
+    def starts_statement(token, _previous_line):
+        return ((token[0].isalnum() or token[0] == '_')
+                and not isinstance(token, _LeadingInfixName))
+
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
@@ -78,7 +85,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         line_start = 0
         keywords = self._member_name_keywords()
         after_def = False
+        pending = None
         for token in tokens:
+            if pending is not None:
+                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                pending = None
             if not token.isspace():
                 if after_def and not token.startswith(_COMMENT_STARTS):
                     if token in keywords:
@@ -93,6 +104,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
+                        if (line_start != 2 and token.endswith('_')
+                                and token.isidentifier()):
+                            pending = token
+                            line_start = 0
+                            continue
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
@@ -103,6 +119,21 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 yield token
+        if pending is not None:
+            yield pending
+
+
+class _LeadingInfixName(str):
+    """The identifier part of a Scala 3 operator such as ``and_+``."""
+
+
+def _symbolic_suffix(token):
+    if not token or token.startswith(('//', '/*')):
+        return False
+    from unicodedata import category  # pylint: disable=import-outside-toplevel
+
+    first = token[0]
+    return first in '!#%&*+-/:<=>?@\\^|~' or category(first) in ('Sm', 'So')
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
