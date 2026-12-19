@@ -115,7 +115,7 @@ function.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a JS or TS conditional branch starts with `super`, Lizard
 counts one cognitive decision, and analysis stays within the limit. #696 is
@@ -178,10 +178,14 @@ if #696 merges first.
 - Both diffs were reviewed against the current decisions with no finding.
 - At 19:02 both PRs were open at the recorded heads, mergeable and clean.
 
-**Remaining for both slices:** authority to merge. Then merge #696 and #831 in
-that order with their exact heads as guards, confirm the examples on updated
-master, and record #808 as superseded. If production code on master changes
-first, or #831 merges without #696, recheck what that affects.
+**Disposition:** merged December 19 with the developer's approval, each with
+its exact head as guard. #696 is merge `0652418f` and #831 is merge `a835e6fa`.
+Master's tree after each merge equals the tree measured and tested above
+(`15704628`, then `99691774`). The story examples give the expected values on
+merged master. #808 is closed as superseded, with a
+[comment](https://github.com/terryyin/lizard/pull/808#issuecomment-7868399239)
+pointing to #831. #770 is now the later Kotlin change, so its landing rechecks
+this story's Kotlin examples.
 
 ## When a comparison does not pass
 
