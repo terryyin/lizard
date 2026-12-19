@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-088#c-family-ternary-comma",
+  "title": "Count C-family ternary arms across commas",
+  "completedAt": "2026-12-15T13:03:16.964Z",
+  "developer": "Terry Yin",
+  "agent": "Kirara-chan",
+  "host": "claude",
+  "model": "opus"
+}

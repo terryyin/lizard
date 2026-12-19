@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-batch-performance-qualification",
+  "title": "Qualify seven JavaScript and TypeScript PRs on a quiet host",
+  "completedAt": "2026-12-19T00:41:53.559Z",
+  "developer": "Terry Yin",
+  "agent": "Rio-chan",
+  "host": "codex",
+  "model": "gpt-6.3-astra",
+  "intentCoverage": {
+    "report": "**Caught.** SEED-091#pr-batch-performance-qualification at `e9476d65556ddb4b6992531baee95e8b0524ec9f`. Plan 062 records the smoke test repair for the seed’s full checks. The test detects loss of the HTTP 500 diagnostic when the readiness deadline expires between attempts.\n\nIn a clean detached worktree I removed the last HTTP failure from the `TimeoutError` message at `scripts/website_smoke.py:20`. I ran `python -m pytest -q test/test_website_smoke.py::test_persistent_5xx_stops_at_readiness_deadline` under Nix before, during and after the edit. The baseline passed. With the fault, the server logged one GET / returning 500. The `pytest.raises` match `readiness deadline exceeded.*HTTP Error 500` at `test/test_website_smoke.py:77` failed before the request-count assertion.\n\nA separate call to `wait_until_ready` against `homepage_server(failures=None)` with a one-second timeout and interval recorded one GET / returning 500 and raised `TimeoutError('Preview readiness deadline exceeded for http://127.0.0.1:58748')`. The message omitted the server error. I restored the file byte for byte, verified a clean diff and matching initial Git status, reran the test successfully and removed the scratch worktree.\n\n**Next proof action.** Retain the existing assertion. This check covers only the persistent 500 diagnostic.\n\n**Prior disposition.** Story commit `0f48b089` already repaired the test. This probe calls for no new repair.\n\n- **Test runtime.** 5.05 seconds measured by pytest across baseline (1.82 s), fault (1.62 s) and restoration (1.61 s).\n- **Human effort.** Unavailable. No independent human time record.\n- **Agent effort.** Unavailable. No separate measurement of active agent time.\n\n\n- **Invocation-to-report elapsed.** 85267 ms (measured), from 1797640743000 to 1797640828267 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n\n**Wrap-up disposition.** Checked e9476d65556ddb4b6992531baee95e8b0524ec9f. Caught. Retain the HTTP diagnostic assertion. No follow-up.\n"
+  }
+}

@@ -112,6 +112,69 @@ def test_paired_statistics_require_every_workload_to_meet_strict_bound():
         evaluate([{"baseline": 2, "candidate": float("nan")}] * 20)
 
 
+def launch(ratio, **changes):
+    report = {
+        "verdict": "passes",
+        "sources": [{"files": {"lizard.py": side}} for side in ("old", "new")],
+        "corpus": {"files": {"a.py": "1"}},
+        "harness": {"runner": "2"},
+        "workers": [{"observation_sha256": side} for side in ("old", "new")],
+        "python": "3.9",
+        "host": "local",
+        "workload": "api",
+        "extension": None,
+        "raw": [{"baseline": 2, "candidate": 2 * ratio}] * 20,
+    }
+    report.update(changes)
+    return report
+
+
+def combine_launches(directory, reports):
+    paths = []
+    for number, report in enumerate(reports):
+        paths.append(directory / ("%d.json" % number))
+        paths[-1].write_text(json.dumps(report))
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "combine_launches.py"), *map(str, paths)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.returncode, json.loads(result.stdout)
+
+
+@pytest.mark.parametrize(
+    "ratios,verdict",
+    [
+        ([1.01, 1.02] * 6, "passes"),
+        ([1.03] * 12, "confirmed-slowdown"),
+        # One launch alone would pass; the spread between launches decides.
+        ([0.97, 1.07] * 6, "inconclusive"),
+    ],
+)
+def test_fresh_launches_are_judged_by_the_spread_between_them(
+    tmp_path, ratios, verdict
+):
+    code, summary = combine_launches(tmp_path, [launch(r) for r in ratios])
+    assert summary["verdict"] == verdict
+    assert code == (0 if verdict == "passes" else 1)
+
+
+@pytest.mark.parametrize(
+    "last,error",
+    [
+        ([], "at least 12 launches"),
+        ([launch(1, workload="cli")], "different comparisons"),
+        ([launch(1, corpus={"files": {"b.py": "1"}})], "different comparisons"),
+        ([launch(1, verdict="inconclusive-short-batches")], "invalid launch"),
+    ],
+)
+def test_missing_mismatched_or_invalid_launches_give_no_verdict(tmp_path, last, error):
+    code, summary = combine_launches(tmp_path, [launch(1)] * 11 + last)
+    assert code == 1
+    assert error in summary["error"]
+
+
 @pytest.mark.skipif(os.name == "nt", reason="paired runner uses POSIX pipe selection")
 @pytest.mark.parametrize(
     "workload,extension,filename,source",
