@@ -42,7 +42,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         state = self.state
         line = self.line
         if line != state.line:
-            self._new_line(line)
+            self._new_line(line, token)
         if state.pending:
             self._resolve_pending(token)
         bracket = token  # The lambda scan keeps the original spelling.
@@ -111,12 +111,15 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
 
     # -- statement boundaries ---------------------------------------------------
 
-    def _new_line(self, line):
+    def _new_line(self, line, token):
         state = self.state
         state.line = line
         if not self.profile.newline_ends_statement or state.pdepth or \
                 state.prev == ',':
             return
+        if (state.logical and self.profile.nested_functions
+                and self.reader.starts_statement_after_operand(token, state.prev, state.prev2)):
+            state.logical.pop(0, None)
         if state.frames and not state.frames[-1].closing:
             top = state.frames[-1]
             if top.phase == BODY and not top.braced:

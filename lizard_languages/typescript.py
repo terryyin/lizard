@@ -20,7 +20,7 @@ from .typescript_signatures import (
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
-from .javascript_statements import ImpliedSemicolons
+from .javascript_statements import ImpliedSemicolons, starts_statement_after_operand
 
 # Match whitespace and single delimiters before trying names and operators.
 # Custom patterns and regex literals can include spaces, so they go first.
@@ -196,6 +196,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             self._implied_semicolons = ImpliedSemicolons()
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
+
+    starts_statement_after_operand = staticmethod(starts_statement_after_operand)
 
     def grouped_logical_object_owner(self):
         """Return the enclosing function when this brace ends a provisional signature."""
