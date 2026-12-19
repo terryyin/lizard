@@ -113,8 +113,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
         self._brackets = 0
-        self._using = False
-        self._named = False
+        self._parameter_name = ''
         self._type_complete = False
         self._parameter = []
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
@@ -142,19 +141,13 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _expect_function_dec(self, token):
         if token == '(':
             self._brackets = 1
-            self._state = self._first_parameter
+            self._state = self._function_parameters
         elif token == '[':
             super()._expect_function_dec(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self._abandon_bodyless_declaration(token)
-
-    def _first_parameter(self, token):
-        self._using = token == 'using'
-        self._named = False
-        self._parameter = []
-        self.next(self._function_parameters, token)
 
     def _function_parameters(self, token):
         if self._brackets == 1 and token in (',', ')'):
@@ -164,8 +157,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets = 0
                 self._state = self._expect_function_impl
             return
-        if token == ':' and self._brackets == 1:
-            self._named = True
+        if token == ':' and self._brackets == 1 and not self._parameter_name:
+            self._parameter_name = self.last_token.strip('`')
         elif token in ('(', '[', '{'):
             self._brackets += 1
         elif token in (')', ']', '}'):
@@ -173,14 +166,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._parameter.append(token)
 
     def _finish_parameter(self):
-        parameters = self.context.current_function.full_parameters
-        if parameters:
-            self.context.parameter(',')
-        self.context.parameter(' '.join(self._parameter))
-        if self._using and not self._named:
-            # An anonymous context parameter occupies a slot without a name.
-            parameters[-1] = '()'
-        self._named = False
+        # An anonymous context parameter has no outer colon or name.
+        self.context.parameter(' '.join(self._parameter), name=self._parameter_name)
+        self._parameter_name = ''
         self._parameter = []
 
     def _expect_function_impl(self, token):
