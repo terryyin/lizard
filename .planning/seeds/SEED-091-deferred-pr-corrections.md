@@ -393,31 +393,41 @@ work out of the per-token path, then measure again.
 
 **Identity:** SEED-091#pr-858-rust-tuple-fields
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/069-rust-tuple-fields/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"eb52d93d993823633e7bfd0547bc2ffd424a345571819aa063d29108da089244","plan":"6d81708650dcbd7b5a432ca599b5357bd964943e3b06aa5fb4cc7853d9f7073a"}}
 ```
 
 **Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
-`5ef71dfe`, deferred during SEED-091#rust-pr-qualification.
+`5ef71dfe` (rechecked December 19), deferred during
+SEED-091#rust-pr-qualification.
 
-**Outcome** — Rust users get the same token count and warnings when
-formatting chained tuple accesses. For example, save this as `fields.rs`.
+**Goal** — Rust users get the PR's truer token counts for ranges, decimals
+and compound assignments. The count of a chained tuple access stays the
+same however it is formatted, so reformatting never drops a warning. The
+contributor gets a decision on the PR.
 
-```rust
-pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }
-```
+**Scope** — A number after a member dot is a tuple index, wherever
+whitespace, a newline or a comment falls around that dot. Everything else
+in the PR keeps its result: ranges, decimals, `*=`, `/=` and `%=` are one
+token each. Only token counts change. Functions, lines, parameters and CCN
+stay as on master.
 
-Run `python lizard.py -w -T token_count=22 fields.rs` under Nix.
-Master `d0b4863f` reports 23 tokens and warns. The simulated merge reports
-21 and drops the warning. Require 23 and a warning for each of `t.0.1`,
-`t .0.1`, `t. 0.1`, `t /*...*/.0.1` and a newline before `.0.1`.
+The plain Rust API and the mixed CLI each need a paired 95% upper slowdown
+bound strictly below 3% against current master. That proof needs a quiet
+host on AC power. Out of scope are `1.` and `1e3` as decimal tokens, the
+shared symbol order in other languages, and the sibling fixes for
+[braced return types](#pr-703-rust-braced-return-types) and
+[local functions](#pr-861-rust-local-functions).
 
-**Remaining work** — Keep the two indices separate in the Rust reader
-when the decimal rule cannot see the operand immediately before the dot.
-Cover the variants above and preserve true decimals, ranges, assignments
-and the 29-token `scale`. Recheck consumers, then qualify the corrected
-head against current master on a quiet host with the plain Rust API
-(paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
-local and applicable hosted checks before merge.
+**Key examples**
+
+- Save `pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }` as `fields.rs` and
+  run `python lizard.py -w -T token_count=22 fields.rs`. It warns with 23
+  tokens, as on master. The PR reports 21 and drops the warning.
+- `t.0.1`, `t. 0.1`, `t /*...*/.0.1`, a newline before `.0.1` and a comment
+  after the dot also give 23 and the warning.
+- `1. / 0.5` keeps `0.5` as one token. Its dot ends a number and the
+  division is not a comment.
+- `0.5..1.5` is three tokens, and the PR's `scale` example has 29.
 
 <a id="pr-861-rust-local-functions"></a>
 
