@@ -332,3 +332,12 @@ Disposition: proved by slice 1: cognitivequiet missed the limit, cliquiet passed
 Reported: slice 4 — "Parameter defaults retain a pre-existing parsing issue on both sides."
 Story clause: "Verify the example, nearby controls, full checks and current hosted checks."
 Disposition: no user cost "Give seven contributors a decision on their parser fixes": defaults818 shows the same missing catch inside default parameter initializers before and after, including non-generic arrows. The merge introduces no loss on that path and fixes the reported standalone arrow.
+
+## Execution complete
+
+Product advice: keep the existing maintenance direction and queue order.
+Two fixes passed the paired gates and landed. Five corrections above
+own the unresolved cases. Preserve their controls when evaluating new
+heads, especially which function receives a warning and which tokens
+contribute to modified CCN. The public API and CLI checks distinguished
+these cases even when the contributor suites passed.
