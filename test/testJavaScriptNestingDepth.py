@@ -5,6 +5,64 @@ from lizard_ext.lizardnd import LizardExtension as NestDepth
 
 class TestJavaScriptNestingDepth(unittest.TestCase):
 
+    def test_callback_object_properties_have_independent_depth(self):
+        cases = (
+            '() => ({ a: x || "", b: y || "" })',
+            '() => { return { a: x || "", b: y || "" }; }',
+            '() => ({ a: x || { label: y || "" }, b: z || "" })',
+            '() => ({ a: x || format(y, z || ""), b: y || "" })',
+            '() => ({ a: x || "", [key]: y || "" })',
+        )
+        for filename in ("a.js", "a.ts"):
+            for callback in cases:
+                with self.subTest(filename=filename, callback=callback):
+                    source = f"function pack(x, y, z) {{ return invoke({callback}); }}"
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                    functions = analyzer.analyze_source_code(filename, source).function_list
+
+                    self.assertEqual(
+                        [('(anonymous)', 0), ('pack', 0)],
+                        [(f.name, f.max_nesting_depth) for f in functions])
+
+    def test_computed_property_key_adds_no_logical_depth(self):
+        cases = (
+            'first: a || "a", [b || "key"]: b || "value"',
+            '[b || "key"]: b || "value"',
+            'first: a || "a", [b || pair(0, c || "key")]: b || "value"',
+        )
+        for filename in ("a.js", "a.ts"):
+            for properties in cases:
+                with self.subTest(filename=filename, properties=properties):
+                    source = f"function pack(a, b, c) {{ return {{ {properties} }}; }}"
+                    analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+                    functions = analyzer.analyze_source_code(filename, source).function_list
+
+                    self.assertEqual(0, functions[-1].max_nesting_depth)
+
+    def test_object_properties_keep_existing_ternary_depth(self):
+        source = """
+        function pack(x, y) {
+          return invoke(() => ({ a: x ? "yes" : "no", b: y ? "yes" : "no" }));
+        }
+        """
+        analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+        functions = analyzer.analyze_source_code("a.js", source).function_list
+
+        self.assertEqual(2, functions[0].max_nesting_depth)
+
+    def test_type_argument_comma_stays_inside_an_object_property(self):
+        source = """
+        function pack(x, y, z) {
+          return invoke(() => ({
+            a: x || format<string, string>(y, z || "") || ""
+          }));
+        }
+        """
+        analyzer = FileAnalyzer(get_extensions([NestDepth()]))
+        functions = analyzer.analyze_source_code("a.ts", source).function_list
+
+        self.assertEqual(0, functions[0].max_nesting_depth)
+
     def test_sibling_braceless_ifs_do_not_nest(self):
         """Issue #573: consecutive braceless ifs are siblings, not nested"""
         result = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
