@@ -27,6 +27,50 @@ def _read_type_alias(alias, token):
     return None if alias(token) else alias
 
 
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
+
+
+def _arrow_type_parameter_tokens(tokens, bounds, initializer):
+    """Tokens through a confirmed generic arrow's formal list."""
+    type_close, formal_open = bounds
+    marked = []
+    for index, item in enumerate(islice(tokens, formal_open)):
+        if item == '\n' or item.startswith(_COMMENT_STARTS):
+            marked.append(item)
+        elif not item.isspace():
+            marked.append(
+                ArrowTypeParameter(item) if index < type_close else item)
+    # Only parameter initializers need an explicit formal-list marker.
+    if initializer is not None:
+        marked.append(ArrowParameterOpen(next(tokens)))
+    return tokens, marked
+
+
+def generic_arrow_markup(tokens, state):
+    """Mark a constrained arrow's type parameters, including '<'.
+
+    None means this angle is not a candidate. A candidate that is not a
+    constrained arrow returns the plain angle so the caller stops.
+    """
+    if state.last_token not in _GENERIC_ARROW_PREFIXES:
+        return None
+    active = active_js_state(state)
+    initializer = (state.parameter_initializer_arrow('=')
+                   if state.last_token == '=' else None)
+    if initializer is None and active._state != active._state_global:
+        return None
+    tokens, lookahead = tee(tokens)
+    bounds = arrow_type_parameter_bounds(
+        lookahead, (initializer or active)._ternary_depth,
+        require_type_syntax=True)
+    del lookahead
+    if bounds is None:
+        return tokens, ['<']
+    tokens, rest = _arrow_type_parameter_tokens(tokens, bounds, initializer)
+    return tokens, [ArrowTypeParameter('<'), *rest]
+
+
 def call_type_argument_list(tokens, state):
     """Whether tokens after an accepted '<' are type arguments and then '('."""
     arguments = TypeArguments(qualify_query_operand=True)

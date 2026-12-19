@@ -18,7 +18,7 @@ from .typescript_type_annotation import (
     TypeAliasContext, TypeArguments, followed_by_new_statement)
 from .typescript_type_lookahead import (
     _mapped_type_modifier, _read_async_angle, _read_type_alias,
-    _read_type_arguments, call_type_argument_list)
+    _read_type_arguments, call_type_argument_list, generic_arrow_markup)
 
 
 class TypeScriptPreprocessMixin:
@@ -158,7 +158,6 @@ class TypeScriptPreprocessMixin:
                                         token = ReturnTypeColon(token)
                                     del lookahead
                                     yield token
-                                    # Resume with the buffered iterator.
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
@@ -215,7 +214,6 @@ class TypeScriptPreprocessMixin:
                                     arrow_state._ternary_depth):
                                 token = ArrowParameterOpen(token)
                             elif property_state is not None:
-                                # Here async names the callee, not a modifier.
                                 property_state.function_name = ''
                             del lookahead
                             yield token
@@ -227,6 +225,12 @@ class TypeScriptPreprocessMixin:
                         if token in name_keywords:
                             keyword = token
                             continue
+                        if token == '<' and self.context.class_field_annotations:
+                            generic = generic_arrow_markup(tokens, state)
+                            if generic is not None:
+                                tokens, marked = generic
+                                yield from marked
+                                break
                     if (mark_call_commas and token == ','
                             and type_arguments is not None):
                         token = _TYPE_ARGUMENT_COMMA
@@ -236,8 +240,6 @@ class TypeScriptPreprocessMixin:
                         yield self._type_member_name(state, keyword)
                         keyword = None
                     if member_access and _ends_a_number(before_dot):
-                        # `1.` before a line break ends a number. On one
-                        # line, `1 .if` and `1.5.if` name a member.
                         member_access = False
                     if arrows or awaiting_function_body(state):
                         line_start = True
