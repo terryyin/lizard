@@ -81,11 +81,12 @@ function repositoryPathOf(record, test, entries) {
 // missing. Optional durationMs sums every finished attempt of that entry's
 // tests. With BY_FILE, a test without a usable path is unassigned, and a test
 // none of whose attempts recorded a duration is untimed. BY_CASE implies
-// BY_FILE and names each test's case by its `location.line`.
+// BY_FILE and names each test's case by its `location.line`. A supplied
+// case file suffix selects which repository paths get case details.
 export function fragmentFromPlaywrightRecord(
   record,
   identity,
-  { byFile: fileOption = false, byCase = false } = {},
+  { byFile: fileOption = false, byCase = false, caseFileSuffix = "" } = {},
 ) {
   const byFile = fileOption || byCase;
   if (record?.schemaVersion !== 1) {
@@ -122,7 +123,7 @@ export function fragmentFromPlaywrightRecord(
       const path = repositoryPathOf(record, test, [entry]);
       const durationMs = playwrightDurationMs([test]);
       recordResult(breakdown, path, outcome, durationMs);
-      if (byCase && path !== undefined) {
+      if (byCase && path?.endsWith(caseFileSuffix)) {
         recordCase(
           cases,
           path,
