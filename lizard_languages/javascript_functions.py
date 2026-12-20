@@ -3,7 +3,8 @@ and where an expression-bodied arrow ends."""
 
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import (
-    JSXChildBrace, JSXMarkup, OPERAND_WORDS, active_js_state, ends_expression,
+    FunctionCallParen, JSXChildBrace, JSXMarkup, OPERAND_WORDS,
+    active_js_state, ends_expression,
     parameter_group, starts_statement)
 
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -275,6 +276,7 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
+                self._signature_paren = token if isinstance(token, FunctionCallParen) else None
             if (self._in_abstract_context and self.as_namespace_class
                     and getattr(self.function_name, 'is_member_name', False)):
                 # This signature did not open its own function record.

@@ -1,10 +1,8 @@
 // The isolated preparation announcement commit and confirmation from origin.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import {
-  agentIdentity,
-  renderAgentProfile,
-} from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
+import { renderAgentProfile } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
 import { profileAllocation } from "../../dough-execute-plan/scripts/agent-assignments.mjs";
 import {
   git,

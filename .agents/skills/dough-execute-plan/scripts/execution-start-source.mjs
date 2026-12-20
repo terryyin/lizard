@@ -7,11 +7,13 @@ import {
   reportedMaintenance,
 } from "./execution-start-maintenance.mjs";
 import { readPublishedExecutionSource } from "./execution-source.mjs";
+import { claimMode } from "./execution-start-agent.mjs";
 import { requireOneShotStart } from "./one-shot-ownership.mjs";
 import {
   defaultCheckoutReceipt,
   preparedReceipt,
   reviewChangeReceipt,
+  selectedModeReceipt,
 } from "./execution-start-receipt.mjs";
 import { sameSelectedSource } from "./execution-start-recovery.mjs";
 import { sessionPolicy, withSelectedLanding } from "./session-policy.mjs";
@@ -99,6 +101,22 @@ export function startSource(request) {
   };
 }
 
+// The request with the concrete mode a `--mode plan` start selected: the
+// mode an existing or retained claim recorded, which a later plan decision
+// never switches, else the new claim's published plan decision, else Story
+// Branch Mode. Branch names never decide it.
+export async function selectedMode(request, source) {
+  if (request.mode !== "plan") return request;
+  const [checkout, claimSha] = request.retained
+    ? [request.workspace, request.retained.candidateSha]
+    : [request.repository, source.claim?.sha];
+  const recorded =
+    claimSha &&
+    (await claimMode(checkout, claimSha, request.identity, backlogPath));
+  const mode = recorded ?? source.decidedMode ?? "story-branch";
+  return { ...request, mode, planSelected: true };
+}
+
 // Work already Taken continues under the claim this publisher already holds:
 // an admission of it, or an ordinary start once its published preparation
 // supports execution. Any other claim is refused. No second claim is published;
@@ -125,6 +143,7 @@ export async function existingClaim(request, ref, source = {}) {
     status: "existing",
     publishedSha: provenance.sha,
     created: false,
+    ...selectedModeReceipt(request),
     ...(request.plan || !source.planTarget ? {} : { plan: source.planTarget }),
     ...reviewChangeReceipt(source),
     ...reportedMaintenance(await acceptedMaintenance(request, provenance.sha)),
