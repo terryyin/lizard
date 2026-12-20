@@ -4,6 +4,7 @@ from .cognitive_candidates import _FunctionCandidates
 from .cognitive_frames import BODY_PENDING
 from .cognitive_profile import (
     _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
+from lizard_languages.javascript_expression import FunctionCallParen
 
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
@@ -59,10 +60,13 @@ class _Counter(_FunctionCandidates):
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.line = None
         self.openers = []       # (bracket, function) of each open bracket
+        self.possible_recursions = []
 
     def process(self, token, line=None, function=None):
         """Count the token for its function.  The held tokens come back with
-        the line and the function they were read in."""
+        the line and the function they were read in. Pass the source
+        token back to the reader, with a declaration marker if needed."""
+        source_token = token
         if function is None:
             context = self.context
             line, function = context.current_line, context.current_function
@@ -77,6 +81,10 @@ class _Counter(_FunctionCandidates):
                         self._end_parameters(owner)
                 in_brackets = (candidates and
                                len(self.openers) >= candidates[-1].depth)
+                if token == '(' and type(token) is str and (
+                        (self.state is not None and self.state.pending_call)
+                        or (candidates and _is_word(self.previous))):
+                    token = source_token = FunctionCallParen(token)
                 read = token
                 if token == ':' and getattr(token, 'ends_arrow_body', False):
                     function = context.stacked_functions[-1]
@@ -101,20 +109,21 @@ class _Counter(_FunctionCandidates):
                 self.previous = read
                 self.previous_function = context.current_function
                 if held:
-                    return
+                    return source_token
         if function is not self.function:
             self._switch_function(function)
         self.line = line
         state = self.state
         if self.gated and not state.body_started:
             if not self._in_body(function):
-                return
+                return source_token
             state.body_started = True
         if self.profile.case_insensitive:
             token = token.lower()
         self._process(token)
         if token is not _ROUTED_ATTRIBUTE_END:
             state.prev2, state.prev = state.prev, token
+        return source_token
 
     def finish(self):
         """The end of the file: count what is still held."""
@@ -122,6 +131,10 @@ class _Counter(_FunctionCandidates):
             self._settle()
             del self.candidates[:]
             self._release(*list(self.held))
+        for function, state, candidate in self.possible_recursions:
+            if not (state.recursed or candidate.starts_function):
+                state.recursed = True
+                function.cognitive_complexity += 1
 
     def _route(self, function, token):
         """The function that counts the bracket, and the token to count.
@@ -302,8 +315,11 @@ class _Counter(_FunctionCandidates):
             state.pending_call = False
             state.pending -= 1
             if token == '(' and not state.recursed:
-                state.recursed = True
-                self._fundamental()
+                if isinstance(token, FunctionCallParen):
+                    self.possible_recursions.append((self.function, state, token))
+                else:
+                    state.recursed = True
+                    self._fundamental()
         if state.pending_jump_line is not None:
             if token not in (';', '}') and \
                     self.line == state.pending_jump_line:

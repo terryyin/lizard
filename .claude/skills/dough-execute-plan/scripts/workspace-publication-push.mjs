@@ -87,7 +87,7 @@ async function claimMembershipAt(request, tip) {
   };
 }
 
-export function conflictResult(request, ownership, provenance, candidateSha) {
+function conflictResult(request, ownership, provenance, candidateSha) {
   return stopped("conflict", {
     ownership,
     workspace: request.workspace,

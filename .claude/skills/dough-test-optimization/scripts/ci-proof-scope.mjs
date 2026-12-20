@@ -161,10 +161,11 @@ export function scopeOf(summary, scope) {
   const gaps = [];
   const noBreakdown = [];
   for (const entry of summary.entries) {
-    const whole = paths.some((path) => isWithin(entry.path, path));
-    const inside = paths.filter(
-      (path) => path !== entry.path && isWithin(path, entry.path),
+    const root = entry.sourceRoot ?? entry.path;
+    const whole = paths.some(
+      (path) => isWithin(entry.path, path) || isWithin(root, path),
     );
+    const inside = paths.filter((path) => isWithin(path, root));
     if (!whole && inside.length === 0) continue;
     if (entry.evidence.some((evidence) => evidence.files === undefined))
       noBreakdown.push(entry.path);
@@ -180,16 +181,21 @@ export function scopeOf(summary, scope) {
     }
   }
   for (const path of paths) {
-    const covering = summary.entries.filter(
-      (entry) => isWithin(entry.path, path) || isWithin(path, entry.path),
-    );
+    const covering = summary.entries.filter((entry) => {
+      const root = entry.sourceRoot ?? entry.path;
+      return (
+        isWithin(entry.path, path) ||
+        isWithin(root, path) ||
+        isWithin(path, root)
+      );
+    });
     if (covering.length === 0)
       gaps.push(`${path}: no entry of this summary covers it`);
     else if (
       covering.every((entry) =>
         entry.evidence.every((evidence) => evidence.files !== undefined),
       ) &&
-      !items.some((item) => isWithin(item.path, path))
+      !items.some((item) => isWithin(item.path, path) || item.entry === path)
     )
       gaps.push(`${path}: the summary holds no results under it`);
   }

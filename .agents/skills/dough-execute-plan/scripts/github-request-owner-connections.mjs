@@ -77,7 +77,7 @@ export function ownerConnections({
     const waits = new Map();
     let welcomed = false;
     consumers.add(socket);
-    const greeting = setTimeout(() => socket.destroy(), greetingLimitMs);
+    const greeting = setTimeout(() => socket.destroy(), greetingLimitMs());
     const refuse = (refused) => {
       send(socket, { refused });
       socket.end();

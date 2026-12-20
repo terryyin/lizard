@@ -52,7 +52,7 @@ function overrunMessage(file, agent) {
 }
 
 // What the hook answers the host for one tool call.
-export function sliceOverrunOutput(input, host) {
+function sliceOverrunOutput(input, host) {
   // Cursor may also load .claude/settings.json; use only its native adapter.
   if (host === "claude" && input.cursor_version) return {};
   if (!["claude", "cursor"].includes(host)) return {};
