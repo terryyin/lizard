@@ -74,7 +74,7 @@ evidence was temporary and is not kept.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Change: On the PR branch, updated with current master, move `RustStates`
 unchanged to `lizard_languages/rust_states.py` and import it in `rust.py`.
@@ -82,6 +82,11 @@ External behavior is unchanged. This brings `rust.py` under the size check
 before slice 2 edits its tokenization.
 
 Proof: the Rust tests pass before and after the move with no test edits.
+
+Result, December 20: `e64cacdc`, on master `f74ce68a` merged into the PR head.
+The moved class is byte-identical and the 79 Rust tests pass before and after.
+The commit is local, in branch `pr-858-tuple-fields`. Pushing it to the
+contributor's branch needs authority.
 
 ### 2. Keep tuple indices separate however the access is formatted
 
