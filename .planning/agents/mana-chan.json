@@ -1,8 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Mana-chan",
-  "email": "mana-chan@example.org",
-  "activity": "preparation",
-  "identity": "SEED-091#pr-822-condition-block-nesting",
-  "host": "claude"
-}
