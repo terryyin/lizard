@@ -180,7 +180,6 @@ export async function finishTrunkClosure({
       observation,
       sha: completed,
       workspace,
-      inspection,
       root,
       targetRef,
       repo,

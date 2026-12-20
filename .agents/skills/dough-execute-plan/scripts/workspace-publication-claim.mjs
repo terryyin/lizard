@@ -5,10 +5,8 @@
 // separate step.
 import { dirname, join } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
-import {
-  agentIdentity,
-  renderAgentProfile,
-} from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
+import { renderAgentProfile } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
 import { applyToBacklog } from "../../dough-product-backlog/scripts/product-backlog-store.mjs";
 import {
   admitEntry,

@@ -15,6 +15,7 @@ import { finishCarry, parkCarriedEdits } from "./execution-start-carry.mjs";
 import {
   existingClaim,
   prepareOneShot,
+  selectedMode,
   startSource,
 } from "./execution-start-source.mjs";
 import { finishAcceptedStart } from "./execution-start-receipt.mjs";
@@ -50,7 +51,9 @@ export async function startExecution(requestInput) {
   const result = await startRequested(started.request);
   return started.request.carry ? finishCarry(started.request, result) : result;
 }
-async function startRequested(request) {
+async function startRequested(requested) {
+  // A `--mode plan` request becomes the concrete mode it selects.
+  let request = requested;
   if (!request.retained && !request.defaultMain) {
     const error = await mainWorktreeError(request.workspace);
     if (error) return stopped("invalid-request", { error });
@@ -67,6 +70,7 @@ async function startRequested(request) {
     fetched = await revParse(request.repository, ref);
     selectedSource = await source.read(request, ref);
     if (request.retained) await source.retainedBasis?.(request, selectedSource);
+    request = await selectedMode(request, selectedSource);
   } catch (error) {
     return sourceStopped(error, { error: error.stderr || error.message });
   }
