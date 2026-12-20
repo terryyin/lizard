@@ -64,6 +64,10 @@ from the rerun without the three undecodable files. The contributor's own
 Python 3.13 figures also stay below 3%, at most +1.89%. The raw evidence was
 temporary and is not kept.
 
+PR #858 merged first, as `56c2cf59`. It moved `RustStates` unchanged to
+`lizard_languages/rust_states.py`, so this PR's state changes belong there.
+Its proof and timing must be renewed on that merge.
+
 ## Ordered slices
 
 ### 1. Accept the qualified fix for braced Rust signatures

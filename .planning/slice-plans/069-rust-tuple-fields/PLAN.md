@@ -114,7 +114,7 @@ nothing else.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: On master, the seed's key examples give the stated counts and
 warnings. PR #858 is merged, or stays open with a reproducible reason.
@@ -131,6 +131,24 @@ warnings. PR #858 is merged, or stays open with a reproducible reason.
 
 Proof: the combined intervals, the full local checks, the hosted checks on the
 final head, and the seed's CLI command on master.
+
+Result, December 20: PR #858 is merged as `56c2cf59`, guarded on head
+`3360c6fa`, with the developer's approval. That head merges master `d7b4af76`,
+which added PR #743. On it, 4,915 tests passed with 6 skipped, `make` passed,
+and the hosted checks passed with web skipped. Its production files equal the
+merged ones. On `56c2cf59` the seed's variants all warn with 23 tokens, `scale`
+has 29 and `1. / 0.5` keeps 12.
+
+Timing moved to a cloud session at the developer's request, because the Mac
+was busy: Linux, 4 cores, Python 3.13.18, load about 1.0, `d7b4af76` against
+`3360c6fa`, the three corpora above checked by hash. All 36 launches were
+valid and none was replaced.
+
+| Corpus | Change | Combined 95% interval |
+| --- | --- | --- |
+| Ordinary crates, `api` | +1.52% | +0.74% to +2.30% |
+| Decimal-heavy, `api` | −0.49% | −1.38% to +0.40% |
+| Mixed, `cli` | +1.19% | +0.19% to +2.19% |
 
 Condition: a quiet host on AC power with nothing else running, about 80
 minutes for the launches. Check with `uptime` and `pmset -g batt`. On a busy
