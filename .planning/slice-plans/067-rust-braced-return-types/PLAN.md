@@ -74,7 +74,7 @@ Its proof and timing must be renewed on that merge.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a Rust signature holds braces or an attribute, Lizard on
 master reports the whole function with its decisions and the functions after
@@ -95,6 +95,39 @@ it. PR #703 is merged, or stays open with a reproducible reason.
 Proof: the seed's key examples on the merged revision, the contributed Rust
 tests, and the benchmark bounds. They discriminate: on master `header` gives
 3–3 with CCN 1 and `#[inline] fn f` is absent.
+
+Result, December 21: PR #703 is merged as `742333ff`, guarded on head
+`7708c1c7`, with the developer's approval. That head is ours, pushed to the
+contributor's branch: it merges master `56c2cf59` and puts the contributor's
+`RustStates` changes, unchanged, into `rust_states.py`. Code and tests on
+master equal the tested tree `5fce6698`.
+
+- `python -m pytest`: 4,942 passed, 6 skipped. `make`: exit 0. Hosted build
+  and ci-proof passed at `7708c1c7`, web skipped.
+- The seed's examples give the stated results on `742333ff`. With #858, an
+  attribute or a braced return type before tuple fields also reads correctly.
+- On the 1,945 crate files, every function's name, lines, CCN and parameters
+  match the reviewed head `b0914b61`. The same 53 files differ from master in
+  these.
+
+Timing, 12 fresh launches per comparison of `56c2cf59` with the tested tree,
+Python 3.9.11 on this host. The snippets are now 129, because #858 added Rust
+tests.
+
+| Corpus | Workload | Change | Combined 95% interval |
+| --- | --- | --- | --- |
+| Snippets | `api` | +0.79% | −0.22% to +1.82% |
+| Snippets | `api-parameters` | +1.00% | −0.25% to +2.26% |
+| Ordinary | `api` | −1.01% | −1.80% to −0.21% |
+| Ordinary | `api-parameters` | −0.76% | −1.36% to −0.16% |
+| Attribute-heavy | `api` | 0.00% | −0.79% to +0.79% |
+| Attribute-heavy | `api-parameters` | −0.77% | −1.70% to +0.17% |
+| Mixed | `cli` | +0.45% | −0.04% to +0.94% |
+
+All seven pass. The host was busy, so the rule written before the set replaced
+101 launches: 66 for host load, 27 for another benchmark and 8 for an invalid
+report, none for its result. Earlier sets, stopped for load or a changed
+master, are not counted.
 
 ## Verification
 
