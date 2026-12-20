@@ -278,6 +278,16 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: The first cloud attempt, an agent started with remote isolation, ran on the same Mac without an error. Only the agent's own check of the host caught it. `claude --cloud` started a real cloud session.
   - Inference: A plan whose gate needs a quiet host can name a cloud machine first, and the brief should have the worker confirm its host before measuring.
 
+- Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
+  - Timestamp: 2026-12-20T10:36:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 067 at this log's revision, slice 1 result; PR #703, merged as `742333ff`.
+  - Observed effect: The verdict took about 14 hours. Five sets were stopped: one overlapped another benchmark, one had a driver fault, one met general load, one was stuck on its CLI comparison when master moved, and one ended when #858 merged and changed the same file. The final set needed 185 launches to keep 84. Another session's benchmark spoiled 27 and host load 66. After the two sessions agreed turns, the remaining 68 launches finished in about three hours.
+  - Observed effect: A filter on process names missed test suites from other projects, and a first launch passed it with an interval 27 points wide. Starting only at 80% idle CPU and replacing a launch on two samples below 70% kept the final set usable. Setting the CLI comparison to 4 seconds instead of the default made each launch so long that it was disturbed eight times running.
+  - Inference: A shared runner that checks idle CPU and holds one lock per host would have avoided most of this. Each session wrote its own driver.
+
 ## DD-498 — An oversized-file edit reached delivery without a reorganization decision
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.

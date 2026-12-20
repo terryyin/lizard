@@ -147,3 +147,11 @@ inconclusive.
 
 Slice-plan refinement was not needed: one PR decision with one proof loop.
 Review found no remaining slice-specific concerns.
+
+## Execution complete
+
+Product advice: no change. The fix has one owner for signatures
+(`RustStates`) and one for attributes (the reader's tokens), and the tests
+observe both through `analyze_file`. PR #861 is the next change to
+`RustStates` and should recheck this story's examples. `rust.py` is now 279
+lines, so the next owned edit there needs the file-size decision first.
