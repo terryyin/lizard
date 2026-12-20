@@ -2,7 +2,7 @@
 // preparation, or continues the workspace's existing one, first creating a
 // missing workspace at fetched trunk. The announcement commit adds only the
 // assignment profile; the draft stays in the workspace.
-import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import { selectAgent } from "../../dough-execute-plan/scripts/agent-assignments.mjs";
 import { beginNativeSession } from "../../dough-execute-plan/scripts/execution-session-evidence.mjs";
 import { maintenance } from "../../dough-execute-plan/scripts/execution-start-maintenance.mjs";
@@ -25,6 +25,7 @@ import {
   assignedElsewhereError,
   assignmentFields,
   errorText,
+  heldAsExpected,
   recordedAllocation,
   restoreAllocation,
   stop,
@@ -72,13 +73,7 @@ async function announce(request) {
   const recorded = recordedAllocation(workspace);
   const found = await workspaceAssignment(request, ref, recorded);
   if (request.continueOnly) {
-    const facts = found.own && assignmentFields(request, found.own);
-    const matches =
-      found.state === "held" &&
-      (request.expectedAllocation === undefined ||
-        request.expectedAllocation === facts?.allocation) &&
-      (request.expectedAgent === undefined ||
-        request.expectedAgent === facts?.agent);
+    const matches = heldAsExpected(request, found);
     const recovered =
       found.state === "none" &&
       !found.assigned &&

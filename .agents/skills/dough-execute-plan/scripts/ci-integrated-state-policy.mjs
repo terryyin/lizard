@@ -25,14 +25,14 @@ export function integratedStatePolicy(configuration) {
 export const successfulAttempt = ({ status, conclusion }) =>
   status === "completed" && conclusion === "success";
 
-// Why `current`, the provider's authoritative current attempt of the listed
-// `run` at `sha`, cannot supply integrated evidence or progress, or undefined.
-export function currentAttemptIneligibility(
+// Why `current`, the provider's authoritative current attempt, is not the
+// listed `run` at `sha` on the target under the selected check and context,
+// or undefined. Says nothing about how the attempt ended.
+export function currentAttemptIdentityMismatch(
   run,
   sha,
   current,
   { branch, policy },
-  pending = false,
 ) {
   if (
     String(current.databaseId) !== String(run.databaseId) ||
@@ -44,6 +44,12 @@ export function currentAttemptIneligibility(
   if (current.headBranch !== branch) return "different_target";
   if (current.check !== policy.check || current.context !== policy.context)
     return "context_incompatible";
+  return undefined;
+}
+
+// Why the outcome of an identity-verified `current` attempt is not a current
+// success (or, for a `pending` listing, not current progress), or undefined.
+function currentAttemptOutcomeIneligibility(current, policy, pending = false) {
   if (pending) {
     if (current.status !== "completed") return undefined;
     // A pending listing whose current attempt already finished failed is the
@@ -61,6 +67,21 @@ export function currentAttemptIneligibility(
     if (!successfulAttempt(jobs[0])) return "check_not_successful";
   }
   return undefined;
+}
+
+// Why `current`, the provider's authoritative current attempt of the listed
+// `run` at `sha`, cannot supply integrated evidence or progress, or undefined.
+export function currentAttemptIneligibility(
+  run,
+  sha,
+  current,
+  { branch, policy },
+  pending = false,
+) {
+  return (
+    currentAttemptIdentityMismatch(run, sha, current, { branch, policy }) ??
+    currentAttemptOutcomeIneligibility(current, policy, pending)
+  );
 }
 
 export function currentAttemptFacts(sha, current, policy, pending = false) {

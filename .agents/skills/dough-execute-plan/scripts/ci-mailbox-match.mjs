@@ -46,9 +46,16 @@ export function readMailboxTerminal(directory) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+// `liveness(identity, directory)` reads whether the recorded worker runs.
 export function isLiveMatchingMailbox(
   directory,
-  { repo, branch, root = checkoutRoot, storage = mailboxRoot } = {},
+  {
+    repo,
+    branch,
+    root = checkoutRoot,
+    storage = mailboxRoot,
+    liveness = checkMailboxWorkerLiveness,
+  } = {},
 ) {
   if (!matchesExecutionContext(directory, { repo, branch, root, storage }))
     return false;
@@ -60,7 +67,7 @@ export function isLiveMatchingMailbox(
   } catch {
     return false;
   }
-  return checkMailboxWorkerLiveness(identity, directory) === "alive";
+  return liveness(identity, directory) === "alive";
 }
 
 // Matching execution observers in any state: live, ended, or lost.
@@ -87,10 +94,11 @@ export function classifyOwnedObservation({
   owner,
   root = checkoutRoot,
   storage = mailboxRoot,
+  liveness = checkMailboxWorkerLiveness,
 } = {}) {
   return classifyObservers(
     listOwnedMailboxes({ repo, branch, owner, root, storage }),
-    { repo, branch, root, storage },
+    { repo, branch, root, storage, liveness },
   );
 }
 
@@ -106,6 +114,7 @@ export function classifyRetainedStream({
   branch,
   root = checkoutRoot,
   storage = mailboxRoot,
+  liveness = checkMailboxWorkerLiveness,
 } = {}) {
   const retained = resolve(directory);
   let request;
@@ -121,7 +130,7 @@ export function classifyRetainedStream({
   if (claim === undefined) return { kind: "unclaimed" };
   if (claim !== owner) return { kind: "foreign" };
   return {
-    ...classifyObservers([retained], { repo, branch, root, storage }),
+    ...classifyObservers([retained], { repo, branch, root, storage, liveness }),
     directory: retained,
   };
 }
@@ -136,13 +145,13 @@ function workerMode(directory) {
 
 // Exactly one live observer is usable. Several live ones are ambiguous;
 // otherwise an explicit ended terminal, then a lost worker, describes the gap.
-function classifyObservers(matches, { repo, branch, root, storage }) {
+function classifyObservers(matches, context) {
   if (matches.length === 0) {
     return { kind: "missing" };
   }
 
   const live = matches.filter((directory) =>
-    isLiveMatchingMailbox(directory, { repo, branch, root, storage }),
+    isLiveMatchingMailbox(directory, context),
   );
   if (live.length === 1) {
     return { kind: "live", directory: live[0] };

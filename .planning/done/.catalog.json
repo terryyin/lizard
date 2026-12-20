@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-094_qualify-parser-prs.json",
+      "identity": "SEED-094#qualify-parser-prs",
+      "completedAt": "2026-12-19T14:04:00.071Z",
+      "blob": "317e16e8c66aaaef0d79be6576a6b8c65c0ac531"
+    },
+    {
+      "fileName": "SEED-091_pr-batch-performance-qualification.json",
+      "identity": "SEED-091#pr-batch-performance-qualification",
+      "completedAt": "2026-12-19T00:41:53.559Z",
+      "blob": "dcdbc3fa40e14874f49f05391d400ccf5c4c8f38"
+    },
+    {
+      "fileName": "SEED-091_merged-batch-performance.json",
+      "identity": "SEED-091#merged-batch-performance",
+      "completedAt": "2026-12-18T18:23:41.951Z",
+      "blob": "115ab4ab502a64cd20da8742e5067ea3a3a8b58e"
+    },
+    {
+      "fileName": "SEED-091_scala-pr-qualification.json",
+      "identity": "SEED-091#scala-pr-qualification",
+      "completedAt": "2026-12-18T16:40:35.299Z",
+      "blob": "e0170c356cc84b91e372cb8b386dddee68478c06"
+    },
+    {
+      "fileName": "SEED-094_and-before-assignment.json",
+      "identity": "SEED-094#and-before-assignment",
+      "completedAt": "2026-12-18T07:31:29.425Z",
+      "blob": "946d7a860a5750b8cf0ae6c8817e7e394469c940"
+    },
+    {
       "fileName": "SEED-091_rust-pr-qualification.json",
       "identity": "SEED-091#rust-pr-qualification",
       "completedAt": "2026-12-18T02:21:42.333Z",

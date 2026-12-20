@@ -81,8 +81,10 @@ slice's focused check, and other suites stay with the project workflow.
 | A retired, renamed, or relocated message, status, label, value, declared name, module path, or call form | Search the whole project for the old text in the words observers use, including fixtures, stand-ins, and harness helpers. Run what reads it, including untouched tests. An assertion that the old text is absent now passes vacuously, so check what it was guarding. |
 | A contract with callers at runtime, in another language, or in strings | Run the suite that owns the calling side as well as the changed side. |
 | A signature, return type, or type changes, or typed or statically checked code imports a changed module | Search for importers of each changed module. Run the static check, check-only, on the changed modules and those importers, and the typecheck when a signature or type was edited. Unchanged importers can fail. |
+| A file is added, removed or renamed, or a module now reaches a file it did not | Search the paths of its containing directories, ancestors included, and an unchanged sibling's path: an added file's name is not yet a term its consumers use. Keep matches that enumerate files (e.g. listings, globs, directory walks or fixed lists). Run the inventories, copy lists, identity or closure fixtures and whole-tree guards found. |
 | A writer stops writing or moves state | Search for readers of that state by the name or pattern they read. For each reader, run or obtain a check that fails while the reader still depends on the stale state. |
 | A test file moves, is renamed or retitled, or changes runner, engine, or lifecycle | Search the file's stem and titles across every test runner, shell test, and configuration that selects tests by name. Run each selector found and confirm that it selects tests. |
+| A test case or guard is removed as covered elsewhere, or a retained case is credited with a path it has not been observed to protect | Observe the named survivor catch a fault on that path, as [prove a removal on the removed case's path](#prove-a-removal-on-the-removed-cases-path) says. |
 | An operation becomes unconditional or needs a new resource, or a required input becomes optional | Run a caller, continuation, or recovery path that omits it. A fixture that supplies it leaves those callers unproved. |
 
 Take search terms from the effect; changed paths are terms only when observers
@@ -101,6 +103,34 @@ Prior proof stands when its recorded observation names the boundary and the
 change leaves that boundary as observed. Name it and why the boundary is
 unchanged, with no new run or record. Equivalent purposes share one
 sufficient proof.
+
+### Prove a removal on the removed case's path
+
+Do this for each test case or guard removed as covered elsewhere before
+accepting its removal, and for a retained case before crediting it with a path
+no recorded observation shows it protects:
+
+1. From setup and assertions, name the arrangement that distinguishes the
+   removed or claimed case, its expected outcome, and the survivor.
+2. From a passing baseline, introduce one reversible product fault that makes
+   the outcome go wrong for that arrangement alone. Confirm it takes effect
+   there, for example by the removed case failing. If another guard still
+   produces the outcome, fault the outcome itself and credit the survivor with
+   protecting that outcome, not one particular guard.
+3. Run the survivor's focused command. Its assertion on that outcome must fail
+   because of the fault. Restore the product and observe the pass again.
+4. Keep the arrangement, fault, named failing assertion and restored pass in
+   the existing proof record.
+
+For example, a removed case admits an exact pass under an unsupported policy,
+and the survivor sets no policy. Refusing every exact pass fails the survivor
+on its own path and proves nothing about the policy. Refuse only exact passes
+with an unsupported policy. If the survivor stays green, keep the removed case.
+
+A fault that changes no outcome, an unrelated failure, a matching title or a
+missing run leaves the claim unproved. Name the missing observation and keep
+the case or guard, restoring it if already removed, until a survivor is
+observed catching the fault.
 
 ## Accept a repair on its affected behavior
 

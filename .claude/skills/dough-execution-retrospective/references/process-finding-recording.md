@@ -7,8 +7,8 @@ retention below or a separately authorized disposition.
 
 ## Classify the finding
 
-Give each supported process finding one category. Use the first category its
-evidence supports, and include the basis in its concise description.
+Give each finding eligible under [the process review](../SKILL.md#record-supported-process-findings) one category.
+Use the first category its evidence supports, and include the basis in its concise description.
 
 1. **Engineering principle conflict or challenge.** Name the principle, cite
    the specific decision in the applicable Accepted ADR, and identify the
@@ -18,8 +18,8 @@ evidence supports, and include the basis in its concise description.
 2. **Concrete defect.** Cite the established guidance, accepted requirement,
    test or other evidence of the agreed behavior. State what should have
    happened and what actually happened, with evidence of the mismatch.
-3. **Other.** Use this for everything else, including useful practices,
-   friction without an established expectation, and observations whose cause
+3. **Other.** Use this for remaining eligible findings, including
+   friction without an established expectation and observations whose cause
    is unclear. Describe what happened and its effect. The feedback cycle
    assesses possible model capability limits and the case for intervention.
 
@@ -74,8 +74,8 @@ floor, using:
 ```
 
 Use compact references and separate observation/inference. Rows count retained occurrences,
-not all-time recurrence. Record supported one-offs, practices, potential general issues, and
-retrospective observations with qualified generality. For each new occurrence:
+not all-time recurrence. Record eligible findings even when they are one-offs or have uncertain
+generality; qualify that generality. For each new occurrence:
 
 - **Timestamp:** actual event time, ISO 8601 with timezone, from execution evidence or live clock;
   otherwise `unknown`, with available dates/ranges in Evidence. Never substitute review/import/
@@ -94,7 +94,7 @@ Use only this log's IDs; preserve DD/adopted ODF codes, mint only `DD-NNN`. Keep
 release rows, and unrelated content; make the smallest supported edit. Migration, normalization,
 reordering, deletion, or merging requires bounded retention below.
 
-Match the same concrete problem/practice by decisive evidence, not wording/symptoms; reuse its code.
+Match the same process issue by decisive evidence, not wording/symptoms; reuse its code.
 Recover history for a missing log or consequential identity/match questions, reusing established
 removed IDs; a verified recurrence keeps its recovered heading code and any former alias.
 Missing history that prevents safe identity resolution stops allocation. Otherwise an unmatched/
