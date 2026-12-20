@@ -1,6 +1,6 @@
 // Decide whether a reconciled candidate may be pushed: held proof, caller
 // validation, or an explicit needs-validation / validation-failed stop.
-export function validationAccepted(result) {
+function validationAccepted(result) {
   if (result === true) return true;
   if (result && typeof result === "object" && result.ok === true) return true;
   return false;
@@ -44,7 +44,7 @@ export async function fetchedTargetStop(onFetchedTarget, attempt, fields) {
   return stop ? stopped(stop.status, { ...fields, ...stop.fields }) : undefined;
 }
 
-export function needsValidation(fields) {
+function needsValidation(fields) {
   return {
     ok: false,
     publication: "reconciled",

@@ -78,6 +78,15 @@ export function freshPendingRevision(revision, now = Date.now()) {
       observedAt: revision.observedAt,
       ...(revision.checkedBy ? { checkedBy: revision.checkedBy } : {}),
     };
+  // A running source behind an excluded revision is the only work followed.
+  const source = revision.inherited?.source;
+  if (source?.outcome === "pending" && fresh(source.observedAt))
+    return {
+      source: "attempt",
+      sha: source.sha,
+      observedAt: source.observedAt,
+      checkedBy: { runId: source.runId, attemptId: source.attempt },
+    };
   if (revision.queue && fresh(revision.queue.observedAt))
     return { source: "queue", ...revision.queue };
   const progress = revision.integrated?.progress;
