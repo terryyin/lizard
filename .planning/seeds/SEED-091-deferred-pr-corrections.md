@@ -126,7 +126,7 @@ bound strictly below 3%. The PR's attribute grouping may replace the shared
 token loop for files containing `#`, but may not add another pass over the
 tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
 closes generics (master also loses that function), and the sibling fixes for
-[tuple fields](#pr-858-rust-tuple-fields) and
+[tuple fields](https://github.com/terryyin/lizard/pull/858) (merged) and
 [local functions](#pr-861-rust-local-functions).
 
 **Key examples**
@@ -446,48 +446,6 @@ affects Go. The combined 4-second paired runs against master gave
 whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
-
-<a id="pr-858-rust-tuple-fields"></a>
-
-### Preserve Rust tuple fields across whitespace and comments
-
-**Identity:** SEED-091#pr-858-rust-tuple-fields
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/069-rust-tuple-fields/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"eb52d93d993823633e7bfd0547bc2ffd424a345571819aa063d29108da089244","plan":"6d81708650dcbd7b5a432ca599b5357bd964943e3b06aa5fb4cc7853d9f7073a"}}
-```
-
-**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
-`5ef71dfe` (rechecked December 19), deferred during
-SEED-091#rust-pr-qualification.
-
-**Goal** — Rust users get the PR's truer token counts for ranges, decimals
-and compound assignments. The count of a chained tuple access stays the
-same however it is formatted, so reformatting never drops a warning. The
-contributor gets a decision on the PR.
-
-**Scope** — A number after a member dot is a tuple index, wherever
-whitespace, a newline or a comment falls around that dot. Everything else
-in the PR keeps its result: ranges, decimals, `*=`, `/=` and `%=` are one
-token each. Only token counts change. Functions, lines, parameters and CCN
-stay as on master.
-
-The plain Rust API and the mixed CLI each need a paired 95% upper slowdown
-bound strictly below 3% against current master. That proof needs a quiet
-host on AC power. Out of scope are `1.` and `1e3` as decimal tokens, the
-shared symbol order in other languages, and the sibling fixes for
-[braced return types](#pr-703-rust-braced-return-types) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- Save `pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }` as `fields.rs` and
-  run `python lizard.py -w -T token_count=22 fields.rs`. It warns with 23
-  tokens, as on master. The PR reports 21 and drops the warning.
-- `t.0.1`, `t. 0.1`, `t /*...*/.0.1`, a newline before `.0.1` and a comment
-  after the dot also give 23 and the warning.
-- `1. / 0.5` keeps `0.5` as one token. Its dot ends a number and the
-  division is not a comment.
-- `0.5..1.5` is three tokens, and the PR's `scale` example has 29.
 
 <a id="pr-861-rust-local-functions"></a>
 

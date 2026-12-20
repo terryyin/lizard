@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-858-rust-tuple-fields.json",
+      "identity": "SEED-091#pr-858-rust-tuple-fields",
+      "completedAt": "2026-12-20T06:14:11.185Z",
+      "blob": "82b9d2c17e380d81209e32954ce1cd70cf6905dc"
+    },
+    {
       "fileName": "SEED-091_pr-743-recursion-cost.json",
       "identity": "SEED-091#pr-743-recursion-cost",
       "completedAt": "2026-12-20T05:11:31.340Z",
