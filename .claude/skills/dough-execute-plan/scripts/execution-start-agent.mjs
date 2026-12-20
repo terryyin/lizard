@@ -2,7 +2,7 @@
 // agent-assignments.mjs: chosen again when a rival publishes the same name
 // first, read back from the claim commit when an existing claim resumes, and
 // reported with the workspace's authorship on the receipt.
-import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import {
   addedProfile,
   agentUnavailable,
@@ -27,6 +27,11 @@ async function claimProfile(workspace, claimSha, identity, backlogPath) {
       profile.activity === "execution" && profile.identity === identity,
   );
   return added?.profile;
+}
+
+// The execution mode the claim commit `claimSha` recorded for `identity`.
+export async function claimMode(workspace, claimSha, identity, backlogPath) {
+  return (await claimProfile(workspace, claimSha, identity, backlogPath))?.mode;
 }
 
 // publishClaimSha's reselection hook. When the rejected push's trunk already
