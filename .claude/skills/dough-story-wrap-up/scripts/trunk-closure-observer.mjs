@@ -30,8 +30,8 @@ import { managementContext } from "../../dough-execute-plan/scripts/publication-
 // One classification of a host coordinator's observers: those it finds
 // `live`, and why none of them carries the final closure. `registered` are
 // those that registered it and are no longer live.
-function hostClassification({ target, host, owner }) {
-  const owned = classifyOwnedObservation({ ...target, owner });
+function hostClassification({ target, host, owner, liveness }) {
+  const owned = classifyOwnedObservation({ ...target, owner, liveness });
   return {
     live:
       { live: [owned.directory], ambiguous: owned.directories }[owned.kind] ??
@@ -112,6 +112,8 @@ export async function observerAccess(workspace, repository) {
 
 // The observers of `repo` and target `branch` this execution's owner evidence
 // names, read through and claimed for `root` as `observerAccess` gives it.
+// `liveness` reads a host coordinator's recorded workers; classification
+// defaults to the running process check.
 export function closureObservers({
   repo,
   branch,
@@ -122,6 +124,7 @@ export function closureObservers({
   env,
   root,
   storage,
+  liveness,
 }) {
   const target = { repo, branch, root, storage };
   if (host === "codex") {
@@ -153,7 +156,7 @@ export function closureObservers({
   }
   return ownedObservers(
     listOwnedMailboxes({ ...target, owner }),
-    () => hostClassification({ target, host, owner }),
+    () => hostClassification({ target, host, owner, liveness }),
     eventRecipient({ host, session, env }),
   );
 }

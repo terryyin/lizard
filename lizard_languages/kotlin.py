@@ -2,18 +2,62 @@
 Language parser for Apple Swift
 '''
 
-from itertools import compress
+import re
+from operator import itemgetter
 
-from . import swift
 from .clike import CCppCommentsMixin
-from .code_reader import CodeReader, _previous_code
-from .kotlin_literals import (INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText,
-                              TemplateTokens, literal_tokens, may_have_nested_comment)
-from .kotlin_states import KotlinExpressionBody, KotlinStates
+from .code_reader import CodeReader
+from .kotlin_states import KotlinStates
 from .swift import SwiftReplaceLabel
+from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
+# Raw strings may end in extra quotes: `"""a""""` holds `a"`.
+_RAW_STRING = r'""".*?""""*'
 _QUOTED_NAME = r"`[^`\r\n]+`"
+_WORD_SUFFIX = r'(?:\?|!!)'
+_KOTLIN_TOKENS = '|' + _RAW_STRING + '|' + _QUOTED_NAME + r'|\w+' + _WORD_SUFFIX + r'|\?\?|\?:'
+# Leave numbers and compound operators to the shared pattern. A name can
+# include a nullable or non-null suffix, even before a member access.
+_COMMON_TOKENS = r'|[(){}\[\],;\n]|[^\S\n]+|[^\W\d]\w*' + _WORD_SUFFIX + '?'
+_KOTLIN_TRIVIA = re.compile(
+    r'//[^\n]*|' + _RAW_STRING + r'|"(?:\\.|[^"\\])*"|'
+    r"'(?:\\.|[^'\\])*'|" + _QUOTED_NAME + r"|/\*", re.S)
+_COMMENT_DELIMITER = re.compile(r'/\*|\*/')
+
+
+def _flatten_nested_comments(source):
+    """Preserve positions while hiding inner closers from the shared lexer."""
+    if '/*' not in source:
+        return source
+    pieces = []
+    start = 0
+    offset = 0
+    while True:
+        match = _KOTLIN_TRIVIA.search(source, offset)
+        if match is None:
+            break
+        offset = match.end()
+        if match.group() != '/*':
+            continue
+        depth = 1
+        for delimiter in _COMMENT_DELIMITER.finditer(source, match.end()):
+            depth += 1 if delimiter.group() == '/*' else -1
+            if depth == 0:
+                end = delimiter.end()
+                pieces.append(source[start:match.end()])
+                pieces.append(source[match.end():end - 2].replace('*/', '* '))
+                pieces.append('*/')
+                start = end
+                offset = end
+                break
+        else:
+            break
+    pieces.append(source[start:])
+    return ''.join(pieces)
+
+
+_BODY_TOKENS = frozenset(('else', 'do', 'while', '(', ')', '[', ']', '}', ';', ','))
 
 
 class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
@@ -34,139 +78,95 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     _MEMBER_ACCESS_SPANS_LINES = True
     _TYPE_PARAMETERS_BEFORE_NAME = True
 
+    def nesting_depth_tokens(self, tokens):
+        """Track groups and braceless bodies before shared depth handling."""
+        context = self.context
+        previous = None
+        matched_if = False
+        needs_operand = False
+        for token in tokens:
+            if token not in _BODY_TOKENS and previous not in ('else', 'do') and not context.newline:
+                # No boundary or group: only the operand state can change.
+                # A name after a separator cannot be an infix operator.
+                needs_operand = (previous not in {'.', '::', '(', '[', '{', ',', ':', '=', '->'}
+                                 and token.isidentifier() and not needs_operand
+                                 and self._is_infix_receiver(previous))
+                previous = token
+                yield token
+                continue
+            if previous == 'else' and token != 'if':
+                context.clear_prev_was_else()
+                if matched_if:
+                    context.close_level()
+            if token == 'else':
+                # Only an "else if" reuses the matched decision.
+                matched_if = bool(context.close_expression('branch'))
+            # No body can end before the first decision. A later branch
+            # can still be pending at depth zero after a semicolon.
+            elif (context.current_function.max_nesting_depth and context.has_pending_body('branch')
+                  and self._ends_body(previous, token, needs_operand)):
+                while context.close_expression('branch'):
+                    pass
+                context.end_statement()
+            if previous == 'do' and token != 'while':
+                # Count the body until its closing brace or the trailing while.
+                context.open_level()
+            if token in ('(', '['):
+                context.open_expression(previous if previous in self._control_flow_keywords else None)
+                needs_operand = False
+            elif token in (')', ']'):
+                header = context.close_expression()
+                needs_operand = bool(header)
+                if header == 'if':
+                    context.open_expression('branch')
+                elif header == 'while' and context.close_expression('do'):
+                    needs_operand = False
+            else:
+                if token == 'do':
+                    context.open_expression('do')
+                # A word can start a body, as in `return@run try`.
+                # In `mask and bits`, only `and` needs another operand.
+                needs_operand = (token.isidentifier() and not needs_operand and not context.newline
+                                 and self._is_infix_receiver(previous))
+            previous = token
+            yield token
+
+    def _ends_body(self, previous, token, needs_operand):
+        if token in ('}', ')', ']', ';') or (previous == 'else' and token == '->'):
+            return True
+        # A comma in mapOf<K, V> does not end the enclosing branch.
+        if token == ',':
+            return self.context.in_argument_group()
+        return ((self.context.newline or token == 'while') and not needs_operand
+                and self._starts_statement(previous, token))
+
+    @staticmethod
+    def _is_infix_receiver(token):
+        # In `return and`, the name is the return value.
+        return (token is not None and token not in ('return', 'throw', 'else', 'do', 'in', 'is', 'as')
+                and (token.isidentifier() or token in (')', ']', '}')
+                     or token[0] in '"\'0123456789`'))
+
+    @staticmethod
+    def _starts_statement(previous, token):
+        return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
+                                 '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
+                                 '>=', 'in', 'is', 'as', 'as?', '->', 'throw', ',', ':', '@')
+                and token not in (',', '.', '?', '?:', '&&', '||', 'as', 'as?', 'catch', 'finally'))
+
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
-        self._expression_bodies = []
-        self._statement_ends = None
-        self.parallel_states = [KotlinStates(context, expression_bodies=self._expression_bodies)]
-
-    def preprocess(self, tokens):
-        if isinstance(tokens, TemplateTokens):
-            self.interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
-            self.parallel_states[0] = _TemplateStates(self.parallel_states[0])
-        return self._read_expression_bodies(tokens)
-
-    def _read_expression_bodies(self, tokens):
-        # Kotlin has optional semicolons, so the end of a line can end an
-        # expression body. Ending it here, before the next token is counted,
-        # counts that token in the enclosing scope.
-        # A body starts after `=`, never at the start of a line, so lines
-        # are tracked only while a body is open.
-        bodies = self._expression_bodies
-        line_start = False
-        enders = KotlinExpressionBody.ENDERS
-        statement_ends = self._statement_ends
-        tokens = self._mark_labels(tokens)
-        interpolation_scopes = []
-        for index, token in enumerate(tokens):
-            if token is INTERPOLATION_OPEN:
-                interpolation_scopes.append((len(bodies), line_start))
-                line_start = False
-                yield token
-                continue
-            if token is INTERPOLATION_CLOSE:
-                outer_bodies, line_start = interpolation_scopes.pop()
-                while len(bodies) > outer_bodies:
-                    bodies[-1].end()
-                yield token
-                continue
-            outer_bodies = interpolation_scopes[-1][0] if interpolation_scopes else 0
-            if len(bodies) > outer_bodies:
-                if token == '\n':
-                    line_start = True
-                elif ((line_start or token in enders)
-                      and not (line_start and token[:2] in ('//', '/*'))):
-                    ended = False
-                    while len(bodies) > outer_bodies and bodies[-1].ends_before(token, line_start, tokens, index):
-                        bodies[-1].end()
-                        ended = True
-                    line_start = False
-                    # A body that ends at a bracket or a comma is part
-                    # of a statement that goes on.
-                    if ended and statement_ends is not None and token not in enders:
-                        statement_ends.before_token = True
-                        yield token
-                        statement_ends.before_token = False
-                        continue
-            elif line_start:
-                line_start = False
-            yield token
-        while bodies:
-            bodies[-1].end()
-
-    def _mark_labels(self, tokens):
-        tokens = self.mark_member_names(
-            tokens, self._BEFORE_MEMBER_NAME,
-            line_breaks=self._MEMBER_ACCESS_SPANS_LINES,
-            type_parameters=self._TYPE_PARAMETERS_BEFORE_NAME)
-        labels = {token for token in self.conditions if token.isalpha()}
-        labels.update(self._DECLARATION_LABELS)
-        # Keyword labels are rare. Check their neighbors only at their positions.
-        for index in compress(range(len(tokens)), map(labels.__contains__, tokens)):
-            previous = _previous_code(tokens, index, line_breaks=True)
-            if previous < 0 or tokens[previous] not in ('(', ','):
-                continue
-            colon = swift._next_significant(tokens, index + 1)
-            if colon is not None and swift.is_identifier(tokens[colon]):
-                colon = swift._next_significant(tokens, colon + 1)
-            if colon is not None and tokens[colon] == ':':
-                tokens[index] = '_' + tokens[index]
-        return tokens
-
-    def implied_semicolons(self, tokens):
-        if self._statement_ends is None:
-            self._statement_ends = _ExpressionBodyEnds()
-        return tokens, self._statement_ends
+        self.parallel_states = [KotlinStates(context)]
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        addition = (
-            "|" + _QUOTED_NAME +
-            r"|\w+\?" +
-            r"|\w+\!!" +
-            r"|\?\?" +
-            r"|\?:" +
-            addition
+        source = _flatten_nested_comments(source_code)
+        if not addition:
+            matches = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS).finditer(source)
+            if '#' in source:
+                return tokens_from_matches(matches, itemgetter(0))
+            return (match[0] for match in matches)
+        return CodeReader.generate_tokens(
+            source,
+            _KOTLIN_TOKENS + addition
         )
-        if '${' in source_code:
-            return TemplateTokens(literal_tokens(source_code, addition))
-        if '"""' in source_code or '$$"' in source_code or may_have_nested_comment(source_code):
-            return literal_tokens(source_code, addition)
-        return CodeReader.generate_tokens(source_code, addition)
-
-
-class _TemplateStates:
-    """Read each interpolation in its own state. Pass the whole string to its owner."""
-
-    def __init__(self, state):
-        self.states = [state]
-        self.owners = []
-
-    def __call__(self, token):
-        state = self.states[-1]
-        if token is INTERPOLATION_OPEN:
-            self.owners.append(state.context.current_function)
-            self.states.append(state.statemachine_clone())
-        elif token is INTERPOLATION_CLOSE:
-            self.states.pop().statemachine_before_return()
-            owner = self.owners.pop()
-            context = state.context
-            if owner in context.stacked_functions:
-                while context.current_function is not owner:
-                    state.fold_into_enclosing_function()
-        elif isinstance(token, TemplateText):
-            if token.literal is not None:
-                state(token.literal)
-        else:
-            state(token)
-
-    def statemachine_before_return(self):
-        for state in reversed(self.states):
-            state.statemachine_before_return()
-
-
-class _ExpressionBodyEnds:  # pylint: disable=R0903
-    '''An expression body ends without a `;` or a `}`. The extensions that
-    count nested structures and nesting depth read a `;` there.'''
-
-    before_token = False

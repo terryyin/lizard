@@ -51,11 +51,13 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            # The reader tracks groups and statement boundaries together.
+            tokens = reader.nesting_depth_tokens(tokens)
+            depth_tokens = depth_tokens.difference(('(', ')'))
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
-        braces = getattr(reader, 'interpolation_braces', None)
-        interpolations = []
         grouped_owner = getattr(reader, 'grouped_logical_object_owner', None)
         recovered_groups = {}
         if grouped_owner:
@@ -69,10 +71,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                     l_depth = context.end_statement()
             if token in depth_tokens:
                 if token in block_ends:
-                    if braces and token is braces[1]:
-                        l_depth = interpolations.pop().restore()
-                    else:
-                        l_depth = context.close_block()
+                    l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
                 # Don't add nesting for "if" when it immediately follows "else" (else if)
@@ -115,9 +114,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if braces and token is braces[0]:
-                        interpolations.append(_InterpolationNesting(context))
-                    elif owner is None:
+                    if owner is None:
                         context.open_block()
                     else:
                         _open_expression_brace(owner)
@@ -137,25 +134,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             yield token
 
 
-class _InterpolationNesting:  # pylint: disable=R0903
-    """A template expression inherits depth, but owns its statements and parentheses."""
-
-    def __init__(self, context):
-        function = self.function = context.current_function
-        self.levels = function.nesting_depth, function.levels_awaiting_body, function.block_levels
-        self.condition = function.condition_depth
-        function.levels_awaiting_body = 0
-        function.block_levels = []
-        context.reset_condition_tracking()
-
-    def restore(self):
-        function = self.function
-        function.nesting_depth, function.levels_awaiting_body, function.block_levels = self.levels
-        function.condition_depth = self.condition
-        function.prev_was_else = False
-        return function.nesting_depth
-
-
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
@@ -168,6 +146,21 @@ class _ExpressionBrace:
 def _open_expression_brace(function):
     function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
     function.levels_awaiting_body = 0
+
+
+class _ExpressionGroup(_ExpressionBrace):
+    """A group holds pending levels without suspending the enclosing condition."""
+
+    __slots__ = ('header',)
+    condition_depth = None
+
+    def __init__(self, enclosing_levels, header):
+        self.enclosing_levels = enclosing_levels
+        self.header = header
+
+
+# Ordinary calls need only a delimiter, even when nested.
+_ARGUMENT_GROUP = _ExpressionGroup(0, None)
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -190,6 +183,45 @@ class NDFileInfoAddition(FileInfoBuilder):
         """A structure opens a level that its body will close."""
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
+
+    def close_level(self):
+        """Release one decision without closing its enclosing loops."""
+        if self.current_function.levels_awaiting_body:
+            self.current_function.levels_awaiting_body -= 1
+            self.add_nd_condition(-1)
+
+    def open_expression(self, header):
+        function = self.current_function
+        if header is None and not function.levels_awaiting_body:
+            function.block_levels.append(_ARGUMENT_GROUP)
+            return
+        function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
+        function.levels_awaiting_body = 0
+
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
+        levels = self.current_function.block_levels
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
+
+    def has_pending_body(self, header):
+        """A matching expression can still own a body at depth zero."""
+        function = self.current_function
+        levels = function.block_levels
+        return bool(function.levels_awaiting_body or (
+            levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header))
+
+    def close_expression(self, header=None):
+        """Close a group, or just the matching body at the top of the stack."""
+        levels = self.current_function.block_levels
+        if levels and levels[-1] is _ARGUMENT_GROUP:
+            if header is None:
+                levels.pop()
+        elif levels and isinstance(levels[-1], _ExpressionGroup):
+            current = levels[-1].header
+            if header is None or header == current:
+                self.close_block()
+                return current
+        return None
 
     def open_block(self):
         """The block takes over the levels awaiting their body."""
