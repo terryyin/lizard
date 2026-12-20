@@ -122,10 +122,6 @@ export function recordedFor(identity, href) {
 const identityPattern = /^\*\*Identity:\*\* +(?<identity>\S.*?) *$/;
 const frontMatterIdPattern = /^id: +(?<id>\S+) *$/;
 
-export function identityLine(identity) {
-  return `**Identity:** ${identity}`;
-}
-
 export function claimsIdentityRecord(line) {
   return line.startsWith("**Identity:**");
 }

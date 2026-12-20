@@ -202,6 +202,11 @@ class TypeScriptDeclarationsMixin:
             runtime_assertion=runtime_assertion,
             property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
+        if (return_annotation and self.started_function and not self._arrow_only_signature
+                and not self._expression_body and self.context.class_field_annotations):
+            typeStates.discard_signature = self._discard_typed_signature
+            typeStates.class_member = self.as_class
+
         def callback():
             class_field = self._annotating_class_field
             self._annotating_class_field = False
@@ -217,6 +222,20 @@ class TypeScriptDeclarationsMixin:
             typeStates.class_member = True
         typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
+
+    def _discard_typed_signature(self, annotation):
+        # A declaration contributes lines and tokens, but no runtime decisions.
+        function = self.context.current_function
+        function.abandoned = True
+        self.context.abandon_declaration()
+        if annotation.forgiven and not function.defined_in_function:
+            self.context.forgive = False
+        self.fold_into_enclosing_function()
+        # The enclosing function already counted the opening parenthesis.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.started_function = None
+        self._in_prop_value = False
 
     def _maybe_read_namespace(self):
         if (not self.context.class_field_annotations

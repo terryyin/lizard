@@ -54,6 +54,21 @@ def test_initializer_braces_keep_the_true_arm_open(
     assert cogc(filename, source) == [3]
 
 
+def test_comma_in_a_braced_initializer_keeps_the_false_arm_open():
+    assert cogc("cache.cpp", """struct Pair { int first, second; };
+    Pair choose(bool low, bool high) {
+        return low ? Pair{0, 0} : Pair{1, high ? 2 : 3};
+    }""") == [3]
+
+
+@pytest.mark.parametrize("filename", ("cache.c", "cache.m"))
+def test_statement_inside_a_statement_expression_keeps_the_true_arm_open(filename):
+    assert cogc(filename, """void go(void);
+    int choose(int low, int high) {
+        return low ? ({ go(); high ? 1 : 2; }) : 3;
+    }""") == [3]
+
+
 def test_control_header_keeps_the_true_arm_open_at_a_comma():
     assert cogc("cache.c", """void record_access(void);
 int select_value(int allowed, int cached) {
