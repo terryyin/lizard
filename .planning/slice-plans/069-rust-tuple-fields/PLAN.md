@@ -92,7 +92,7 @@ contributor's branch needs authority.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a Rust function with a chained tuple access, when Lizard
 analyzes it, whitespace, a newline or a comment around the dots leaves its
@@ -102,6 +102,13 @@ Proof: in `testRustNumberAndOperatorTokens.py`, the function token count is 23
 for each seed variant through `analyze_file`. The spaced variants fail with 21
 on the PR head. `1. / 0.5`, decimals, ranges, assignments and the 29-token
 `scale` hold. Run the seed's CLI command once for the warning.
+
+Result, December 20: `1fa990c7`, local like slice 1. The six reformatted
+variants failed with 21 before the change and give 23 after it. The CLI warns
+with 23 tokens. On this commit `python -m pytest` gives 4,911 passed and 6
+skipped, and `make` passes. The crate comparison against `f74ce68a` repeats
+the premise: 1,945 files, 26,188 functions, 2,427 token counts changed and
+nothing else.
 
 ### 3. Qualify the corrected PR and decide it
 
