@@ -7,7 +7,7 @@ import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
-from .golike import GoLikeStates
+from .rust_states import RustStates
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
@@ -62,6 +62,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
         addition = (
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
+            r"|\.\.\.|\.\.=|\.\."  # ranges
+            # float literals; preprocess splits the fields in t.0.1
+            r"|\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
+            r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
@@ -77,7 +81,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
         return CodeReader.generate_tokens(source_code, addition, token_class)
 
     def preprocess(self, tokens):
-        """Normalize macro interpolations and empty closure openers."""
+        """Normalize macro interpolations, empty closure openers and tuple fields."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -88,7 +92,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token == '||' and last in openers:
                 yield '|'
             elif token[0] in '/#':
-                if token[0] == '/':  # comments do not end an expression
+                if token.startswith(('//', '/*')):  # comments do not end an expression
                     yield token
                     continue
                 if isinstance(token, _Attribute):
@@ -102,6 +106,12 @@ class RustReader(CodeReader, CCppCommentsMixin):
                     elif token[1].isspace():
                         token = '#' + token[1:].lstrip()
                 yield token
+            elif last == '.' and token[0].isdigit() and '.' in token:
+                # The number after a member dot is two tuple indices: t.0.1
+                index, dot, nested_index = token.partition('.')
+                yield index
+                yield dot
+                yield nested_index
             else:
                 yield token
             last = token
@@ -203,202 +213,6 @@ def _mask_doc_values(parts):
         elif token == '=' and fields and fields[-1] and previous in ('doc', 'r#doc'):
             value_depth = len(fields)
         previous = token
-
-
-class RustStates(GoLikeStates):  # pylint: disable=R0903
-    # Rust has no Go type declarations. In macros, `$type` can precede a body.
-    TYPE_KEYWORD = None
-    FUNC_KEYWORD = 'fn'
-    # In a match subject, a `{` after one of these opens a block.
-    _SUBJECT_BLOCK_KEYWORDS = frozenset((
-        'unsafe', 'else', 'loop', 'async', 'move', 'const', '!'))
-    # In a match subject, each of these takes an expression, then a block.
-    _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
-
-    def __init__(self, context, in_match_arms=False):
-        super().__init__(context)
-        self._forgive_enclosing = (context.forgive
-                                   and context.current_function is not context.global_pseudo_function)
-        self._in_match_arms = in_match_arms
-        self._seen_match_arm = False
-        self._match_subject_nesting = 0
-        self._match_subject_blocks = 0
-        # Paren depth of each `if` still waiting for its body, innermost last.
-        self._if_body_depths = []
-        self._else_pending = False
-        self._paren_depth = 0
-
-    def _state_global(self, token):
-        if token == '=>':
-            if self._in_match_arms:
-                if self._seen_match_arm:
-                    self.context.add_condition()
-                self._seen_match_arm = True
-            return
-        if token == 'match':
-            self._match_subject_nesting = 0
-            self._match_subject_blocks = 0
-            self._state = self._match_subject
-            return
-        if self._count_let_else(token):
-            return
-        super()._state_global(token)
-
-    def _function_name(self, token):
-        if token == '(':
-            # A bare function type has no name between `fn` and `(`.
-            self._fold_signature()
-            self.next(self._state_global, token)
-        else:
-            super()._function_name(token)
-
-    _SIGNATURE_CLOSERS = {'(': ')', '[': ']', '{': '}', '<': '>'}
-
-    def _skip_type_parameters(self, token):
-        self._open_signature_group(token, in_type_parameters=True)
-
-    def _expect_function_impl(self, token):
-        if token == '{':
-            super()._expect_function_impl(token)
-        elif token in ('[', '(', '<'):
-            self._open_signature_group(token)
-        elif token == '!' and (self.last_token.isidentifier() or self.last_token.startswith('r#')):
-            self.next(self._after_type_macro_bang)
-        elif token in (';', ')', ']', '}'):
-            # A macro can end after a signature without a semicolon.
-            # Its closing delimiter still belongs to the enclosing scope.
-            self._fold_signature()
-            if not self._forgive_enclosing:
-                self.context.forgive = False
-            self.next(self._state_global, token)
-
-    def _after_type_macro_bang(self, token):
-        if token == '{':
-            self._open_signature_group(token)
-        else:
-            self.next(self._expect_function_impl, token)
-
-    def _open_signature_group(self, token, in_type_parameters=False):
-        after_group = (self._expect_function_dec if in_type_parameters
-                       else self._expect_function_impl)
-        ends = [self._SIGNATURE_CLOSERS[token]]
-
-        def read_group(token):
-            expected = ends[-1]
-            if token == expected:
-                ends.pop()
-                if not ends:
-                    self.next(after_group)
-            elif expected == '>' and token in (')', ']', '}'):
-                # Macro input can end with a partial type like `Vec<`.
-                # The closing delimiter belongs to the enclosing scope.
-                self._fold_signature()
-                self.next(self._state_global, token)
-            elif token in ('[', '(', '{') or (token == '<' and expected == '>'):
-                # Angles can be operators inside a const block or macro.
-                ends.append(self._SIGNATURE_CLOSERS[token])
-
-        self.next(read_group)
-
-    def _fold_signature(self):
-        self.fold_into_enclosing_function()
-        # The enclosing scope already counted the opening `fn` token.
-        self.context.current_function.nloc -= 1
-        self.context.current_function.token_count -= 1
-
-    def _function_impl(self, token):
-        # A full function body consumes the pending forgiveness.
-        self._forgive_enclosing = False
-        super()._function_impl(token)
-
-    # Brackets that group the type or pattern of one parameter.
-    _PARAMETER_OPENERS = frozenset(('(', '[', '{', '<'))
-    _PARAMETER_CLOSERS = frozenset((')', ']', '}', '>'))
-    _parameter_nesting = 0
-
-    @GoLikeStates.read_inside_brackets_then("()", '_expect_function_impl')
-    def _function_dec(self, token):
-        if token == '(' and self.br_count == 1:
-            self._parameter_nesting = 0
-            return
-        if token in self._PARAMETER_OPENERS and (
-                # Generic arguments follow a name: Vec<T>, for<'a>.
-                # Otherwise `<` compares, as in [u8; (1 < 2) as usize].
-                token != '<' or self.last_token.isidentifier()):
-            self._parameter_nesting += 1
-        elif token in self._PARAMETER_CLOSERS and self._parameter_nesting:
-            self._parameter_nesting -= 1
-        function = self.context.current_function
-        if token in ('(', ')'):
-            return
-        if token == ',' and self._parameter_nesting and function.full_parameters:
-            # A comma inside one parameter, as in HashMap<K, V>,
-            # Fn(i32, i32) or (a, b): (u8, u8), does not start another.
-            function.full_parameters[-1] += " ,"
-            self.context.add_to_long_function_name(" ,")
-        else:
-            self.context.parameter(token)
-
-    def _count_let_else(self, token):
-        """Count `let ... else`. The `else` of an `if` is not another condition.
-
-        Brace bodies are separate state machines, so an `if` and its `else`
-        are both seen here with the body omitted. The body is the `{` that
-        returns to the parenthesis depth where that `if` began.
-        """
-        if token != 'else':
-            self._else_pending = False
-        if token in '([':
-            self._paren_depth += 1
-        elif token in ')]' and self._paren_depth:
-            self._paren_depth -= 1
-        if token == 'else':
-            if not self._else_pending:
-                self.context.add_condition()
-            self._else_pending = False
-            return True
-        if token == 'if':
-            self._if_body_depths.append(self._paren_depth)
-            return False
-        if (token == '{' and self._if_body_depths
-                and self._paren_depth == self._if_body_depths[-1]):
-            self._if_body_depths.pop()
-            self.sub_state(self.statemachine_clone(), self._if_body_closed)
-            return True
-        return False
-
-    def _if_body_closed(self):
-        self._else_pending = True
-
-    def _match_subject(self, token):
-        if token in ('(', '['):
-            self._match_subject_nesting += 1
-        elif token in (')', ']', '}', ';') and not self._match_subject_nesting:
-            # No arms: a `match` among the tokens of a macro,
-            # as in quote! { match #value #arms; }
-            self.next(self._state_global, token)
-        elif token in (')', ']', '}'):
-            self._match_subject_nesting -= 1
-        elif token == '{':
-            if (self._match_subject_nesting
-                    or self.last_token in self._SUBJECT_BLOCK_KEYWORDS):
-                # A block inside the subject: match unsafe { f() } { .. }
-                self._match_subject_nesting += 1
-            elif self._match_subject_blocks:
-                # The block of an `if` in the subject:
-                # match if a { 1 } else { 2 } { .. }
-                self._match_subject_blocks -= 1
-                self._match_subject_nesting += 1
-            else:
-                self.sub_state(
-                    RustStates(self.context, in_match_arms=True),
-                    self._end_match)
-        elif (token in self._SUBJECT_KEYWORDS_BEFORE_BLOCK
-              and not self._match_subject_nesting):
-            self._match_subject_blocks += 1
-
-    def _end_match(self):
-        self.next(self._state_global)
 
 
 # Raw identifiers and strings match at their prefix, before the hash.

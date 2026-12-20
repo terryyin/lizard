@@ -3,7 +3,8 @@ and where an expression-bodied arrow ends."""
 
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import (
-    JSXChildBrace, JSXMarkup, OPERAND_WORDS, active_js_state, ends_expression,
+    FunctionCallParen, JSXChildBrace, JSXMarkup, OPERAND_WORDS,
+    active_js_state, ends_expression,
     parameter_group, starts_statement)
 
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -73,6 +74,14 @@ class JavaScriptFunctionsMixin:
         annotation = active_js_state(self)._state
         return (isinstance(annotation, TypeScriptTypeAnnotationStates)
                 and annotation.owns_return_type_question)
+
+    def generic_async_arrow(self):
+        """Only an async value can open a generic arrow, not a method named async."""
+        state = self.parameter_initializer_arrow('async') or active_js_state(self)
+        if (state._state == state._state_global and state._prev_token == 'async'
+                and (not state.as_object or state._in_prop_value)):
+            return state
+        return None
 
     def parameter_initializer_arrow(self, previous):
         """Find the initializer state that can open an arrow signature."""
@@ -267,6 +276,7 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
+                self._signature_paren = token if isinstance(token, FunctionCallParen) else None
             if (self._in_abstract_context and self.as_namespace_class
                     and getattr(self.function_name, 'is_member_name', False)):
                 # This signature did not open its own function record.

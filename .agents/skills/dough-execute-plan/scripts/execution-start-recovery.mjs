@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { posix } from "node:path";
-import { agentProfileDirectory } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentProfileDirectory } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import { ongoingOperation } from "./maintain-default-checkout.mjs";
 import {
   git,

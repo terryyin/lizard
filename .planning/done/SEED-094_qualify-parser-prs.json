@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-094#qualify-parser-prs",
+  "title": "Qualify the remaining parser fixes on a quiet host",
+  "completedAt": "2026-12-19T14:04:00.071Z",
+  "developer": "Terry Yin",
+  "agent": "Yui-chan",
+  "host": "claude"
+}
