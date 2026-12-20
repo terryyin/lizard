@@ -283,6 +283,347 @@ class TestRust(unittest.TestCase):
         ''')
         self.assertEqual([], result)
 
+    def test_comparison_in_const_bound_keeps_parameter_list(self):
+        result = get_rust_function_list('''pub trait Encoder<const WIDE: bool> {
+            fn encode(bytes: &[u8]) -> usize;
+        }
+
+        const HEADER_BYTES: usize = 16;
+
+        pub fn encode_header<E: Encoder<{ HEADER_BYTES > 8 }>>(bytes: &[u8]) -> usize {
+            E::encode(bytes)
+        }
+
+        pub fn header_size() -> usize {
+            HEADER_BYTES
+        }
+        ''')
+        self.assertEqual(
+            [('encode_header', 7, 9, 1), ('header_size', 11, 13, 0)],
+            [(f.name, f.start_line, f.end_line, f.parameter_count)
+             for f in result])
+
+    def test_const_arguments_do_not_start_function_bodies(self):
+        result = get_rust_function_list('''pub struct Tag<const N: u8>;
+
+        pub trait Header {
+            fn tag() -> Tag<{ b'A' + 1 }>;
+            fn size() -> usize { 4 }
+        }
+
+        fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {
+            if cached { Some(Tag) } else { None }
+        }
+        ''')
+        self.assertEqual(
+            [('size', 5, 5, 1), ('header', 8, 10, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_braced_macro_in_return_type_does_not_start_function_body(self):
+        result = get_rust_function_list('''macro_rules! header_type {
+            ($size:expr) => { [u8; $size] };
+        }
+
+        fn magic() -> header_type!{4} {
+            *b"RIFF"
+        }
+
+        fn wait() -> ! {
+            loop { std::thread::park(); }
+        }
+        ''')
+        self.assertEqual(
+            [('magic', 5, 7), ('wait', 9, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_raw_text_in_braced_macro_keeps_the_following_method(self):
+        result = get_rust_function_list('''macro_rules! header_type {
+            ($label:literal) => { u8 };
+        }
+
+        trait Header {
+            fn tag() -> header_type!{
+                r"RIFF"
+            };
+
+            fn size() -> u8 {
+                4
+            }
+        }
+        ''')
+        self.assertEqual(
+            [('size', 10, 12)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_hashed_raw_literal_keeps_braced_macro_delimiters(self):
+        result = get_rust_function_list('''macro_rules! label_type {
+            ($label:literal) => { [u8; $label.len()] };
+        }
+
+        fn label() -> label_type!{br#"DATA"#} {
+            *b"DATA"
+        }
+
+        fn next() -> usize {
+            4
+        }
+        ''')
+        self.assertEqual(
+            [('label', 5, 7), ('next', 9, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_attribute_in_const_argument_keeps_the_body(self):
+        for attribute in ('#[allow(unused)]', '#[cfg_attr(target_pointer_width = "64", allow(unused))]'):
+            with self.subTest(attribute=attribute):
+                result = get_rust_function_list('''pub struct Tag<const N: usize>;
+
+                fn header(present: bool) -> Option<Tag<{
+                    %s
+                    { 1 }
+                }>> {
+                    if present { Some(Tag) } else { None }
+                }
+                ''' % attribute)
+                self.assertEqual(
+                    [('header', 3, 8, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_attributed_array_element_keeps_the_const_bound_and_sibling(self):
+        result = get_rust_function_list('''#![allow(dead_code)]
+        trait Header<const N: usize> {}
+        fn encode<T: Header<{
+            const FIELDS: &[&str] = &["id", #[cfg(feature = "checksum")] "checksum"];
+            if FIELDS.len() > 1 { 2 } else { 1 }
+        }>>(value: &T) -> usize {
+            if std::mem::size_of_val(value) > 0 { 1 } else { 0 }
+        }
+        fn next() {}
+        ''')
+        self.assertEqual(
+            [('encode', 3, 8, 3), ('next', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_attributed_callback_keeps_closure_complexity(self):
+        result = get_rust_function_list('''fn fallback() -> u8 { 2 }
+
+        fn callbacks() -> &'static [fn() -> u8] {
+            &[
+                #[cfg(debug_assertions)] || 1,
+                fallback,
+            ]
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('fallback', 1, 1, 1), ('callbacks', 3, 8, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_multiline_attribute_does_not_change_array_parameter(self):
+        result = get_rust_function_list('''fn wrapper() {
+            fn choose(candidate: [bool; {
+                #[doc = stringify!(
+                    fast_mode || recovery_mode
+                )]
+                const CHANNELS: usize = 1;
+                CHANNELS
+            }]) -> bool {
+                candidate[0]
+            }
+            choose([false]);
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(['choose', 'wrapper', 'after'], [f.name for f in result])
+        self.assertEqual(
+            ['candidate : [ bool ; { const CHANNELS : usize = 1 ; CHANNELS } ]'],
+            result[0].full_parameters)
+
+    def test_multiline_attribute_keeps_the_braced_return_type(self):
+        for doc in ('"part one\n        part two with ] and }"',
+                    'r##"part one "#\n        part two with ] and }"##'):
+            with self.subTest(doc=doc):
+                result = get_rust_function_list('''#![allow(dead_code, unused_doc_comments)]
+                struct Tag<const N: usize>;
+                fn header(present: bool) -> Tag<{
+                    #[cfg_attr(
+                        all(),
+                        doc = %s
+                    )]
+                    { 1 }
+                }> {
+                    if present { Tag } else { Tag }
+                }
+                fn next() {}
+                ''' % doc)
+                self.assertEqual(
+                    [('header', 3, 12, 2), ('next', 13, 13, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_type_token_in_macro_keeps_the_condition_boundary(self):
+        result = get_rust_function_list('''fn parse(input: ParseStream, b: bool) -> usize {
+            if input.peek(Token![type]) { 1 } else if b { 2 } else { 3 }
+        }''')
+        self.assertEqual([('parse', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_type_metavariable_keeps_the_first_attributed_method(self):
+        result = get_rust_function_list('''macro_rules! impl_id {
+            ($type:ident) => {
+                impl $type {
+                    #[inline]
+                    fn id(&self) -> u8 { self.0 }
+                }
+            };
+        }
+        struct User(u8);
+        impl_id!(User);
+        fn sibling() {}
+        ''')
+        self.assertEqual(
+            [('id', 5, 5), ('sibling', 11, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_bodyless_signature_in_macro_keeps_wrapper_and_next_function(self):
+        result = get_rust_function_list('''fn read(value: i32) -> i32 {
+    syscall! {
+        fn fetch(input: i32) via SYS_fetch -> i32
+    }
+    convert(unsafe { fetch(value) })
+}
+fn next(ok: bool) -> i32 { if ok { 1 } else { 0 } }''')
+
+        self.assertEqual(
+            [('read', 1, 6, 1), ('next', 7, 7, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_macro_signature_does_not_move_forgive_to_another_function(self):
+        forgive = '/* #lizard forgive */'
+        for before, wrapper, macro, after, expected in (
+                (forgive, '', '', '', ['next']),
+                ('', forgive, '', '', ['next']),
+                ('', '', forgive, '', ['read', 'next']),
+                ('', '', '', forgive, ['read'])):
+            with self.subTest(wrapper=wrapper, expected=expected):
+                result = get_rust_function_list('''%s
+                fn read() -> i32 {
+                    %s
+                    syscall! { %s fn fetch() via SYS_fetch -> i32 }
+                    convert(unsafe { fetch() })
+                }
+                %s
+                fn next() {}
+                ''' % (before, wrapper, macro, after))
+                self.assertEqual(expected, [f.name for f in result])
+
+    def test_stringified_signature_can_end_a_function_body(self):
+        for expression in ('stringify!(fn read() -> i32)', 'stringify![fn read() -> i32]'):
+            with self.subTest(expression=expression):
+                result = get_rust_function_list('''fn label() -> &'static str { %s }
+                fn after() {}
+                ''' % expression)
+                self.assertEqual([('label', 1, 1), ('after', 2, 2)],
+                                 [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_partial_return_type_in_macro_tokens_keeps_following_functions(self):
+        for prefix in ('#[cfg_attr(any(), my_attr(fn fake() -> Vec<, {}))]',
+                       'const S: &str = stringify!(fn fake() -> Vec<);',
+                       'const S: &str = stringify![fn fake() -> Vec<];'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''%s
+                fn host(flag: bool) { if flag {} }
+                fn sibling() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('host', 2, 2, 2), ('sibling', 3, 3, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_partial_return_type_keeps_the_next_macro_argument_executable(self):
+        result = get_rust_function_list('''macro_rules! evaluate {
+            ($prefix:tt, $body:expr) => { $body };
+        }
+        fn choose(flag: bool) -> u8 {
+            evaluate!({fn fake() -> Vec<}, if flag { 1 } else { 0 })
+        }
+        fn sibling() {}
+        ''')
+        self.assertEqual(
+            [('choose', 4, 6, 2), ('sibling', 7, 7, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_quote_interpolation_keeps_macro_and_sibling_ranges(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { () };
+        }
+        fn emit() {
+            quote! {
+                fn visit<T>() -> Option<T>
+                where T: Decode<#tag>,
+                {
+                    None
+                }
+            }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('visit', 6, 10), ('emit', 4, 12), ('after', 13, 13)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolated_const_argument_keeps_the_quoted_body(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { stringify!($($token)*) };
+        }
+        fn emit() -> &'static str {
+            quote! {
+                fn #name() -> Option<Tag<{ #tag }>> {
+                    if #flag { Some(Tag) } else { None }
+                }
+            }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('#name', 6, 8, 2), ('emit', 4, 10, 1), ('after', 11, 11, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_literal_hash_keeps_the_end_of_a_type_macro(self):
+        result = get_rust_function_list('''macro_rules! bytes {
+            (# $size:literal) => { [u8; $size] };
+        }
+        fn tag(flag: bool) -> bytes!{# 4} {
+            if flag { *b"RIFF" } else { *b"DATA" }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('tag', 4, 6, 2), ('after', 7, 7, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_standalone_attribute_keeps_metrics(self):
+        result = get_rust_function_list('''fn describe(verbose: bool) -> usize {
+            #[allow(
+                // Keep this binding available for a debugger.
+                unused_variables
+            )]
+            let status = "ready";
+            if verbose { 1 } else { 0 }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('describe', 1, 8, 2, 7, 29), ('after', 9, 9, 1, 1, 6)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.nloc, f.token_count) for f in result])
+
     def test_nested_functions(self):
         result = get_rust_function_list('''
         fn main() {
