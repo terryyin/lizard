@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-858-rust-tuple-fields.json",
+      "identity": "SEED-091#pr-858-rust-tuple-fields",
+      "completedAt": "2026-12-20T06:14:11.185Z",
+      "blob": "82b9d2c17e380d81209e32954ce1cd70cf6905dc"
+    },
+    {
       "fileName": "SEED-094_qualify-parser-prs.json",
       "identity": "SEED-094#qualify-parser-prs",
       "completedAt": "2026-12-19T14:04:00.071Z",
@@ -294,30 +300,6 @@
       "identity": "SEED-066#land-hafez-js-prs-under-performance",
       "completedAt": "2026-11-20T07:21:46.339Z",
       "blob": "e8ef0f2a5e9962fad00792f923c247e71d703be3"
-    },
-    {
-      "fileName": "SEED-065_process-pr-575.json",
-      "identity": "SEED-065#process-pr-575",
-      "completedAt": "2026-11-20T04:32:44.989Z",
-      "blob": "3a5c90db8739d2c4e4e032f5dcbe8be6385aea9b"
-    },
-    {
-      "fileName": "SEED-064_process-pr-577.json",
-      "identity": "SEED-064#process-pr-577",
-      "completedAt": "2026-11-20T04:32:44.922Z",
-      "blob": "8f9e435100bd50883222661cd0dedc7f13cf7ab4"
-    },
-    {
-      "fileName": "SEED-063_process-pr-578.json",
-      "identity": "SEED-063#process-pr-578",
-      "completedAt": "2026-11-20T04:32:44.822Z",
-      "blob": "7b7d46f12249210dfa4da3e071e9327d76662bff"
-    },
-    {
-      "fileName": "SEED-062_process-pr-576.json",
-      "identity": "SEED-062#process-pr-576",
-      "completedAt": "2026-11-20T04:32:44.710Z",
-      "blob": "570e4a7cb6590846ca70bde6b0deddfb578d4827"
     }
   ],
   "unreadable": []
