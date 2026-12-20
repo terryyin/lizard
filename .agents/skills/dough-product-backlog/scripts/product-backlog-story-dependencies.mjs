@@ -9,7 +9,7 @@ import {
   storyDependenciesFence,
 } from "./product-backlog-story-state-basis.mjs";
 
-export const storyDependenciesSchemaVersion = 1;
+const storyDependenciesSchemaVersion = 1;
 
 function refuse(message) {
   throw new BacklogError(`Story dependencies: ${message}`);

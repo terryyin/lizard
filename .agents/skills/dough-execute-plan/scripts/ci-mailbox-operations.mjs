@@ -14,7 +14,7 @@ import {
 } from "./ci-mailbox-store.mjs";
 import {
   observeRevisionCoverage,
-  withdrawIntegratedState,
+  withdrawPollEvidence,
 } from "./ci-mailbox-revision-coverage.mjs";
 import { listRegisteredRevisions } from "./ci-mailbox-revision-records.mjs";
 import { watchMailboxChanges } from "./ci-mailbox-change-watch.mjs";
@@ -52,8 +52,8 @@ export async function runMailboxWorker(
         signal: stopped,
         emit: recordEvent,
         observeCoverage,
-        withdrawIntegratedState: (detail) =>
-          withdrawIntegratedState(directory, detail),
+        withdrawPollEvidence: (detail) =>
+          withdrawPollEvidence(directory, detail),
         registeredRevisions: async () => listRegisteredRevisions(directory),
         armRegistrationWake: changes.armRegistrationWake,
       });
