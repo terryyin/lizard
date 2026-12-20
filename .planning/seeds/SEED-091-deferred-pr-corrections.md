@@ -244,21 +244,47 @@ bool allowed(const int* first, const int* last, bool verified) {
 ### Count PHP `and` / `or` with less tokenizer machinery
 
 **Identity:** SEED-091#pr-752-php-word-operators
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/073-php-word-operators/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d94ddf8fab221d63444096eeae1564a26de25ea8c69549f3e1ca4ecca4425b65","plan":"04a5a48b6026a05d4e28c9657779bbcfac79ebbcd83d70287c56211c47520808"}}
+```
 
 **Source:** [PR #752](https://github.com/terryyin/lizard/pull/752) at
-`5e00fd48`.
+`d5b9152c` (rechecked December 20). The earlier review read `5e00fd48`.
 
-**Outcome:** `return $ready and $reviewed;` has CCN 2, and `xor` is not
-counted. Case-insensitive forms count; member, constant and named-argument
-uses do not. In
-`function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
-`shortTag` has CCN 3. The PR gives 2.
+**Goal** — PHP users get the same complexity whether a condition is written
+with `and` / `or` or with `&&` / `||`. The contributor gets a decision on the
+PR. The reader stays small enough to maintain.
 
-**Remaining work:** fix the short-tag case. Decide whether the roughly 100
-lines of PHP tokenizer and preprocess handling should shrink toward adding
-`'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
-PR's edge tests. Coordinate with #753, which rewrites the same PHP
-`generate_tokens` / `preprocess`.
+**Scope** — Count `and` and `or`, in any letter case, wherever they join two
+operands. Leave `xor` uncounted, because it always reads both sides. Names
+add nothing: methods, constants, enum cases, named arguments and parts of a
+qualified name such as `Or\Rules`.
+
+Recognize the words in the reader's existing keyword pass and leave the
+tokenizer as it is on master. The revised PR fixes the short tag, but grows
+the 109-line reader by 78 lines. On 213,000 functions from ten PHP projects,
+the keyword pass alone gives exactly the PR's results.
+
+The PR's extra code serves five constructed tests, and these are out of
+scope. Three are words inside an interpolated key, a shell command or an XML
+instruction. Master already counts `&&` there, and the PR leaves that as it
+is. The others are `1and $x` without a space, and a Unicode name with a
+combining accent before `OR`. Faster PHP tokenizing, which the PR also
+brings, would be a separate change.
+
+The PHP API and the mixed CLI each need a paired 95% upper slowdown bound
+strictly below 3%. That proof needs a quiet host on AC power.
+
+**Key examples**
+
+- `return $ready and $reviewed;` has CCN 2 and cognitive complexity 1. Master
+  gives 1 and 0.
+- `return $a AND $b Or $c;` has CCN 3. `return $a xor $b;` has CCN 1.
+- `$rule->or($x)`, `Rule::AND`, `const OR = 2;`, `case Or;` and `h(and: $x)`
+  add no decision, but `$rule->function or $x` adds one.
+- `return Or\Rules::matches($job) and \is_readable($path);` has CCN 2.
+- In `function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
+  `shortTag` has CCN 3.
 
 <a id="pr-743-recursion-cost"></a>
 

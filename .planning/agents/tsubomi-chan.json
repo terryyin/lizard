@@ -1,8 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Tsubomi-chan",
-  "email": "tsubomi-chan@example.org",
-  "activity": "preparation",
-  "identity": "SEED-091#pr-752-php-word-operators",
-  "host": "claude"
-}
