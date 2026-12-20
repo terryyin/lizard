@@ -218,6 +218,16 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
 - Executions: SEED-091#scala-pr-qualification, SEED-090#c-family-brace-counter, SEED-094#and-before-assignment, SEED-091#merged-batch-performance, SEED-091#pr-batch-performance-qualification, SEED-094#qualify-parser-prs, SEED-091#pr-858-rust-tuple-fields. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-557.md#evidence-2026-12-21-lizard-odf-557). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
 
+- Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
+  - Timestamp: 2026-12-20T10:36:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.120
+  - Evidence: Plan 067 at `af54a090`, slice 1 result; PR #703, merged as `742333ff`.
+  - Observed effect: The verdict took about 14 hours. Five sets were stopped: one overlapped another benchmark, one had a driver fault, one met general load, one was stuck on its CLI comparison when master moved, and one ended when #858 merged and changed the same file. The final set needed 185 launches to keep 84. Another session's benchmark spoiled 27 and host load 66. After the two sessions agreed turns, the remaining 68 launches finished in about three hours.
+  - Observed effect: A filter on process names missed test suites from other projects, and a first launch passed it with an interval 27 points wide. Starting only at 80% idle CPU and replacing a launch on two samples below 70% kept the final set usable. Setting the CLI comparison to 4 seconds instead of the default made each launch so long that it was disturbed eight times running.
+  - Inference: A shared runner that checks idle CPU and holds one lock per host would have avoided most of this. Each session wrote its own driver.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
