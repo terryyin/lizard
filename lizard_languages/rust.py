@@ -137,7 +137,7 @@ def _quote_tokens(source, addition, token_class):
     def read_token(match):
         nonlocal previous, before, prefix, qualifier, depth, template, import_depth
         token = match[0]
-        if token.isspace() or token[:2] in ('//', '/*'):
+        if token.isspace() or (token[0] == '/' and token.startswith(('//', '/*'))):
             return token
         if token in _TOKEN_TREE_DEPTH:
             depth += _TOKEN_TREE_DEPTH[token]
@@ -176,7 +176,7 @@ def _quote_tokens(source, addition, token_class):
         return token if token_class is None else token_class(match)
 
     for token in tokens_from_matches(matches, read_token):
-        if token[:2] == '"#' and token.endswith('('):
+        if token[-1] == '(' and token.startswith('"#'):
             yield '"#'
             yield '"('
         else:
