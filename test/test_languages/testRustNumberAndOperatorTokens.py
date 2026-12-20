@@ -2,12 +2,14 @@
 
 import unittest
 
+from lizard import FileInfoBuilder
 from lizard_languages import RustReader
 from .testRust import get_rust_function_list
 
 
 def rust_tokens(source):
-    return [token for token in RustReader.generate_tokens(source) if not token.isspace()]
+    reader = RustReader(FileInfoBuilder('a.rs'))
+    return list(reader.preprocess(reader.generate_tokens(source)))
 
 
 class TestRustNumberAndOperatorTokens(unittest.TestCase):
@@ -42,3 +44,18 @@ class TestRustNumberAndOperatorTokens(unittest.TestCase):
         }
         ''')
         self.assertEqual(29, result[0].token_count)
+
+    def test_formatting_a_chained_tuple_access_keeps_the_token_count(self):
+        for access in ('t.0.1', 't .0.1', 't. 0.1', 't /* pair */.0.1',
+                       't\n.0.1', 't. /* pair */ 0.1', 't. // pair\n0.1'):
+            with self.subTest(access=access):
+                result = get_rust_function_list(
+                    'pub fn spaced(t: ((u8,u8),)) -> u8 { ' + access + ' }')
+                self.assertEqual(23, result[0].token_count)
+
+    def test_decimal_divisor_after_a_trailing_dot_is_one_token(self):
+        for division in ('1. / 0.5', '1. /* c */ / 0.5'):
+            with self.subTest(division=division):
+                result = get_rust_function_list(
+                    'fn half() -> f64 { ' + division + ' }')
+                self.assertEqual(12, result[0].token_count)

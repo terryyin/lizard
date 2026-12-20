@@ -53,8 +53,8 @@ class RustReader(CodeReader, CCppCommentsMixin):
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             r"|\.\.\.|\.\.=|\.\."  # ranges
-            # float literals, but not the fields in t.0.1, x?.0.1 or {..}.0.1
-            r"|(?<![\w)\]}?]\.)\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
+            # float literals; preprocess splits the fields in t.0.1
+            r"|\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
             r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
@@ -67,7 +67,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             _flatten_nested_comments(source_code), addition, token_class)
 
     def preprocess(self, tokens):
-        """Normalize macro interpolations and empty closure openers."""
+        """Normalize macro interpolations, empty closure openers and tuple fields."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -78,7 +78,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token == '||' and last in openers:
                 yield '|'
             elif token[0] in '/#':
-                if token[0] == '/':  # comments do not end an expression
+                if token.startswith(('//', '/*')):  # comments do not end an expression
                     yield token
                     continue
                 if _INTERPOLATION.fullmatch(token):
@@ -89,6 +89,12 @@ class RustReader(CodeReader, CCppCommentsMixin):
                     elif token[1].isspace():
                         token = '#' + token[1:].lstrip()
                 yield token
+            elif last == '.' and token[0].isdigit() and '.' in token:
+                # The number after a member dot is two tuple indices: t.0.1
+                index, dot, nested_index = token.partition('.')
+                yield index
+                yield dot
+                yield nested_index
             else:
                 yield token
             last = token
