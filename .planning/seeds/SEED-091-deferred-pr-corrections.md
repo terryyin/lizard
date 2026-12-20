@@ -286,26 +286,6 @@ strictly below 3%. That proof needs a quiet host on AC power.
 - In `function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
   `shortTag` has CCN 3.
 
-<a id="pr-743-recursion-cost"></a>
-
-### Distinguish nested declarations from recursion within the cognitive API budget
-
-**Identity:** SEED-091#pr-743-recursion-cost
-
-JavaScript and TypeScript users need correct recursion scores on
-[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
-For `class Task { run() { return { run() { return true } } } }` both
-methods should score 0. Keep the score of 2 for a guarded recursive
-`return { load: load(remaining - 1) }`.
-
-Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
-API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
-of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
-parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
-and the reader's declaration marker. Preserve genuine recursive calls.
-Recheck both workloads on current master with upper bounds below 3%
-before resolving the PR.
-
 <a id="pr-745-template-owner"></a>
 
 ### Attribute template decisions to the arrow callback in JSX and TSX

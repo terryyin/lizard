@@ -18,7 +18,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions
 - [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting
 - [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators
-- [Distinguish nested declarations from recursion within the cognitive API budget](seeds/SEED-091-deferred-pr-corrections.md#pr-743-recursion-cost) — SEED-091#pr-743-recursion-cost
 - [Attribute template decisions to the arrow callback in JSX and TSX](seeds/SEED-091-deferred-pr-corrections.md#pr-745-template-owner) — SEED-091#pr-745-template-owner
 - [Keep escaped methods after class fields while preserving continued callbacks](seeds/SEED-091-deferred-pr-corrections.md#pr-811-escaped-members) — SEED-091#pr-811-escaped-members
 - [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic
