@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "ac131372-c3ce-43c6-b4d6-309dae4ff685",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-19T14:12:00.157Z",
+  "story": "SEED-091#pr-858-rust-tuple-fields",
+  "ranges": [
+    {
+      "base": "43e788c92dfefe5256a92932d27a679e031e7315",
+      "candidate": "091ae9d924eee8130deef2ebd87a2d94f47758a0"
+    }
+  ]
+}
