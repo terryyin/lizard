@@ -50,20 +50,10 @@ When the observer ended before a receipt, follow
 [managed completion recovery](#managed-completion-recovery).
 
 On Codex, await the original command through the
-[foreground wait](wait-for-proof.md#codex-foreground-waits).
-
-The command stays silent while waiting and keeps its ten-minute foreground bound.
-Before waiting it exclusively records the first completion start and a sixty-minute
-overall deadline for this mailbox and accepted SHA. Resuming, caller interruption,
-concurrent calls and coalesced queue progress never renew that deadline. A
-discovery-delay advisory neither renews nor ends either bound. It
-reuses the local read-only applicable wait and then performs local observer
-shutdown when that wait's outcome permits ending observation. It does not
-contact the provider, acknowledge notifications, or cancel execution. Never
-invoke it after ordinary slice delivery, assign an agent to poll it, or
-substitute the observer's eight-hour lifetime for this bound. Do not run a
-separate stop, process poll, or terminal-report read after it on the normal
-completion path.
+[foreground wait](wait-for-proof.md#codex-foreground-waits). A silent command or
+discovery-delay advisory calls for the same wait. Keep this action at the
+completion boundary and await its combined receipt without assigning another
+poller or running a separate stop, process poll, or terminal-report read.
 
 Inspect the single `CI_OBSERVER` receipt. Retain its requested revision, target,
 effective evidence, CI outcome, and `shutdown` evidence together; CI facts stay
@@ -82,54 +72,44 @@ distinct from shutdown facts:
   never that the accepted revision passed. This evidence requires no routine
   success recap. Keep the accepted SHA as the publication receipt for any
   closure, rebase or merge.
-- `effectiveEvidence.source: "excluded_closure_parent"` is that success for a
-  Trunk Mode final closure whose every changed path (`exclusion`) the published
-  workflow's push trigger excludes, so CI started no run for it: the selected
-  workflow's current successful push attempt at its direct parent (`parent`:
-  SHA, run, attempt, URL) stands in, and `exact` keeps the closure's own
-  undiscovered state. Report it as "<accepted SHA> published; CI skipped it,
-  parent validated at <parent SHA>", never that the closure passed.
+- `effectiveEvidence.source: "inherited"` answers for an accepted revision
+  whose push the published workflow's push trigger excludes, so CI started no
+  run for it. `inherited` is the current attempt at the revision that ran (SHA,
+  check, event, run, attempt, URL, outcome), `exclusion` the excluded pushes
+  between the two, and `requested` the accepted revision's own state, which
+  stays `undiscovered`: no test ran at that SHA. The verdict is that attempt's.
+  Report success as "<accepted SHA> published; CI skipped it, validated at
+  <source SHA>", never that the accepted revision passed. A failure is the
+  source's: with `inherited.registered: true` this execution published the
+  source and repairs it through failure handling; with `false` another writer
+  owns the repair, so report the failure with the source SHA and run. A `gap`
+  with `unresolvedReason: "inherited_source_unavailable"` means the exclusion
+  is proven and the source's current attempt ran on another target, under
+  another check or as a changed run; report that gap.
 - `verdict: "failure"` with `shutdown.status: "retained"` ends the wait without
   waiving the failure and keeps the observer available for diagnosis and
   authorized repair. Return to failure handling; do not claim completion or run
   a separate stop.
-- `effectiveEvidence.integrated` on an unresolved receipt names why no later
-  snapshot qualified yet (`reason`, and each considered SHA's reason). The
-  observer judges candidates afresh on every poll from the provider's current
-  attempt and the local checkout's Git ancestry. When this checkout lacks a
-  snapshot whose listed attempts all succeeded, it fetches only that
-  snapshot's objects, from the target's remote and without changing any ref;
-  `ancestry_unknown` remains only when that remote cannot serve it or no remote
-  for the target is identified. A snapshot with a pending or failed listed
-  attempt is never fetched and is reported as `not_current_success`. A
-  pending, failed, cancelled, rerun, unreadable, other-target or
-  context-incompatible attempt supplies no success.
-- `unresolvedReason: "pending"` has no verdict. Fresh legitimate queued, running,
-  retrying or applicable pending-attempt evidence outlasted the foreground wait;
-  `pending` explains that evidence and `shutdown.status: "retained"` keeps the
-  observer. Retain `handoff.record`, its durable `pendingReceipt`, original
-  `startedAt` and `deadline`, target/SHA and exact `handoff.command`. Repeat that
-  command to resume the same owned observation, without a new owner, observer,
-  provider request or rearm. Caller SIGINT/SIGTERM returns `wait_cancelled` with
-  the same handoff; after SIGKILL its first record is already on disk. Pending
-  supplies no cleanup, wrap-up continuation or retirement authority.
+- On an unresolved receipt, report `effectiveEvidence.integrated.reason` and
+  the relevant candidate reasons when they explain the missing validation.
+- `unresolvedReason: "pending"` keeps the observer with
+  `shutdown.status: "retained"`. Retain `pending`, `handoff.record`, its `pendingReceipt`,
+  original `startedAt` and `deadline`, target/SHA and exact `handoff.command`.
+  Repeat that command to resume the same owned observation and deadline. Use
+  the retained handoff on `wait_cancelled` or after caller interruption.
+  Defer wrap-up, cleanup and retirement while pending.
 - `unresolvedReason: "completion_expired"` with detail
-  `overall_completion_deadline` closes the original handoff durably. Report the
-  unresolved cap and shutdown outcome; later green cannot reopen it. An exact
-  failure still remains a failure at expiry, and unread actionable failures keep
-  observation. `observation` preserves an unavailable, cancelled, unreadable or
-  missing-registration cause and its detail alongside the closed cap; worker
-  loss remains explicitly `observation_unavailable`, never replacement coverage. A successful receipt already recorded within budget can be
-  repeated while the same applicable successful evidence still holds.
+  `overall_completion_deadline` closes the unresolved handoff. Report expiry,
+  shutdown and any cause in `observation`. Keep the closed handoff if green
+  evidence arrives later. Handle a returned failure or unread actionable
+  failure under the usual repair procedure.
 - `effectiveEvidence.source: "exact"` with `revision.state: "undiscovered"` on
   an unresolved receipt means the requested SHA has no CI run of its own; it is
   no verdict. Report "no CI run at <SHA>" with the unresolved reason.
 - Other `unresolvedReason` values are `timeout`, `observation_unavailable`,
   `wait_cancelled`, `incomplete`, `evidence_unreadable`, or
-  `missing_registration`. Stale, withdrawn, unsupported, foreign or unreadable
-  evidence cannot justify pending.
-  Except `wait_cancelled` and `pending`, a bounded unresolved result
-  ends the wait and includes shutdown evidence.
+  `missing_registration`. Report the reason and use the receipt's `shutdown`
+  evidence to decide whether the observer ended.
 - `shutdown.status: "retained"` with `reason: "unread_actionable_failure"` keeps
   observation when unread `CI_FAILURE` evidence remains; that evidence is not
   acknowledged or erased by a later green revision.

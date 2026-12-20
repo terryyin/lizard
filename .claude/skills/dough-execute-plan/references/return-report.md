@@ -33,10 +33,9 @@ targeted return that gives the coordinator:
 - for each behavior presented as verified or covered, the observing assertion
   or signal that exercises it — or an explicit untested / uncovered listing
   instead of verified prose;
-- when the change altered an operation or contract, a message or value, a
-  default, rendered output, or shared text: the changed effect and, under
+- each changed effect with its applicable proof rows and, under
   [choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect),
-  each affected purpose's proof type and observation, reuse, or gap;
+  each row's proof type and observation, reuse, or gap;
 - required observations still missing or explicitly untested, named as gaps —
   a learning note alone is not acceptance evidence for those promises;
 - for expensive proof, the retained or reconsidered decision and any deferred

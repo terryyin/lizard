@@ -90,6 +90,13 @@ publisher ID, mode, remote and trunk, and the established
 `codex` or `cursor`) and `--model` when known. Give `--plan` relative to the
 backlog directory when explicitly selected.
 
+For queued work without an explicitly chosen mode, supply `--mode plan`: the
+command takes it in the mode its published plan's Current decisions decide,
+else Story Branch Mode, and reports that `mode`. A resumed claim keeps its
+recorded mode. An explicit mode that contradicts the plan's decision is
+refused before the Take; report it and leave the remedy to the human.
+Admission and one-shot starts name their mode.
+
 The command verifies the published source and preparation, publishes the
 isolated Take and agent profile, sets workspace authorship when configured,
 and publishes the Story Branch execution branch at the Take. Retain the
