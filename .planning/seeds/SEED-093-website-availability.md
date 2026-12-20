@@ -29,3 +29,6 @@ changing code, traffic or billing. Qualify a repository repair with
 200 and the release guide's sample Python result, then check the App Engine
 host separately. Record the serving version and public checks. Keep reporter
 confirmation separate.
+
+On 20 December 2026, 18:21 (Asia/Shanghai), `https://lizard.ws` did not answer
+within 20 seconds and `https://www.lizard.ws` returned HTTP 500.
