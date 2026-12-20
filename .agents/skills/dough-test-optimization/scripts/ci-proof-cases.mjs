@@ -19,7 +19,7 @@ export const recordCase = (cases, path, line, field, durationMs) =>
   addCase(cases, path, line, resultFigures(field, durationMs));
 
 // Adds FIGURES of the case at LINE (undefined when none) of PATH to CASES.
-export function addCase(cases, path, line, figures) {
+function addCase(cases, path, line, figures) {
   if (cases.get(path) === null) return;
   if (line === undefined) {
     cases.set(path, null);
@@ -35,7 +35,7 @@ export const caseLine = (value) =>
 
 // An outcomes label `<path>:<line>` as its path and line; a label without a
 // line suffix is its path alone.
-export function labelledCase(label) {
+function labelledCase(label) {
   const match = /^(.+):([0-9]+)$/.exec(label);
   const line = match === null ? undefined : caseLine(Number(match[2]));
   return line === undefined ? { path: label } : { path: match[1], line };

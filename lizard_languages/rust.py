@@ -2,28 +2,33 @@
 Language parser for Rust lang
 '''
 
+from itertools import islice
 import re
 
-from .token_pattern import BracketDirective, compiled_token_pattern, rust_tokens_from_matches
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
-from .golike import GoLikeStates
+from .rust_states import RustStates
+from .token_pattern import compiled_token_pattern, tokens_from_matches
 
 
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
 _NON_ASCII_IDENTIFIER_CHAR = r'[^\x00-\x7f\s\u200e\u200f]'
-_RAW_LITERAL_BODY = (
-    r'(?P<rust_raw_hashes>#{0,255})"[^"]*'
+_RAW_STRING_TOKEN = (
+    # Raw text, byte and C strings. Reject prefixes within names and suffixes.
+    r'''|(?=[bcr])(?<![A-Za-z0-9_'"])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
+    r'[bc]?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
     r'(?:"(?!(?P=rust_raw_hashes))[^"]*)*"(?P=rust_raw_hashes)'
     r'(?:(?:[A-Za-z_]|' + _NON_ASCII_IDENTIFIER_CHAR +
     r')(?:[A-Za-z_0-9]|' + _NON_ASCII_IDENTIFIER_CHAR + r')*)?'
 )
-_RAW_STRING_TOKEN = (
-    # Reject prefixes within names and suffixes, including raw C suffixes.
-    r'''|(?=[bcr])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')[bc]?r' +
-    _RAW_LITERAL_BODY
+
+
+# Rust permits whitespace and comments between the tokens of an opener.
+_ATTRIBUTE_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
+_ATTRIBUTE_OPEN = (
+    r'|(?P<rust_attribute_hash>\#)(?=' + _ATTRIBUTE_TRIVIA +
+    r'(?:!' + _ATTRIBUTE_TRIVIA + r')?\[)'
 )
-_RAW_DOC_LITERAL = re.compile(r'(?:cr|(?<=#)b?r)' + _RAW_LITERAL_BODY)
 
 
 class RustReader(CodeReader, CCppCommentsMixin):
@@ -49,29 +54,34 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
+        # Read an interpolation as a unit so the hash cannot start a directive.
         interpolation = ''
-        if token_class is None and '#' in source_code:
-            token_class = _rust_token_text
-            if _INTERPOLATION.search(source_code):
-                interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
+        if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
+            # Match a raw lifetime before its hash can start an interpolation.
+            interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
         addition = (
             interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
+            r"|\.\.\.|\.\.=|\.\."  # ranges
+            # float literals; preprocess splits the fields in t.0.1
+            r"|\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
+            r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
-        if 'r"' in source_code or 'r#' in source_code:
+        raw_strings = 'r"' in source_code or 'r#' in source_code
+        if raw_strings:
             addition += _RAW_STRING_TOKEN
-            if token_class is None:
-                token_class = _rust_token_text
         source_code = _flatten_nested_comments(source_code)
-        if token_class is _rust_token_text and '#' in source_code:
-            pattern = compiled_token_pattern(addition)
-            return rust_tokens_from_matches(pattern.finditer(source_code), token_class, _raw_doc_match)
+        if token_class is None and '#' in source_code:
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+            return _rust_tokens(pattern.finditer(source_code))
+        if token_class is None and raw_strings:
+            token_class = _rust_token_text
         return CodeReader.generate_tokens(source_code, addition, token_class)
 
     def preprocess(self, tokens):
-        """Normalize macro interpolations and empty closure openers."""
+        """Normalize macro interpolations, empty closure openers and tuple fields."""
         openers = self._CLOSURE_OPENERS
         last = None
         for token in tokens:
@@ -82,8 +92,11 @@ class RustReader(CodeReader, CCppCommentsMixin):
             if token == '||' and last in openers:
                 yield '|'
             elif token[0] in '/#':
-                if token[0] == '/':  # comments do not end an expression
+                if token.startswith(('//', '/*')):  # comments do not end an expression
                     yield token
+                    continue
+                if isinstance(token, _Attribute):
+                    yield from self._attribute_tokens(token, tokens)
                     continue
                 if _INTERPOLATION.fullmatch(token):
                     # Keep fn #name intact, but expose a repetition's parenthesis.
@@ -93,9 +106,26 @@ class RustReader(CodeReader, CCppCommentsMixin):
                     elif token[1].isspace():
                         token = '#' + token[1:].lstrip()
                 yield token
+            elif last == '.' and token[0].isdigit() and '.' in token:
+                # The number after a member dot is two tuple indices: t.0.1
+                index, dot, nested_index = token.partition('.')
+                yield index
+                yield dot
+                yield nested_index
             else:
                 yield token
             last = token
+
+    def _attribute_tokens(self, token, tokens):
+        # Metrics see the attribute, but it is not part of a parameter.
+        states, self.parallel_states = self.parallel_states, ()
+        try:
+            yield token
+            for part in islice(tokens, token.remaining):
+                if part == '\n' or not part.isspace():
+                    yield part
+        finally:
+            self.parallel_states = states
 
 
 def _rust_token_text(match):
@@ -103,239 +133,86 @@ def _rust_token_text(match):
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
-    if token == '#':
-        return RustAttributeHash(token)
     return token
 
 
-def _raw_doc_match(match):
-    if match.group() in ('cr', 'br', 'r'):
-        return _RAW_DOC_LITERAL.match(match.string, match.start(), match.endpos)
-    return None
+class _Attribute(str):
+    """The first line of an attribute and the count of its remaining tokens."""
+
+    remaining = 0
 
 
-class RustStates(GoLikeStates):  # pylint: disable=R0903
-    FUNC_KEYWORD = 'fn'
-    # In a match subject, a `{` after one of these opens a block.
-    _SUBJECT_BLOCK_KEYWORDS = frozenset((
-        'unsafe', 'else', 'loop', 'async', 'move', 'const', '!'))
-    # In a match subject, each of these takes an expression, then a block.
-    _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
-    _SIGNATURE_CLOSERS = {'(': ')', '[': ']', '{': '}', '<': '>'}
-
-    def __init__(self, context, in_match_arms=False):
-        super().__init__(context)
-        self._forgive_enclosing = (context.forgive
-                                   and context.current_function is not context.global_pseudo_function)
-        self._in_match_arms = in_match_arms
-        self._seen_match_arm = False
-        self._match_subject_nesting = 0
-        self._match_subject_blocks = 0
-        # Paren depth of each `if` still waiting for its body, innermost last.
-        self._if_body_depths = []
-        self._else_pending = False
-        self._paren_depth = 0
-
-    def _state_global(self, token):
-        if token == '=>':
-            if self._in_match_arms:
-                if self._seen_match_arm:
-                    self.context.add_condition()
-                self._seen_match_arm = True
-            return
-        if token == 'match':
-            self._match_subject_nesting = 0
-            self._match_subject_blocks = 0
-            self._state = self._match_subject
-            return
-        if self._count_let_else(token):
-            return
-        super()._state_global(token)
-
-    def _function_name(self, token):
-        if token == '(':
-            # A bare function type has no name between `fn` and `(`.
-            self._fold_signature()
-            self.next(self._state_global, token)
+def _rust_tokens(matches):
+    for match in matches:
+        if match.lastindex is None:
+            yield match[0]
+        elif match.lastgroup == 'rust_attribute_hash':
+            yield from _read_attribute(match, matches)
         else:
-            super()._function_name(token)
+            yield _rust_token_text(match)
 
-    def _skip_type_parameters(self, token):
-        if token == '{':
-            # Comparisons in a const argument do not close type parameters.
-            self._open_signature_group(token, in_type_parameters=True)
-        else:
-            super()._skip_type_parameters(token)
 
-    def _expect_function_impl(self, token):
-        if token == '{':
-            super()._expect_function_impl(token)
-        elif token in ('[', '(', '<'):
-            self._open_signature_group(token)
-        elif token == '!' and (self.last_token.isidentifier() or self.last_token.startswith('r#')):
-            self.next(self._after_type_macro_bang)
-        elif token == ';':
-            self._fold_signature()
-            if not self._forgive_enclosing:
-                self.context.forgive = False
-            self.next(self._state_global)
-        else:
-            self._fall_back_on_hidden_delimiters(token)
+def _read_attribute(opener, matches):
+    # Limit the shared hash grouping to the attribute. Code can follow its
+    # closing bracket on the same line.
+    group = [opener]
+    depth = 0
+    for match in matches:
+        group.append(match)
+        if match[0] == '[':
+            depth += 1
+        elif match[0] == ']':
+            depth -= 1
+            if not depth:
+                break
+    else:
+        yield from tokens_from_matches(group, _rust_token_text)
+        return
 
-    def _after_type_macro_bang(self, token):
-        if token == '{':
-            self._open_signature_group(token)
-        else:
-            self.next(self._expect_function_impl, token)
+    first = _Attribute(next(tokens_from_matches(group)))
+    end = opener.start() + len(first)
+    if end == group[-1].end() and 'fn' not in first:
+        yield first
+        return
 
-    def _open_signature_group(self, token, in_type_parameters=False):
-        ends = [self._SIGNATURE_CLOSERS[token]]
-        after_group = self._skip_type_parameters if in_type_parameters else self._expect_function_impl
+    parts = list(map(_rust_token_text, group))
+    if 'doc' in parts or 'r#doc' in parts:
+        _mask_doc_values(parts)
+    if 'fn' in parts and '{' in parts:
+        # A procedural attribute can run a block with local functions.
+        yield from parts
+        return
 
-        def read_group(token):
-            expected = ends[-1]
-            if token == expected:
-                ends.pop()
-                if not ends:
-                    self.next(after_group)
-            elif token in ('[', '(', '{') or (token == '<' and expected == '>'):
-                # Angle tokens can be operators inside a const block or macro.
-                ends.append(self._SIGNATURE_CLOSERS[token])
-            elif not in_type_parameters or isinstance(token, BracketDirective):
-                self._fall_back_on_hidden_delimiters(token)
+    # Use source offsets because masking documentation changes token lengths.
+    first.remaining = sum(match.start() >= end for match in group)
+    yield first
+    if first.remaining:
+        yield from parts[-first.remaining:]
 
-        self.next(read_group)
 
-    def _fall_back_on_hidden_delimiters(self, token):
-        if isinstance(token, BracketDirective):
-            if token.bracket_depth:
-                self._skip_split_attribute(token.bracket_depth)
-            return
-        if token[0] == '#':
-            hidden_delimiters = True
-        else:
-            # In an un-hashed raw string the first quote ends the literal.
-            hidden_delimiters = (token[0] == '"' and self.last_token in ('r', 'br', 'cr')
-                                 and token.find('"', 1) != len(token) - 1)
-        if hidden_delimiters:
-            # Keep looking for the body if the tokenizer hid part of the signature.
-            self.next(super()._expect_function_impl)
-
-    def _skip_split_attribute(self, depth):
-        after_attribute = self._state
-
-        def read_attribute(token):
-            nonlocal depth
-            if isinstance(token, BracketDirective):
-                depth += token.bracket_depth
-            elif token == '[':
-                depth += 1
-            elif token == ']':
-                depth -= 1
-            if depth == 0:
-                self.next(after_attribute)
-
-        self.next(read_attribute)
-
-    def _fold_signature(self):
-        self.fold_into_enclosing_function()
-        # The enclosing scope already counted the opening `fn` token.
-        self.context.current_function.nloc -= 1
-        self.context.current_function.token_count -= 1
-
-    def _function_impl(self, token):
-        # A full function body consumes the pending forgiveness.
-        self._forgive_enclosing = False
-        super()._function_impl(token)
-
-    # Brackets that group the type or pattern of one parameter.
-    _PARAMETER_OPENERS = frozenset(('(', '[', '{', '<'))
-    _PARAMETER_CLOSERS = frozenset((')', ']', '}', '>'))
-    _parameter_nesting = 0
-
-    @GoLikeStates.read_inside_brackets_then("()", '_expect_function_impl')
-    def _function_dec(self, token):
-        if token == '(' and self.br_count == 1:
-            self._parameter_nesting = 0
-            return
-        if token in self._PARAMETER_OPENERS and (
-                # Generic arguments follow a name: Vec<T>, for<'a>.
-                # Otherwise `<` compares, as in [u8; (1 < 2) as usize].
-                token != '<' or self.last_token.isidentifier()):
-            self._parameter_nesting += 1
-        elif token in self._PARAMETER_CLOSERS and self._parameter_nesting:
-            self._parameter_nesting -= 1
-        function = self.context.current_function
-        if token in ('(', ')'):
-            return
-        if token == ',' and self._parameter_nesting and function.full_parameters:
-            # A comma inside one parameter, as in HashMap<K, V>,
-            # Fn(i32, i32) or (a, b): (u8, u8), does not start another.
-            function.full_parameters[-1] += " ,"
-            self.context.add_to_long_function_name(" ,")
-        else:
-            self.context.parameter(token)
-
-    def _count_let_else(self, token):
-        """Count `let ... else`. The `else` of an `if` is not another condition.
-
-        Brace bodies are separate state machines, so an `if` and its `else`
-        are both seen here with the body omitted. The body is the `{` that
-        returns to the parenthesis depth where that `if` began.
-        """
-        if token != 'else':
-            self._else_pending = False
-        if token in '([':
-            self._paren_depth += 1
-        elif token in ')]' and self._paren_depth:
-            self._paren_depth -= 1
-        if token == 'else':
-            if not self._else_pending:
-                self.context.add_condition()
-            self._else_pending = False
-            return True
-        if token == 'if':
-            self._if_body_depths.append(self._paren_depth)
-            return False
-        if (token == '{' and self._if_body_depths
-                and self._paren_depth == self._if_body_depths[-1]):
-            self._if_body_depths.pop()
-            self.sub_state(self.statemachine_clone(), self._if_body_closed)
-            return True
-        return False
-
-    def _if_body_closed(self):
-        self._else_pending = True
-
-    def _match_subject(self, token):
-        if token in ('(', '['):
-            self._match_subject_nesting += 1
-        elif token in (')', ']', '}', ';') and not self._match_subject_nesting:
-            # No arms: a `match` among the tokens of a macro,
-            # as in quote! { match #value #arms; }
-            self.next(self._state_global, token)
-        elif token in (')', ']', '}'):
-            self._match_subject_nesting -= 1
-        elif token == '{':
-            if (self._match_subject_nesting
-                    or self.last_token in self._SUBJECT_BLOCK_KEYWORDS):
-                # A block inside the subject: match unsafe { f() } { .. }
-                self._match_subject_nesting += 1
-            elif self._match_subject_blocks:
-                # The block of an `if` in the subject:
-                # match if a { 1 } else { 2 } { .. }
-                self._match_subject_blocks -= 1
-                self._match_subject_nesting += 1
-            else:
-                self.sub_state(
-                    RustStates(self.context, in_match_arms=True),
-                    self._end_match)
-        elif (token in self._SUBJECT_KEYWORDS_BEFORE_BLOCK
-              and not self._match_subject_nesting):
-            self._match_subject_blocks += 1
-
-    def _end_match(self):
-        self.next(self._state_global)
+def _mask_doc_values(parts):
+    """Keep doc data out of metrics, including inside nested cfg_attr lists."""
+    fields = []
+    value_depth = None
+    previous = None
+    for index, token in enumerate(parts):
+        if token.isspace() or token.startswith(('//', '/*')):
+            continue
+        if value_depth == len(fields) and token in (',', ')', ']'):
+            value_depth = None
+        if value_depth is not None:
+            # Keep each token and line, but read its contents as literal text.
+            parts[index] = '"' + token
+        if token in ('[', '(', '{'):
+            fields.append(not fields or (
+                fields[-1] and previous in ('cfg_attr', 'r#cfg_attr') and token == '('))
+        elif token in (']', ')', '}'):
+            if not fields:
+                return
+            fields.pop()
+        elif token == '=' and fields and fields[-1] and previous in ('doc', 'r#doc'):
+            value_depth = len(fields)
+        previous = token
 
 
 # Raw identifiers and strings match at their prefix, before the hash.
@@ -400,152 +277,3 @@ def _flatten_nested_comments(source):
         out.append(source[i:end])
         i = end
     return ''.join(out)
-
-
-_GROUP_END = {'(': ')', '[': ']', '{': '}'}
-_CLOSERS = frozenset(_GROUP_END.values())
-_RUST_SPACE = '\u200e\u200f'
-
-
-class RustAttributeHash(str):
-    """A hash that can introduce an attribute."""
-
-    @staticmethod
-    def inspect_attribute(tokens, pending):
-        seen = []
-
-        def remember():
-            for entry in tokens:
-                seen.append(entry)
-                yield entry
-
-        recorded = remember()
-        significant = _significant(recorded)
-        opaque = _inspect(significant, recorded, seen, tokens)
-        pending.extendleft(reversed(seen))
-        return opaque
-
-
-def _inspect(significant, recorded, seen, tokens):
-    opener = _next_text(significant)
-    if opener == '!':
-        opener = _next_text(significant)
-    if opener != '[':
-        return None
-    # Keep earlier grouping for ordinary attributes. A doc can span trivia
-    # before its opening bracket because the lexer confirms the whole prefix.
-    group_brackets = all(
-        match.group() == '!' or (token.isspace() and '\n' not in token)
-        for match, token in seen[:-1])
-
-    name = _name(significant)
-    if name == 'doc' and _next_text(significant) == '=':
-        return True
-    if name == 'cfg_attr' and _next_text(significant) == '(':
-        try:
-            spans = _configured_docs(recorded, seen, tokens)
-        finally:
-            tokens.opaque = False
-        if spans and _next_text(significant) == ']':
-            seen[:] = _hide_doc_values(seen, spans)
-    return False if group_brackets else None
-
-
-def _configured_docs(recorded, seen, tokens):
-    """Find doc values after each cfg predicate, matching literal boundaries."""
-    groups = [')']
-    cfg_fields = {1: None}
-    doc_depth = None
-    value_start = None
-    spans = []
-    for index, (match, _) in enumerate(recorded, len(seen)):
-        token = match.group()
-        depth = len(groups)
-        field = cfg_fields.get(depth)
-        if depth in cfg_fields and token in (',', ')'):
-            if doc_depth == depth:
-                spans.append((value_start, index))
-                value_start = doc_depth = None
-                tokens.opaque = False
-            if token == ')':
-                del cfg_fields[depth]
-                if depth == 1:
-                    return spans
-            else:
-                cfg_fields[depth] = index + 1
-        elif field is not None and doc_depth is None and token in ('=', '('):
-            prefix = _significant(seen[field:index])
-            name = _name(prefix)
-            if name == 'doc' and token == '=' and _next_text(prefix) is None:
-                value_start = index + 1
-                doc_depth = depth
-                tokens.opaque = True
-            elif name == 'cfg_attr' and token == '(' and _next_text(prefix) is None:
-                cfg_fields[depth + 1] = None
-        if token in _GROUP_END:
-            groups.append(_GROUP_END[token])
-        elif token in _CLOSERS:
-            if token != groups.pop():
-                return None
-    return None
-
-
-def _hide_doc_values(tokens, spans):
-    cursor = 0
-    for start, end in spans:
-        yield from tokens[cursor:start]
-        yield from _opaque_lines(tokens[start:end])
-        cursor = end
-    yield from tokens[cursor:]
-
-
-def _opaque_lines(tokens):
-    """Hide a doc value while retaining its physical line boundaries."""
-    line = []
-    for entry in tokens:
-        if entry[0].group() == '\n':
-            yield from _opaque_line(line)
-            line = []
-            yield entry
-        else:
-            line.append(entry)
-    yield from _opaque_line(line)
-
-
-def _opaque_line(line):
-    if any(not token.isspace() for _, token in line):
-        yield line[0][0], '"' + ''.join(token for _, token in line)
-    else:
-        yield from line
-
-
-def _significant(tokens):
-    for match, token in tokens:
-        text = match.group()
-        if not (text.isspace() or text in _RUST_SPACE or text.startswith(('//', '/*'))):
-            yield match, token
-
-
-def _name(tokens):
-    entry = next(tokens, None)
-    if entry is None:
-        return None
-    match = entry[0]
-    text = match.group()
-    if text.startswith('r#') and text[2:].isidentifier():
-        return text[2:]
-    if text != 'r' or not match.string.startswith('#', match.end()):
-        return text
-
-    marker = next(tokens, None)
-    identifier = next(tokens, None)
-    if (marker is not None and identifier is not None and
-            marker[0].group() == '#' and match.end() == marker[0].start() and
-            marker[0].end() == identifier[0].start()):
-        return identifier[0].group()
-    return None
-
-
-def _next_text(tokens):
-    entry = next(tokens, None)
-    return entry[0].group() if entry is not None else None

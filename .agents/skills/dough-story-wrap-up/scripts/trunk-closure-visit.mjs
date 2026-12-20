@@ -85,14 +85,22 @@ export async function settledVisit({
       recovery: `if a clean visit with no consumers and no problems was printed by an earlier finish, rerun finish with --final ${acceptedSha} and --visit-settled ${acceptedSha}; otherwise report the unfinished consumer visit with the accepted final closure, since no owned checkout can establish its current consumers`,
     };
   }
-  const visit = visitSelectedSupplier({
-    supplierIdentity,
-    ownedWorkspace: workspace,
+  return visitOutcome(
+    visitSelectedSupplier({
+      supplierIdentity,
+      ownedWorkspace: workspace,
+      acceptedSha,
+      targetRef,
+      remote,
+      backlogPath,
+    }),
     acceptedSha,
-    targetRef,
-    remote,
-    backlogPath,
-  });
+  );
+}
+
+// `{ visit }` lets a clean visit, with no consumers and no discovery
+// problems, continue; any other visit stops for the agent's judgment.
+export function visitOutcome(visit, acceptedSha) {
   if (
     visit.status === "visited" &&
     visit.consumers.length === 0 &&

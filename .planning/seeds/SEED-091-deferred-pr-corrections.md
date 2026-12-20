@@ -103,85 +103,281 @@ scope.
 ### Find Rust function bodies after braced return types without a per-token filter
 
 **Identity:** SEED-091#pr-703-rust-braced-return-types
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
+```
 
 **Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`418dcbee` (rechecked December 18).
+`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
 
-**Outcome:** `header` in the PR example spans lines 3–5 with CCN 2.
-`-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and `where Assert<{3 > 2}>: IsTrue`
-keep their bodies. Ordinary Rust files gain no extra per-token pass.
+**Goal** — Rust users get the whole function, with its decisions, when its
+signature holds braces or an attribute. The contributor gets a decision on
+the PR. Analyzing ordinary Rust stays as fast as before.
 
-**Remaining work** — The revised head uses shared hash grouping and passes
-the signature, following function and attribute controls. Its parameter API
-took 2.78% to 5.34% longer in a 20-pair comparison against `6a2d7fc4`
-on the Rust examples and tests. A profile found 21,740 calls to
-`_rust_tokens` in ten corpus passes. Isolate that cost and the signature
-grouping cost, then verify ordinary Rust and attribute-heavy code with
-both API workloads and the mixed CLI before merging.
+**Scope** — Keep const arguments, braced type macros and const bounds inside
+the signature. A signature cut short inside a macro leaves the enclosing
+and following functions intact. Read code that follows an attribute on the
+same line, and keep documentation examples out of the metrics. The PR
+contains all of this, so accept its head if it still qualifies and correct
+it only for a confirmed defect.
+
+Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
+bound strictly below 3%. The PR's attribute grouping may replace the shared
+token loop for files containing `#`, but may not add another pass over the
+tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
+closes generics (master also loses that function), and the sibling fixes for
+[tuple fields](https://github.com/terryyin/lizard/pull/858) (merged) and
+[local functions](#pr-861-rust-local-functions).
+
+**Key examples**
+
+- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
+  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
+  line 3 only, with CCN 1.
+- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
+  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
+  is still reported.
+- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
+  next function.
+- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
+  omits it.
 
 <a id="pr-667-csharp-interpolation"></a>
 
 ### Count C# interpolation holes like other C# code
 
 **Identity:** SEED-091#pr-667-csharp-interpolation
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/070-csharp-interpolation-holes/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"7914525c2aa5368030dd4efe356bbddca394fd2787f5c3f187b45a7ee3686e97","plan":"eb8bd7e5af96d9d1238ed923ba72f17040b7f5984d0edd78c1442f9f15d581f2"}}
+```
 
 **Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`ea21f628` (rechecked December 18).
+`566b1598` (rechecked December 20). The earlier review read `ea21f628`.
 
-**Outcome:** the PR example reports `Join` at lines 3–6 and `Count` at
-line 8. An expression has the same CCN inside an interpolation hole as
-outside it. `string H(Item i){ return $"{i?.Name}"; }` and
-`string M(Item i){ return i?.Name; }` both have CCN 2 on master's rule.
+**Goal** — C# users can trust the report for code that uses interpolated
+strings. A quote or brace inside a hole no longer hides the methods after it,
+and a decision counts the same inside a hole as outside. The contributor
+gets a decision on the PR. Analyzing C# stays about as fast as before.
 
-**Remaining work** — The revised head fixes the inconsistent question-mark
-count. Its recursive literal and hole readers still lose the entire file on
-deep nesting. Generate an expression in Python with
-`('$"{' * 550) + 'x' + ('}"' * 550)`, return it from `string F()` inside a
-class and follow it with `int G(){return 1;}`. Master reports F and G.
-The PR reports a RecursionError and no functions. Use an iterative scan
-and verify both methods along with the ordinary format and CCN controls.
+**Scope** — Read regular, verbatim and raw interpolated strings, nested to
+any depth. The code in their holes counts toward CCN, nesting, cognitive
+complexity and tokens. Their text and format specifiers count toward none
+of these. Function boundaries come from the surrounding code only. The
+revised head contains all of this and replaced the recursive readers that
+lost whole files, so accept it if its cost qualifies. Correct it only for a
+confirmed defect.
+
+Each C# API workload, with and without `-Ecognitive`, and the mixed CLI
+needs a paired 95% upper slowdown bound strictly below 3%. That proof needs a
+quiet host on AC power. Out of scope are better recovery from unterminated
+strings, which read as on master, and new rules for what C# counts as a
+decision.
+
+**Key examples**
+
+- In the PR example, `return $"{string.Join("\n{", values)}";` leaves `Join`
+  at lines 3–6 and `Count` at line 8. Master reports only `Join`, at 3–9.
+- `string H(Item i){ return $"{i?.Name}"; }` and
+  `string M(Item i){ return i?.Name; }` both have CCN 2. Master gives `H` 1.
+- `$"{(b ? "t" : "f")},{(c ? "t" : "f")}"` gives CCN 3 and cognitive
+  complexity 2, as the same two conditionals do outside a string.
+- `$"{count:00//00}"` and `$"{count:0?0}"` add no decision, and the next
+  method is still reported.
+- Return `('$"{' * 550) + 'x' + ('}"' * 550)`, generated in Python, from
+  `string F()` and follow it with `int G(){return 1;}`. Both are reported.
 
 <a id="pr-822-condition-block-nesting"></a>
 
 ### Keep nesting depth through condition blocks with one branch-directive owner
 
 **Identity:** SEED-091#pr-822-condition-block-nesting
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/072-condition-block-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"55aac4cc59a5376c1ef8338855fbd31bb413feeea44a6e04346d54e9ea21cd08","plan":"fe1fa5a89b22e50ab0ef030354c8a66e6b66d56509051626591d08467aa66b9d"}}
+```
 
 **Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
-`07cfa244`.
+`9ff06b10` (rechecked December 20). The earlier review read `07cfa244`.
 
-**Outcome:** with `-END`, a lambda, block, compound literal or statement
-expression inside an `if`/`while` condition keeps the branch nesting (1→2 in
-the PR's C++, Java and ObjC examples). Exactly one hook tracks `#if` branches,
-shared with the C#-only tracker that
-[PR #719](https://github.com/terryyin/lizard/pull/719) adds.
+**Goal** — C, C++, Objective-C and Java users can trust the nesting depth
+(ND) of a function whose condition holds a block. The `if` around a lambda
+keeps its level, so deep code no longer slips under the limit. The
+contributor gets a decision on the PR. Analysis stays about as fast as before.
 
-**Remaining work:** the PR's behavior is correct, and 8 corpus changes in
-Java are all corrections. But the ND extension writes `reader.save_branch_depth`
-and `context.has_expression_blocks` at runtime, and `CLikeReader.preprocess`
-reads them back. It also adds a second `#if` tracker. Merge these into one
-reader-owned branch-directive hook.
+**Scope** — With `-End`, a lambda, block, compound literal, initializer or
+statement expression inside parentheses keeps the levels around it, and
+statements inside it end as usual. Alternative `#if` branches that each open
+the same condition count it once. One reader hook handles branch directives
+for both ND and C# expression bodies. The revised head contains all of this,
+so accept it if its cost qualifies. Correct it only for a confirmed defect.
+Results without ND stay as on master.
+
+The C-family, Java and C# ND API workloads, the plain C-family API and the
+mixed CLI each need a paired 95% upper slowdown bound strictly below 3%. That
+proof needs a quiet host on AC power. Out of scope are other languages' ND
+(C# lambdas in conditions keep master's result) and a condition opened in two
+separate `#ifdef` / `#ifndef` blocks, which master also miscounts.
+
+**Key examples**
+
+Save this as `allowed.cpp`.
+
+```cpp
+bool allowed(const int* first, const int* last, bool verified) {
+    if (std::any_of(first, last, [](int score) { return score > 0; })) {
+        if (verified) return true;
+    }
+    return false;
+}
+```
+
+- `python lizard.py -End -N 1 -w allowed.cpp` warns with 2 ND and exits 1.
+  Master reports 1 ND, stays silent and exits 0.
+- A Java lambda, an Objective-C block, a C compound literal or a C statement
+  expression in place of the lambda also gives 2. The next function stays at 0.
+- With `#ifdef G`, `if (!(w & 1) ||`, `#else`, `if (`, `#endif`,
+  `(h >> 8) % 31) { return 1; }`, two later `if` blocks at the same level
+  leave the function at 1. Master gives 2. In zlib, `inflate` gives 6, as its
+  first branches do alone. Master gives 11.
 
 <a id="pr-752-php-word-operators"></a>
 
 ### Count PHP `and` / `or` with less tokenizer machinery
 
 **Identity:** SEED-091#pr-752-php-word-operators
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/073-php-word-operators/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d94ddf8fab221d63444096eeae1564a26de25ea8c69549f3e1ca4ecca4425b65","plan":"04a5a48b6026a05d4e28c9657779bbcfac79ebbcd83d70287c56211c47520808"}}
+```
 
 **Source:** [PR #752](https://github.com/terryyin/lizard/pull/752) at
-`5e00fd48`.
+`d5b9152c` (rechecked December 20). The earlier review read `5e00fd48`.
 
-**Outcome:** `return $ready and $reviewed;` has CCN 2, and `xor` is not
-counted. Case-insensitive forms count; member, constant and named-argument
-uses do not. In
-`function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
-`shortTag` has CCN 3. The PR gives 2.
+**Goal** — PHP users get the same complexity whether a condition is written
+with `and` / `or` or with `&&` / `||`. The contributor gets a decision on the
+PR. The reader stays small enough to maintain.
 
-**Remaining work:** fix the short-tag case. Decide whether the roughly 100
-lines of PHP tokenizer and preprocess handling should shrink toward adding
-`'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
-PR's edge tests. Coordinate with #753, which rewrites the same PHP
-`generate_tokens` / `preprocess`.
+**Scope** — Count `and` and `or`, in any letter case, wherever they join two
+operands. Leave `xor` uncounted, because it always reads both sides. Names
+add nothing: methods, constants, enum cases, named arguments and parts of a
+qualified name such as `Or\Rules`.
+
+Recognize the words in the reader's existing keyword pass and leave the
+tokenizer as it is on master. The revised PR fixes the short tag, but grows
+the 109-line reader by 78 lines. On 213,000 functions from ten PHP projects,
+the keyword pass alone gives exactly the PR's results.
+
+The PR's extra code serves five constructed tests, and these are out of
+scope. Three are words inside an interpolated key, a shell command or an XML
+instruction. Master already counts `&&` there, and the PR leaves that as it
+is. The others are `1and $x` without a space, and a Unicode name with a
+combining accent before `OR`. Faster PHP tokenizing, which the PR also
+brings, would be a separate change.
+
+The PHP API and the mixed CLI each need a paired 95% upper slowdown bound
+strictly below 3%. That proof needs a quiet host on AC power.
+
+**Key examples**
+
+- `return $ready and $reviewed;` has CCN 2 and cognitive complexity 1. Master
+  gives 1 and 0.
+- `return $a AND $b Or $c;` has CCN 3. `return $a xor $b;` has CCN 1.
+- `$rule->or($x)`, `Rule::AND`, `const OR = 2;`, `case Or;` and `h(and: $x)`
+  add no decision, but `$rule->function or $x` adds one.
+- `return Or\Rules::matches($job) and \is_readable($path);` has CCN 2.
+- In `function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
+  `shortTag` has CCN 3.
+
+<a id="pr-745-template-owner"></a>
+
+### Attribute template decisions to the arrow callback in JSX and TSX
+
+**Identity:** SEED-091#pr-745-template-owner
+
+For users of [#745](https://github.com/terryyin/lizard/pull/745)
+at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
+For both JSX and TSX analyze this function with
+`-Ecognitive -Tcognitive_complexity=0 -w`.
+
+```jsx
+function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
+```
+
+Warn on the callback alone. Its cognitive score should be 1 and
+`outer` should score 0, just as when the template has parentheses.
+The candidate reverses those scores. The atomic template scan
+observes the condition before the reader establishes the callback.
+Verify CCN attribution too, then qualify plain API, cognitive API
+and mixed CLI against master before resolving the PR.
+
+<a id="pr-811-escaped-members"></a>
+
+### Keep escaped methods after class fields while preserving continued callbacks
+
+**Identity:** SEED-091#pr-811-escaped-members
+
+JavaScript and TypeScript users need both the line 6 callback in
+[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
+(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
+
+```js
+class C {
+  a = 0
+  \u0072ead(x) { if (x) return 1; return 0; }
+  after(q) { return q; }
+}
+```
+
+Node accepts the escaped name. On `1f85cc9d` the warning disappears
+after applying the PR unless a semicolon or literal name is used.
+Distinguish an escaped member from a leading operator in JS, JSX, TS
+and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+
+<a id="pr-838-escaped-generic"></a>
+
+### Keep functions with escaped generic return types in the TypeScript report
+
+**Identity:** SEED-091#pr-838-escaped-generic
+
+For TypeScript users, keep the original assertion example in
+[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
+line 5 with CCN 2, and accept a braced escape before type arguments.
+
+```ts
+type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }
+```
+
+TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
+The candidate loses it in TS and spans the next function in TSX.
+Match literal `Value<number>` in both variants. Report `test(x)` on
+lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
+plain API and mixed CLI performance on the corrected merge.
+
+<a id="pr-845-modified-ccn"></a>
+
+### Ignore type member names when counting modified CCN in generic calls
+
+**Identity:** SEED-091#pr-845-modified-ccn
+
+For users of [#845](https://github.com/terryyin/lizard/pull/845) at
+`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
+nesting depth and nested structures 0) without changing modified CCN.
+
+```ts
+declare function lookup<K,V>(x:K,y:V):V;
+function foo(x:any, y:string) {
+  return { text: lookup<{ case: boolean }, string>(x, y) };
+}
+```
+
+With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
+`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
+Align modified CCN with the reader's type argument markers. Preserve
+real switch behavior and check custom marked tokens across readers.
+Qualify plain API, NS, ND and mixed CLI after the fix.
 
 <a id="pr-729-receiver-recursion"></a>
 
@@ -251,169 +447,37 @@ whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
 
-<a id="pr-batch-performance-qualification"></a>
-
-### Qualify seven JavaScript and TypeScript PRs on a quiet host
-
-**Identity:** SEED-091#pr-batch-performance-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/062-js-ts-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"be8ddb4125c886181e54fc9ce89df66f29b64192f739df933837c457f26bbfe4","plan":"f7f9710526cdaad1d97b1d1ad5a00f9c6ccf15454ef21deb257cf3c5411030e9"}}
-```
-
-**Goal** — Give seven contributors a decision on their parser fixes while
-protecting JavaScript and TypeScript users from slower analysis.
-
-**Source** — [SEED-089 review](https://github.com/terryyin/lizard/blob/4f81f42d/.planning/seeds/SEED-089-ad-hoc-work.md)
-and the December 18 refresh. The reviewed heads and required TS/JS
-workloads are listed below. #745 advanced from `e2f99334`. #845 advanced
-from `6b7d3c1a` after review, so recheck its changed code.
-
-| PR and December 18 head | API workloads |
-| --- | --- |
-| [#743](https://github.com/terryyin/lizard/pull/743) `d04105fd` | `-Ecognitive` |
-| [#745](https://github.com/terryyin/lizard/pull/745) `12872e2d` | plain and `-Ecognitive` |
-| [#811](https://github.com/terryyin/lizard/pull/811) `f32354f9`, [#818](https://github.com/terryyin/lizard/pull/818) `7773eebf`, [#838](https://github.com/terryyin/lizard/pull/838) `215d4283`, [#841](https://github.com/terryyin/lizard/pull/841) `3d1e8341` | plain for each |
-| [#845](https://github.com/terryyin/lizard/pull/845) `c0f98b2d` | plain, `-ENS` and `-END` separately |
-
-**Scope** — Compare each simulated merge with the master it would enter,
-one PR at a time on a quiet host. Verify the example, nearby controls,
-full checks and current hosted checks. Merge a qualified head or leave it
-open with a reproducible reason and linked correction for a confirmed
-problem. Each required workload must have a paired 95% upper slowdown
-bound strictly below 3%. Contention, short batches or stale evidence
-leave the decision pending. New submissions and unrelated fixes stay out.
-
-**Key examples**
-
-- For #743 a nested object method named `run` leaves its outer namesake at
-  cognitive complexity 0. A recursive call still counts.
-- If #745 passes plain API but cognitive has a valid upper bound of exactly
-  3%, defer it. If a browser suite disrupted the run, repeat on a quiet
-  host before drawing a conclusion.
-- A passing #845 plain API cannot cover a missing nesting depth result.
-  If master advances, verify the actual combination before merging.
-
-**Batch boundaries** — The December 15 review found the expected behavior
-and a passing `make` on all eleven simulated merges. The 34-PR simulation
-also passed (4,770 tests). Single-PR intervals reached ±18% during unrelated
-browser tests.
-Combined TS/JS API [0.09%, 5.35%] and `-ENS` [2.87%, 9.88%], Scala and
-Rust missed the bound. A combined rerun cannot identify which PR to admit.
-Keep the original batch order, starting with the seven decisions sharing
-the TS/JS corpus. The other four decisions belong to
-[Scala](#scala-pr-qualification) and the Rust corrections for
-[#858](#pr-858-rust-tuple-fields) and [#861](#pr-861-rust-local-functions).
-[Already merged changes](#merged-batch-performance) have fixed historical
-endpoints. Each group can finish independently.
-
-<a id="scala-pr-qualification"></a>
-
-### Qualify the Scala backtick and signature fixes together
-
-**Identity:** SEED-091#scala-pr-qualification
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/063-scala-pr-qualification/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"f04166ed3c6f631c74f52e75e0807676d9242ceabb20d137e56bbfee2b65bfb4","plan":"65a88321dbc9e55ed3b90c9fc02ad8ba19e66f88b9f9a2b8894aa0807c8fcbff"}}
-```
-
-**Goal** — Give Scala users complete method names, correct parameters and
-accurate CCN while protecting analysis speed. Give the contributor a
-separate decision on each fix deferred from SEED-089.
-
-**Scope** — Qualify [#823](https://github.com/terryyin/lizard/pull/823)
-(`10e11898`) and [#826](https://github.com/terryyin/lizard/pull/826)
-(`0ae4221f`, including its tokenizer correction). Compare each simulated
-merge with the master it would enter. If both land, the second must
-preserve both fixes. Other PRs and cumulative batch cost belong elsewhere.
-
-Merge only with correct results, passing current checks and quiet-host
-measurements where the paired 95% upper slowdown bound is strictly below
-3% for each of Scala `api` and `api-parameters`. Retry inconclusive runs.
-For a confirmed failure, leave that PR open with a reproducible reason
-and a linked correction. Either decision can stand alone.
-
-**Key examples**
-
-- In #823's `Requests`, report `request#42 keeps the default status` on
-  line 2 and `timeout` on line 3. Keep the spaces and hash in the name.
-- In #826's `Mailbox`, the tuple default belongs to the second parameter
-  list. Report `send` on lines 2–5 with CCN 2 and two parameters,
-  `message` and `options`, followed by `stop` on line 6. A type projection
-  such as `Bus#Event` must leave the rest of the line visible.
-- With both fixes, give `send` the quoted name from `Requests`. Keep its
-  complete name, parameters, range, CCN and the following `stop`.
-- A valid 3% upper bound for parameter access blocks that PR even if plain
-  analysis passes. A run disrupted by competing work leaves it pending.
-
-<a id="merged-batch-performance"></a>
-
-### Settle the cumulative cost of 22 PRs merged in the December 15 review
-
-**Identity:** SEED-091#merged-batch-performance
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"planned","plan":"../slice-plans/065-merged-batch-performance/PLAN.md","assessment":"not-ready","reasons":["Refine the historical comparison and verify corpus reconstruction and attribution before realigning the conditional repair slices."],"basis":{"document":"a1a8a994d3d11579d31f556089941571e879c26fe0a41950dad6abb700f34348","plan":"cf308ffa5f682d6a1967473bca210c5518fb46ddcfb599bec4ec91c34b1a5f9a"}}
-```
-
-**Goal** — Determine whether the 22 PRs merged in SEED-089 collectively
-slowed users' analysis and remove confirmed overhead at its source.
-
-**Scope** — From the original SEED-091 performance batch. On a quiet host
-compare `8830a9b3` with `426fee21` using the paired 95% upper slowdown
-bound below 3%. The earlier TS/JS API control passed [−1.09%, 2.02%].
-Resolve TS/JS `-Ecognitive` [1.53%, 4.07%], Rust API [1.15%, 13.69%] and
-Ruby API [−1.28%, 3.55%]. Individual results cannot settle their sum.
-Keep the historical comparison separate from later master and open PRs.
-
-**Example** — If Rust confirms a cumulative slowdown, profile it, isolate
-the responsible change, correct the owner where the cost remains and
-remeasure with the same inputs. Preserve the merged analysis fixes.
-A noisy interval alone cannot justify a parser edit.
-
-<a id="pr-858-rust-tuple-fields"></a>
-
-### Preserve Rust tuple fields across whitespace and comments
-
-**Identity:** SEED-091#pr-858-rust-tuple-fields
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
-```
-
-**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
-`5ef71dfe`, deferred during SEED-091#rust-pr-qualification.
-
-**Outcome** — Rust users get the same token count and warnings when
-formatting chained tuple accesses. For example, save this as `fields.rs`.
-
-```rust
-pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }
-```
-
-Run `python lizard.py -w -T token_count=22 fields.rs` under Nix.
-Master `d0b4863f` reports 23 tokens and warns. The simulated merge reports
-21 and drops the warning. Require 23 and a warning for each of `t.0.1`,
-`t .0.1`, `t. 0.1`, `t /*...*/.0.1` and a newline before `.0.1`.
-
-**Remaining work** — Keep the two indices separate in the Rust reader
-when the decimal rule cannot see the operand immediately before the dot.
-Cover the variants above and preserve true decimals, ranges, assignments
-and the 29-token `scale`. Recheck consumers, then qualify the corrected
-head against current master on a quiet host with the plain Rust API
-(paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
-local and applicable hosted checks before merge.
-
 <a id="pr-861-rust-local-functions"></a>
 
 ### Keep enclosing Rust loops and matches out of local function metrics
 
 **Identity:** SEED-091#pr-861-rust-local-functions
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/071-rust-local-functions/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"03e8e2e8e2f524a5541c51fdbeffb64d0796ad743d82bd3e63d80d5335fe0564","plan":"7125b8f74ea3d7b658fe9075b4d8912e11ea5663f14af453ffd4b7486a8d07d5"}}
 ```
 
 **Source:** [PR #861](https://github.com/terryyin/lizard/pull/861) at
 `f0d14aac`, deferred during SEED-091#rust-pr-qualification.
 
-**Outcome** — Rust users see only a function's own control structures in
-its NS metric. Save the following as `local.rs`.
+**Goal** — Rust users can set a limit on nested control structures (NS)
+without a local function triggering a warning for an enclosing loop or match.
+The enclosing function still counts its own structures.
+
+**Scope** — Count Rust `loop` and `match` alongside `if`, `else`, `for` and
+`while`. Count structures separately for each function. Resume the enclosing
+function's count when a local function ends. Keep subsequent files independent
+and preserve function boundaries and non-NS metrics. Changes to other languages,
+[braced return types](#pr-703-rust-braced-return-types) and
+[tuple fields](#pr-858-rust-tuple-fields) are outside this correction.
+
+Before resolving #861, qualify the correction against current master on a
+quiet host. Require a paired 95% upper slowdown bound below 3% for the Rust
+NS API, check the mixed CLI, and pass full local and applicable hosted checks
+before merge.
+
+**Key examples**
+
+Save this as `local.rs`.
 
 ```rust
 pub fn outer() {
@@ -426,17 +490,15 @@ pub fn outer() {
 pub fn next(x: bool) { if x {} }
 ```
 
-Run `python lizard.py -ENS --NS 1 -w local.rs` under Nix. Master
-`d0b4863f` gives NS 1 for `inner` but misses the loop in `outer`.
-The simulated merge counts the loop in both functions, so `inner` scores
-2 and triggers a false warning. Expect 1 for each function and no warning.
-Moving the declaration above the loop or into a match arm must leave
-`inner` at 1.
-
-**Remaining work** — Isolate the NS stack for local Rust functions and
-restore the enclosing function's structures on return. Rust reports
-`top_nesting_level` 0 for both functions here. Test these cases, the
-contributor's four examples, following files and non-NS metrics.
-Requalify against current master with the Rust NS API on a quiet host
-(paired 95% upper slowdown bound below 3%), mixed CLI, full local and
-applicable hosted checks before merge.
+- Run `nix develop -c python lizard.py -ENS --NS 1 -w local.rs`.
+  Expect NS 1 for each function, no warning and exit 0. Master `f43ffb89`
+  misses the loop in `outer`. The PR merged locally with that revision
+  gives `inner` NS 2 and exits 1.
+- Move the declaration above the loop or replace the loop with
+  `match true { _ => { fn inner(x: bool) { if x {} } inner(true); } }`.
+  All three scores stay at 1.
+- In the original loop, replace the call with `if true { inner(true); }`.
+  Only `outer` reaches 2 and warns. The loop remains active after `inner`.
+- In the contributor's examples, a match with several arms scores 1,
+  a labelled loop containing a `for` and an `if` scores 3, an `if` in a
+  match arm scores 2, and a call to `with` scores 0.

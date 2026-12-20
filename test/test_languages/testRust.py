@@ -12,6 +12,218 @@ def get_rust_function_list(source_code):
 
 class TestRust(unittest.TestCase):
 
+    def test_hashed_attribute_in_const_argument_keeps_the_body(self):
+        attributes = (
+            r'#[doc = r#"quoted \" and ] or {"#]',
+            '''#[cfg_attr(all(), doc = r##"literal "# and ]
+                    more { documentation"##)]''',
+        )
+        for attribute in attributes:
+            with self.subTest(attribute=attribute):
+                result = get_rust_function_list('''struct Tag<const N: usize>;
+
+                fn header(present: bool) -> Tag<{
+                    %s
+                    { 1 }
+                }> {
+                    if present { Tag } else { Tag }
+                }
+
+                fn sibling() {}
+                ''' % attribute)
+                end = 8 + attribute.count('\n')
+                self.assertEqual(
+                    [('header', 3, end, 2), ('sibling', end + 2, end + 2, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_split_attribute_in_const_argument_keeps_the_body(self):
+        for documentation in ('"a } in the docs"', 'r#"a } in the docs"#',
+                              'stringify!({ [Tag]; } > { Tag })'):
+            with self.subTest(documentation=documentation):
+                result = get_rust_function_list('''struct Tag<const N: usize>;
+
+                fn header(present: bool) -> Tag<{
+                    #[cfg_attr(
+                        all(),
+                        doc = %s
+                    )]
+                    { 1 }
+                }> {
+                    if present { Tag } else { Tag }
+                }
+
+                fn sibling() {}
+                ''' % documentation)
+                self.assertEqual(
+                    [('header', 3, 11, 2), ('sibling', 13, 13, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_raw_attribute_leaves_the_inline_item_visible(self):
+        cases = (
+            ('''#[doc = r#"First paragraph with a ].
+Second paragraph."#] pub fn documented(yes: bool) { if yes {} }
+
+pub fn sibling() {}''', [('documented', 2, 2, 2), ('sibling', 4, 4, 1)]),
+            ('''pub struct Settings;
+impl Settings {
+    #[doc = r#"A configured value.
+    This value is cheap to read."#] pub fn load(reload: bool) {
+        if reload {}
+    }
+
+    pub fn sibling() {}
+}''', [('load', 4, 6, 2), ('sibling', 8, 8, 1)]),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    expected,
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in get_rust_function_list(source)])
+
+    def test_nested_doc_attributes_keep_signature_boundaries(self):
+        cases = (
+            ('''pub struct Tag<const N: usize>;
+
+pub fn header(present: bool) -> Tag<{
+    #[doc = stringify!(
+        #[allow(dead_code)])]
+    let value = 1;
+    value
+}> {
+    if present { Tag } else { Tag }
+}
+pub fn sibling() {}''', [('header', 3, 10, 2), ('sibling', 11, 11, 1)]),
+            ('''pub struct Tag;
+macro_rules! result_type {
+    ($($t:tt)*) => { Tag };
+}
+pub fn header(present: bool) -> result_type!(
+    #[doc = stringify!(
+        #[doc = r#"] ["#])]
+) {
+    if present { Tag } else { Tag }
+}
+pub fn sibling() {}''', [('header', 5, 10, 2), ('sibling', 11, 11, 1)]),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    expected,
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in get_rust_function_list(source)])
+
+    def test_split_doc_value_keeps_the_following_items(self):
+        for return_type in ('', ' -> Vec<'):
+            with self.subTest(return_type=return_type):
+                result = get_rust_function_list('''#[doc = stringify!(
+    #[allow(dead_code)] fn template()%s
+)]
+pub fn documented(flag: bool) { if flag {} }
+pub fn sibling() {}''' % return_type)
+                self.assertEqual(
+                    [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_split_doc_value_does_not_count_example_code(self):
+        result = get_rust_function_list('''fn outer(flag: bool) {
+    #[doc = stringify!(
+        #[allow(dead_code)] fn template() { if true {} }
+    )]
+    fn actual(flag: bool) { if flag {} }
+    if flag { actual(flag); }
+}
+fn sibling() {}''')
+        self.assertEqual(
+            [('actual', 5, 5, 2), ('outer', 1, 7, 2), ('sibling', 8, 8, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_split_doc_value_with_raw_attribute_name_keeps_items(self):
+        result = get_rust_function_list('''#[r#doc = stringify!(
+    #[allow(dead_code)] fn template() -> Vec<
+)]
+pub fn documented(flag: bool) { if flag {} }
+pub fn sibling() {}''')
+        self.assertEqual(
+            [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_nested_attribute_preserves_the_outer_doc_boundary(self):
+        result = get_rust_function_list('''#[cfg_attr(all(), doc = stringify!(
+    #[allow(dead_code)] fn template() -> Vec<))] pub fn documented(flag: bool) { if flag {} }
+pub fn sibling() {}''')
+        self.assertEqual(
+            [('documented', 2, 2, 2), ('sibling', 3, 3, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_conditional_doc_value_keeps_executable_items(self):
+        for example in ('r#await', '# +', 'let'):
+            with self.subTest(example=example):
+                result = get_rust_function_list('''#[cfg_attr(all(), doc = stringify!(
+    %s fn template() -> Vec<
+))]
+pub fn documented(flag: bool) { if flag {} }
+pub fn sibling() {}''' % example)
+                self.assertEqual(
+                    [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
+    def test_nested_conditional_doc_keeps_executable_items(self):
+        result = get_rust_function_list('''#[cfg_attr(all(), cfg_attr(all(), r#doc = stringify!(
+    r#await fn template() -> Vec<
+)))]
+pub fn documented(flag: bool) { if flag {} }
+pub fn sibling() {}''')
+        self.assertEqual(
+            [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_comment_trivia_does_not_hide_a_procedural_attribute(self):
+        result = get_rust_function_list('''use thiserror::Error;
+
+#[derive(Debug, Error)]
+# // [doc = example
+[error("{}", {
+    fn describe() -> &'static str { "closed" }
+    describe()
+})]
+pub struct Closed;
+
+pub fn verify() -> String { Closed.to_string() }
+pub fn sibling() {}''')
+        self.assertEqual(
+            [('describe', 6, 6, 1), ('verify', 11, 11, 1), ('sibling', 12, 12, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_doc_values_keep_raw_literal_delimiters_opaque(self):
+        cases = (
+            '''#[doc = stringify!(
+    cr#"" ] "# "" fn fake() -> Vec<
+)]
+fn host(x: bool) { if x {} }
+fn sibling() {}''',
+            '''#[cfg_attr(all(), doc = stringify!(
+    #br#"" ] "# "" fn fake() -> Vec<
+))]
+fn host(x: bool) { if x {} }
+fn sibling() {}''',
+        )
+        for source in cases:
+            with self.subTest(source=source):
+                self.assertEqual(
+                    [('host', 4, 4, 2), ('sibling', 5, 5, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in get_rust_function_list(source)])
+
     def test_main(self):
         result = get_rust_function_list('''
         fn main() {
@@ -390,37 +602,64 @@ class TestRust(unittest.TestCase):
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
-    def test_hashed_attribute_in_const_argument_keeps_the_body(self):
-        attributes = (
-            r'#[doc = r#"quoted \" and ] or {"#]',
-            '''#[cfg_attr(all(), doc = r##"literal "# and ]
-                    more { documentation"##)]''',
-        )
-        for attribute in attributes:
-            with self.subTest(attribute=attribute):
-                result = get_rust_function_list('''struct Tag<const N: usize>;
+    def test_attributed_array_element_keeps_the_const_bound_and_sibling(self):
+        result = get_rust_function_list('''#![allow(dead_code)]
+        trait Header<const N: usize> {}
+        fn encode<T: Header<{
+            const FIELDS: &[&str] = &["id", #[cfg(feature = "checksum")] "checksum"];
+            if FIELDS.len() > 1 { 2 } else { 1 }
+        }>>(value: &T) -> usize {
+            if std::mem::size_of_val(value) > 0 { 1 } else { 0 }
+        }
+        fn next() {}
+        ''')
+        self.assertEqual(
+            [('encode', 3, 8, 3), ('next', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
 
-                fn header(present: bool) -> Tag<{
-                    %s
-                    { 1 }
-                }> {
-                    if present { Tag } else { Tag }
-                }
+    def test_attributed_callback_keeps_closure_complexity(self):
+        result = get_rust_function_list('''fn fallback() -> u8 { 2 }
 
-                fn sibling() {}
-                ''' % attribute)
-                end = 8 + attribute.count('\n')
-                self.assertEqual(
-                    [('header', 3, end, 2), ('sibling', end + 2, end + 2, 1)],
-                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                     for f in result])
+        fn callbacks() -> &'static [fn() -> u8] {
+            &[
+                #[cfg(debug_assertions)] || 1,
+                fallback,
+            ]
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('fallback', 1, 1, 1), ('callbacks', 3, 8, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
 
-    def test_split_attribute_in_const_argument_keeps_the_body(self):
-        for documentation in ('"a } in the docs"', 'r#"a } in the docs"#',
-                              'stringify!({ [Tag]; } > { Tag })'):
-            with self.subTest(documentation=documentation):
-                result = get_rust_function_list('''struct Tag<const N: usize>;
+    def test_multiline_attribute_does_not_change_array_parameter(self):
+        result = get_rust_function_list('''fn wrapper() {
+            fn choose(candidate: [bool; {
+                #[doc = stringify!(
+                    fast_mode || recovery_mode
+                )]
+                const CHANNELS: usize = 1;
+                CHANNELS
+            }]) -> bool {
+                candidate[0]
+            }
+            choose([false]);
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(['choose', 'wrapper', 'after'], [f.name for f in result])
+        self.assertEqual(
+            ['candidate : [ bool ; { const CHANNELS : usize = 1 ; CHANNELS } ]'],
+            result[0].full_parameters)
 
+    def test_multiline_attribute_keeps_the_braced_return_type(self):
+        for doc in ('"part one\n        part two with ] and }"',
+                    'r##"part one "#\n        part two with ] and }"##'):
+            with self.subTest(doc=doc):
+                result = get_rust_function_list('''#![allow(dead_code, unused_doc_comments)]
+                struct Tag<const N: usize>;
                 fn header(present: bool) -> Tag<{
                     #[cfg_attr(
                         all(),
@@ -430,177 +669,172 @@ class TestRust(unittest.TestCase):
                 }> {
                     if present { Tag } else { Tag }
                 }
-
-                fn sibling() {}
-                ''' % documentation)
+                fn next() {}
+                ''' % doc)
                 self.assertEqual(
-                    [('header', 3, 11, 2), ('sibling', 13, 13, 1)],
+                    [('header', 3, 12, 2), ('next', 13, 13, 1)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
-    def test_raw_attribute_leaves_the_inline_item_visible(self):
-        cases = (
-            ('''#[doc = r#"First paragraph with a ].
-Second paragraph."#] pub fn documented(yes: bool) { if yes {} }
+    def test_type_token_in_macro_keeps_the_condition_boundary(self):
+        result = get_rust_function_list('''fn parse(input: ParseStream, b: bool) -> usize {
+            if input.peek(Token![type]) { 1 } else if b { 2 } else { 3 }
+        }''')
+        self.assertEqual([('parse', 3)],
+                         [(f.name, f.cyclomatic_complexity) for f in result])
 
-pub fn sibling() {}''', [('documented', 2, 2, 2), ('sibling', 4, 4, 1)]),
-            ('''pub struct Settings;
-impl Settings {
-    #[doc = r#"A configured value.
-    This value is cheap to read."#] pub fn load(reload: bool) {
-        if reload {}
+    def test_type_metavariable_keeps_the_first_attributed_method(self):
+        result = get_rust_function_list('''macro_rules! impl_id {
+            ($type:ident) => {
+                impl $type {
+                    #[inline]
+                    fn id(&self) -> u8 { self.0 }
+                }
+            };
+        }
+        struct User(u8);
+        impl_id!(User);
+        fn sibling() {}
+        ''')
+        self.assertEqual(
+            [('id', 5, 5), ('sibling', 11, 11)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_bodyless_signature_in_macro_keeps_wrapper_and_next_function(self):
+        result = get_rust_function_list('''fn read(value: i32) -> i32 {
+    syscall! {
+        fn fetch(input: i32) via SYS_fetch -> i32
     }
-
-    pub fn sibling() {}
-}''', [('load', 4, 6, 2), ('sibling', 8, 8, 1)]),
-        )
-        for source, expected in cases:
-            with self.subTest(source=source):
-                self.assertEqual(
-                    expected,
-                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                     for f in get_rust_function_list(source)])
-
-    def test_nested_doc_attributes_keep_signature_boundaries(self):
-        cases = (
-            ('''pub struct Tag<const N: usize>;
-
-pub fn header(present: bool) -> Tag<{
-    #[doc = stringify!(
-        #[allow(dead_code)])]
-    let value = 1;
-    value
-}> {
-    if present { Tag } else { Tag }
+    convert(unsafe { fetch(value) })
 }
-pub fn sibling() {}''', [('header', 3, 10, 2), ('sibling', 11, 11, 1)]),
-            ('''pub struct Tag;
-macro_rules! result_type {
-    ($($t:tt)*) => { Tag };
-}
-pub fn header(present: bool) -> result_type!(
-    #[doc = stringify!(
-        #[doc = r#"] ["#])]
-) {
-    if present { Tag } else { Tag }
-}
-pub fn sibling() {}''', [('header', 5, 10, 2), ('sibling', 11, 11, 1)]),
-        )
-        for source, expected in cases:
-            with self.subTest(source=source):
-                self.assertEqual(
-                    expected,
-                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                     for f in get_rust_function_list(source)])
+fn next(ok: bool) -> i32 { if ok { 1 } else { 0 } }''')
 
-    def test_split_doc_value_keeps_the_following_items(self):
-        for return_type in ('', ' -> Vec<'):
-            with self.subTest(return_type=return_type):
-                result = get_rust_function_list('''#[doc = stringify!(
-    #[allow(dead_code)] fn template()%s
-)]
-pub fn documented(flag: bool) { if flag {} }
-pub fn sibling() {}''' % return_type)
+        self.assertEqual(
+            [('read', 1, 6, 1), ('next', 7, 7, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_macro_signature_does_not_move_forgive_to_another_function(self):
+        forgive = '/* #lizard forgive */'
+        for before, wrapper, macro, after, expected in (
+                (forgive, '', '', '', ['next']),
+                ('', forgive, '', '', ['next']),
+                ('', '', forgive, '', ['read', 'next']),
+                ('', '', '', forgive, ['read'])):
+            with self.subTest(wrapper=wrapper, expected=expected):
+                result = get_rust_function_list('''%s
+                fn read() -> i32 {
+                    %s
+                    syscall! { %s fn fetch() via SYS_fetch -> i32 }
+                    convert(unsafe { fetch() })
+                }
+                %s
+                fn next() {}
+                ''' % (before, wrapper, macro, after))
+                self.assertEqual(expected, [f.name for f in result])
+
+    def test_stringified_signature_can_end_a_function_body(self):
+        for expression in ('stringify!(fn read() -> i32)', 'stringify![fn read() -> i32]'):
+            with self.subTest(expression=expression):
+                result = get_rust_function_list('''fn label() -> &'static str { %s }
+                fn after() {}
+                ''' % expression)
+                self.assertEqual([('label', 1, 1), ('after', 2, 2)],
+                                 [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_partial_return_type_in_macro_tokens_keeps_following_functions(self):
+        for prefix in ('#[cfg_attr(any(), my_attr(fn fake() -> Vec<, {}))]',
+                       'const S: &str = stringify!(fn fake() -> Vec<);',
+                       'const S: &str = stringify![fn fake() -> Vec<];'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''%s
+                fn host(flag: bool) { if flag {} }
+                fn sibling() {}
+                ''' % prefix)
                 self.assertEqual(
-                    [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+                    [('host', 2, 2, 2), ('sibling', 3, 3, 1)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                      for f in result])
 
-    def test_split_doc_value_does_not_count_example_code(self):
-        result = get_rust_function_list('''fn outer(flag: bool) {
-    #[doc = stringify!(
-        #[allow(dead_code)] fn template() { if true {} }
-    )]
-    fn actual(flag: bool) { if flag {} }
-    if flag { actual(flag); }
-}
-fn sibling() {}''')
+    def test_partial_return_type_keeps_the_next_macro_argument_executable(self):
+        result = get_rust_function_list('''macro_rules! evaluate {
+            ($prefix:tt, $body:expr) => { $body };
+        }
+        fn choose(flag: bool) -> u8 {
+            evaluate!({fn fake() -> Vec<}, if flag { 1 } else { 0 })
+        }
+        fn sibling() {}
+        ''')
         self.assertEqual(
-            [('actual', 5, 5, 2), ('outer', 1, 7, 2), ('sibling', 8, 8, 1)],
+            [('choose', 4, 6, 2), ('sibling', 7, 7, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
-    def test_split_doc_value_with_raw_attribute_name_keeps_items(self):
-        result = get_rust_function_list('''#[r#doc = stringify!(
-    #[allow(dead_code)] fn template() -> Vec<
-)]
-pub fn documented(flag: bool) { if flag {} }
-pub fn sibling() {}''')
+    def test_quote_interpolation_keeps_macro_and_sibling_ranges(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { () };
+        }
+        fn emit() {
+            quote! {
+                fn visit<T>() -> Option<T>
+                where T: Decode<#tag>,
+                {
+                    None
+                }
+            }
+        }
+        fn after() {}
+        ''')
         self.assertEqual(
-            [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
+            [('visit', 6, 10), ('emit', 4, 12), ('after', 13, 13)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolated_const_argument_keeps_the_quoted_body(self):
+        result = get_rust_function_list('''macro_rules! quote {
+            ($($token:tt)*) => { stringify!($($token)*) };
+        }
+        fn emit() -> &'static str {
+            quote! {
+                fn #name() -> Option<Tag<{ #tag }>> {
+                    if #flag { Some(Tag) } else { None }
+                }
+            }
+        }
+        fn after() {}
+        ''')
+        self.assertEqual(
+            [('#name', 6, 8, 2), ('emit', 4, 10, 1), ('after', 11, 11, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
-    def test_nested_attribute_preserves_the_outer_doc_boundary(self):
-        result = get_rust_function_list('''#[cfg_attr(all(), doc = stringify!(
-    #[allow(dead_code)] fn template() -> Vec<))] pub fn documented(flag: bool) { if flag {} }
-pub fn sibling() {}''')
+    def test_literal_hash_keeps_the_end_of_a_type_macro(self):
+        result = get_rust_function_list('''macro_rules! bytes {
+            (# $size:literal) => { [u8; $size] };
+        }
+        fn tag(flag: bool) -> bytes!{# 4} {
+            if flag { *b"RIFF" } else { *b"DATA" }
+        }
+        fn after() {}
+        ''')
         self.assertEqual(
-            [('documented', 2, 2, 2), ('sibling', 3, 3, 1)],
+            [('tag', 4, 6, 2), ('after', 7, 7, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
-    def test_conditional_doc_value_keeps_executable_items(self):
-        for example in ('r#await', '# +', 'let'):
-            with self.subTest(example=example):
-                result = get_rust_function_list('''#[cfg_attr(all(), doc = stringify!(
-    %s fn template() -> Vec<
-))]
-pub fn documented(flag: bool) { if flag {} }
-pub fn sibling() {}''' % example)
-                self.assertEqual(
-                    [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
-                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                     for f in result])
-
-    def test_nested_conditional_doc_keeps_executable_items(self):
-        result = get_rust_function_list('''#[cfg_attr(all(), cfg_attr(all(), r#doc = stringify!(
-    r#await fn template() -> Vec<
-)))]
-pub fn documented(flag: bool) { if flag {} }
-pub fn sibling() {}''')
+    def test_standalone_attribute_keeps_metrics(self):
+        result = get_rust_function_list('''fn describe(verbose: bool) -> usize {
+            #[allow(
+                // Keep this binding available for a debugger.
+                unused_variables
+            )]
+            let status = "ready";
+            if verbose { 1 } else { 0 }
+        }
+        fn after() {}
+        ''')
         self.assertEqual(
-            [('documented', 4, 4, 2), ('sibling', 5, 5, 1)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-             for f in result])
-
-    def test_comment_trivia_does_not_hide_a_procedural_attribute(self):
-        result = get_rust_function_list('''use thiserror::Error;
-
-#[derive(Debug, Error)]
-# // [doc = example
-[error("{}", {
-    fn describe() -> &'static str { "closed" }
-    describe()
-})]
-pub struct Closed;
-
-pub fn verify() -> String { Closed.to_string() }
-pub fn sibling() {}''')
-        self.assertEqual(
-            [('describe', 6, 6, 1), ('verify', 11, 11, 1), ('sibling', 12, 12, 1)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-             for f in result])
-
-    def test_doc_values_keep_raw_literal_delimiters_opaque(self):
-        cases = (
-            '''#[doc = stringify!(
-    cr#"" ] "# "" fn fake() -> Vec<
-)]
-fn host(x: bool) { if x {} }
-fn sibling() {}''',
-            '''#[cfg_attr(all(), doc = stringify!(
-    #br#"" ] "# "" fn fake() -> Vec<
-))]
-fn host(x: bool) { if x {} }
-fn sibling() {}''',
-        )
-        for source in cases:
-            with self.subTest(source=source):
-                self.assertEqual(
-                    [('host', 4, 4, 2), ('sibling', 5, 5, 1)],
-                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-                     for f in get_rust_function_list(source)])
+            [('describe', 1, 8, 2, 7, 29), ('after', 9, 9, 1, 1, 6)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.nloc, f.token_count) for f in result])
 
     def test_nested_functions(self):
         result = get_rust_function_list('''

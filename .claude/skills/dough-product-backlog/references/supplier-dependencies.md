@@ -8,14 +8,12 @@ Refinement and planning remain possible while consumer execution is blocked.
 
 Every completed selected work item with a recorded identity is a potential
 supplier, including planless work [judged complete](#preserve-context-before-cleanup).
-Discovery, not the agent, decides whether consumers exist; zero consumers is ordinary.
-Pass the identity explicitly: `--supplier-identity` to Story Branch `integrate`
-or Trunk `finish`, `supplierIdentity` to the Land APIs; no script defaults it,
-`finish` never derives it from `--identity`, and `integrate` without it stays
-supplier-free. Work without a recorded identity, such as a context-only or
-one-shot instruction, takes no visit. A generic checkout landing, an increment,
-a queue `complete`, disappearance from Taken, or missing history establishes no
-completion; continue such a caller without satisfying dependencies.
+Pass the identity explicitly as `--supplier-identity` to Story Branch `integrate`
+or Trunk `finish`, or as `supplierIdentity` to the Land APIs. Use the current
+consumer visit even when the supplier branch has no known consumers. Skip the
+visit for work without a recorded identity, such as a context-only or one-shot
+instruction. Require proof of selected work's completion before satisfying
+dependencies during a checkout landing or wrap-up.
 
 ## Preserve context before cleanup
 
@@ -39,37 +37,20 @@ preserved or recovered, leave the affected context intact and report the gap.
 
 <a id="visit-current-consumers-after-integration"></a>
 
-Judge consumers only from the integrated project after accepted supplier
-integration. A scan of the supplier branch before integration can help preserve
-context but never establishes which consumers exist. An accepted publication
-receipt does not show that the checkout advanced: the publisher may have
-returned to the supplier branch. Visit from the owned execution checkout, never
-from an optional default checkout. Where the caller's publication command or
-API returns the selected supplier's `visit` with its accepted receipt, use that
-visit. Otherwise, and for every repeated visit, run from the owned checkout:
+Judge current consumers after accepted supplier integration. Use the supplier's
+`visit` when supplied with the caller's accepted publication receipt.
+Otherwise, or to revisit, run from the owned execution checkout:
 
 ```sh
 node <installed>/dough-product-backlog/scripts/product-backlog.mjs visit-consumers --file <backlog> --supplier-identity <supplier identity> --accepted-revision <accepted supplier integration SHA> --remote <authorized remote> --target <integration branch>
 ```
 
-The visit fetches the target; without the accepted revision there, it stops with
-`accepted-not-on-target`. A clean checkout behind the target fast-forwards to
-it; one already holding it is used as is. It never resets or switches branches.
-`status: "visited"` reports the `checkout.revision` it discovered from, the
-fetched `target`, and the discovery below. `status: "stopped"` changed nothing:
-`local-changes` lists them, `divergent` means the checkout and target each hold
-commits the other lacks, and `error` carries any other Git failure, such as an
-unreachable remote. Follow its `recovery`; keep those changes and the execution
-resources, and report the unfinished visit instead of judging an older view.
-
-Discovery reads current canonical homes, including queued, Taken, prepared
-unqueued stories, sibling sections and canonical corrections. Its `consumers`
-carry each current agreement and basis; `problems` identifies unreadable or
-ambiguous homes. Inspect those problems and retain affected work; never claim
-all consumers were handled when discovery is incomplete. No reverse store or
-supplier card annotation is maintained. `discover-consumers --supplier-identity
-<supplier identity>` reports the same discovery for the checkout as it is,
-without fetching or advancing it.
+On `status: "stopped"`, follow the reported `recovery`. Preserve local changes
+and execution resources, and report the unfinished visit. On `status: "visited"`,
+use `consumers` for current agreements and bases. Inspect `problems` and retain
+affected work until discovery is complete. For a preliminary view of the
+current checkout, use `discover-consumers --supplier-identity <supplier identity>`.
+Use the accepted integration visit for resolution decisions.
 
 For each consumer, read its canonical goal, scope, examples, recorded condition,
 preparation and current plan. If required context is missing, retain the block
@@ -133,11 +114,9 @@ A consumer requiring fractional-second intervals still waits if the supplier
 only supports whole seconds.
 
 Before writing, reread the consumer's goal, scope and plan and compare with the
-context used above. Changed intent or failed verification requires a new
-judgment; do not apply an old satisfaction. The command separately refuses a
-stale dependency basis or a changed agreement without explicit correction intent.
-Do not repeatedly retry that refusal with a refreshed basis and the same
-unreviewed judgment.
+context used above. Rejudge when intent changed, verification failed, or a
+refusal identifies a changed agreement or basis. Supply the basis for the
+agreement you actually reviewed.
 
 <a id="apply-and-publish-a-direct-resolution"></a>
 
@@ -156,20 +135,15 @@ and its next action. Evidence on a waiting/decision record never means satisfied
 node <installed>/dough-product-backlog/scripts/product-backlog.mjs resolve-dependency --file <backlog> --identity <consumer identity> --link <consumer home> --dependency-file <json path> --expect-dependencies <observed basis> --remote <authorized remote> --target <integration branch> --accepted-revision <accepted supplier SHA>
 ```
 
-The command fetches the target, checks both revisions' ancestry, reads the
-supplier's historical canonical identity and planned completion, and rejects a
-stale agreement before writing. Supply `--plan <backlog-relative plan>` when the
-supplier's established plan is not recorded in its preparation. A plan-homed
-correction can use that home as its plan. For evidenced planless completion,
-supply `--planless-complete --completion-file <repository-relative proof path>`;
-the proof must be readable at the retained revision. These arguments carry the
-agent's outcome judgment; a readable file alone does not prove the promise.
-The same guarded command records unresolved outcomes after supplier cleanup,
-using historical identity and accepted evidence instead of requiring a live
-supplier home. It cannot invent a new prerequisite: the current consumer must
-already hold the relationship. Without correction intent, its agreement must
-remain unchanged. Ordinary `update-dependency` retains its live endpoint checks
-for authoring new relationships.
+Supply `--plan <backlog-relative plan>` when the supplier's established plan is
+absent from its recorded preparation. A plan-homed correction can use that home
+as its plan. For evidenced planless completion, supply `--planless-complete
+--completion-file <repository-relative proof path>` with proof readable at the
+retained revision. Verify that the proof supports the supplier outcome.
+Use `resolve-dependency` for an existing consumer agreement, including an
+unresolved outcome after supplier cleanup. Keep the agreement as observed
+for an ordinary resolution. Use `update-dependency` with live canonical homes
+when authoring a new relationship.
 
 For an evidenced agreement correction after cleanup, copy the observed record,
 replace only the reviewed `implementation`, `rationale` or `condition`, and
@@ -186,20 +160,12 @@ cannot make that judgment, leave the agreement unchanged and report the missing
 evidence or human decision. Unresolved outcomes can still be recorded against
 the unchanged agreement without this flag.
 
-Each consumer retains the readable evidence locator, exact condition summary,
-and separate accepted integration SHA/remote/target. Other suppliers and
-preparation judgments are preserved. A resolution leaves the consumer's
-readiness review unchanged; an agreement correction or a bounded reconciliation's
-story or plan edits report changed content since review without renewing the
-judgment. An evidenced correction retains any original resolution's locator and
-summary, and appends the new judgment and validated evidence in that same
-canonical record. Reread the corrected agreement, evidence, current basis and
-`read-state` result. Consumer scope, plan status and queue membership remain
-pending as before. A stale refusal requires rereading and rejudging. A repeat
-visit with an unchanged agreement preserves the first satisfied record and its
-evidence byte for byte, including a correction replay with the current basis;
-reuse unchanged unresolved questions/evidence rather than rewriting them as
-fulfilled or duplicating receipts.
+Follow the recovery in any refusal and reassess the current agreement before
+retrying. After a write, reread the agreement, evidence, current basis and
+`read-state` result. Preserve existing preparation judgments on resolution or
+correction. Keep a changed-content indication after agreement, story or plan
+edits. On repeat visits, retain the existing result and evidence whenever the
+judgment still applies. Reassess preparation reasons only as directed below.
 
 ## Reassess a consumer's reasons after satisfaction
 
