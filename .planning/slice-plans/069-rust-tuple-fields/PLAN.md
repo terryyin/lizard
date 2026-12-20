@@ -169,3 +169,10 @@ required by [AGENTS.md](../../../AGENTS.md) and the PR process.
 
 Slice-plan refinement was not needed: the slices follow one rule and have
 separate proof loops. Review found no remaining slice-specific concerns.
+
+## Execution complete
+
+Product advice: no change. The splitting rule has one home in the reader, the
+tests observe it through `analyze_file`, and the timing meets the story's
+bound. The next Rust corrections, PRs #703 and #861, edit `RustStates` in its
+new module.
