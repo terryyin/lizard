@@ -8,11 +8,11 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments ([plan](slice-plans/061-typescript-call-type-arguments/PLAN.md))
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies ([plan](slice-plans/066-kotlin-expression-bodies/PLAN.md))
+- [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types ([plan](slice-plans/067-rust-braced-return-types/PLAN.md))
 
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
-- [Find Rust function bodies after braced return types without a per-token filter](seeds/SEED-091-deferred-pr-corrections.md#pr-703-rust-braced-return-types) — SEED-091#pr-703-rust-braced-return-types
 - [Preserve Rust tuple fields across whitespace and comments](seeds/SEED-091-deferred-pr-corrections.md#pr-858-rust-tuple-fields) — SEED-091#pr-858-rust-tuple-fields
 - [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions
 - [Count C# interpolation holes like other C# code](seeds/SEED-091-deferred-pr-corrections.md#pr-667-csharp-interpolation) — SEED-091#pr-667-csharp-interpolation
