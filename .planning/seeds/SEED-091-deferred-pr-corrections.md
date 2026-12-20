@@ -457,14 +457,31 @@ shared symbol order in other languages, and the sibling fixes for
 
 **Identity:** SEED-091#pr-861-rust-local-functions
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/071-rust-local-functions/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"03e8e2e8e2f524a5541c51fdbeffb64d0796ad743d82bd3e63d80d5335fe0564","plan":"7125b8f74ea3d7b658fe9075b4d8912e11ea5663f14af453ffd4b7486a8d07d5"}}
 ```
 
 **Source:** [PR #861](https://github.com/terryyin/lizard/pull/861) at
 `f0d14aac`, deferred during SEED-091#rust-pr-qualification.
 
-**Outcome** — Rust users see only a function's own control structures in
-its NS metric. Save the following as `local.rs`.
+**Goal** — Rust users can set a limit on nested control structures (NS)
+without a local function triggering a warning for an enclosing loop or match.
+The enclosing function still counts its own structures.
+
+**Scope** — Count Rust `loop` and `match` alongside `if`, `else`, `for` and
+`while`. Count structures separately for each function. Resume the enclosing
+function's count when a local function ends. Keep subsequent files independent
+and preserve function boundaries and non-NS metrics. Changes to other languages,
+[braced return types](#pr-703-rust-braced-return-types) and
+[tuple fields](#pr-858-rust-tuple-fields) are outside this correction.
+
+Before resolving #861, qualify the correction against current master on a
+quiet host. Require a paired 95% upper slowdown bound below 3% for the Rust
+NS API, check the mixed CLI, and pass full local and applicable hosted checks
+before merge.
+
+**Key examples**
+
+Save this as `local.rs`.
 
 ```rust
 pub fn outer() {
@@ -477,17 +494,15 @@ pub fn outer() {
 pub fn next(x: bool) { if x {} }
 ```
 
-Run `python lizard.py -ENS --NS 1 -w local.rs` under Nix. Master
-`d0b4863f` gives NS 1 for `inner` but misses the loop in `outer`.
-The simulated merge counts the loop in both functions, so `inner` scores
-2 and triggers a false warning. Expect 1 for each function and no warning.
-Moving the declaration above the loop or into a match arm must leave
-`inner` at 1.
-
-**Remaining work** — Isolate the NS stack for local Rust functions and
-restore the enclosing function's structures on return. Rust reports
-`top_nesting_level` 0 for both functions here. Test these cases, the
-contributor's four examples, following files and non-NS metrics.
-Requalify against current master with the Rust NS API on a quiet host
-(paired 95% upper slowdown bound below 3%), mixed CLI, full local and
-applicable hosted checks before merge.
+- Run `nix develop -c python lizard.py -ENS --NS 1 -w local.rs`.
+  Expect NS 1 for each function, no warning and exit 0. Master `f43ffb89`
+  misses the loop in `outer`. The PR merged locally with that revision
+  gives `inner` NS 2 and exits 1.
+- Move the declaration above the loop or replace the loop with
+  `match true { _ => { fn inner(x: bool) { if x {} } inner(true); } }`.
+  All three scores stay at 1.
+- In the original loop, replace the call with `if true { inner(true); }`.
+  Only `outer` reaches 2 and warns. The loop remains active after `inner`.
+- In the contributor's examples, a match with several arms scores 1,
+  a labelled loop containing a `for` and an `if` scores 3, an `if` in a
+  match arm scores 2, and a call to `with` scores 0.
