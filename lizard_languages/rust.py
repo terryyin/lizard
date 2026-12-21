@@ -7,7 +7,7 @@ import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
-from .rust_comments import flatten_nested_comments
+from .rust_comments import CHAR_LITERAL, flatten_nested_comments
 from .rust_states import RustStates
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -70,7 +70,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             r"|\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
             r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
-            r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
+            r"|" + CHAR_LITERAL.pattern +
             r"|(?:'\w+\b)")  # lifetimes, labels
         raw_strings = 'r"' in source_code or 'r#' in source_code
         if raw_strings:

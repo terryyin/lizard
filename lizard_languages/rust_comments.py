@@ -3,7 +3,7 @@
 import re
 
 
-_CHAR_LITERAL = re.compile(
+CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
 _RAW_STRING = re.compile(r'[bc]?r(#*)"')
 
@@ -55,7 +55,7 @@ def flatten_nested_comments(source):
                     j += 2 if source[j] == '\\' else 1
                 end = min(j + 1, n)
         elif source[i] == "'":
-            match = _CHAR_LITERAL.match(source, i)
+            match = CHAR_LITERAL.match(source, i)
             end = match.end() if match else i + 1
         else:
             end = i + 1

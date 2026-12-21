@@ -3,7 +3,7 @@ import unittest
 from .testNestedStructures import process_cpp
 
 
-class TestCppNestedStructures(unittest.TestCase):
+class TestBracelessCppNestedStructures(unittest.TestCase):
 
     def test_nested_if_structures(self):
         result = process_cpp("""

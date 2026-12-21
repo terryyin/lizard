@@ -6,21 +6,29 @@ from .extension_base import ExtensionBase
 class StructureScopes(ExtensionBase):
     """The active structures of each open scope and the ifs awaiting an else."""
 
-    _use_function_scope = False
+    _use_declaration_depth = False
 
     def __init__(self, context):
         super().__init__(context)
+        self._body_scopes = None
         self._open_ifs = None
         self.structure_piles = [0]  # Invariant: must always have at least one element
 
     def _start_file(self, reader):
         super()._start_file(reader)
-        self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
+        languages = getattr(reader, 'language_names', ())
+        self._use_declaration_depth = 'java' in languages
+        # The index in structure_piles of the body of each Rust function.
+        self._body_scopes = {} if 'rust' in languages else None
         self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self.structure_piles = [0]
 
     def _push_scope(self):
         """Push a new scope level. Safe to call anytime."""
+        if self._body_scopes is not None:
+            # The first brace of a function opens its body or a balanced
+            # block in its signature, both at the same depth.
+            self._body_scopes.setdefault(self.context.current_function, len(self.structure_piles))
         self.structure_piles.append(0)
 
     def _pop_scope(self):
@@ -52,8 +60,12 @@ class StructureScopes(ExtensionBase):
         levels = self.structure_piles
         # Java's nesting stack records the brace depth at the method
         # declaration. Slot zero is the scope outside those braces.
-        if self._use_function_scope:
+        if self._use_declaration_depth:
             levels = levels[function.top_nesting_level + 1:]
+        elif self._body_scopes is not None:
+            # A Rust function can start inside the structures of another.
+            # Before its body, `for<'a>` in a signature is not a structure.
+            levels = levels[self._body_scopes.get(function, len(levels)):]
         cur_level = sum(levels)
         # Is there a path around _state_global?
         if not hasattr(function, "max_nested_structures"):
