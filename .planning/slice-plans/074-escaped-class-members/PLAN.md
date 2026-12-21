@@ -164,3 +164,12 @@ process.
 Slice-plan refinement was not needed: one added proof, one measurement and one
 PR decision, each with its own proof. The only remaining concern is the open
 cost premise, which slice 2 bounds.
+
+## Execution complete
+
+Product advice: no change. The end of a class field now has one rule,
+`starts_statement`, which also decides when other statements end. On all 821
+Axios, Mongoose and VS Code files, merged master `18e672c4` gives each of
+13,011 functions the same name, lines, NLOC, tokens, CCN and parameters as
+master `c16a4aaf`. Those projects end their fields with semicolons, so they
+show the absence of regressions, and the seed's examples show the fix.
