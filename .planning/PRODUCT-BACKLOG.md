@@ -8,7 +8,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Count TypeScript call type arguments without losing keyword-named methods](seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments) — SEED-091#pr-800-ts-call-type-arguments ([plan](slice-plans/061-typescript-call-type-arguments/PLAN.md))
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies ([plan](slice-plans/066-kotlin-expression-bodies/PLAN.md))
-- [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic ([plan](slice-plans/076-escaped-generic-return-types/PLAN.md))
 
 ## Backlog list
 

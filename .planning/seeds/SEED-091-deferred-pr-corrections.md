@@ -98,58 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-838-escaped-generic"></a>
-
-### Keep functions with escaped generic return types in the TypeScript report
-
-**Identity:** SEED-091#pr-838-escaped-generic
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/076-escaped-generic-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e0c187b8b188606974e00070cd43a27ceae1c86713c538e72576e3b3267c8a2d","plan":"e83b2f2b7279b01e31dff303f2786c721183be16630d06fc3069a58ed6a3a5ab"}}
-```
-
-**Source:** [PR #838](https://github.com/terryyin/lizard/pull/838), originally
-reviewed at `215d4283` and revised at `1a2e0cb9`.
-
-**Goal** — TypeScript users see the whole function, and the function after
-it, when a type name in its signature contains a braced Unicode escape such
-as `Valu\u{65}`.
-
-**Scope** — Read a braced escape as part of the name it sits in, so its
-braces neither open a function body nor a TSX tag. Type arguments after the
-name work as they do after `Value`. This holds in TS and TSX for return
-types, assertion subjects, parameter types and type parameters. The
-contributor's revision already does this, so the work is to qualify the
-revised head against current master and decide the PR. Confirm that paired
-plain API and mixed CLI slowdown stays below 3%. The tokenizer is shared with
-JavaScript and JSX, so there too a braced escape now counts as two tokens
-instead of five. The reported name of an escaped function or parameter stays
-as master gives it, such as `st` for `t\u{65}st`.
-
-**Key examples**
-
-- Analyze this as `.ts` and `.tsx`. Report `test(x)` on lines 2–5 with CCN 2
-  and `after(q)` on line 6 with CCN 1, as for a literal `Value<number>`.
-  TypeScript 6.0.3 accepts the source. Master ends `test` on line 2 with
-  CCN 1, and in TSX it also loses `after`. The first revision lost `test` in
-  TS and spanned the next function in TSX.
-
-  ```ts
-  type Value<T> = T;
-  function test(x: number): Valu\u{65}<number> {
-    if (x) return x;
-    return 0;
-  }
-  function after(q: number) { return q; }
-  ```
-
-- In the PR's `Validator` class, `check(value: unknown): asserts \u{76}alue`
-  continues with `is string {` on the next line. Report `check` on lines 2–5
-  with CCN 2 and the next method on line 6. Master ends `check` on line 2
-  with CCN 1.
-- A class property `count: number` without a semicolon is followed by
-  `\u{61}dd(n: number) { if (n > 0) this.count += n; }`. Report that method
-  on line 3 with CCN 2 and the constructor on line 4, as master does.
-
 <a id="pr-845-modified-ccn"></a>
 
 ### Keep type-only syntax in call type arguments out of TypeScript metrics

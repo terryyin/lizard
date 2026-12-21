@@ -234,7 +234,7 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Tool: Claude Code
   - Model: claude-opus-5-5
   - Open Dough release: 0.3.125
-  - Evidence: Plan 076 at this log's revision, both slice results; PR #838, merged as `ad8e3b02`.
+  - Evidence: Plan 076 at `4a2f5b97`, both slice results; PR #838, merged as `ad8e3b02`.
   - Observed effect: The series waited more than three hours behind four others. All four PRs merged meanwhile. The 24 launches passed, but on the new merge one of the PR's own tests failed, because PR #811 had changed a shared rule. The correction needed a second series of 24 launches.
   - Observed effect: The hosted checks still showed the PR as clean, because they had run against the older master.
   - Inference: Running the focused tests on a fresh merge just before the first launch would have saved the first series.
