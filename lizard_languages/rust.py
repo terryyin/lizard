@@ -239,10 +239,13 @@ def _quote_tokens(tokens):
     shadows = []
     import_depth = None
 
-    def read_token(token):
-        nonlocal previous, before, prefix, qualifier, depth, template, import_depth
+    for token in tokens:
+        if isinstance(token, _Attribute):
+            yield from _quote_attribute(token, tokens, template is not None)
+            continue
         if token.isspace() or (token[0] == '/' and token.startswith(('//', '/*'))):
-            return token
+            yield token
+            continue
         if token in _TOKEN_TREE_DEPTH:
             depth += _TOKEN_TREE_DEPTH[token]
         elif token[0] == '#' and token.endswith('('):
@@ -250,11 +253,16 @@ def _quote_tokens(tokens):
             depth += 1
         if template is not None:
             if depth > template:
-                return '"' + token
+                if token[-1] == '(' and token[0] == '#':
+                    yield from ('"#', '"(')
+                else:
+                    yield '"' + token
+                continue
             template = None
         elif spans and depth == spans[-1] and token == '=>':
             template = spans.pop() - 1
-            return '"=>'
+            yield '"=>'
+            continue
         elif previous == '!' and before in _QUOTE_MACROS and token in ('(', '[', '{'):
             direct = prefix == '::' and qualifier == 'quote'
             bare = prefix not in ('$', '::') and not any(name == before for _, name in shadows)
@@ -277,25 +285,18 @@ def _quote_tokens(tokens):
             while shadows and shadows[-1][0] > depth:
                 shadows.pop()
         qualifier, prefix, before, previous = prefix, before, previous, token
-        return token
+        yield token
 
-    for token in tokens:
-        if isinstance(token, _Attribute):
-            parts = islice(tokens, token.remaining)
-            if template is None:
-                yield token
-                yield from parts
-            else:
-                # A generated attribute can contain a multiline constraint.
-                for part in chain((token,), parts):
-                    yield part if part.isspace() or part.startswith(('//', '/*')) else '"' + part
-            continue
-        token = read_token(token)
-        if token[-1] == '(' and token.startswith('"#'):
-            yield '"#'
-            yield '"('
-        else:
-            yield token
+
+def _quote_attribute(token, tokens, generated):
+    parts = islice(tokens, token.remaining)
+    if not generated:
+        yield token
+        yield from parts
+        return
+    # A generated attribute can contain a multiline constraint.
+    for part in chain((token,), parts):
+        yield part if part.isspace() or part.startswith(('//', '/*')) else '"' + part
 
 
 _CHAR_LITERAL = re.compile(
