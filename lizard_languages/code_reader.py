@@ -4,6 +4,7 @@ Base class for all language parsers
 
 import re
 from copy import copy
+from functools import lru_cache
 from itertools import compress
 
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -73,9 +74,11 @@ class CodeStateMachine:
 
     @staticmethod
     def read_inside_brackets_then(brs, end_state=None):
+        nesting = {brs[0]: 1, brs[1]: -1}
+
         def decorator(func):
             def read_until_matching_brackets(self, token):
-                self.br_count += {brs[0]: 1, brs[1]: -1}.get(token, 0)
+                self.br_count += nesting.get(token, 0)
                 if self.br_count == 0 or end_state is not None:
                     func(self, token)
                 if self.br_count == 0 and end_state is not None:
@@ -94,6 +97,11 @@ class CodeStateMachine:
                     self.rut_tokens.append(token)
             return read_until_then_token
         return decorator
+
+
+@lru_cache(maxsize=None)
+def _filename_pattern(extensions):
+    return re.compile(r".*\.(" + r"|".join(extensions) + r")$", re.I)
 
 
 class MemberName(str):
@@ -198,10 +206,7 @@ class CodeReader:
 
     @classmethod
     def match_filename(cls, filename):
-        def compile_file_extension_re(*exts):
-            return re.compile(r".*\.(" + r"|".join(exts) + r")$", re.I)
-
-        return compile_file_extension_re(*cls.ext).match(filename)
+        return _filename_pattern(tuple(cls.ext)).match(filename)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, start=0):
@@ -238,8 +243,7 @@ class CodeReader:
         between are skipped. With `type_parameters`, so are type
         parameters after a declaring keyword: `fun <T> catch()`.
         Return a list."""
-        keywords = (_STRUCTURE_KEYWORDS | self.control_flow_keywords
-                    | self.case_keywords | self.logical_operators)
+        keywords = self._member_name_keywords()
         tokens = [t for t in tokens if not t.isspace() or t == '\n']
         # Keywords are rare, so start from them and look back.
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
@@ -255,6 +259,10 @@ class CodeReader:
                     tokens[before] == '.' and _ends_dot_operator(tokens, before)):
                 tokens[index] = MemberName(tokens[index])
         return tokens
+
+    def _member_name_keywords(self):
+        return (_STRUCTURE_KEYWORDS | self.control_flow_keywords
+                | self.case_keywords | self.logical_operators)
 
     def process_token(self, token):
         """Process a token before normal handling.

@@ -3,8 +3,7 @@ name: dough-test-optimization
 description: >-
   Speeds up slow tests and test-suite feedback through measured, bounded
   experiments that keep behavioral coverage, starting from this project's CI
-  test proof. Use to optimize or profile tests, or to make CI publish its proof
-  summary.
+  test proof. Use to optimize or profile tests.
 ---
 
 # Speed up local test feedback
@@ -22,14 +21,6 @@ local test commands, this project's CI (`ciWorkflow` or `ciAdapter` in
 architectural rules, and plan conventions from that project. Name genuinely
 missing context and stop only its dependent step; do not invent paths,
 commands, or a test taxonomy.
-
-A request to make this project's CI publish proof for Intent's **CI status**
-tab or for this skill, or a tab saying the shown run or attempt has no CI
-proof summary, follows only the [CI proof summary](references/ci-proof-summary.md)
-recipe: it edits this project's GitHub Actions workflow, or its CI job and CI
-adapter, and profiles nothing. The summary keeps each location's test cases
-and test files apart, each with its own outcomes, timing and gaps, in the
-units this project's reports give.
 
 An ordinary optimization request starts from the evidence this project already
 retains and runs no fresh profiling run;
@@ -117,8 +108,10 @@ Use one plan in the project's established location and the shared
 Record the request and its evidence (the attempt read, its selection, and its
 gaps), developer outcome, scope, preserved promises, the stated saving worth
 keeping, family analysis, hypotheses, and proof. For each experiment, name the
-expected saving, smallest meaningful change, surviving proof for any removed
-cases, and focused verification/timing command.
+expected saving, smallest meaningful change, and focused verification/timing
+command. For each case to be removed as covered elsewhere, name its
+distinguishing arrangement, expected outcome, survivor and required
+[fault on that path](../dough-story-refinement/references/executable-proof.md#prove-a-removal-on-the-removed-cases-path).
 
 In resolve-only mode, reuse recorded and retained evidence and plan any
 missing focused baseline as a prerequisite for later execution; do not run it
@@ -139,9 +132,10 @@ and normal retrospective. That delivery is this project's existing delivery,
 published through
 [increment and repair publication](../dough-execute-plan/references/trunk-publication.md#publish-an-execution-increment-or-repair).
 A planless instruction carries the lead and its evidence, the stated saving
-and its measure, the protection to keep, and the focused timing command. Make
-the following loop explicit in that instruction, or in the plan and each
-experiment slice:
+and its measure, the protection to keep, and the focused timing command. It
+carries the same removal details as
+[an optimization plan](#record-the-optimization-plan). Make the following loop
+explicit in that instruction, or in the plan and each experiment slice:
 
 1. **Hypothesize:** use the
    [optimization approaches](references/optimization-tactics.md) to choose or

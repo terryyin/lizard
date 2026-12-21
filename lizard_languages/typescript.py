@@ -6,18 +6,26 @@ from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
+from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
-from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import (
+    TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
+    packed_type_arguments)
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
+    is_generator_method,
     ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon,
-    arrow_type_parameter_bounds, is_arrow_parameter_group,
+    arrow_type_parameter_bounds, constructor_has_function_type, is_arrow_parameter_group,
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import active_js_state, awaiting_function_body, end_before_line_token
+from .javascript_expression import (
+    TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
 from .javascript_statements import ImpliedSemicolons
 
+# Match whitespace and single delimiters before trying names and operators.
+# Custom patterns and regex literals can include spaces, so they go first.
+_SIMPLE_TOKENS = r"|[(){}\[\],;\n]|[^\S\n]+"
 # One token, so each ? in ?? is not its own ternary decision.
 NULLISH_COALESCING = r"|(?:\?\?)"
 OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
@@ -79,6 +87,12 @@ class JSTokenizer(Tokenizer):
         yield token
 
 
+class _ConstructorTypeOpen(str):
+    """The opening angle of constructor arguments containing a function type."""
+
+    is_constructor_type = True
+
+
 class _NonRuntimeQuestion(str):
     """A type question mark excluded by optional-aware metric consumers."""
 
@@ -113,6 +127,8 @@ _STRUCTURE_KEYWORDS = frozenset((
     'else', 'do', 'switch', 'try', 'finally', 'break', 'continue', 'with'))
 
 
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 _NAMED_KEYWORDS = frozenset(('function',))
 # After a keyword, these show that it names a member: `{ if: a }`,
 # `catch = (e) => e`.  The start of a method's parameters, `catch(e)` or
@@ -128,21 +144,42 @@ def _ends_a_number(token):
         '_', '').isdigit()
 
 
+def _read_type_arguments(arguments, token, state):
+    if arguments is not None:
+        remaining, closed = arguments(token)
+        return remaining, closed, arguments.simple
+    if token == '<':
+        return (TypeArguments() if state.type_argument_context() else None), False, False
+    return None, packed_type_arguments(token) and state.type_argument_context(), True
+
+
+def _read_type_alias(alias, token):
+    if token.startswith(_COMMENT_STARTS):
+        if '\n' not in token:
+            return alias
+        token = '\n'
+    return None if alias(token) else alias
+
+
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
+    has_do_while = True
     ext = ['ts']
     language_names = ['typescript', 'ts']
+    semicolon_terminated_branches = True  # Includes implied semicolons.
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
     _class_field_annotations = True
+    _interpolation_observer = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'while', 'catch'}
     _logical_operators = {'&&', '||', '??'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
+    reserved_operators = frozenset(('new',))
 
     def __init__(self, context):
         super().__init__(context)
@@ -180,12 +217,27 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
 
+    def observe_interpolations(self, observer):
+        """Share the CCN scan without exposing the inner tokens to other metrics."""
+        self._interpolation_observer = observer
+
+    @staticmethod
+    def starts_new_logical_sequence(previous, token):
+        return previous and previous.endswith('`') and starts_statement(token)
+
     def _count_interpolation_conditions(self, token, in_expression):
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
         earlier = previous = None
-        for start, end in interpolation_code(token, in_expression):
+        observe = self._interpolation_observer
+        emit = observe is not None and ('?' in token or '&&' in token or '||' in token)
+        expression = [] if emit else None
+        for part in interpolation_code(token, in_expression, delimiters=emit):
+            if isinstance(part, str):
+                expression.append(part)
+                continue
+            start, end = part
             for inner in self.script_tokens(token[start:end]):
                 # A word after a dot names a member; `1. ? a : b` is a ternary.
                 if (inner in conditions and (previous not in _MEMBER_ACCESS
@@ -197,6 +249,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 elif not (inner.isspace()
                           or inner.startswith(_COMMENT_STARTS)):
                     earlier, previous = previous, inner
+                    if emit:
+                        expression.append(inner)
+        if emit:
+            observe(TypeScriptStates.interpolation_tokens(self.context, expression))
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -242,6 +298,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         after_interpolation = previous == '${'
         scan_atomic = type(self)._scan_atomic_templates
         for token in tokens:
+            # A template can start an arrow body. Enter the callback
+            # before charging it for conditions in the template.
+            consume(token)
             if after_interpolation:
                 self._count_interpolation_conditions(token, True)
                 after_interpolation = False
@@ -250,7 +309,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             elif scan_atomic and token[:1] == '`' and '${' in token:
                 self._count_interpolation_conditions(token, False)
             previous = token
-            consume(token)
             yield token
         self._previous_token = previous
         state.statemachine_before_return()
@@ -283,10 +341,19 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         name_keywords = structure_keywords | _NAMED_KEYWORDS
         member_access = False
         before_dot = ''
+        # Mark operators after . or ?. without delaying a bare `new` for lookahead.
+        structure_keywords |= self.reserved_operators
         keyword = None      # waits for the next token: `{ if: a }`
         tokens = iter(self.code_tokens(tokens))
+        type_alias = None
+        type_arguments = None
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         while True:
             for token in tokens:
+                if type_alias is not None:
+                    # Keep type-only angles out of statement detection even
+                    # when the runtime reader has left a multiline alias.
+                    type_alias = _read_type_alias(type_alias, token)
                 if not token.isspace():
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
@@ -296,6 +363,17 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             keyword = _MemberName(keyword)
                         yield self._type_member_name(state, keyword)
                         keyword = None
+                    if token == 'new' and state.last_token == '*':
+                        active = active_js_state(state)
+                        if active.as_class:
+                            # Neither a generator nor a product ends at the star.
+                            line_start = False
+                            tokens, lookahead = tee(tokens)
+                            if is_generator_method(lookahead, active._ternary_depth):
+                                token = _MemberName(token)
+                            del lookahead
+                            yield token
+                            break
                     if line_start and not token.startswith(_COMMENT_STARTS):
                         line_start = False
                         end_before_line_token(state, arrows, token)
@@ -316,6 +394,27 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
+                    # Only TSX can pack '<Name>' into a single token.
+                    # Ordinary tokens need neither type nor member dispatch.
+                    if (type_arguments is None and not member_access
+                            and token not in special_tokens and token[0] != '<'):
+                        yield token
+                        continue
+                    if type_alias is not None and type_alias.in_body:
+                        type_arguments = None
+                    elif self.context.class_field_annotations:
+                        if token == 'type' and type_alias is None:
+                            type_alias = TypeAliasContext()
+                        if type_arguments is not None or token[0] == '<':
+                            type_arguments, closes_arguments, simple_arguments = _read_type_arguments(
+                                type_arguments, token, state)
+                            if closes_arguments:
+                                tokens, lookahead = tee(tokens)
+                                line_start = followed_by_new_statement(lookahead, simple_arguments)
+                                del lookahead
+                                member_access = False
+                                yield TypeArgumentEnd(token) if line_start else token
+                                break
                     if member_access and token in structure_keywords:
                         token = _MemberName(token)
                         member_access = False
@@ -350,22 +449,32 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                    elif (token == '<' and self.context.class_field_annotations
+                          and active_js_state(state)._prev_token == 'new'):
+                        tokens, lookahead = tee(tokens)
+                        if constructor_has_function_type(lookahead):
+                            token = _ConstructorTypeOpen(token)
+                        del lookahead
+                        yield token
+                        break
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
-                        arrow_state = state.parameter_initializer_arrow('async')
+                        arrow_state = state.generic_async_arrow()
                         if arrow_state is not None:
                             tokens, lookahead = tee(tokens)
                             bounds = arrow_type_parameter_bounds(
                                 lookahead, arrow_state._ternary_depth)
                             del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                _, formal_open = bounds
+                                for item in islice(tokens, formal_open):
                                     if item == '\n' or item.startswith(_COMMENT_STARTS):
                                         yield item
                                     elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                        yield ArrowTypeParameter(item)
                                 yield ArrowParameterOpen(next(tokens))
                             break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
@@ -397,6 +506,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token in name_keywords:
                             keyword = token
                             continue
+                    if (token == '<' and self.context.class_field_annotations
+                            and state.last_token in _GENERIC_ARROW_PREFIXES):
+                        # The async signature path above gets first choice.
+                        active = active_js_state(state)
+                        initializer = (state.parameter_initializer_arrow('=')
+                                       if state.last_token == '=' else None)
+                        if initializer is not None or active._state == active._state_global:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, (initializer or active)._ternary_depth,
+                                require_type_syntax=True)
+                            del lookahead
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                yield from self._arrow_type_parameters(tokens, bounds, initializer)
+                            break
                     yield token
                 elif token == '\n':
                     if keyword is not None:
@@ -415,6 +542,18 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 return
 
     @staticmethod
+    def _arrow_type_parameters(tokens, bounds, initializer):
+        type_close, formal_open = bounds
+        for index, item in enumerate(islice(tokens, formal_open)):
+            if item == '\n' or item.startswith(_COMMENT_STARTS):
+                yield item
+            elif not item.isspace():
+                yield ArrowTypeParameter(item) if index < type_close else item
+        # Only parameter initializers need an explicit formal-list marker.
+        if initializer is not None:
+            yield ArrowParameterOpen(next(tokens))
+
+    @staticmethod
     def code_tokens(tokens):
         """The tokens that are code; embedding readers (Vue) narrow them."""
         return tokens
@@ -424,10 +563,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         # Line comment, private method (#), optional name (?), dollar
         # identifiers, nullish (??).
-        addition = (addition + "|" + LINE_COMMENT + r"|(?:#\w+)"
+        addition = (addition + _SIMPLE_TOKENS + "|" + LINE_COMMENT + r"|(?:#\w+)"
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
-        yield from template_tokens(source_code, addition, token_class)
+        return template_tokens(source_code, addition, token_class)
 
 
 def _mapped_type_modifier(tokens):
