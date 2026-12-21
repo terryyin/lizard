@@ -148,7 +148,7 @@ merging PR #752 if this slice passed.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a PHP function uses `and` or `or`, Lizard on master counts it.
 PR #752 is merged, or stays open with a reproducible reason.
@@ -161,6 +161,20 @@ PR #752 is merged, or stays open with a reproducible reason.
 
 Proof: those examples on the merged revision, and the passing hosted checks on
 the merged head.
+
+Result, December 22: PR #752 is merged as `0f33342e`, guarded on head
+`aec02cde`, with the developer's approval. That head is ours, pushed to the
+contributor's branch: master `d8072ad5` merged into the slice 1 commit
+`2796d7b9`. Against master it changes `php.py`, `php_helpers.py`,
+`testPHPMemberNames.py` and the new `testPHPLogicalOperators.py`, nothing else.
+
+- `python -m pytest` at `aec02cde`: 5,007 passed, 6 skipped. `make`: exit 0.
+  Hosted build and ci-proof passed there, web skipped.
+- Through `FileAnalyzer` with `cognitive` on `0f33342e`, every key example of
+  the seed gives the stated value.
+- The contributor has the reasons for the correction, the five removed tests
+  and the dropped tokenizer speedup in
+  [one comment](https://github.com/terryyin/lizard/pull/752#issuecomment-7920149493).
 
 ## Verification
 
