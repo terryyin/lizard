@@ -54,9 +54,9 @@ class LizardExtension(object):  # pylint: disable=R0903
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
         if hasattr(reader, 'nesting_depth_tokens'):
-            # The reader tracks groups and statement boundaries together.
             tokens = reader.nesting_depth_tokens(tokens)
-            depth_tokens = depth_tokens.difference(('(', ')'))
+            if getattr(reader, 'tracks_nesting_groups', False):
+                depth_tokens = depth_tokens.difference(('(', ')'))
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
