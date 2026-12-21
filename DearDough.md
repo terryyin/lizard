@@ -224,7 +224,7 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Model: claude-opus-5-5
   - Open Dough release: 0.3.125
   - Evidence: Plan 074 at this log's revision, slice 2 result; PR #811, merged as `18e672c4`.
-  - Observed effect: The series was queued by about 21:00 and started at 01:03, after the series of #745 and #752. It then gave its 24 valid launches in under an hour, with one replaced for host load.
+  - Observed effect: The series was queued by about 21:00 and started at 01:03, after the series of #745 and #752. It then gave its 24 valid launches in about an hour, with one replaced for host load.
   - Observed effect: While it waited, four sibling PRs merged. One of them changed the JavaScript and TypeScript reader, so the full suite, `make` and the examples had to run again on a new merge. The timing was kept, because the measured edits were unchanged.
   - Observed effect: Two sessions held different views of the queue order, and messages had to correct them.
   - Inference: A long queue also ages the baseline, not only the verdict.
