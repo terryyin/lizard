@@ -98,58 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-811-escaped-members"></a>
-
-### Keep escaped methods after class fields while preserving continued callbacks
-
-**Identity:** SEED-091#pr-811-escaped-members
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/074-escaped-class-members/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"8f6ca67c5466c215bb08656079495725f2c9d491f180f020734e05d61ef6cf2b","plan":"05de0a7c845d796963f70543a08c0d735c5e37428e7b84b19a94e2d1eacd3ef0"}}
-```
-
-**Source:** [PR #811](https://github.com/terryyin/lizard/pull/811), originally
-reviewed at `f32354f9` and revised at `5379d5fe`.
-
-**Goal** — JavaScript and TypeScript users see the callbacks in a class
-field that continues on the next line. They still see the method after a
-field without a semicolon when its name starts with a Unicode escape.
-
-**Scope** — A class field without a semicolon ends at the next line unless
-that line starts with a token that continues an expression, such as `+`,
-`||` or `?`. A backslash starts a new member. This holds in JS, JSX, TS and
-TSX. The contributor's revision already does this, so the work is to
-qualify the revised head against current master and decide the PR. Confirm
-that paired plain API and mixed CLI slowdown stays below 3%. The reported
-name of an escaped method stays as master gives it, `u0072ead` here. After
-a field without a semicolon, a next line starting with `*` or `in` is no
-longer read as a method. Node rejects that source, so no result is promised
-for it.
-
-**Key examples**
-
-- Analyze this class as `.js`, `.jsx`, `.ts` and `.tsx`. Report line 3 with
-  parameter `x` and CCN 2, and `after(q)` on line 4 with CCN 1. With
-  `-C1 -w`, the CLI warns about line 3. The first revision lost line 3.
-
-  ```js
-  class C {
-    a = 0
-    \u0072ead(x) { if (x) return 1; return 0; }
-    after(q) { return q; }
-  }
-  ```
-
-- Replace line 2 with `a = (v) => v || 1`. Report `a` on line 2 alone with
-  CCN 2, then the same two methods. Master reports `a` on lines 2–3 with
-  CCN 3 and no escaped method.
-- In the PR's `Chart` class, `series = 1` continues with
-  `+ Number(new (Metric)<number>(value => value || 2).normalize(0));` on
-  line 6. Report that callback with parameter `value` and CCN 2, and `read`
-  on line 7. Master reports no callback.
-- A field `handler = this.onClick` continues on line 3 with
-  `|| (event => event && event.preventDefault())`. Report the callback on
-  line 3 with CCN 2 and the next method on line 4.
-
 <a id="pr-838-escaped-generic"></a>
 
 ### Keep functions with escaped generic return types in the TypeScript report
