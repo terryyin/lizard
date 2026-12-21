@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-667-csharp-interpolation.json",
+      "identity": "SEED-091#pr-667-csharp-interpolation",
+      "completedAt": "2026-12-21T03:41:54.432Z",
+      "blob": "ad2a0144fc82b9b468e742a1082a363df5c1d7b3"
+    },
+    {
       "fileName": "SEED-091_pr-703-rust-braced-return-types.json",
       "identity": "SEED-091#pr-703-rust-braced-return-types",
       "completedAt": "2026-12-20T16:21:09.745Z",
@@ -294,12 +300,6 @@
       "identity": "SEED-070#process-hafez-prs-nov19-21",
       "completedAt": "2026-11-21T10:27:16.051Z",
       "blob": "58a766198217e18c2b494d8cdfdf181ee5a6154c"
-    },
-    {
-      "fileName": "SEED-068_js-asi-parenthesized-assignment.json",
-      "identity": "SEED-068#js-asi-parenthesized-assignment",
-      "completedAt": "2026-11-20T16:21:49.473Z",
-      "blob": "00dc3c76f45bb9c6ce566edf62277b0198441fa1"
     }
   ],
   "unreadable": []
