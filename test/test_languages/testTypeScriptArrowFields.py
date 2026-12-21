@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -169,3 +171,128 @@ class Test_ts_class_field_arrow_naming(unittest.TestCase):
         self.assertIn("process", names)
         anon_count = sum(1 for n in names if n == "(anonymous)")
         self.assertGreaterEqual(anon_count, 2)
+
+
+class Test_GenericAsyncAwait(unittest.TestCase):
+    def test_generic_async_arrow_reports_awaited_keyword_methods(self):
+        source = '''export const generic = async <T,>(value: T) => {
+  await
+  { catch() {}, done() {} };
+  return value;
+};
+'''
+        for filename in ('sample.ts', 'sample.tsx'):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions(['cognitive', 'nd', 'ns']))
+                functions = analyzer.analyze_source_code(filename, source).function_list
+                self.assertEqual(
+                    [('catch', 3, [], 1, 0, 0, 0),
+                     ('done', 3, [], 1, 0, 0, 0),
+                     ('generic', 1, ['value'], 1, 0, 0, 0)],
+                    [(f.name, f.start_line, f.parameters, f.cyclomatic_complexity,
+                      f.cognitive_complexity, f.max_nesting_depth, f.max_nested_structures)
+                     for f in functions])
+
+    def test_generic_async_property_arrow_preserves_member_access(self):
+        source = '''const routes = {
+  load: async <T>(value: T) => {
+    const state = { await: true };
+    state.await
+    { if (state.await) { consume(value); } }
+    return await
+    { catch() { return value; } };
+  },
+};
+'''
+        functions = FileAnalyzer(get_extensions(['nd', 'ns'])).analyze_source_code(
+            'sample.ts', source).function_list
+        self.assertEqual(
+            [('catch', 7, [], 1), ('load', 2, ['value'], 2)],
+            [(f.name, f.start_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])
+
+    def test_return_annotation_keeps_the_async_signature(self):
+        source = '''const read = async (value: number): Promise<{ value: number }> => {
+  await
+  { catch() {} };
+  return { value };
+};
+function after() {}
+'''
+        functions = get_ts_function_list(source)
+
+        self.assertEqual(
+            [('catch', 3, 3, 1), ('read', 1, 5, 1), ('after', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in functions])
+
+    def test_async_member_arrows_keep_their_name_and_return_type(self):
+        source = '''class Store {
+  load = async <T,>(value: T): Promise<T> => {
+    await
+    { catch() {} };
+    return value;
+  };
+  next() {}
+}
+const hooks = {
+  save: async <T>(item: T): Promise<T> => {
+    await
+    { catch() {} };
+    return item;
+  },
+  done() {}
+};
+'''
+        functions = get_ts_function_list(source)
+
+        self.assertEqual(
+            [('catch', 4, 4, [], 1), ('load', 2, 6, ['value'], 1),
+             ('next', 7, 7, [], 1), ('catch', 12, 12, [], 1),
+             ('save', 10, 14, ['item'], 1), ('done', 15, 15, [], 1)],
+            [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])
+
+    def test_bare_arrows_do_not_inherit_async_from_a_call_or_outer_arrow(self):
+        source = '''declare const await: boolean;
+declare function async<T>(value: T): T;
+const result = async<number>(1);
+const check = value => {
+  await
+  { if (value) return result; }
+};
+const make = async <T,>(value: T) => ready => {
+  await
+  { if (ready) return value; }
+};
+'''
+        functions = get_ts_function_list(source)
+
+        self.assertEqual(
+            [('check', 4, 7, 2), ('make', 8, 11, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in functions])
+
+    def test_type_constraints_stay_inside_the_async_signature(self):
+        source = '''const read = async <T extends Array<string>>(items: T) => {
+  await
+  { catch() {} };
+  return items;
+};
+const hooks = {
+  load: async <T extends `id:${string}`>(key: T) => {
+    await
+    { catch() {} };
+    return key;
+  },
+  next() {}
+};
+'''
+        functions = get_ts_function_list(source)
+
+        self.assertEqual(
+            [('catch', 3, 3, [], 1), ('read', 1, 5, ['items'], 1),
+             ('catch', 9, 9, [], 1), ('load', 7, 11, ['key'], 1),
+             ('next', 12, 12, [], 1)],
+            [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+             for f in functions])

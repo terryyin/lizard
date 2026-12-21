@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { rebaseInProgress } from "../../dough-product-backlog/scripts/product-backlog-git-operation-state.mjs";
 import {
+  fetchRemoteWith,
   git,
   inspectCheckout,
   revParse,
@@ -153,7 +154,7 @@ async function attemptRefresh({
     return decision("deferred", "ongoing-operation", state, null);
   }
 
-  await git(checkout, "fetch", remote);
+  await fetchRemoteWith(checkout, remote, integrationBranch);
   return fastForwardToFetchedTrunk(
     checkout,
     `${remote}/${integrationBranch}`,
