@@ -77,7 +77,7 @@ developer's go-ahead.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate merged with current master, when Lizard analyzes
 JavaScript and TypeScript through the API or a mixed tree through the CLI, the
@@ -101,6 +101,20 @@ Condition: a quiet host on AC power with nothing else running, for 24 launches
 of a minute or more. Check `uptime`, `pmset -g batt` and other Lizard sessions,
 because several sibling stories need this host for timing. On a busy host,
 defer this slice.
+
+Result, December 22: both comparisons pass. Baseline master `ff09d4cc`,
+candidate merge tree `f22c3e59` (`5379d5fe` into it), Nix Python 3.9.11, 12
+launches each, on AC power with no other Lizard benchmark running. One CLI
+launch was replaced under the rule written before the first launch.
+
+| Comparison | Files | Change | 95% interval |
+| --- | --- | --- | --- |
+| API, JS/TS | 104 | −0.47% | −1.04% to +0.11% |
+| CLI, mixed | 246 | −0.28% | −1.11% to +0.56% |
+
+The JS/TS corpus is every 8th file, per project and suffix, of Axios
+`ff6f6289`, Mongoose `d98b4036` and VS Code `5752945b`, so that one pass fits
+the runner's 1.2-second batch.
 
 ### 3. Give users the result and the contributor a decision
 
