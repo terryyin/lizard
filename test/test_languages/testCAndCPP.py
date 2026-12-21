@@ -239,6 +239,21 @@ bool after() {{ return true; }}
                 self.assertEqual([("allowed", 2), ("after", 1)],
                                  [(f.name, f.cyclomatic_complexity) for f in functions])
 
+    def test_conditional_definition_does_not_override_a_possible_header_type(self):
+        source = """#include "check.h"
+struct Job {};
+#ifdef USE_EXPR
+#define CHECK(left, right) (left right)
+#endif
+bool same() { return CHECK(Job&&, Job); }
+bool after() { return true; }
+"""
+
+        functions = get_cpp_function_list(source)
+
+        self.assertEqual([("same", 1), ("after", 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_changed_guard_does_not_turn_a_type_macro_into_an_expression(self):
         source = """struct Job {};
 #define TYPES
