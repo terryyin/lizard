@@ -23,6 +23,27 @@ class Test_TypeScript_members(unittest.TestCase):
                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                          for f in functions])
 
+    def test_keyword_method_after_a_generic_field_value_without_semicolon(self):
+        values = (
+            'new Map<string, number>().get("retries")!',
+            'load<string, number>().of',
+            'load<string, number>()?.of',
+            'load<string, number>() ?? /abc/',
+        )
+        for suffix in ('ts', 'tsx'):
+            for value in values:
+                with self.subTest(suffix=suffix, value=value):
+                    functions = analyze_file.analyze_source_code('handler.' + suffix, f"""class Handler {{
+  retries = {value}
+  catch(e: boolean) {{ if (e) return 1; return 0 }}
+  next() {{ return 1 }}
+}}""").function_list
+
+                    self.assertEqual(
+                        [('catch', 3, 3, 2), ('next', 4, 4, 1)],
+                        [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                         for f in functions])
+
     def test_object_method(self):
         functions = get_ts_function_list("""
         const x = {
