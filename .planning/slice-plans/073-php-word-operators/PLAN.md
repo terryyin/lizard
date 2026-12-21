@@ -61,7 +61,7 @@ result. Slice 2 settles the cost before the PR is accepted.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a PHP function that joins conditions with `and` or `or`, when
 Lizard analyzes it, CCN and cognitive complexity equal those of the same
@@ -71,6 +71,28 @@ Proof: the seven retained tests and the seed's key examples in
 `testPHPMemberNames.py`. Add the cases they miss: `case Or;` and `h(and: $x)`.
 The counting tests discriminate, because master gives `$ready and $reviewed`
 CCN 1. The existing PHP tests keep function boundaries and closure names.
+
+Result, December 21: local commit `2796d7b9` (tree `3341da2e`) on the PR head
+`d5b9152c` merged with master `1b0d1016`. It is not pushed yet, because the
+contributor's branch needs the developer's go-ahead.
+
+- `generate_tokens` equals master's. `php.py` is master's plus 29 lines,
+  minus 6.
+- `python -m pytest`: 4,965 passed, 6 skipped. `make`: exit 0.
+- The seed's examples, `case Or;`, `h(and: $x)`, `function &or()` and `?->and`
+  are observed in `Test_PHP_logical_operators`. Refactoring moved that class
+  to `testPHPLogicalOperators.py`, because `testPHPMemberNames.py` had passed
+  250 lines. Master `1b0d1016` gives `$ready and $reviewed` CCN 1 and
+  cognitive complexity 0.
+- On the 2,033 files of slice 2's PHP corpus, every function's name, lines,
+  NLOC, tokens, CCN, cognitive complexity, `nd` and `ns` equal the PR head's.
+
+Learning: looking at neighbors before dropping whitespace, as the prototype
+did, doubled the cost of `preprocess`. That is about 3.8% of PHP API time on
+that corpus, taking the minimum of 40 repeats. The delivered pass filters
+whitespace first, as master does. Only for a word spelled `and` or `or` does it
+read the unfiltered tokens, to see whether a `\` touches it. That measured
+about 0.7%. Slice 2 still owns the bound.
 
 ### 2. Show that PHP analysis stays fast enough
 
@@ -120,7 +142,7 @@ the merged head.
 ## Verification
 
 ```sh
-nix develop -c python -m pytest -q test/test_languages/testPHPMemberNames.py test/test_languages/testPHP.py test/test_languages/testPHPModernFeatures.py test/test_languages/testPHPFunctionRecognition.py
+nix develop -c python -m pytest -q test/test_languages/testPHPLogicalOperators.py test/test_languages/testPHPMemberNames.py test/test_languages/testPHP.py test/test_languages/testPHPModernFeatures.py test/test_languages/testPHPFunctionRecognition.py
 nix develop -c python -m pytest
 nix develop -c make
 ```
