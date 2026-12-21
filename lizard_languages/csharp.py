@@ -3,9 +3,11 @@ Language parser for C Sharp
 '''
 
 import re
+from itertools import chain
 
 from .clike import CLikeReader, CLikeStates, \
-    TemplateIdentifierNestingStackStates, clike_tokens
+    TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
+from .token_pattern import tokens_in_span
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -23,6 +25,10 @@ _KEYWORDS = (
     'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe',
     'ushort', 'using', 'virtual', 'void', 'volatile', 'while')
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
+_PLAIN_STRINGS = (
+    r'|@"(?:""|[^"])*"'
+    r'|(?P<csharp_quotes>"{3,})(?!").*?(?P=csharp_quotes)(?!")')
+_TOKEN_PATTERNS = _PLAIN_STRINGS + r"|(?:\?\?)" + _VERBATIM_KEYWORD
 
 
 class _UnconditionalTokens:
@@ -79,14 +85,30 @@ class CSharpReader(CLikeReader):
     @staticmethod
     @_check_branches
     def generate_tokens(source_code, addition='', token_class=None):
-        # A verbatim identifier, `@if`, is one name and never a keyword.
-        # Verbatim strings double quotes; raw strings match their quote count.
-        # // comments end on the same line (not C/C++ line continuation).
-        return clike_tokens(
-            source_code,
-            r'|@"(?:""|[^"])*"'
-            r'|(?P<csharp_quotes>"{3,})(?!").*?(?P=csharp_quotes)(?!")'
-            r"|(?:\?\?)" + _VERBATIM_KEYWORD, token_class)
+        if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
+            return chain.from_iterable(_token_spans(source_code))
+        return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
+
+    def __call__(self, tokens, reader):
+        consumers = tuple(state.__call__ for state in self.parallel_states)
+        # Call the usual two states directly, but allow custom state lists.
+        pair = len(consumers) == 2
+        if pair:
+            declaration, nesting = consumers
+        # Interpolation code belongs to metrics, but cannot start or end
+        # a function or class in the surrounding source.
+        for token in tokens:
+            if not isinstance(token, _InterpolationPart):
+                if pair:
+                    declaration(token)
+                    nesting(token)
+                else:
+                    for consume in consumers:
+                        consume(token)
+            yield token
+        for state in self.parallel_states:
+            state.statemachine_before_return()
+        self.eof()
 
 
 def _name(token):
@@ -280,3 +302,123 @@ class CSharpStates(CLikeStates):
     def _state_primary_constructor(self, _):
         """Skip primary constructor parameters without counting them as a function"""
         self.in_primary_constructor = False
+
+
+_CODE_UNITS = (
+    r'(?P<literal>\$+"{3,}|\$@"|@\$"|\$")'
+    + _PLAIN_STRINGS
+    + r'|#[^\n]*|//[^\n]*|/\*.*?\*/|"[^"\\]*(?:\\.[^"\\]*)*"|\'(?:\\.|[^\'\\])*\''
+)
+# Skip runs of code up to a possible string, comment or directive.
+_LITERAL = re.compile(r"""[^$@#/"']+|""" + _CODE_UNITS, re.S)
+_HOLE = re.compile(_CODE_UNITS + r'|[()\[\]{}:]', re.S)
+_REGULAR_TEXT = re.compile(r'\\.|\{\{|\}\}|["{]', re.S)
+_VERBATIM_TEXT = re.compile(r'""|\{\{|\}\}|["{]')
+_RAW_TEXT = re.compile(r'"+|\{+')
+_FORMAT_END = re.compile(r'\\.|}', re.S)
+
+
+class _InterpolationPart(str):
+    """Part of a literal after its first token, visible only to metrics."""
+
+
+def _token_spans(source):
+    """Yield token iterators for ordinary code and interpolated strings."""
+    pattern = clike_token_pattern(_TOKEN_PATTERNS)
+    pos = 0
+    last_dollar = source.rfind('$')
+    while pos <= last_dollar:
+        matches = _LITERAL.finditer(source, pos)
+        opening = next((m for m in matches if m.lastgroup == 'literal'), None)
+        if opening is None:
+            break
+        start = opening.start()
+        parts = []
+        end = _read_literal(source, opening, parts)
+        if end is None:
+            break
+        # Keep the separate dollar token for regular interpolation.
+        if opening.group() == '$"':
+            start += 1
+        yield tokens_in_span(pattern, source, pos, start, re.Match.group)
+        yield _emit_literal(source, pattern, start, end, parts)
+        pos = end
+    yield tokens_in_span(pattern, source, pos, len(source), re.Match.group)
+
+
+def _emit_literal(source, pattern, start, end, parts):
+    first = True
+    for begin, stop in (*parts, (end, end)):
+        if start < begin:
+            fragment = source[start:begin]
+            yield fragment if first else _InterpolationPart(fragment)
+            first = False
+        if begin < stop:
+            for token in tokens_in_span(pattern, source, begin, stop, re.Match.group):
+                yield _InterpolationPart(token)
+        start = stop
+
+
+def _read_literal(source, opening, parts):
+    """Find a literal end and collect disjoint spans inside its holes."""
+    special, quotes, braces = _literal_delimiters(opening.group())
+    pos = opening.end()
+    parents = []
+    # A nested literal suspends a hole. Resume its code after the closing quote.
+    hole_start = None
+    depth = 0
+    while True:
+        pattern = special if hole_start is None else _HOLE
+        match = pattern.search(source, pos)
+        if match is None:
+            return None
+        token = match.group()
+        pos = match.end()
+        if hole_start is None:
+            if token[0] == '"' and len(token) == quotes:
+                if not parents:
+                    return pos
+                special, quotes, braces, depth = parents.pop()
+                hole_start = pos
+            elif token[0] == '{' and (
+                    len(token) >= braces if quotes >= 3 else token == '{'):
+                hole_start = pos
+                depth = 0
+        elif match.group('literal') is not None:
+            parts.append((hole_start, match.start()))
+            parents.append((special, quotes, braces, depth))
+            special, quotes, braces = _literal_delimiters(token)
+            hole_start = None
+        elif token in ('(', '[', '{'):
+            depth += 1
+        elif depth and token in (')', ']', '}'):
+            depth -= 1
+        elif not depth and token == ':':
+            parts.append((hole_start, match.start()))
+            pos = _read_format(source, pos, braces, special is not _REGULAR_TEXT)
+            if pos is None:
+                return None
+            hole_start = None
+        elif not depth and token == '}' and source.startswith('}' * braces, match.start()):
+            parts.append((hole_start, match.start()))
+            pos = match.start() + braces
+            hole_start = None
+
+
+def _literal_delimiters(opener):
+    prefix = opener.rstrip('"')
+    quotes = len(opener) - len(prefix)
+    if quotes >= 3:
+        return _RAW_TEXT, quotes, prefix.count('$')
+    return _VERBATIM_TEXT if '@' in prefix else _REGULAR_TEXT, 1, 1
+
+
+def _read_format(source, pos, braces, unescaped):
+    close = '}' * braces
+    if unescaped:
+        end = source.find(close, pos)
+        return end + braces if end != -1 else None
+    for match in _FORMAT_END.finditer(source, pos):
+        if match.group() == close:
+            return match.end()
+    return None

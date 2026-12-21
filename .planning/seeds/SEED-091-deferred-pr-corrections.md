@@ -98,50 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-703-rust-braced-return-types"></a>
-
-### Find Rust function bodies after braced return types without a per-token filter
-
-**Identity:** SEED-091#pr-703-rust-braced-return-types
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
-```
-
-**Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
-
-**Goal** — Rust users get the whole function, with its decisions, when its
-signature holds braces or an attribute. The contributor gets a decision on
-the PR. Analyzing ordinary Rust stays as fast as before.
-
-**Scope** — Keep const arguments, braced type macros and const bounds inside
-the signature. A signature cut short inside a macro leaves the enclosing
-and following functions intact. Read code that follows an attribute on the
-same line, and keep documentation examples out of the metrics. The PR
-contains all of this, so accept its head if it still qualifies and correct
-it only for a confirmed defect.
-
-Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
-bound strictly below 3%. The PR's attribute grouping may replace the shared
-token loop for files containing `#`, but may not add another pass over the
-tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
-closes generics (master also loses that function), and the sibling fixes for
-[tuple fields](#pr-858-rust-tuple-fields) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
-  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
-  line 3 only, with CCN 1.
-- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
-  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
-  is still reported.
-- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
-  next function.
-- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
-  omits it.
-
 <a id="pr-667-csharp-interpolation"></a>
 
 ### Count C# interpolation holes like other C# code
@@ -193,62 +149,100 @@ decision.
 ### Keep nesting depth through condition blocks with one branch-directive owner
 
 **Identity:** SEED-091#pr-822-condition-block-nesting
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/072-condition-block-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"55aac4cc59a5376c1ef8338855fbd31bb413feeea44a6e04346d54e9ea21cd08","plan":"fe1fa5a89b22e50ab0ef030354c8a66e6b66d56509051626591d08467aa66b9d"}}
+```
 
 **Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
-`07cfa244`.
+`9ff06b10` (rechecked December 20). The earlier review read `07cfa244`.
 
-**Outcome:** with `-END`, a lambda, block, compound literal or statement
-expression inside an `if`/`while` condition keeps the branch nesting (1→2 in
-the PR's C++, Java and ObjC examples). Exactly one hook tracks `#if` branches,
-shared with the C#-only tracker that
-[PR #719](https://github.com/terryyin/lizard/pull/719) adds.
+**Goal** — C, C++, Objective-C and Java users can trust the nesting depth
+(ND) of a function whose condition holds a block. The `if` around a lambda
+keeps its level, so deep code no longer slips under the limit. The
+contributor gets a decision on the PR. Analysis stays about as fast as before.
 
-**Remaining work:** the PR's behavior is correct, and 8 corpus changes in
-Java are all corrections. But the ND extension writes `reader.save_branch_depth`
-and `context.has_expression_blocks` at runtime, and `CLikeReader.preprocess`
-reads them back. It also adds a second `#if` tracker. Merge these into one
-reader-owned branch-directive hook.
+**Scope** — With `-End`, a lambda, block, compound literal, initializer or
+statement expression inside parentheses keeps the levels around it, and
+statements inside it end as usual. Alternative `#if` branches that each open
+the same condition count it once. One reader hook handles branch directives
+for both ND and C# expression bodies. The revised head contains all of this,
+so accept it if its cost qualifies. Correct it only for a confirmed defect.
+Results without ND stay as on master.
+
+The C-family, Java and C# ND API workloads, the plain C-family API and the
+mixed CLI each need a paired 95% upper slowdown bound strictly below 3%. That
+proof needs a quiet host on AC power. Out of scope are other languages' ND
+(C# lambdas in conditions keep master's result) and a condition opened in two
+separate `#ifdef` / `#ifndef` blocks, which master also miscounts.
+
+**Key examples**
+
+Save this as `allowed.cpp`.
+
+```cpp
+bool allowed(const int* first, const int* last, bool verified) {
+    if (std::any_of(first, last, [](int score) { return score > 0; })) {
+        if (verified) return true;
+    }
+    return false;
+}
+```
+
+- `python lizard.py -End -N 1 -w allowed.cpp` warns with 2 ND and exits 1.
+  Master reports 1 ND, stays silent and exits 0.
+- A Java lambda, an Objective-C block, a C compound literal or a C statement
+  expression in place of the lambda also gives 2. The next function stays at 0.
+- With `#ifdef G`, `if (!(w & 1) ||`, `#else`, `if (`, `#endif`,
+  `(h >> 8) % 31) { return 1; }`, two later `if` blocks at the same level
+  leave the function at 1. Master gives 2. In zlib, `inflate` gives 6, as its
+  first branches do alone. Master gives 11.
 
 <a id="pr-752-php-word-operators"></a>
 
 ### Count PHP `and` / `or` with less tokenizer machinery
 
 **Identity:** SEED-091#pr-752-php-word-operators
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/073-php-word-operators/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d94ddf8fab221d63444096eeae1564a26de25ea8c69549f3e1ca4ecca4425b65","plan":"04a5a48b6026a05d4e28c9657779bbcfac79ebbcd83d70287c56211c47520808"}}
+```
 
 **Source:** [PR #752](https://github.com/terryyin/lizard/pull/752) at
-`5e00fd48`.
+`d5b9152c` (rechecked December 20). The earlier review read `5e00fd48`.
 
-**Outcome:** `return $ready and $reviewed;` has CCN 2, and `xor` is not
-counted. Case-insensitive forms count; member, constant and named-argument
-uses do not. In
-`function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
-`shortTag` has CCN 3. The PR gives 2.
+**Goal** — PHP users get the same complexity whether a condition is written
+with `and` / `or` or with `&&` / `||`. The contributor gets a decision on the
+PR. The reader stays small enough to maintain.
 
-**Remaining work:** fix the short-tag case. Decide whether the roughly 100
-lines of PHP tokenizer and preprocess handling should shrink toward adding
-`'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
-PR's edge tests. Coordinate with #753, which rewrites the same PHP
-`generate_tokens` / `preprocess`.
+**Scope** — Count `and` and `or`, in any letter case, wherever they join two
+operands. Leave `xor` uncounted, because it always reads both sides. Names
+add nothing: methods, constants, enum cases, named arguments and parts of a
+qualified name such as `Or\Rules`.
 
-<a id="pr-743-recursion-cost"></a>
+Recognize the words in the reader's existing keyword pass and leave the
+tokenizer as it is on master. The revised PR fixes the short tag, but grows
+the 109-line reader by 78 lines. On 213,000 functions from ten PHP projects,
+the keyword pass alone gives exactly the PR's results.
 
-### Distinguish nested declarations from recursion within the cognitive API budget
+The PR's extra code serves five constructed tests, and these are out of
+scope. Three are words inside an interpolated key, a shell command or an XML
+instruction. Master already counts `&&` there, and the PR leaves that as it
+is. The others are `1and $x` without a space, and a Unicode name with a
+combining accent before `OR`. Faster PHP tokenizing, which the PR also
+brings, would be a separate change.
 
-**Identity:** SEED-091#pr-743-recursion-cost
+The PHP API and the mixed CLI each need a paired 95% upper slowdown bound
+strictly below 3%. That proof needs a quiet host on AC power.
 
-JavaScript and TypeScript users need correct recursion scores on
-[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
-For `class Task { run() { return { run() { return true } } } }` both
-methods should score 0. Keep the score of 2 for a guarded recursive
-`return { load: load(remaining - 1) }`.
+**Key examples**
 
-Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
-API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
-of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
-parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
-and the reader's declaration marker. Preserve genuine recursive calls.
-Recheck both workloads on current master with upper bounds below 3%
-before resolving the PR.
+- `return $ready and $reviewed;` has CCN 2 and cognitive complexity 1. Master
+  gives 1 and 0.
+- `return $a AND $b Or $c;` has CCN 3. `return $a xor $b;` has CCN 1.
+- `$rule->or($x)`, `Rule::AND`, `const OR = 2;`, `case Or;` and `h(and: $x)`
+  add no decision, but `$rule->function or $x` adds one.
+- `return Or\Rules::matches($job) and \is_readable($path);` has CCN 2.
+- In `function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
+  `shortTag` has CCN 3.
 
 <a id="pr-745-template-owner"></a>
 
@@ -411,48 +405,6 @@ whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
 
-<a id="pr-858-rust-tuple-fields"></a>
-
-### Preserve Rust tuple fields across whitespace and comments
-
-**Identity:** SEED-091#pr-858-rust-tuple-fields
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/069-rust-tuple-fields/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"eb52d93d993823633e7bfd0547bc2ffd424a345571819aa063d29108da089244","plan":"6d81708650dcbd7b5a432ca599b5357bd964943e3b06aa5fb4cc7853d9f7073a"}}
-```
-
-**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
-`5ef71dfe` (rechecked December 19), deferred during
-SEED-091#rust-pr-qualification.
-
-**Goal** — Rust users get the PR's truer token counts for ranges, decimals
-and compound assignments. The count of a chained tuple access stays the
-same however it is formatted, so reformatting never drops a warning. The
-contributor gets a decision on the PR.
-
-**Scope** — A number after a member dot is a tuple index, wherever
-whitespace, a newline or a comment falls around that dot. Everything else
-in the PR keeps its result: ranges, decimals, `*=`, `/=` and `%=` are one
-token each. Only token counts change. Functions, lines, parameters and CCN
-stay as on master.
-
-The plain Rust API and the mixed CLI each need a paired 95% upper slowdown
-bound strictly below 3% against current master. That proof needs a quiet
-host on AC power. Out of scope are `1.` and `1e3` as decimal tokens, the
-shared symbol order in other languages, and the sibling fixes for
-[braced return types](#pr-703-rust-braced-return-types) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- Save `pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }` as `fields.rs` and
-  run `python lizard.py -w -T token_count=22 fields.rs`. It warns with 23
-  tokens, as on master. The PR reports 21 and drops the warning.
-- `t.0.1`, `t. 0.1`, `t /*...*/.0.1`, a newline before `.0.1` and a comment
-  after the dot also give 23 and the warning.
-- `1. / 0.5` keeps `0.5` as one token. Its dot ends a number and the
-  division is not a comment.
-- `0.5..1.5` is three tokens, and the PR's `scale` example has 29.
-
 <a id="pr-861-rust-local-functions"></a>
 
 ### Keep enclosing Rust loops and matches out of local function metrics
@@ -473,7 +425,7 @@ The enclosing function still counts its own structures.
 `while`. Count structures separately for each function. Resume the enclosing
 function's count when a local function ends. Keep subsequent files independent
 and preserve function boundaries and non-NS metrics. Changes to other languages,
-[braced return types](#pr-703-rust-braced-return-types) and
+[braced return types](https://github.com/terryyin/lizard/pull/703) and
 [tuple fields](#pr-858-rust-tuple-fields) are outside this correction.
 
 Before resolving #861, qualify the correction against current master on a
