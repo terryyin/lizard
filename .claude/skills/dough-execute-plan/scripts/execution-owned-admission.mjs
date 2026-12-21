@@ -19,8 +19,7 @@ import { git, revParse } from "./publication-git.mjs";
 import {
   backlogPath,
   isAncestor,
-  remoteOf,
-  remoteRef,
+  fetchTrunk,
   sourceStopped,
   stopped,
 } from "./workspace-publication-ownership.mjs";
@@ -107,8 +106,7 @@ export async function draftAdmission(request) {
     });
   const { repository, title, goal } = request;
   try {
-    await git(repository, "fetch", remoteOf(request));
-    const basis = await revParse(repository, remoteRef(request));
+    const basis = await fetchTrunk(request, repository);
     const evidence = await publishedEvidence(repository, basis);
     const seed = evidence.next ?? "SEED-001";
     const identity = composeIdentity(seed, anchor);

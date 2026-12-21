@@ -50,6 +50,22 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
+    def test_hash_before_raw_literal_keeps_doc_examples_out_of_the_report(self):
+        for prefix in ('r', 'br', 'cr'):
+            with self.subTest(prefix=prefix):
+                result = get_rust_function_list('''#[doc = stringify!(
+                    #%s#"start " ]
+                    fn sample() { if true {} }
+                    "#
+                )]
+                pub fn documented() {}
+                pub fn sibling() {}
+                ''' % prefix)
+                self.assertEqual(
+                    [('documented', 6, 6, 1), ('sibling', 7, 7, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in result])
+
     def test_closure_without_parameters_is_one_token(self):
         # `||` of a closure without parameters is one token of the source,
         # and not a logical or.
@@ -123,6 +139,88 @@ class TestRustTokens(unittest.TestCase):
         }
         ''')
         self.assertEqual(5, result[0].cyclomatic_complexity)
+
+    def test_doc_attribute_keeps_the_original_hash_line(self):
+        for doc in ('"Example"', 'stringify!(fn example() {})',
+                    'stringify!(\n    if condition {}\n)'):
+            with self.subTest(doc=doc):
+                source = '#[doc = %s]' % doc
+
+                first = next(RustReader.generate_tokens(source))
+
+                self.assertEqual(source.splitlines()[0], first)
+
+    def test_multiline_attribute_keeps_its_tokens_and_the_following_code(self):
+        source = '#[cfg(\n    unix\n)] fn run() {}'
+
+        tokens = RustReader.generate_tokens(source)
+
+        self.assertEqual(source, ''.join(tokens))
+
+    def test_doc_example_does_not_add_complexity_to_the_outer_function(self):
+        for attribute in ('doc = %s', 'cfg_attr(all(), r#doc = %s)'):
+            with self.subTest(attribute=attribute):
+                doc = attribute % '''stringify!(
+                    #[allow(dead_code)] fn example() { if true {} }
+                )'''
+                source = '''fn outer(flag: bool) {
+                    #[%s]
+                    fn actual() {}
+                    if flag { actual(); }
+                }
+                fn after() {}
+                ''' % doc
+
+                analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
+                result = analyzer.analyze_source_code('docs.rs', source).function_list
+
+                self.assertEqual(
+                    [('actual', 5, 5, 1, 0, 0), ('outer', 1, 7, 2, 1, 1),
+                     ('after', 8, 8, 1, 0, 0)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                      f.max_nesting_depth, f.cognitive_complexity) for f in result])
+
+    def test_doc_expression_keeps_decisions_out_of_the_enclosing_function(self):
+        source = '''fn outer(flag: bool) {
+            #[doc = stringify!(
+                if true { loop { break; } }
+            )]
+            fn actual() {}
+            if flag { actual(); }
+        }
+        fn after() {}
+        '''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        result = analyzer.analyze_source_code('docs.rs', source).function_list
+
+        self.assertEqual(
+            [('actual', 1, 0), ('outer', 2, 1), ('after', 1, 0)],
+            [(f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+             for f in result])
+
+    def test_procedural_attribute_keeps_its_local_function(self):
+        for opener in ('#', '# // [doc = example\n'):
+            with self.subTest(opener=opener):
+                source = '''use thiserror::Error;
+
+                #[derive(Debug, Error)]
+                %s[error("{}", {
+                    fn describe() -> &'static str { "closed" }
+                    describe()
+                })]
+                pub struct Closed;
+
+                pub fn verify() -> String { Closed.to_string() }
+                pub fn sibling() {}
+                ''' % opener
+
+                result = get_rust_function_list(source)
+
+                offset = opener.count('\n')
+                self.assertEqual(
+                    [('describe', 5, 5), ('verify', 10, 10), ('sibling', 11, 11)],
+                    [(f.name, f.start_line - offset, f.end_line - offset) for f in result])
 
     def test_nested_block_comment_keeps_following_functions(self):
         # Rust block comments nest. A path like `src/**/foo.rs` contains `*/`,

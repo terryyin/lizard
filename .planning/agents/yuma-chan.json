@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Yuma-chan",
-  "email": "yuma-chan@example.org",
-  "identity": "SEED-091#pr-703-rust-braced-return-types",
-  "mode": "story-branch",
-  "branch": "claude/find-rust-function-bodies-after-braced-return-ty-2",
-  "host": "claude"
-}

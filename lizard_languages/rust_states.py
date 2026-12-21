@@ -4,6 +4,8 @@ from .golike import GoLikeStates
 
 
 class RustStates(GoLikeStates):  # pylint: disable=R0903
+    # Rust has no Go type declarations. In macros, `$type` can precede a body.
+    TYPE_KEYWORD = None
     FUNC_KEYWORD = 'fn'
     # In a match subject, a `{` after one of these opens a block.
     _SUBJECT_BLOCK_KEYWORDS = frozenset((
@@ -48,20 +50,53 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         else:
             super()._function_name(token)
 
+    _SIGNATURE_CLOSERS = {'(': ')', '[': ']', '{': '}', '<': '>'}
+
+    def _skip_type_parameters(self, token):
+        self._open_signature_group(token, in_type_parameters=True)
+
     def _expect_function_impl(self, token):
         if token == '{':
-            # Bracket depth guards semicolons. A brace still starts the body.
-            self.br_count = 0
             super()._expect_function_impl(token)
-        elif token in ('[', '('):
-            self.br_count += 1
-        elif token in (']', ')') and self.br_count:
-            self.br_count -= 1
-        elif token == ';' and not self.br_count:
+        elif token in ('[', '(', '<'):
+            self._open_signature_group(token)
+        elif token == '!' and (self.last_token.isidentifier() or self.last_token.startswith('r#')):
+            self.next(self._after_type_macro_bang)
+        elif token in (';', ')', ']', '}'):
+            # A macro can end after a signature without a semicolon.
+            # Its closing delimiter still belongs to the enclosing scope.
             self._fold_signature()
             if not self._forgive_enclosing:
                 self.context.forgive = False
-            self.next(self._state_global)
+            self.next(self._state_global, token)
+
+    def _after_type_macro_bang(self, token):
+        if token == '{':
+            self._open_signature_group(token)
+        else:
+            self.next(self._expect_function_impl, token)
+
+    def _open_signature_group(self, token, in_type_parameters=False):
+        after_group = (self._expect_function_dec if in_type_parameters
+                       else self._expect_function_impl)
+        ends = [self._SIGNATURE_CLOSERS[token]]
+
+        def read_group(token):
+            expected = ends[-1]
+            if token == expected:
+                ends.pop()
+                if not ends:
+                    self.next(after_group)
+            elif expected == '>' and token in (')', ']', '}'):
+                # Macro input can end with a partial type like `Vec<`.
+                # The closing delimiter belongs to the enclosing scope.
+                self._fold_signature()
+                self.next(self._state_global, token)
+            elif token in ('[', '(', '{') or (token == '<' and expected == '>'):
+                # Angles can be operators inside a const block or macro.
+                ends.append(self._SIGNATURE_CLOSERS[token])
+
+        self.next(read_group)
 
     def _fold_signature(self):
         self.fold_into_enclosing_function()
