@@ -301,26 +301,72 @@ as master gives it, such as `st` for `t\u{65}st`.
 
 <a id="pr-845-modified-ccn"></a>
 
-### Ignore type member names when counting modified CCN in generic calls
+### Keep type-only syntax in call type arguments out of TypeScript metrics
 
 **Identity:** SEED-091#pr-845-modified-ccn
-
-For users of [#845](https://github.com/terryyin/lizard/pull/845) at
-`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
-nesting depth and nested structures 0) without changing modified CCN.
-
-```ts
-declare function lookup<K,V>(x:K,y:V):V;
-function foo(x:any, y:string) {
-  return { text: lookup<{ case: boolean }, string>(x, y) };
-}
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c3503d038d24a9187c929fc73eaa67b9c472cf4218823b6ed50de08bb3f212e2","plan":"c43c741ec9ddebd5d1d7cd856a503ce175d13c8b64fd47adfa70fae17edd98a6"}}
+```
+```json dough-story-dependencies
+{"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"waiting"}]}
 ```
 
-With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
-`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
-Align modified CCN with the reader's type argument markers. Preserve
-real switch behavior and check custom marked tokens across readers.
-Qualify plain API, NS, ND and mixed CLI after the fix.
+**Source:** [PR #845](https://github.com/terryyin/lizard/pull/845) at
+`c0b1a8cd`. The contributor fixed the modified CCN defect of the December 15
+review there on December 19.
+
+**Goal** — TypeScript users get the same metrics for a function whatever
+types a generic call in a property value spells out. Syntax inside the call's
+type arguments is not runtime code. It adds no decision, nesting or function
+and ends no expression. The contributor gets #845 resolved.
+
+**Scope** — Deliver after
+[the #800 story](#pr-800-ts-call-type-arguments), on the call type list its
+reader confirms. The maintainer decided this order on December 21. #845 and #800
+recognize the same lists in the same reader code, and one reader must own
+them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
+ported.
+
+- Cover CCN, cognitive complexity, nesting depth, nested structures and the
+  function list in TS, TSX and Vue for the cases of #845 that #800 leaves
+  wrong. These are conditional types, method signatures, keyword-named
+  members, braces and line breaks between type members.
+- Keep modified CCN unchanged for a type member named `case` or `switch`,
+  and keep counting a real `switch`.
+- The mark on these tokens is consumed by counters every language shares.
+  Only the TypeScript family may set it. Show that other readers' results do
+  not move.
+- Other positions of a generic call, single type arguments and general type
+  parsing are not promised here.
+- Measure against master with #800 by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md):
+  12 fresh launches each for `api`, `api` with `ns`, `nd` and `cognitive`, and
+  `cli`, each upper bound below 3%. This needs a quiet host.
+- Land as a replacement that credits the contributor. Closing #845 and
+  commenting need authority when execution starts.
+
+**Key examples**
+
+```ts
+function label(title: string, fallback: string) {
+  return { text: title || lookup<KEY, string>(options, fallback || "Untitled") };
+}
+function after(flag: boolean) { return flag ? 1 : 0; }
+```
+
+- With `{ focus: () => void; if: boolean; for: number }` as `KEY`, report
+  `label` on lines 1–3 with CCN 3, cognitive 2, nesting depth 0 and nested
+  structures 0, then `after` on line 4 with CCN 2 and cognitive 1. The #800
+  branch at `c1167acb` reports an extra function `focus` and gives `label`
+  cognitive 1.
+- With `number extends string ? never : number` as `KEY`, the same values.
+  The conditional type is not a decision.
+- `active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : ""`
+  as the property value gives `label` nesting depth 2, also when the type
+  literal spreads over three lines without separators.
+- With `-m`, `return { text: lookup<{ case: boolean }, string>(x, y) };`
+  gives its function CCN 1, also for a member named `switch`. A following
+  `switch (n) { case 1: ...; case 2: ...; }` function keeps CCN 2.
 
 <a id="pr-729-receiver-recursion"></a>
 

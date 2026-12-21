@@ -17,7 +17,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
 - [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic
-- [Ignore type member names when counting modified CCN in generic calls](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
+- [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
 - [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
 - [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
 - [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers
