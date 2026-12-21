@@ -11,7 +11,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions ([plan](slice-plans/071-rust-local-functions/PLAN.md))
 - [Keep nesting depth through condition blocks with one branch-directive owner](seeds/SEED-091-deferred-pr-corrections.md#pr-822-condition-block-nesting) — SEED-091#pr-822-condition-block-nesting ([plan](slice-plans/072-condition-block-nesting/PLAN.md))
 - [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators ([plan](slice-plans/073-php-word-operators/PLAN.md))
-- [Attribute template decisions to the arrow callback in JSX and TSX](seeds/SEED-091-deferred-pr-corrections.md#pr-745-template-owner) — SEED-091#pr-745-template-owner ([plan](slice-plans/075-template-decisions/PLAN.md))
 
 ## Backlog list
 
