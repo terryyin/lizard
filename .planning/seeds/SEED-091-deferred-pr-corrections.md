@@ -98,59 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-822-condition-block-nesting"></a>
-
-### Keep nesting depth through condition blocks with one branch-directive owner
-
-**Identity:** SEED-091#pr-822-condition-block-nesting
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/072-condition-block-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"55aac4cc59a5376c1ef8338855fbd31bb413feeea44a6e04346d54e9ea21cd08","plan":"fe1fa5a89b22e50ab0ef030354c8a66e6b66d56509051626591d08467aa66b9d"}}
-```
-
-**Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
-`9ff06b10` (rechecked December 20). The earlier review read `07cfa244`.
-
-**Goal** — C, C++, Objective-C and Java users can trust the nesting depth
-(ND) of a function whose condition holds a block. The `if` around a lambda
-keeps its level, so deep code no longer slips under the limit. The
-contributor gets a decision on the PR. Analysis stays about as fast as before.
-
-**Scope** — With `-End`, a lambda, block, compound literal, initializer or
-statement expression inside parentheses keeps the levels around it, and
-statements inside it end as usual. Alternative `#if` branches that each open
-the same condition count it once. One reader hook handles branch directives
-for both ND and C# expression bodies. The revised head contains all of this,
-so accept it if its cost qualifies. Correct it only for a confirmed defect.
-Results without ND stay as on master.
-
-The C-family, Java and C# ND API workloads, the plain C-family API and the
-mixed CLI each need a paired 95% upper slowdown bound strictly below 3%. That
-proof needs a quiet host on AC power. Out of scope are other languages' ND
-(C# lambdas in conditions keep master's result) and a condition opened in two
-separate `#ifdef` / `#ifndef` blocks, which master also miscounts.
-
-**Key examples**
-
-Save this as `allowed.cpp`.
-
-```cpp
-bool allowed(const int* first, const int* last, bool verified) {
-    if (std::any_of(first, last, [](int score) { return score > 0; })) {
-        if (verified) return true;
-    }
-    return false;
-}
-```
-
-- `python lizard.py -End -N 1 -w allowed.cpp` warns with 2 ND and exits 1.
-  Master reports 1 ND, stays silent and exits 0.
-- A Java lambda, an Objective-C block, a C compound literal or a C statement
-  expression in place of the lambda also gives 2. The next function stays at 0.
-- With `#ifdef G`, `if (!(w & 1) ||`, `#else`, `if (`, `#endif`,
-  `(h >> 8) % 31) { return 1; }`, two later `if` blocks at the same level
-  leave the function at 1. Master gives 2. In zlib, `inflate` gives 6, as its
-  first branches do alone. Master gives 11.
-
 <a id="pr-752-php-word-operators"></a>
 
 ### Count PHP `and` / `or` with less tokenizer machinery
