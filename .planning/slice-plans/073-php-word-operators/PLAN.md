@@ -192,3 +192,15 @@ process.
 Slice-plan refinement was not needed: one correction, one measurement and one
 PR decision, each with its own proof. The only remaining concern is the open
 cost premise, which slice 2 bounds.
+
+## Execution complete
+
+Product advice: no change. The word operators have one owner, the keyword
+pass in `PHPReader.preprocess`, and every metric reads them as `&&` or `||`.
+On 1,415 WordPress files (`e7dfdb9a`, `wp-includes` and `wp-admin`), merged
+master `0f33342e` gives every one of 12,195 functions the same name, lines,
+NLOC, tokens, CCN, cognitive complexity, `nd` and `ns` as the contributor's
+head `d5b9152c`. It differs from master `d8072ad5` in 21 functions, in
+complexity only. `and\name()` written without a space stays uncounted, as on
+the contributor's head. Faster PHP tokenizing is left for a separate PR, and
+the contributor has been told.
