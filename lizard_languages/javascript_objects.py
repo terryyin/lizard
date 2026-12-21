@@ -50,7 +50,7 @@ class JavaScriptObjectsMixin:
         if state.holds_members and state._state == state._state_global:
             if state._in_prop_value:
                 # The keyword reaches the counter before the newline flag is set.
-                return state.as_class and ends_expression(state.last_token or '')
+                return state.as_class and state._can_end_field_value()
             return not state._default_value and (state.as_class or state.last_token in _MEMBER_STARTS)
         return state.as_class and getattr(state._state, 'can_end_class_field', False)
 
@@ -76,9 +76,10 @@ class JavaScriptObjectsMixin:
             self._end_statement()
 
     def _ends_field_value(self):
-        if not self.context.newline:
-            return False
-        token = self.last_token
+        return self.context.newline and self._can_end_field_value()
+
+    def _can_end_field_value(self):
+        token = self.last_token or ''
         # Regex literals can start with whitespace. Preserve other token types.
         if token[:1].isspace():
             token = token.lstrip()
