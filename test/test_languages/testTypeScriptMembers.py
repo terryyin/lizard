@@ -187,6 +187,26 @@ function clamp(n: number): Types.
             (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
             for f in functions])
 
+    def test_member_type_name_continues_after_a_line_ending_dot(self):
+        code = """class Chart {
+  scale(n: number): Types.
+    %s { if (n < 0) return 0; return n; }
+  format: Types.
+    %s = (value) => value || 1
+  next() { return 1; }
+}
+"""
+        for name in ('Count', r'\u0043ount', r'\u{43}ount'):
+            for suffix in ('ts', 'tsx'):
+                with self.subTest(name=name, suffix=suffix):
+                    functions = analyze_file.analyze_source_code(
+                        'chart.' + suffix, code % (name, name)).function_list
+
+                    self.assertEqual(
+                        [('scale', 2, 3, 2), ('format', 5, 5, 2), ('next', 6, 6, 1)],
+                        [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                         for f in functions])
+
     def test_escaped_method_after_property_without_semicolon(self):
         code = r"""class Counter {
   count: number
