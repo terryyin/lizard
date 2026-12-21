@@ -249,6 +249,17 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: The plan expected launches of one to two minutes, but one pass over its corpus took 18 seconds, which means about 15 minutes a launch. Taking every 8th file before any timing gave launches of 64 to 142 seconds. Nobody had timed a pass while planning.
   - Inference: A lock that is released when its session ends would have avoided the stale wait. Timing one pass when the corpus is chosen would have caught the wrong size.
 
+- Execution: SEED-091#pr-861-rust-local-functions at `0863e6f7`
+  - Timestamp: 2026-12-21T17:33:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 071 at `ac5dc53e`, slice 4 result; PR #861, merged as `8ee9cab4`.
+  - Observed effect: The fix was committed at 17:43 and qualified at 23:38. Its 24 valid launches took 67 minutes, with three replaced for host load. The rest was mostly waiting for other sessions' series.
+  - Observed effect: This session agreed by message to time after #822 but left no waiting process or marker. #822 ended at 20:45. The next session saw no process, took this one as ended and started at 20:47, so the slot was lost for 1 hour 44 minutes. A queued driver that always writes an end marker then held the next slot.
+  - Observed effect: This session's single screening run overlapped the first launch of #822's series, which was dropped and restarted.
+  - Inference: A message does not hold a slot once its session is idle. A queued process or a lock per host does.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>

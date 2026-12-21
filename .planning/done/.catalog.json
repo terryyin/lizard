@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-861-rust-local-functions.json",
+      "identity": "SEED-091#pr-861-rust-local-functions",
+      "completedAt": "2026-12-21T15:44:33.628Z",
+      "blob": "abaeb8c5a669ac799b873adc8ac60b12b1902681"
+    },
+    {
       "fileName": "SEED-091_pr-745-template-owner.json",
       "identity": "SEED-091#pr-745-template-owner",
       "completedAt": "2026-12-21T14:33:57.184Z",
