@@ -117,8 +117,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._assertion_predicate = True
             self._expect_type = False
             return True
-        if (newline and self.class_member and not self._expect_type
-                and not self._conditional_type and not self._conditional_questions
+        if (newline and self.class_member and self.has_complete_type()
                 and (token in ('[', 'as', 'extends', '\\')
                      or token == 'is' and not self._assertion_predicate
                      or not token[0].isascii())):
@@ -267,12 +266,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         return not self._brackets and (self._expect_type or not self._closed_type)
 
     def ends_before_line(self, token):
-        if self._brackets or self._expect_type:
+        if self._brackets or self._expect_type or self._qualified_type:
             return False
         if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
             return self.can_end_class_field
-        if self.runtime_assertion and (
-                self._qualified_type or self.last_token == 'abstract' and token == 'new'):
+        if self.runtime_assertion and self.last_token == 'abstract' and token == 'new':
             return False
         return starts_statement(token)
 
