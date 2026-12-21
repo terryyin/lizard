@@ -1,15 +1,12 @@
-"""Bracket routing, control frames, and shared cognitive increments."""
+"""Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING)
+    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
+from lizard_languages.javascript_expression import FunctionCallParen
 
-HEAD, PAREN_HEAD, BRACE_HEAD, BODY_PENDING, BODY = range(5)
-
-_IF_LIKE = ('if', 'else if')
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
 _BRACKETS = frozenset(_CLOSER_OF) | frozenset(_CLOSER_OF.values())
-_EXPRESSION_FRAMES = ('ternary', 'lambda')
 _JSX_ATTRIBUTE = 'jsx attribute'
 
 
@@ -46,23 +43,6 @@ def _markup_opens_jsx_attribute(markup):
     return markup.endswith('{')
 
 
-class _Frame(object):  # pylint: disable=R0903
-    """An open control structure (or lambda / ternary) nesting its body."""
-
-    __slots__ = ('kind', 'phase', 'braced', 'depth', 'pdepth', 'level',
-                 'closing', 'conditional_alternate')
-
-    def __init__(self, kind, phase, depth=0, pdepth=0, level=0):
-        self.kind = kind
-        self.phase = phase
-        self.braced = False
-        self.depth = depth      # brace depth of the body tokens
-        self.pdepth = pdepth    # bracket depth where the frame was opened
-        self.level = level      # lizard nesting level (indentation engine)
-        self.closing = False    # body finished; waiting for else/catch/...
-        self.conditional_alternate = False
-
-
 class _Counter(_FunctionCandidates):
     """Route tokens and apply the rules shared by all cognitive counters."""
 
@@ -71,15 +51,20 @@ class _Counter(_FunctionCandidates):
         self.reader = reader
         self.context = reader.context
         self.profile = profile
+        if profile.nested_functions:
+            self.context.cognitive_formals_end = None
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
         self.line = None
         self.openers = []       # (bracket, function) of each open bracket
+        self.possible_recursions = []
 
     def process(self, token, line=None, function=None):
         """Count the token for its function.  The held tokens come back with
-        the line and the function they were read in."""
+        the line and the function they were read in. Pass the source
+        token back to the reader, with a declaration marker if needed."""
+        source_token = token
         if function is None:
             context = self.context
             line, function = context.current_line, context.current_function
@@ -87,8 +72,17 @@ class _Counter(_FunctionCandidates):
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
+                if self.previous == ')' and context.cognitive_formals_end is not None:
+                    owner = context.cognitive_formals_end
+                    context.cognitive_formals_end = None
+                    if owner is context.current_function:
+                        self._end_parameters(owner)
                 in_brackets = (candidates and
                                len(self.openers) >= candidates[-1].depth)
+                if token == '(' and type(token) is str and (
+                        (self.state is not None and self.state.pending_call)
+                        or (candidates and _is_word(self.previous))):
+                    token = source_token = FunctionCallParen(token)
                 read = token
                 if token == ':' and getattr(token, 'ends_arrow_body', False):
                     function = context.stacked_functions[-1]
@@ -113,20 +107,21 @@ class _Counter(_FunctionCandidates):
                 self.previous = read
                 self.previous_function = context.current_function
                 if held:
-                    return
+                    return source_token
         if function is not self.function:
             self._switch_function(function)
         self.line = line
         state = self.state
         if self.gated and not state.body_started:
             if not self._in_body(function):
-                return
+                return source_token
             state.body_started = True
         if self.profile.case_insensitive:
             token = token.lower()
         self._process(token)
         if token is not _ROUTED_ATTRIBUTE_END:
             state.prev2, state.prev = state.prev, token
+        return source_token
 
     def finish(self):
         """The end of the file: count what is still held."""
@@ -134,6 +129,10 @@ class _Counter(_FunctionCandidates):
             self._settle()
             del self.candidates[:]
             self._release(*list(self.held))
+        for function, state, candidate in self.possible_recursions:
+            if not (state.recursed or candidate.starts_function):
+                state.recursed = True
+                function.cognitive_complexity += 1
 
     def _route(self, function, token):
         """The function that counts the bracket, and the token to count.
@@ -248,7 +247,8 @@ class _Counter(_FunctionCandidates):
     def _is_structure(self, token):
         profile = self.profile
         return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches)
+                or token in profile.switches or token in profile.catches
+                or token in getattr(self.reader, 'reserved_operators', ()))
 
     def _resolve_pending(self, token):
         state = self.state
@@ -256,8 +256,11 @@ class _Counter(_FunctionCandidates):
             state.pending_call = False
             state.pending -= 1
             if token == '(' and not state.recursed:
-                state.recursed = True
-                self._fundamental()
+                if isinstance(token, FunctionCallParen):
+                    self.possible_recursions.append((self.function, state, token))
+                else:
+                    state.recursed = True
+                    self._fundamental()
         if state.pending_jump_line is not None:
             if token not in (';', '}') and \
                     self.line == state.pending_jump_line:
