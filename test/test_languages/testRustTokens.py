@@ -446,6 +446,29 @@ class TestRustTokens(unittest.TestCase):
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
              for f in result])
 
+    def test_quoted_attribute_keeps_constraints_out_of_complexity(self):
+        source = """use quote::quote;
+        fn accounts() -> proc_macro2::TokenStream {
+            quote! {
+                struct Accounts {
+                    #[account(
+                        constraint = vault.ready && !vault.frozen
+                    )]
+                    vault: Vault
+                }
+            }
+        }
+        fn after(valid: bool) -> bool { if valid { true } else { false } }
+        """
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+
+        functions = analyzer.analyze_source_code('accounts.rs', source).function_list
+
+        self.assertEqual(
+            [('accounts', 2, 11, 1, 0), ('after', 12, 12, 2, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.cognitive_complexity)
+             for f in functions])
+
     def test_quoted_function_does_not_create_a_report(self):
         result = get_rust_function_list('''use proc_macro2::TokenStream;
 
