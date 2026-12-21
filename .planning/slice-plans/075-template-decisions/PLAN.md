@@ -56,7 +56,7 @@ Observed December 21 under Nix Python 3.9.11 in `git archive` exports of master
 | JavaScript, TypeScript, TSX, Vue, Svelte and cognitive tests with #864 `c1167acb` merged too | 2,215 passed, 4 skipped. |
 | `gh pr view 745` | Open, mergeable, maintainer edits allowed, no reviews, checks pass with web skipped. |
 
-**Open: the cost.** Another session was timing on this host, so nothing was
+**Settled by slice 1: the cost.** Another session was timing on this host, so nothing was
 measured here. The contributor measured this head merged into master `c725776a`
 on Python 3.13.15, with 12 launches of 20 pairs each:
 
@@ -66,9 +66,9 @@ on Python 3.13.15, with 12 launches of 20 pairs each:
 | `api` with `cognitive`, the same files | +0.13% to +1.31% |
 | `cli`, 52 files of these and Lizard | −0.09% to +0.39% |
 
-These suggest the bound holds. They do not settle it: they use another
+These suggest the bound holds. They did not settle it: they use another
 interpreter, and master's cognitive counter and TypeScript states have changed
-since. Slice 1 settles it before anything depends on it.
+since. Slice 1 has the measurement that did.
 
 ## Ordered slices
 
@@ -76,7 +76,7 @@ since. Slice 1 settles it before anything depends on it.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the PR merged with current master, when Lizard analyzes
 JavaScript and TypeScript through the API or a mixed tree through the CLI, the
@@ -105,6 +105,23 @@ PR open with the figures.
 
 Proof: `combine_launches.py` reports `passes` for each of the three comparisons
 under the [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
+
+Result, December 21: all three pass. The base was master `1b0d1016`, whose
+production files and tests equal those of `e98844e7`. The candidate was merge
+tree `23913afc`, equal in the same way to `a332c37b`.
+
+| Comparison | Change | 95% interval |
+| --- | --- | --- |
+| Script, `api` | +0.37% | −0.31% to +1.07% |
+| Script, `api` with `cognitive` | +0.19% | −0.63% to +1.01% |
+| Mixed, `cli` | +0.09% | −0.57% to +0.76% |
+
+The whole directories took 18 s a pass, so a launch would have needed about 15
+minutes. Before any timing, the script corpus became every 8th file by sorted
+path within each project and suffix: 127 files, 37 with interpolations. Lizard's
+packages stayed whole. One `api` launch was replaced under the rule set before
+timing, because other processes averaged 306% CPU during it. Its own interval
+played no part.
 
 Condition: a quiet host on AC power with nothing else running, for 36 launches
 of one to two minutes each. Check with `uptime` and `pmset -g batt`, and check
