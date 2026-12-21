@@ -294,6 +294,16 @@ Former local code: DD-502.
 [Account and evidence at ODF-640](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-640.md#evidence-2026-12-21-lizard-dd-502)
 Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
 
+- Execution: SEED-091#pr-822-condition-block-nesting at `5e31b82e`
+  - Timestamp: 2026-12-21T17:32:48+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 072 at `134cb2c0`, slice 1 result; PR #822, merged as `5e31b82e`.
+  - Observed effect: Four Lizard sessions started within a minute of each other. The first two series were stopped before any result, because sibling sessions reported a benchmark and a corpus sweep. The third gave all 60 valid launches in three hours, with five replaced for host load and 58 minutes spent waiting for the host to settle.
+  - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
+  - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
+
 ## Retention
 
 - Highest allocated local number: 502

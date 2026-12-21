@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Tsubomi-chan",
-  "email": "tsubomi-chan@example.org",
-  "identity": "SEED-091#pr-822-condition-block-nesting",
-  "mode": "story-branch",
-  "branch": "claude/keep-nesting-depth-through-condition-blocks-with",
-  "host": "claude"
-}
