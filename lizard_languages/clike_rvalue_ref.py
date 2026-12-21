@@ -39,7 +39,7 @@ class CppRValueRefStates(CodeStateMachine):
         self._type_before_paren = False
         self._lambda = None
         self._events = self._IDLE_TOKENS
-        self._macro_definitions = _MacroPrefixDefinitions()
+        self._macro_definitions = MacroPrefixDefinitions()
         self._prefix_macros = set()
         self._macro_candidate = False
         self._macro_prefix_depth = 0
@@ -248,169 +248,83 @@ class CppRValueRefStates(CodeStateMachine):
             getattr(token, 'is_ignored_condition', False) or getattr(token, 'is_member_name', False))
 
 
-def _guard_tests(path):
-    while path is not None:
-        guard, path = path
-        yield guard
-
-
-class _MacroConditional:
-    """Keep the guard paths and macro writes of one conditional."""
-
-    def __init__(self, guard, parent):
-        # Every path links one guard to the tests it shares with other arms.
-        self.arms = [(guard, parent)]
-        self.names = set()
-        self.has_else = False
-
-    def next_arm(self, guard):
-        if self.has_else:
-            return
-        previous_tests = self._otherwise()
-        self.has_else = guard is None
-        self.arms.append(previous_tests if self.has_else else (guard, previous_tests))
-
-    def paths(self):
-        yield from self.arms
-        if not self.has_else:
-            yield self._otherwise()
-
-    def _otherwise(self):
-        (key, sense), parent = self.arms[-1]
-        return (key, not sense), parent
-
-
-class _MacroPrefixDefinitions:
+class MacroPrefixDefinitions:
     """Find local prefix macros whose definitions agree with the current guards."""
 
     _START = {"if", "ifdef", "ifndef"}
-    _ELIF = {"elif", "elifdef", "elifndef"}
-    _ALTERNATIVES = _ELIF | {"else"}
+    _ALTERNATIVES = {"elif", "elifdef", "elifndef", "else"}
     DIRECTIVES = _START | _ALTERNATIVES | {"endif", "define", "undef", "include"}
 
     _PREFIX_MACRO = re.compile(
         r"(?P<name>\w+)\(\s*(?P<left>\w+)\s*,\s*(?P<right>\w+)\s*\)"
-        r"\s*\(\s*(?P=left)\s+(?P=right)\s*\)\s*(?://[^\n]*)?\Z")
+        r"\s*\(\s*(?P=left)\s+(?P=right)\s*\)\s*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/\s*)?\Z")
 
     _DEFINED = re.compile(
         r"(?P<negated>!\s*)?defined(?:\s*\(\s*(?P<parenthesized>\w+)\s*\)|\s+(?P<name>\w+))\Z")
 
     def __init__(self):
-        self._branches = []
+        # Each open arm also keeps the negated tests of the earlier arms.
+        self._versions = {}
+        self._include = None
+        self._guards = []
+        self._arm_sizes = []
         self._definitions = {}
         self._prefix_names = set()
-        self._active_prefixes = set()
-        self._macro_versions = {}
-        self._include_version = None
 
     def read(self, directive, definition):
         if directive in self._START:
-            self._branches.append(_MacroConditional(self._guard(directive, definition), self._current_path()))
-        elif self._branches and directive in self._ALTERNATIVES:
-            guard = self._guard("if" + directive[4:], definition) if directive in self._ELIF else None
-            self._branches[-1].next_arm(guard)
-        elif self._branches and directive == "endif":
-            self._join_conditional()
+            self._guards.append(self._guard(directive, definition))
+            self._arm_sizes.append(1)
+        elif self._arm_sizes and directive in self._ALTERNATIVES:
+            key, sense = self._guards[-1]
+            self._guards[-1] = key, not sense
+            if directive != "else":
+                self._guards.append(self._guard("if" + directive[4:], definition))
+                self._arm_sizes[-1] += 1
+        elif self._arm_sizes and directive == "endif":
+            del self._guards[len(self._guards) - self._arm_sizes.pop():]
+        elif directive in ("define", "undef"):
+            self._record(directive, definition)
         elif directive == "include":
-            self._include_version = object()
-
-        updating_definition = directive in ("define", "undef")
-        if not updating_definition and not self._prefix_names:
-            return self._active_prefixes
-        guards = self._current_guards()
-        if guards is None:
-            self._active_prefixes.clear()
-            return self._active_prefixes
-        if updating_definition:
-            name = self._record_definition(directive, definition, self._current_path())
-            if name in self._prefix_names and self._is_prefix(name, guards):
-                self._active_prefixes.add(name)
-            else:
-                self._active_prefixes.discard(name)
-        else:
-            self._active_prefixes = {name for name in self._prefix_names if self._is_prefix(name, guards)}
-        return self._active_prefixes
-
-    def _join_conditional(self):
-        branch = self._branches.pop()
-        if self._branches:
-            self._branches[-1].names.update(branch.names)
-        names = branch.names & self._prefix_names
-        if not names:
-            return
-        reachable = False
-        for path in branch.paths():
-            guards = self._compatible_guards(path)
-            if guards is None:
-                continue
-            reachable = True
-            names = {name for name in names if self._is_prefix(name, guards)}
-            if not names:
-                return
-        if reachable:
-            # After the join, every reachable arm establishes the same role.
-            outer = self._current_path()
-            for name in names:
-                self._definitions[name].append((outer, True))
-
-    def _current_path(self):
-        return self._branches[-1].arms[-1] if self._branches else None
-
-    def _current_guards(self):
-        return self._compatible_guards(self._current_path())
-
-    @staticmethod
-    def _compatible_guards(path):
-        guards = {}
-        for key, sense in _guard_tests(path):
-            if guards.setdefault(key, sense) != sense:
-                return None
-        return guards
+            self._include = object()
+        return {name for name in self._prefix_names if self._is_prefix(self._definitions[name])}
 
     def _guard(self, directive, definition):
         definition = definition.strip()
-        kind = "value" if directive == "if" else "defined"
-        sense = directive != "ifndef"
+        kind, sense = ("value", True) if directive == "if" else ("defined", directive != "ifndef")
         defined = self._DEFINED.fullmatch(definition) if directive == "if" else None
         if defined:
             definition = defined["parenthesized"] or defined["name"]
-            kind = "defined"
-            sense = not defined["negated"]
+            kind, sense = "defined", not defined["negated"]
         if not definition.isidentifier():
-            # For other compound conditions, use only this conditional's own arms.
+            # Compound conditions only exclude the other arms of their own conditional.
             return object(), True
-        key = kind, definition, self._macro_versions.get(definition), self._include_version
-        return key, sense
+        # A guard can change after an include, definition or undefinition.
+        return (kind, definition, self._versions.get(definition), self._include), sense
 
-    def _record_definition(self, directive, definition, path):
+    def _record(self, directive, definition):
         word = re.match(r"\w+", definition)
         if not word:
             return
         name = word[0]
-        if self._branches:
-            self._branches[-1].names.add(name)
-        self._macro_versions[name] = object()
-        is_prefix = directive == "define" and bool(self._PREFIX_MACRO.match(definition))
+        definition = definition.replace("\\\n", "")
+        is_prefix = directive == "define" and bool(self._PREFIX_MACRO.fullmatch(definition))
         if is_prefix:
             self._prefix_names.add(name)
-        if path is None:
-            self._definitions.pop(name, None)
+        # A fallback for an undefined name cannot prove which definition the build uses.
+        key = ("defined", name, self._versions.get(name), self._include)
+        is_prefix = is_prefix and (key, False) not in self._guards
+        self._versions[name] = object()
+        if not self._guards:
             if not is_prefix:
                 self._prefix_names.discard(name)
-                return name
-        self._definitions.setdefault(name, []).append((path, is_prefix))
-        return name
+            self._definitions[name] = [((), is_prefix)] if directive == "define" else []
+        elif directive == "define":
+            self._definitions.setdefault(name, []).append((tuple(self._guards), is_prefix))
 
-    def _is_prefix(self, name, guards):
-        for path, is_prefix in reversed(self._definitions[name]):
-            known = True
-            for key, sense in _guard_tests(path):
-                active = guards.get(key)
-                if active is None:
-                    known = False
-                elif active != sense:
-                    break
-            else:
-                # A possibly active definition cannot prove an expression role.
-                return is_prefix and known
-        return False
+    def _is_prefix(self, definitions):
+        roles = [is_prefix for guards, is_prefix in definitions if self._compatible(guards)]
+        return bool(roles) and all(roles)
+
+    def _compatible(self, guards):
+        return not any((key, not sense) in self._guards for key, sense in guards)
