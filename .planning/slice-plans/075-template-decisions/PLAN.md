@@ -161,6 +161,12 @@ Proof: the seed's key examples on the merged revision and the contributed
 tests. They discriminate: master is silent for `callback.jsx` and fails 13 of
 them.
 
+## Execution complete
+
+Product advice: no change. PR #745 delivers the story's goal within its cost
+bound, and no correction is needed. The accepted limit for template text that
+spans lines in an unbraced body stays out of scope.
+
 ## Verification
 
 ```sh
