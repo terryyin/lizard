@@ -26,9 +26,9 @@ class _Profile(object):  # pylint: disable=R0902,R0903
     # pylint: disable=R0913,R0914
     def __init__(self, ifs=(), else_ifs=(), loops=(), do_likes=(),
                  switches=(), catches=(), gotos=(), ignore=(),
-                 jumps=('break', 'continue'), ternary=True,
+                 jumps=('break', 'continue'), ternary=True, not_ternary_next=None,
                  paren_heads=True, newline_ends_statement=False,
-                 nullable_types=False, rvalue_refs=False, lambda_style=None,
+                 nullable_types=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
                  nested_functions=False, reserved_structures=False,
                  optional_chaining=False, tagged_colons=False):
@@ -45,6 +45,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.ignore = frozenset(ignore)
         self.jumps = frozenset(jumps)             # count when followed by a label
         self.ternary = ternary
+        self.not_ternary_next = not_ternary_next
         # Heads are parenthesized (``if (...)``); otherwise a head runs until
         # the ``{`` of the body (Go, Rust, Swift).
         self.paren_heads = paren_heads
@@ -52,8 +53,6 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.newline_ends_statement = newline_ends_statement
         # ``T? x`` nullable type syntax competes with the ternary operator.
         self.nullable_types = nullable_types
-        # C++ ``T&& x`` rvalue references compete with logical and.
-        self.rvalue_refs = rvalue_refs
         # 'cpp': ``[...](...) {``;  'arrow': ``-> {`` or ``=> {``.
         self.lambda_style = lambda_style
         self.case_insensitive = case_insensitive
@@ -79,6 +78,12 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         return profile
 
 
+# ``?`` followed by one of these is not a ternary operator: ``?.``, ``??``,
+# ``?:``, nullable types ``T?)``, Rust's ``foo()?;``, Java's ``? extends``.
+_NOT_TERNARY_NEXT = frozenset((
+    '?', '.', ':', ')', ']', '}', ',', ';', '=', '>', '<', '&&', '||',
+    'extends', 'super'))
+
 # What no reader lists because it adds no cyclomatic complexity.
 _C_LIKE = {'switches': ('switch',), 'do_likes': ('do',), 'gotos': ('goto',)}
 # Blocks are not brace-delimited: increments without nesting penalty.
@@ -88,14 +93,15 @@ _FLAT = {'nesting': False, 'ternary': False, 'jumps': ()}
 # `page.goto(url)` is a call. reserved_structures: `{ if: a }` / method
 # names like catch are not control-flow structures.
 _JS_LIKE = {'switches': ('switch',), 'do_likes': ('do',),
+            'not_ternary_next': _NOT_TERNARY_NEXT - {'super'},
             'newline_ends_statement': True, 'nested_functions': True,
             'reserved_structures': True, 'optional_chaining': True,
             'tagged_colons': True}
 
 _PROFILES = {
     'cpp': _Profile(loops=('foreach',),         # Qt
-                    rvalue_refs=True, lambda_style='cpp', **_C_LIKE),
-    'objectivec': _Profile(loops=('foreach',), rvalue_refs=True, **_C_LIKE),
+                    lambda_style='cpp', **_C_LIKE),
+    'objectivec': _Profile(loops=('foreach',), **_C_LIKE),
     'java': _Profile(lambda_style='arrow', **_C_LIKE),
     'csharp': _Profile(loops=('foreach',), lambda_style='arrow',
                        nullable_types=True, **_C_LIKE),
@@ -123,7 +129,7 @@ _PROFILES = {
                      gotos=('goto',), jumps=('last', 'next', 'redo')),
     'r': _Profile(ternary=False),               # ``switch()`` is a function
     'zig': _Profile(switches=('switch',), ternary=False),
-    'ruby': _Profile(ifs=('unless',), switches=('case',), **_FLAT),
+    'ruby': _Profile(switches=('case',), **_FLAT),
     'lua': _Profile(do_likes=('repeat',), gotos=('goto',), ignore=('until',),
                     **_FLAT),
     'erlang': _Profile(switches=('case', 'receive'), **_FLAT),
@@ -150,12 +156,6 @@ _UNARY_OR_COALESCING = frozenset((
 _EXPRESSION_BREAKERS = frozenset((
     ';', ',', '{', '}', '?', ':', '=', '+=', '-=', '*=', '/=', '%=',
     '&=', '|=', '^=', '<<=', '>>=', 'return', 'yield'))
-
-# ``?`` followed by one of these is not a ternary operator: ``?.``, ``??``,
-# ``?:``, nullable types ``T?)``, Rust's ``foo()?;``, Java's ``? extends``.
-_NOT_TERNARY_NEXT = frozenset((
-    '?', '.', ':', ')', ']', '}', ',', ';', '=', '>', '<', '&&', '||',
-    'extends', 'super'))
 
 # ``T? x`` followed by one of these is a nullable type, not ``c ? x : y``.
 _NULLABLE_TYPE_FOLLOWERS = frozenset((

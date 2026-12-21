@@ -3,8 +3,8 @@
 // the integration checkout, it is ended only once the developer confirms that
 // exact allocation is abandoned, never a later allocation of the same name.
 import { basename } from "node:path";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import {
-  agentIdentity,
   parseAgentProfileFile,
   profileAgentName,
 } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";

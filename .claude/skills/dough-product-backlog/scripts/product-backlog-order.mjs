@@ -9,28 +9,29 @@
 // the place the version that listed it gave it, and a place the versions do
 // not establish is handed back for a human to decide rather than chosen here.
 
-import {
-  mergeOrder,
-  mergeValue,
-  sameOrder,
-} from "./product-backlog-combine.mjs";
+import { mergeValue } from "./product-backlog-combine.mjs";
 import { takenHeading } from "./product-backlog-document.mjs";
+import { mergeOrder, sameOrder } from "./product-backlog-order-changes.mjs";
 
 // Where an entry the settled order does not place sits: the settled entry it
 // comes after in the version that listed it there, or the start of the list.
-// That relative position is the only thing beyond the settled order a merge
-// knows about where an entry belongs, and the one rule decides it like any
-// other value, so a place one version never named is no evidence at all about
-// the place the other version gave it.
+// An entry that version listed after every settled entry was put last, so it
+// comes after whichever entry the settled order puts last. That place is the
+// only thing beyond the settled order a merge knows about where an entry
+// belongs, and the one rule decides it like any other value, so a place one
+// version never named is no evidence at all about the place the other version
+// gave it.
 function placementsIn(order, settled) {
   const held = new Set(settled);
+  const last = settled.at(-1) ?? null;
+  const lastHeld = order.findLastIndex((key) => held.has(key));
   const placements = new Map();
   let after = null;
-  for (const key of order) {
+  for (const [at, key] of order.entries()) {
     if (held.has(key)) {
       after = key;
     } else {
-      placements.set(key, after);
+      placements.set(key, at > lastHeld ? last : after);
     }
   }
   return placements;
@@ -83,13 +84,15 @@ function anchoredOrder(list, settled, one, other, naming) {
     if ("value" in mergeValue(undefined, held, also)) {
       continue;
     }
-    conflicts.push(
-      `"## ${list}": ${naming.labels[0]} puts ` +
+    conflicts.push({
+      message:
+        `"## ${list}": ${naming.labels[0]} puts ` +
         `"${naming.identityOf(key)}" ${placeName(held, naming)} and ` +
         `${naming.labels[1]} puts it ${placeName(also, naming)}. Where work ` +
         `sits in this list is its priority, and these versions do not ` +
         `establish which place it has.`,
-    );
+      disputed: [key],
+    });
   }
 
   const value = [];
@@ -105,14 +108,16 @@ function anchoredOrder(list, settled, one, other, naming) {
       value.push(...gap);
       continue;
     }
-    conflicts.push(
-      `"## ${list}": ${naming.labels[0]} puts ` +
+    conflicts.push({
+      message:
+        `"## ${list}": ${naming.labels[0]} puts ` +
         `${nameEach(held, naming)} and ${naming.labels[1]} puts ` +
         `${nameEach(also, naming)} in the same place, ` +
         `${placeName(anchor, naming)}, and nothing in the versions says which ` +
         `of them comes first. Where work sits in this list is its priority, ` +
         `which is a decision for a human.`,
-    );
+      disputed: [...held, ...also],
+    });
   }
 
   return conflicts.length > 0 ? { conflicts } : { value };
@@ -157,15 +162,20 @@ function appendedOrder(settled, one, other, naming) {
 // One list's merged order, from the order each of the three versions lists it
 // in and the entries that survive the merge in it. The settled spine is what
 // the versions agree on and the ancestor already had; everything else finds
-// its place by what this particular list means.
+// its place by what this particular list means. A conflict says what the
+// versions dispute and holds the disputed entries beside it.
 export function listOrder(list, orders, held, naming) {
   const [ancestral, ...sides] = orders;
   const order = mergeOrder(ancestral, sides[0], sides[1]);
   if (!("value" in order)) {
     return {
       conflicts: [
-        `"## ${list}": the versions put the entries they share in different ` +
-          `orders, and neither order is the one the ancestor had.`,
+        {
+          message:
+            `"## ${list}": the versions put the entries they share in different ` +
+            `orders, and neither order is the one the ancestor had.`,
+          disputed: order.disputed,
+        },
       ],
     };
   }

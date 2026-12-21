@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "agent": "Yumi-chan",
+  "email": "yumi-chan@example.org",
+  "activity": "preparation",
+  "identity": "SEED-091#pr-745-template-owner",
+  "host": "claude"
+}

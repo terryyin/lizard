@@ -1,8 +1,9 @@
 # Choose the execution location
 
 Planned and planless work default to Story Branch Mode: one execution branch and
-Git worktree for the selected work. Explicit `--trunk` uses Trunk Mode: still
-one retained local execution branch and worktree, with claim startup through
+Git worktree for the selected work. Explicit `--trunk`, or a plan whose Current
+decisions decide Trunk Mode, uses Trunk Mode: still one retained local
+execution branch and worktree, with claim startup through
 [Take or admit work](../SKILL.md#take-or-admit-work) and increment publication as
 in [trunk publication](trunk-publication.md). Explicit caller selection uses the
 current branch instead. Story Branch and Trunk Mode select or reuse the owned
