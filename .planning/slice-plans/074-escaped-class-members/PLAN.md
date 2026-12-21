@@ -63,8 +63,7 @@ Proof: a new test beside the PR's escaped-method test in
 on lines 2–3 with CCN 3. The PR's three tests cover the other key examples.
 
 Result, December 21: local commit `d3c5435b` on the PR head `5379d5fe` adds
-the test. It is not pushed yet, because the contributor's branch needs the
-developer's go-ahead.
+the test. It was pushed to the contributor's branch after the developer's go-ahead.
 
 - The test passes on that commit. Master `ff09d4cc` fails it, with `a` on
   lines 2–3, CCN 3 and no escaped method.
@@ -120,7 +119,7 @@ the runner's 1.2-second batch.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a class field continues on the next line, Lizard on master
 reports its callbacks and still reports an escaped method after a field.
@@ -134,6 +133,20 @@ PR #811 is merged, or stays open with a reproducible reason.
 
 Proof: those examples on the merged revision, and the passing hosted checks on
 the merged head.
+
+Result, December 22: the developer approved the push, the merge and a comment.
+PR #811 is merged as `18e672c4`, guarded by head `d3c5435b`, with its hosted
+checks passing. The
+[comment](https://github.com/terryyin/lizard/pull/811#issuecomment-7921795317)
+thanks the contributor and names the added test.
+
+- Master had moved to `c16a4aaf`, which includes PR #745's change to the
+  JavaScript and TypeScript reader. On the new merge tree `60e183a8`, 5,011
+  tests pass and 6 skip, and `make` exits 0. The merge commit has this tree.
+- The merged revision gives the seed's values for all four key examples and
+  extensions.
+- Slice 2 was not timed again. The PR's production change is the same two
+  edits, and PR #745 leaves the statement-end condition alone.
 
 ## Verification
 
