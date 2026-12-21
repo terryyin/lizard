@@ -2,7 +2,8 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace, ends_expression, starts_statement
+from .javascript_expression import (
+    JSXChildBrace, ends_expression, is_identifier, starts_statement)
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
 from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
@@ -19,6 +20,8 @@ _TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/'))
 _BODY_AND_TAIL_TOKENS = _TAIL_TOKENS | {'{'}
 # These operators require a value on their right.
 _FUNCTION_OPERAND_PREFIXES = frozenset(('=', '||', '&&', '??', '?'))
+# These words continue a class field value or, like `new`, end it themselves.
+_VALUE_CONTINUATIONS = frozenset(('in', 'instanceof', 'as', 'satisfies', 'new'))
 
 
 class _ConditionalColon(str):
@@ -103,6 +106,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
     def _state_global(self, token):
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
+        if (self._in_prop_value and self.context.newline and is_identifier(token)
+                and token not in _VALUE_CONTINUATIONS):
+            # The next member can be named like a keyword, `const(e) {}`.
+            self._end_field_before_modifier()
         if self._async_seen:
             if isinstance(token, ArrowTypeParameter):
                 return
@@ -207,8 +214,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
               and not getattr(token, 'is_member_name', False)):
             self._condition_kind = token
             self.next(self._expecting_condition_and_statement_block)
-        elif (token in ('else', 'do', 'try', 'final')
-              and not getattr(token, 'is_member_name', False)):
+        elif token in ('else', 'do', 'try', 'final'):
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
             # A return annotation changes last_token, but the parameter
