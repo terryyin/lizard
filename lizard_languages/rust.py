@@ -2,7 +2,7 @@
 Language parser for Rust lang
 '''
 
-from itertools import islice
+from itertools import chain, islice
 import re
 
 from .code_reader import CodeReader
@@ -281,8 +281,14 @@ def _quote_tokens(tokens):
 
     for token in tokens:
         if isinstance(token, _Attribute):
-            yield token
-            yield from islice(tokens, token.remaining)
+            parts = islice(tokens, token.remaining)
+            if template is None:
+                yield token
+                yield from parts
+            else:
+                # A generated attribute can contain a multiline constraint.
+                for part in chain((token,), parts):
+                    yield part if part.isspace() or part.startswith(('//', '/*')) else '"' + part
             continue
         token = read_token(token)
         if token[-1] == '(' and token.startswith('"#'):
