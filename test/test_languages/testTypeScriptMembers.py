@@ -6,6 +6,23 @@ from .testTypeScript import get_ts_function_list
 
 
 class Test_TypeScript_members(unittest.TestCase):
+    def test_keyword_method_after_generic_field_initializer(self):
+        code = """class K {
+  n = new Map<string, number>()%s
+  catch(e: boolean) { if (e) return 1; return 0 }
+  next() { return 1 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            for separator in ('', ';'):
+                with self.subTest(suffix=suffix, separator=separator):
+                    functions = analyze_file.analyze_source_code(
+                        'map.' + suffix, code % separator).function_list
+
+                    self.assertEqual(
+                        [('catch', 3, 3, 2), ('next', 4, 4, 1)],
+                        [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                         for f in functions])
+
     def test_object_method(self):
         functions = get_ts_function_list("""
         const x = {
