@@ -47,10 +47,12 @@ class JavaScriptObjectsMixin:
             # member reader. Mark its first keyword before counting it.
             return (not state._signature and state.last_token in ('{', ',')
                     and state._parameter_bindings.in_object_pattern)
-        return (state.holds_members and state._state == state._state_global
-                and not state._in_prop_value and not state._default_value
-                and (state.as_class or state.last_token in _MEMBER_STARTS)
-                or state.as_class and getattr(state._state, 'can_end_class_field', False))
+        if state.holds_members and state._state == state._state_global:
+            if state._in_prop_value:
+                # The keyword reaches the counter before the newline flag is set.
+                return state.as_class and ends_expression(state.last_token or '')
+            return not state._default_value and (state.as_class or state.last_token in _MEMBER_STARTS)
+        return state.as_class and getattr(state._state, 'can_end_class_field', False)
 
     def pending_property_arrow(self):
         """Find the property reader waiting for an arrow or grouped value."""
