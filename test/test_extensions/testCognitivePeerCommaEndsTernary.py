@@ -78,7 +78,9 @@ def test_javascript_angle_comparisons_keep_the_array_separator():
 ])
 def test_comparison_members_keep_the_array_separator(extension, lower, upper):
     source = f"""
-        class Limits extends Range {{
+        declare class Bounds {{ get min(): number; get max(): number }}
+
+        class Limits extends Bounds {{
             score: any = 1;
 
             within(preferDefault: boolean) {{
