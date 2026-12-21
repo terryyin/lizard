@@ -168,7 +168,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             # Match common separators before trying the signature patterns.
             # A name ending in an underscore or followed by a dollar sign
             # can still be part of an operator definition.
-            addition = r'|[^\S\n]+|[\n(){}\[\],;]|[^\W\d]\w*(?<!_)(?![\w$])' + addition
+            addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
+                        r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if '"""' in source_code or '${' in source_code or '$"' in source_code:
                 if reader is not None:
                     reader.interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
