@@ -150,7 +150,7 @@ export async function checkStoryObligations(
   return result;
 }
 
-export async function listStoryObligations(planPath, slice) {
+async function listStoryObligations(planPath, slice) {
   const { result, entries } = await inspectStoryObligations(planPath, {
     slice,
   });

@@ -62,8 +62,7 @@ write, select or reuse an owned workspace under
 [prepare records in an owned workspace](../dough-story-refinement/references/preparation-workspace.md),
 write there, and report the written result's pending disposition. Do not write in the checkout the
 review started from unless it is that supplied execution checkout. A review that writes nothing
-creates no workspace. Resolve the process-log path and correction story and plan locations in the
-chosen checkout.
+creates no workspace. Resolve only the destinations needed for those writes in the chosen checkout.
 
 Before residue assessment, read [refactoring](../dough-post-change-refactor/SKILL.md) and its
 checks; use the smell definitions on the aggregate result without editing. For needed correction
@@ -106,7 +105,7 @@ Review history read-only, excluding later work.
 
 Read direction once, prioritizing alignment/digression questions and explaining exceptions (e.g.
 urgent fixes). If absent, report unassessed alignment and continue; never invent, propose, or edit it.
-Route defects to corrections, process learning to findings, and product learning/priorities to advice.
+Route product defects to corrections, process observations to process review, and product learning/priorities to advice.
 Users own constraint/outcome changes. Historical contracts stand; later direction governs future work.
 
 ## Review the outcome
@@ -173,30 +172,27 @@ authorizes it; a separate request executes the correction, and [dough-execute-pl
 
 ## Review process only from a real record
 
-Review the coordinator's existing conversation and tool results. Inspect relevant
-sub-agent history through available host access when needed. If required history
-is unavailable, report the affected process review unavailable and continue
-independently supported reviews. Persist supported findings under the recording
-rules below; execution state follows the project's plan and Git conventions.
+Review the coordinator's conversation and tool results; inspect relevant sub-agent history through
+available host access when needed. If required history is unavailable, report the affected process
+review unavailable and continue independently supported reviews.
 
-Use that history and the user's direction to identify waste, rule-induced churn,
-missing stops, disproved sizing/decomposition, digression, and useful practices. Assess instruction
-and context usability, including this review's avoidable rereading, duplication, and reconstruction.
-Separate necessary investigation, observation, and inferred cost/cause. Cite recorded token counts
-or repeated work with qualified cost; brevity/skipped investigation alone proves no gain. Insufficient
-records limit conclusions: invent no events, edit no guidance, require no measurements or recursive
-review. Process proposals stay outside correction plans.
-
-Before reporting or recording a process finding, omit any part fully explained
-by a [listed design choice](references/finding-exemptions.md).
+Use that history and the user's direction to assess waste, rule-induced churn, missing stops,
+disproved sizing/decomposition, digression, useful practices, and instruction/context usability
+(including this review's avoidable rereading, duplication and reconstruction). Separate necessary
+investigation, observation, and inferred cost/cause. Cite recorded token counts or repeated work with
+qualified cost; brevity/skipped investigation alone proves no gain. Insufficient records limit
+conclusions: invent no events, edit no guidance, require no measurements or recursive review.
+Process proposals stay outside correction plans; execution state follows the project's plan and Git conventions.
 
 ### Record supported process findings
 
-When enabled process review produces supported findings, read and follow
-[process-finding recording](references/process-finding-recording.md). No findings
-or an identified identical rereview means no log change or reference load;
-skipped or unresolved process review does not access the log or its recording
-references.
+Before reporting or recording findings, omit parts fully explained by a [listed design choice](references/finding-exemptions.md).
+Eligible findings are supported process problems or uncertainties, including friction without an established
+expectation or known cause or remedy. Useful practices alone are report-only learning, even if proposed as
+guidance or previously logged; record distinct supported problems observed alongside them.
+Only eligible findings trigger [process-finding recording](references/process-finding-recording.md).
+Without them, on an identified identical rereview, or when process review is skipped or unresolved,
+do not load recording references or resolve, read or change the process log.
 
 ## Review product learning
 
@@ -216,8 +212,10 @@ Retain work identity/completion, provenance, manifest/boundary, judged proof,
 impact-ordered findings and evidence limits in available review context and their
 existing record homes. Classify planning as amended, new, read-only, unchanged,
 or unavailable pending execution-boundary evidence, with any correction story
-and plan links. Retain enabled process proposals, recording results, and product
-advice/reasoned no-change; unresolved process selection contributes its error only.
+and plan links. Retain enabled process review's useful practices with evidence and limits, proposals,
+and recording results. When recommending that a practice become guidance, name the specific change,
+support, costs/limits and adoption conditions; leave adoption to its owner. Retain product advice/reasoned
+no-change; unresolved process selection contributes its error only.
 Distinguish evidence from hypotheses and recommendations from unresolved choices.
 Preserve a pending CI target/revision as pending, without a success claim. These
 facts support continuation, recovery and requested details; they require no

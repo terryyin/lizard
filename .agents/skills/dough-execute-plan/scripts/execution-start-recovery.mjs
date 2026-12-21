@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { posix } from "node:path";
-import { agentProfileDirectory } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentProfileDirectory } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import { ongoingOperation } from "./maintain-default-checkout.mjs";
 import {
   git,
@@ -13,6 +13,8 @@ import {
 import { mainWorktreeError } from "./workspace-publication-select.mjs";
 import {
   backlogPath,
+  claimProvenance,
+  fetchTrunk,
   isAncestor,
   remoteOf,
   stopped,
@@ -28,6 +30,23 @@ export function recovery(request, selected, candidateSha) {
     identity: request.identity,
     publisherId: request.publisherId,
   };
+}
+
+// Confirms from the remote itself that its target holds the published claim
+// `sha` as this publisher's, or throws.
+export async function confirmClaim(request, workspace, sha) {
+  const tip = await fetchTrunk(request, workspace);
+  const ref = `refs/heads/${request.target}`;
+  const remoteTip = await lsRemoteSha(remoteOf(request), ref, workspace);
+  const contained = await isAncestor(workspace, sha, remoteTip);
+  const { identity, publisherId } = request;
+  const held = await claimProvenance(workspace, tip, identity, backlogPath);
+  if (
+    !contained ||
+    held?.publisher !== publisherId ||
+    held?.identity !== identity
+  )
+    throw new Error("remote containment or claim ownership is unconfirmed");
 }
 
 export function sameSelectedSource(a, b) {
