@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Rio-chan",
+  "email": "rio-chan@example.org",
+  "activity": "preparation",
+  "identity": "SEED-091#pr-729-receiver-recursion",
+  "host": "claude",
+  "model": "fable"
+}
