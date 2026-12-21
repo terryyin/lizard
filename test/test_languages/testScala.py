@@ -157,6 +157,24 @@ class TestScala(unittest.TestCase):
         self.assertEqual(2, function.max_nesting_depth)
         self.assertEqual(5, function.cognitive_complexity)
 
+    def test_for_generators_keep_the_loop_open_across_a_semicolon(self):
+        source = """object Grid {
+  def first(rows: Int, cols: Int): Int = {
+    for (row <- 1 to rows; col <- 1 to cols) {
+      if (row > 1) { if (col > 1) return col }
+    }
+    0
+  }
+  def after(): Int = 0
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd']))
+
+        functions = analyzer.analyze_source_code('Grid.scala', source).function_list
+
+        self.assertEqual([('first', 3), ('after', 0)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_custom_reader_counts_the_xml_match_body_once(self):
         source = """def read(n: Any, ok: Boolean) = n match {
   case <a>{x}</a> => if (ok) 1 else 2
