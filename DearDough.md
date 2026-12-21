@@ -228,6 +228,17 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: A filter on process names missed test suites from other projects, and a first launch passed it with an interval 27 points wide. Starting only at 80% idle CPU and replacing a launch on two samples below 70% kept the final set usable. Setting the CLI comparison to 4 seconds instead of the default made each launch so long that it was disturbed eight times running.
   - Inference: A shared runner that checks idle CPU and holds one lock per host would have avoided most of this. Each session wrote its own driver.
 
+- Execution: SEED-091#pr-667-csharp-interpolation at `566b1598`
+  - Timestamp: 2026-12-20T12:58:36+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.124
+  - Evidence: Plan 070 at this log's revision, slice 1 result; PR #667, merged as `f918761c`.
+  - Observed effect: The shared Mac gave 47 of 48 valid launches in about eight hours, with 31 attempts replaced for host load. On an idle cloud machine all 48 were valid the first time, in under two hours.
+  - Observed effect: An agent started with remote isolation ran on the same Mac without an error, as in #858. Its own host check caught it. A one-time cloud scheduled task gave a real cloud machine.
+  - Observed effect: The hosts disagreed on one comparison: -1.65% to +0.00% on the Mac with Python 3.9, and +0.93% to +3.47% in the cloud with Python 3.13. The developer accepted that cost.
+  - Inference: The gate names no interpreter or machine, so its verdict can depend on which host was free.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
