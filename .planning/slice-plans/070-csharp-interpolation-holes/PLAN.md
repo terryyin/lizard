@@ -48,7 +48,7 @@ Observed December 20 under Nix Python 3.9.11 on an Apple M4 Max, in
 | `python -m pytest` and `make` on the merge | 4,916 passed, 6 skipped. `make` exits 0. |
 | `gh pr view 667` | Open, mergeable, maintainer edits allowed, checks pass with web skipped. |
 
-**Open: the cost.** No usable local measurement exists. The launches on
+**The cost, before slice 1.** No usable local measurement exists. The launches on
 December 20 ran beside other sessions' benchmarks and test suites, and gave
 intervals 9 to 17 points wide. Four quieter reruns failed at setup. The
 contributor measured this same head merged into master `1573bcb4` on Python
@@ -109,6 +109,34 @@ of one to two minutes each. Check with `uptime` and `pmset -g batt`, and check
 for other Lizard sessions: #703 and #858 also need this host for timing. On a
 busy host, defer this slice.
 
+#### Result: the bound is not met, awaiting a decision
+
+Measured December 20 and 21 on the merge of the unchanged head with master
+`c122a084` (tree `aa217c17`). 12 launches per comparison, 95% intervals:
+
+| Comparison | Cloud: Linux Xeon, Python 3.13.18 | Laptop: M4 Max, Python 3.9.11 |
+| --- | --- | --- |
+| Ordinary `api` | −3.42% to −2.04%, passes | −3.30% to −1.70%, passes |
+| Interpolation-heavy `api` | −0.77% to +1.42%, passes | −1.87% to −0.28%, passes |
+| Interpolation-heavy `cognitive` | **+0.93% to +3.47%, confirmed slowdown** | −1.65% to +0.00%, passes |
+| Mixed `cli` | −1.46% to −0.20%, passes | 11 of 12 valid launches, no verdict |
+
+- The cloud machine was idle and all 48 launches were valid the first time.
+  The laptop was shared, and disturbed launches were replaced by a rule fixed
+  beforehand. Its passes do not override the cloud result.
+- Cause not found. On Python 3.13 the merge retires 0.6% to 1% fewer
+  instructions than master on the failing workload, yet took 0.9% more CPU
+  cycles in one local check.
+- No correction is proposed. Joining line comments in the literal scan, and
+  finding literals while tokenizing instead of in a separate scan, both kept
+  the token stream identical on 10,414 files. Neither lowered the count.
+- Correctness still holds on master `dd4ba903` (tree `31714128`): 4,955 passed,
+  6 skipped, `make` exits 0, and the seed's examples read as stated. The
+  corpus comparison on `c122a084` gives the same function counts as above.
+
+Decision needed: accept this cost for PR #667, authorize more optimization, or
+leave the PR open. Slice 2 waits for it.
+
 ### 2. Report C# methods and decisions around interpolated strings
 
 Type: Behavior
@@ -145,4 +173,5 @@ process. Reuse the results above while the merge tree is unchanged.
 
 Slice-plan refinement was not needed: one measurement, then one PR decision,
 each with its own proof. The only remaining concern is the open cost premise,
-which slice 1 bounds.
+which slice 1
+measured. It now awaits a decision.
