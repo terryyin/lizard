@@ -64,7 +64,6 @@ PR 569 also required narrower guidance and job reads. [Retained execution](https
 
 ## DD-014 — Empty `gh pr checks` is not a green merge gate
 
-
 In `SEED-010#review-lexical-js-prs` (2026-10-28T05:56:52Z, Cursor, 0.3.71), `gh pr checks --watch` returned no checks for `395ae04`. PR546 merged at `559b8c8` before the 14-job matrix appeared. Thanks followed green run 40640907400 (conversation `9e3d53de-1aaa-43d4-a4c0-161f4d937215`, segment_000, turns ~224–230). Lizard's own guidance already required the gate (`f0887ec`, §5). Later PR525/548 waited for all 32 exact-head checks on `b97f795` and `2416c37`. Keep the application lapse open.
 
 ## DD-015 — Interrupted Task recovery by inspecting uncommitted checkout
@@ -217,36 +216,50 @@ Former local code: DD-497.
 [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-557.md#evidence-2026-11-30-lizard-dd-497).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
-- Execution: SEED-090#c-family-brace-counter at `752c564e`
-  - Timestamp: 2026-12-18T07:00:44.789+08:00
-  - Tool: Codex
-  - Model: gpt-6.3-astra
+- Executions: SEED-091#scala-pr-qualification, SEED-090#c-family-brace-counter, SEED-094#and-before-assignment, SEED-091#merged-batch-performance, SEED-091#pr-batch-performance-qualification, SEED-094#qualify-parser-prs, SEED-091#pr-858-rust-tuple-fields. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-557.md#evidence-2026-12-21-lizard-odf-557). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+
+- Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
+  - Timestamp: 2026-12-20T10:36:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
   - Open Dough release: 0.3.120
-  - Evidence: Plan 059 at `752c564e`, G1. Paired API timing on 350 C-family inputs gave upper bounds of +9.42%, +6.71% and +4.94% for 24, 30 and 40 pairs.
-  - Observed effect: Longer runs alone did not settle the 3% gate. After removing repeated header dispatch and empty delimiter work, the integrated code passed at +0.40% over 30 pairs.
-  - Inference: Host load also fell. These comparisons cannot isolate the effect of the code change from contention.
+  - Evidence: Plan 067 at `af54a090`, slice 1 result; PR #703, merged as `742333ff`.
+  - Observed effect: The verdict took about 14 hours. Five sets were stopped: one overlapped another benchmark, one had a driver fault, one met general load, one was stuck on its CLI comparison when master moved, and one ended when #858 merged and changed the same file. The final set needed 185 launches to keep 84. Another session's benchmark spoiled 27 and host load 66. After the two sessions agreed turns, the remaining 68 launches finished in about three hours.
+  - Observed effect: A filter on process names missed test suites from other projects, and a first launch passed it with an interval 27 points wide. Starting only at 80% idle CPU and replacing a launch on two samples below 70% kept the final set usable. Setting the CLI comparison to 4 seconds instead of the default made each launch so long that it was disturbed eight times running.
+  - Inference: A shared runner that checks idle CPU and holds one lock per host would have avoided most of this. Each session wrote its own driver.
 
-- Execution: SEED-094#and-before-assignment at `12626996`
-  - Timestamp: 2026-12-18T15:16:24+08:00
-  - Tool: Codex
-  - Model: GPT-6
-  - Open Dough release: unknown
-  - Evidence: Plan 060 at `12626996`, Timing results. The developer requested starting with a voice worker active. The four 20-pair comparisons returned stable outputs and 95% upper bounds from +7.50% to +15.92%.
-  - Observed effect: All four commands exited 1 for the tool's 3% bound. This story requested measurement only. Alternating the real scanners in one process confirmed the CCN changes and showed smaller median CPU differences than the elapsed estimates on the examples.
+- Execution: SEED-091#pr-667-csharp-interpolation at `566b1598`
+  - Timestamp: 2026-12-20T12:58:36+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.124
+  - Evidence: Plan 070 at this log's revision, slice 1 result; PR #667, merged as `f918761c`.
+  - Observed effect: The shared Mac gave 47 of 48 valid launches in about eight hours, with 31 attempts replaced for host load. On an idle cloud machine all 48 were valid the first time, in under two hours.
+  - Observed effect: An agent started with remote isolation ran on the same Mac without an error, as in #858. Its own host check caught it. A one-time cloud scheduled task gave a real cloud machine.
+  - Observed effect: The hosts disagreed on one comparison: -1.65% to +0.00% on the Mac with Python 3.9, and +0.93% to +3.47% in the cloud with Python 3.13. The developer accepted that cost.
+  - Inference: The gate names no interpreter or machine, so its verdict can depend on which host was free.
 
-## DD-498 — An oversized-file edit reached delivery without a reorganization decision
+- Execution: SEED-091#pr-745-template-owner at `cfb07b47`
+  - Timestamp: 2026-12-21T18:10:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 075 at `a948b535`, slice 1 result; PR #745, merged as `cfb07b47`.
+  - Observed effect: The series was ready at 18:20 and waited until 20:46 for another session's. It was also queued behind a third session, which ended without timing or leaving a signal, so the driver would have kept waiting for a file that never came. Once started, it gave its 36 valid launches in 103 minutes with one replaced for host load.
+  - Observed effect: The plan expected launches of one to two minutes, but one pass over its corpus took 18 seconds, which means about 15 minutes a launch. Taking every 8th file before any timing gave launches of 64 to 142 seconds. Nobody had timed a pass while planning.
+  - Inference: A lock that is released when its session ends would have avoided the stale wait. Timing one pass when the corpus is chosen would have caught the wrong size.
+
+## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
+
+<a id="dd-498"></a>
+<a id="dd-498--an-oversized-file-edit-reached-delivery-without-a-reorganization-decision"></a>
+Former local code: DD-498.
 
 Concrete defect. The file-size check in the refactor checks needs a settled reorganization decision, or the developer's narrow exception, before an edit to a file over 250 lines. Execute-plan's delegation guidance says to carry that decision in the brief. Plan 048 named edits to `test/testNestingDepth.py` (707 lines), `lizard_languages/groovy.py` (672), `test/test_languages/testJavaScript.py` (632) and `CHANGELOG.md` (259) without such a decision. Sibling plan 049 settled its split as slice 1. The coordinator also delivered slice 1, a test-only edit to the 707-line file, under the refactor-pass skip without checking file size.
 
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
-- Execution: SEED-090#lambda-argument-statement-depth at `56cd34a9`
-  - Timestamp: unknown
-  - Tool: Codex
-  - Model: gpt-6.3-astra
-  - Open Dough release: 0.3.120
-  - Evidence: Plan 058 at `b0f1b74a` checked the counter and test sizes but omitted the 264-line `CHANGELOG.md` from the reorganization decision required by slice planning.
-  - Observed effect: Execution caught the omission before delegation. Moving release 1.19.0 intact to the existing archive kept both files within 250 lines. The version check still returned 1.26.1.
+- Execution: SEED-090#lambda-argument-statement-depth. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-516.md#evidence-2026-12-21-lizard-dd-498). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
 
 ## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
@@ -282,23 +295,29 @@ Former local code: DD-501.
 [Account and evidence at ODF-623](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-623.md#evidence-2026-12-07-lizard-dd-501).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
-## DD-502 — Refactor subsystem gate stopped for a placement the plan left implicit
+## ODF-640 — Refactor subsystem gate stopped for a placement the plan left implicit <a id="dd-502"></a>
 
-Other — Slice 4's plan named the reader's punctuation role but not where operator-name file classification lives. The implementer mapped the contributor's split, so C++ suffixes sat in the reader and the `.h` test in the extension. The independent refactor pass then stopped at its cross-subsystem gate. The behavior did not change; the gate asked whether the developer would authorize the move.
+Former local code: DD-502.
 
-### Occurrences
 - Execution: SEED-088#c-family-ternary-comma
-  - Timestamp: unknown
+
+[Account and evidence at ODF-640](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-640.md#evidence-2026-12-21-lizard-dd-502)
+Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+
+- Execution: SEED-091#pr-822-condition-block-nesting at `5e31b82e`
+  - Timestamp: 2026-12-21T17:32:48+08:00
   - Tool: Claude Code
   - Model: claude-opus-5-5
-  - Open Dough release: 0.3.120
-  - Evidence: `ea22fbda:.planning/slice-plans/057-c-family-ternary-comma/PLAN.md` slice 4 and "Current decisions"; commit `bbe20fb1` (`CLikeReader.operator_comma_followers`, `_OperatorNames._init_operator_names`); first refactor pass ended `## REFACTOR JIDOKA STOP` on 2026-12-15.
-  - Observed effect: a background execution waited on one developer question, then ran a second refactor round before the slice 4 commit.
-  - Inference: when a slice adds rules spanning a reader and an extension, planning that names the owning subsystem would let the implementer place them there and avoid the stop.
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 072 at `134cb2c0`, slice 1 result; PR #822, merged as `5e31b82e`.
+  - Observed effect: Four Lizard sessions started within a minute of each other. The first two series were stopped before any result, because sibling sessions reported a benchmark and a corpus sweep. The third gave all 60 valid launches in three hours, with five replaced for host load and 58 minutes spent waiting for the host to settle.
+  - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
+  - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
 
 ## Retention
 
 - Highest allocated local number: 502
+- Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
 - Shared-feedback compaction recovery (2026-11-03): `4195708bad2061ebc1c829ebdff7868605b173bb:DearDough.md`; its rows are retained at the linked Open Dough finding owners.

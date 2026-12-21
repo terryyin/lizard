@@ -17,7 +17,13 @@ import {
   takenHeading,
 } from "../../dough-product-backlog/scripts/product-backlog-document.mjs";
 import { show } from "./execution-source.mjs";
-import { fetchedTarget, git, originTrackingRef } from "./publication-git.mjs";
+import {
+  fetchedTarget,
+  fetchRemoteWith,
+  git,
+  originTrackingRef,
+  targetBranchName,
+} from "./publication-git.mjs";
 import { backlogPath } from "./workspace-publication-ownership.mjs";
 
 export class FreshnessRefusal extends Error {
@@ -93,7 +99,7 @@ async function agreeAcross(repository, bases, record, path, textOf) {
 export async function resolveTake({ repository, identity, remote, targetRef }) {
   const trackingRef = originTrackingRef(targetRef, remote);
   try {
-    await git(repository, "fetch", remote);
+    await fetchRemoteWith(repository, remote, targetBranchName(targetRef));
   } catch (error) {
     throw new FreshnessRefusal("fetch-failed", error.message.trim());
   }

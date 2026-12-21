@@ -104,15 +104,26 @@ def _converted_template(source, start, end, token_class, split):
     yield token
 
 
-def interpolation_code(source, in_expression=False):
+def interpolation_code(source, in_expression=False, delimiters=False):
     """Spans of the code in the interpolations of a template, at any depth.
 
     The source is a whole template, or the expression of an interpolation.
     Nested templates split the code around them, so that each character is
-    scanned once.
+    scanned once. With delimiters, group each expression in parentheses
+    and leave a string operand for the text of a nested template.
     """
     if not (in_expression or (source.startswith('`') and '${' in source)):
         return
+    if delimiters and in_expression:
+        yield '('
+    for part in _interpolation_parts(source, in_expression):
+        if delimiters or not isinstance(part, str):
+            yield part
+    if delimiters and in_expression:
+        yield ')'
+
+
+def _interpolation_parts(source, in_expression):
     stack, pos, code = ([1], 0, 0) if in_expression else ([0], 1, None)
     while stack:
         pattern = _TEMPLATE_SPECIAL if stack[-1] == 0 else _EXPRESSION_SPECIAL
@@ -123,6 +134,7 @@ def interpolation_code(source, in_expression=False):
         pos = match.end()
         if stack[-1] == 0:
             if token == '${':
+                yield '('
                 stack.append(1)
                 code = pos
             elif token == '`':
@@ -133,6 +145,7 @@ def interpolation_code(source, in_expression=False):
             code = pos
         elif token == '`':
             yield code, match.start()
+            yield "''"
             stack.append(0)
         elif token == '{':
             stack[-1] += 1
@@ -141,6 +154,7 @@ def interpolation_code(source, in_expression=False):
             if stack[-1] == 0:
                 yield code, match.start()
                 stack.pop()
+                yield ')'
     if stack and stack[-1]:
         yield code, len(source)
 
