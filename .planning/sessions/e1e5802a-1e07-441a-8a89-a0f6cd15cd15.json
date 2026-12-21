@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sessionId": "e1e5802a-1e07-441a-8a89-a0f6cd15cd15",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-21T03:47:35.576Z",
+  "story": "SEED-091#pr-667-csharp-interpolation",
+  "ranges": [
+    {
+      "base": "af000d95eeff05e263d408040e6880416eaedcf7",
+      "candidate": "7e19429a70550b3f47b326f7a75cd22fe0608262"
+    },
+    {
+      "base": "7e19429a70550b3f47b326f7a75cd22fe0608262",
+      "candidate": "ec088925c87b79a1b595782dcb106dff2b5649bb"
+    },
+    {
+      "base": "ec088925c87b79a1b595782dcb106dff2b5649bb",
+      "candidate": "6d942f1f30c76122142a3426723cd4de20dee4fa"
+    },
+    {
+      "base": "6d942f1f30c76122142a3426723cd4de20dee4fa",
+      "candidate": "7e28e2ad74c419702d2ba66d509d0a2e7050aeca"
+    },
+    {
+      "base": "7e28e2ad74c419702d2ba66d509d0a2e7050aeca",
+      "candidate": "3b246cd7dd82b98358c61f3b9e0ed7138cc95efb"
+    }
+  ]
+}
