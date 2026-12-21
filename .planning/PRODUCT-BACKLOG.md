@@ -10,14 +10,13 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 - [End Kotlin expression bodies through the existing continuation pattern](seeds/SEED-091-deferred-pr-corrections.md#pr-770-kotlin-expression-bodies) — SEED-091#pr-770-kotlin-expression-bodies ([plan](slice-plans/066-kotlin-expression-bodies/PLAN.md))
 - [Keep enclosing Rust loops and matches out of local function metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-861-rust-local-functions) — SEED-091#pr-861-rust-local-functions ([plan](slice-plans/071-rust-local-functions/PLAN.md))
 - [Count PHP `and` / `or` with less tokenizer machinery](seeds/SEED-091-deferred-pr-corrections.md#pr-752-php-word-operators) — SEED-091#pr-752-php-word-operators ([plan](slice-plans/073-php-word-operators/PLAN.md))
-- [Attribute template decisions to the arrow callback in JSX and TSX](seeds/SEED-091-deferred-pr-corrections.md#pr-745-template-owner) — SEED-091#pr-745-template-owner ([plan](slice-plans/075-template-decisions/PLAN.md))
 - [Keep escaped methods after class fields while preserving continued callbacks](seeds/SEED-091-deferred-pr-corrections.md#pr-811-escaped-members) — SEED-091#pr-811-escaped-members ([plan](slice-plans/074-escaped-class-members/PLAN.md))
+- [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic ([plan](slice-plans/076-escaped-generic-return-types/PLAN.md))
 
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
-- [Keep functions with escaped generic return types in the TypeScript report](seeds/SEED-091-deferred-pr-corrections.md#pr-838-escaped-generic) — SEED-091#pr-838-escaped-generic
-- [Ignore type member names when counting modified CCN in generic calls](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
+- [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
 - [Detect recursion through each language's receiver syntax via the existing owner](seeds/SEED-091-deferred-pr-corrections.md#pr-729-receiver-recursion) — SEED-091#pr-729-receiver-recursion
 - [End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-781-ruby-nesting-depth) — SEED-091#pr-781-ruby-nesting-depth
 - [Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis](seeds/SEED-091-deferred-pr-corrections.md#pr-820-go-if-initializers) — SEED-091#pr-820-go-if-initializers

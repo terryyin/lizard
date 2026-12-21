@@ -11,6 +11,8 @@ from .clike_states import CLikeStates
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
+_MACRO_PATTERN = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
     r'|(?:u8|u|U|L)?R"(?P<cpp_raw_delimiter>[^\s()\\]{0,16})'
@@ -48,7 +50,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     has_do_while = True
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
-    macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
 
     def __init__(self, context):
@@ -96,6 +98,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         return self._preprocess(tokens, branches)
 
     def _preprocess(self, tokens, branches):
+        pattern = self.macro_pattern
+        custom = pattern is not _MACRO_PATTERN
         tilde = False
         for token in tokens:
             if token == '~':
@@ -104,7 +108,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 tilde = False
                 yield "~" + token
             elif not token.isspace() or token == '\n':
-                macro = self.macro_pattern.match(token)
+                macro = pattern.match(token) if custom or token[:1] == '#' else None
                 if macro:
                     directive = macro.group(1)
                     if branches is not None:

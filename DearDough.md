@@ -239,6 +239,16 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: The hosts disagreed on one comparison: -1.65% to +0.00% on the Mac with Python 3.9, and +0.93% to +3.47% in the cloud with Python 3.13. The developer accepted that cost.
   - Inference: The gate names no interpreter or machine, so its verdict can depend on which host was free.
 
+- Execution: SEED-091#pr-745-template-owner at `cfb07b47`
+  - Timestamp: 2026-12-21T18:10:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 075 at `a948b535`, slice 1 result; PR #745, merged as `cfb07b47`.
+  - Observed effect: The series was ready at 18:20 and waited until 20:46 for another session's. It was also queued behind a third session, which ended without timing or leaving a signal, so the driver would have kept waiting for a file that never came. Once started, it gave its 36 valid launches in 103 minutes with one replaced for host load.
+  - Observed effect: The plan expected launches of one to two minutes, but one pass over its corpus took 18 seconds, which means about 15 minutes a launch. Taking every 8th file before any timing gave launches of 64 to 142 seconds. Nobody had timed a pass while planning.
+  - Inference: A lock that is released when its session ends would have avoided the stale wait. Timing one pass when the corpus is chosen would have caught the wrong size.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>

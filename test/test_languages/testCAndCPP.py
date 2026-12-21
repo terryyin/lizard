@@ -5,6 +5,15 @@ from ..testHelpers import get_cpp_fileinfo, get_cpp_function_list, get_cpp_funct
 
 class Test_C_Token_extension(unittest.TestCase):
 
+    def test_custom_directive_prefix(self):
+        import re
+        reader = CLikeReader(None)
+        reader.macro_pattern = re.compile(r"%\s*(\w+)\s*(.*)")
+
+        tokens = list(reader.preprocess(["%include <value>", "x", "#include <other>"]))
+
+        self.assertEqual(["#include", "<value>", "x", "#include <other>"], tokens)
+
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
         #tbd
