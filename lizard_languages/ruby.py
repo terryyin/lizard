@@ -94,6 +94,7 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
                     r"|" + _any_delimited(True, 'percent_bare', '=') +
                     r"|r" + _any_delimited(False, 'percent_regex') +
                     r"[a-z]*)")
+_UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
 # A heredoc can be one token when the opener ends the statement line
@@ -258,6 +259,7 @@ class RubyStateMachine(RubylikeStateMachine):
 class RubyReader(RubylikeReader):
     # pylint: disable=R0903
 
+    _control_flow_keywords = RubylikeReader._control_flow_keywords | {'unless'}
     ext = ['rb']
     language_names = ['ruby']
     STATE_MACHINE = RubyStateMachine
@@ -358,12 +360,15 @@ class RubyReader(RubylikeReader):
                             yield token
                             break
                 elif token.startswith('"'):
-                    first, sep, _ = token.partition('#{')
-                    if sep:
-                        yield first + '"'
+                    marker = token.find('#{')
+                    if marker > 0 and token[marker - 1] == '\\':
+                        match = _UNESCAPED_INTERPOLATION.search(token)
+                        marker = match.end() - 2 if match else -1
+                    if marker != -1:
+                        yield token[:marker] + '"'
                         yield '${'  # because #will be regarded as comments
-                        bracket_stack.append(sep)
-                        source = source[token.begin + token.find(sep)+2:]
+                        bracket_stack.append('#{')
+                        source = source[token.begin + marker + 2:]
                         break
                 if type(token) is _HeredocCall:
                     yield token.opener
