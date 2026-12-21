@@ -202,7 +202,7 @@ complexity code, so this proof still applies. Hosted checks cover the merge.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: The contributor gets a decision tied to the tested revision.
 Users get the corrected results on master after an authorized merge.
@@ -213,6 +213,13 @@ head, base, applicable hosted jobs and review findings. Repeat affected
 proof after any change. Guard an authorized merge by exact head SHA and
 repeat the seed CLI on updated master. Otherwise leave the PR open with
 the precise unmet gate. Only post externally with permission.
+
+Observed: `acd8f6c2` was pushed to the contributor branch without rewriting
+history. Its hosted checks passed on that head, and #861 merged as `8ee9cab4`
+with that head SHA as the guard. On that master the example scores and both
+CLI cases hold, and the focused tests pass. The
+[thank-you comment](https://github.com/terryyin/lizard/pull/861#issuecomment-7917608087)
+explains the correction and the lower trait method scores.
 
 ## Verification
 
