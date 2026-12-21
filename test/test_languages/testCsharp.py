@@ -425,6 +425,54 @@ class Renderer
         ''')
         self.assertEqual(2, result[0].cyclomatic_complexity)
 
+    def test_interpolated_string_with_quoted_brace(self):
+        result = get_csharp_function_list(r'''
+            class Labels
+            {
+                public string Join(string[] values)
+                {
+                    return $"{string.Join("\n{", values)}";
+                }
+
+                public int Count() { return 1; }
+            }
+        ''')
+        self.assertEqual(
+            [("Labels::Join", 4, 7), ("Labels::Count", 9, 9)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolated_format_with_slashes(self):
+        result = get_csharp_function_list(r'''
+            class Labels
+            {
+                public string Format(System.DateTime date)
+                {
+                    return $"{date:yyyy//MM}";
+                }
+
+                public string Count(string label = "count") { return label; }
+            }
+        ''')
+        self.assertEqual(
+            [("Labels::Format", 4, 7), ("Labels::Count", 9, 9)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolated_format_after_block_comment(self):
+        result = get_csharp_function_list(r'''
+            class Labels
+            {
+                public string Format(int count)
+                {
+                    return $"{count /* total */:0\\'}";
+                }
+
+                public string Footer() { return "*/}"; }
+            }
+        ''')
+        self.assertEqual(
+            [("Labels::Format", 4, 7), ("Labels::Footer", 9, 9)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
     def test_nullable_nested_type_argument_is_no_condition(self):
         result = get_csharp_function_list('''
             public void Method()
@@ -621,3 +669,170 @@ class Renderer
             }
         ''').function_list
         self.assertEqual(1, result[0].cognitive_complexity)
+
+    def test_interpolation_counts_code_and_excludes_format_text(self):
+        source = """
+class Labels
+{
+    static string Render(bool ready, bool active, int count)
+    {
+        return $"{{if}} {((ready && active) ? "{" : "}")} {count:00//00}";
+    }
+    static int Next() { return 1; }
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive']))
+        functions = analyzer.analyze_source_code("labels.cs", source).function_list
+        self.assertEqual(['Labels::Render', 'Labels::Next'], [f.name for f in functions])
+        render = functions[0]
+        self.assertEqual((3, 1, 2), (
+            render.cyclomatic_complexity, render.max_nesting_depth, render.cognitive_complexity))
+
+    def test_multiline_interpolation_does_not_count_blank_or_comment_lines(self):
+        source = """
+class Labels
+{
+    static string Render(int count)
+    {
+        return $"{(
+            // Render the count when it is available.
+
+            count.ToString()
+        )}";
+    }
+}
+"""
+        render, = get_csharp_function_list(source)
+        self.assertEqual((4, 11, 6), (render.start_line, render.end_line, render.nloc))
+
+    def test_nested_interpolation_keeps_following_method(self):
+        source = """
+using System;
+using System.Linq;
+class Labels
+{
+    static string Join(string[] values) {
+        return $"{string.Join(";", values.Select(value => $"{value.Replace("x", "{")}"))}";
+    }
+    static int Next() { return 1; }
+}
+"""
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Labels::Join', 6, 8), ('Labels::Next', 9, 9)], [
+            (f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_deep_interpolation_keeps_inner_condition_and_following_method(self):
+        expression = '$"{' * 550 + 'item?.Name' + '}"' * 550
+        source = f'''class Item {{
+    public string Name {{ get; set; }}
+    string Label(Item item) {{ return {expression}; }}
+    int Next() {{ return 1; }}
+}}'''
+
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Item::Label', 3, 3, 2), ('Item::Next', 4, 4, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
+    def test_interpolation_in_property_does_not_declare_a_function(self):
+        source = """
+class Job
+{
+    string Label => $"{nameof(Job)}";
+    int Read() => 1;
+}
+"""
+        functions = get_csharp_function_list(source)
+        self.assertEqual(['Job::Read'], [f.name for f in functions])
+
+    def test_raw_and_verbatim_string_contents_do_not_leak_into_metrics(self):
+        source = r'''
+class Labels
+{
+    static string Render(bool ready)
+    {
+        var path = @"C:\";
+        var text = """"var a = """; if (ignored) {"""";
+        return $"{(ready ? path : text)}";
+    }
+    static int Next() { return 1; }
+}
+'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Labels::Render', 2), ('Labels::Next', 1)], [
+            (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_raw_and_verbatim_interpolations_count_only_holes(self):
+        source = r'''
+class Labels
+{
+    static string Render(bool ready)
+    {
+        var raw = $$"""if (ignored) { {{(ready ? "{" : "}")}} }""";
+        var path = @$"C:\{(ready ? "{" : "}")}\";
+        return raw + path;
+    }
+    static int Next() { return 1; }
+}
+'''
+        functions = get_csharp_function_list(source)
+        self.assertEqual([('Labels::Render', 3), ('Labels::Next', 1)], [
+            (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_conditional_access_counts_the_same_inside_and_outside_interpolation(self):
+        source = """
+class Item
+{
+    public string Name { get; set; }
+    string Label(Item i) { return $"{i?.Name}"; }
+    string Read(Item i) { return i?.Name; }
+    int Next() => 1;
+}
+"""
+        functions = get_csharp_function_list(source)
+
+        self.assertEqual([('Item::Label', 2), ('Item::Read', 2), ('Item::Next', 1)], [
+            (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_interpolation_counts_question_marks_in_code_but_skips_format_text(self):
+        source = """
+class Labels
+{
+    static string Format(int count) => $"{count::??}";
+    static string Items(string[] values, bool ready)
+    {
+        return $"{(ready ? values?[0]?.Trim() : "none")} {default(int?)} {values?.Length ?? 0}";
+    }
+    static int Next() => 1;
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive', 'complextags']))
+        functions = analyzer.analyze_source_code('labels.cs', source).function_list
+
+        self.assertEqual([
+            ('Labels::Format', 1, 0, 0, []),
+            ('Labels::Items', 7, 5, 3, [['?', 7]] * 5 + [['??', 7]]),
+            ('Labels::Next', 1, 0, 0, []),
+        ], [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
+             f.cognitive_complexity, f.complex_tags) for f in functions])
+
+    def test_interpolation_counts_both_collection_ternary_and_conditional_access(self):
+        source = """
+class Labels
+{
+    int Count(int[] values, int offset) => values.Length + offset;
+    string Render(bool ready, int[][] rows)
+    {
+        return $"{Count(ready ? [1] : [], 0)} " +
+               $"{Count(rows?[0], offset: 1)}";
+    }
+    int Next() => 1;
+}
+"""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'complextags']))
+        _, render, following = analyzer.analyze_source_code('labels.cs', source).function_list
+
+        self.assertEqual((3, 2, [['?', 7], ['?', 8]]), (
+            render.cyclomatic_complexity, render.max_nesting_depth, render.complex_tags))
+        self.assertEqual(('Labels::Next', 10, 10), (following.name, following.start_line, following.end_line))
