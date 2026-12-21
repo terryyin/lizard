@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Tsukasa-chan",
+  "email": "tsukasa-chan@example.org",
+  "identity": "SEED-091#pr-752-php-word-operators",
+  "mode": "story-branch",
+  "branch": "claude/count-php-and-or-with-less-tokenizer-machinery",
+  "host": "claude",
+  "model": "fable"
+}

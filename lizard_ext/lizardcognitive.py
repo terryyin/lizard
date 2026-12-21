@@ -68,8 +68,7 @@ class LizardExtension(object):  # pylint: disable=R0903
         if hasattr(reader, 'observe_interpolations'):
             reader.observe_interpolations(counter.process_interpolation)
         for token in tokens:
-            counter.process(token)
-            yield token
+            yield counter.process(token)
         counter.finish()
 
 

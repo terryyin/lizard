@@ -23,7 +23,7 @@ import { mailboxRoot } from "../../dough-execute-plan/scripts/ci-mailbox-locatio
 import { isDirectCliEntry } from "../../dough-execute-plan/scripts/ci-direct-entry.mjs";
 import { refreshDefaultCheckout } from "../../dough-execute-plan/scripts/maintain-default-checkout.mjs";
 import {
-  git,
+  fetchRemoteWith,
   originTrackingRef,
   resolveManagementContext,
   targetBranchName,
@@ -102,7 +102,7 @@ export async function finishTrunkClosure({
     });
   }
   const inspection = existsSync(workspace) ? workspace : repository;
-  await git(inspection, "fetch", remote);
+  await fetchRemoteWith(inspection, remote, targetBranchName(targetRef));
   const tracking = originTrackingRef(targetRef, remote);
   if (!(await isAncestor(inspection, beforeCleanup, tracking))) {
     return stop("before-cleanup", {
@@ -180,7 +180,6 @@ export async function finishTrunkClosure({
       observation,
       sha: completed,
       workspace,
-      inspection,
       root,
       targetRef,
       repo,
