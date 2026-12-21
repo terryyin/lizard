@@ -263,9 +263,9 @@ class MacroPrefixDefinitions:
         r"(?P<negated>!\s*)?defined(?:\s*\(\s*(?P<parenthesized>\w+)\s*\)|\s+(?P<name>\w+))\Z")
 
     def __init__(self):
-        # Each open arm also keeps the negated tests of the earlier arms.
         self._versions = {}
         self._include = None
+        # Each open arm also keeps the negated tests of the earlier arms.
         self._guards = []
         self._arm_sizes = []
         self._definitions = {}
@@ -311,20 +311,29 @@ class MacroPrefixDefinitions:
         is_prefix = directive == "define" and bool(self._PREFIX_MACRO.fullmatch(definition))
         if is_prefix:
             self._prefix_names.add(name)
-        # A fallback for an undefined name cannot prove which definition the build uses.
-        key = ("defined", name, self._versions.get(name), self._include)
-        is_prefix = is_prefix and (key, False) not in self._guards
         self._versions[name] = object()
         if not self._guards:
             if not is_prefix:
                 self._prefix_names.discard(name)
-            self._definitions[name] = [((), is_prefix)] if directive == "define" else []
+            self._definitions[name] = [((), is_prefix)]
         elif directive == "define":
-            self._definitions.setdefault(name, []).append((tuple(self._guards), is_prefix))
+            definitions = self._definitions.setdefault(name, [])
+            path = tuple(self._guards)
+            # Equal definitions in opposite arms cover their common parent.
+            while path and definitions:
+                key, sense = path[-1]
+                opposite = path[:-1] + ((key, not sense),)
+                if definitions[-1] != (opposite, is_prefix):
+                    break
+                definitions.pop()
+                path = path[:-1]
+            definitions.append((path, is_prefix))
 
     def _is_prefix(self, definitions):
-        roles = [is_prefix for guards, is_prefix in definitions if self._compatible(guards)]
-        return bool(roles) and all(roles)
-
-    def _compatible(self, guards):
-        return not any((key, not sense) in self._guards for key, sense in guards)
+        for path, is_prefix in reversed(definitions):
+            if any((key, not sense) in self._guards for key, sense in path):
+                continue
+            # A header or build flag can supply a different definition outside this arm.
+            if not is_prefix or all(test in self._guards for test in path):
+                return is_prefix
+        return False
