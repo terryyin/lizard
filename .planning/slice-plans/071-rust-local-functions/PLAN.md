@@ -96,7 +96,7 @@ the busy host was too noisy to use.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Change: Prepare the files touched by slice 3 for the project's
 [250-line check](../../../.agents/skills/dough-post-change-refactor/references/refactor-checks.md#file-size).
@@ -120,6 +120,12 @@ moves. All four PR cases stay green and the seed CLI still reproduces the
 warning. Check sizes and imports. Keep the structure change with slice 3
 for delivery.
 
+Observed: `b1a5b032` on `pr861-publish` moves the bookkeeping to
+`lizard_ext/structure_scopes.py`, comment flattening to
+`lizard_languages/rust_comments.py` and the tests to four modules. The same
+214 cases give the same results before and after, and the seed warning still
+appears. Every touched file is within 250 lines.
+
 ### 3. Count only structures in the current Rust function
 
 Type: Behavior
@@ -140,6 +146,20 @@ line ranges, NLOC, CCN, tokens and parameters against master with and
 without NS. Run the focused tests, then review the complete diff and
 refactor within these boundaries.
 
+Observed: `0863e6f7` remembers, for Rust files, the pile index at the first
+brace of each function and sums only from there. The new tests failed first
+because `inner` scored 2. All promised scores now hold, including the
+cut-file sequence, and the focused command passes 223 tests. At threshold 1
+`local.rs` is silent with exit 0, and the later-if variant warns only for
+`outer` with exit 1. Results without NS match master. The independent
+refactor changed names and shared one pattern and one test helper.
+
+Also corrected by the same rule: master counts the `for` of an
+`impl Trait for Type` header, or of a `for<'a>` bound in a signature, in the
+function body. In the frozen Rust corpus 77 trait methods and 7 bounded
+functions score one lower. Python results in the mixed corpus are identical
+and no score rose. A `for<'a>` inside a body still counts, as on master.
+
 ### 4. Qualify the correction against current master
 
 Type: Behavior
@@ -157,6 +177,12 @@ on the frozen inputs, 20 pairs per launch. Combine each set with
 `combine_launches.py`. Require each 95% upper slowdown bound strictly below
 3%. Preserve raw evidence locally. An inconclusive result or slowdown holds
 the merge. The API digest omits NS, so retain slice 3's scores separately.
+
+Declared before the first launch: 12 launches of each workload, alternating
+API then CLI, comparing `0863e6f7` with master `e98844e7`. Start each launch
+once the one-minute load is below 3. Add no launches, and replace one only for
+an invalid report or a recorded competing load. PR #822's timing on this host
+goes first.
 
 ### 5. Resolve the verified PR
 
