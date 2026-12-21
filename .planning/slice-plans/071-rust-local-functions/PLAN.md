@@ -130,7 +130,7 @@ appears. Every touched file is within 250 lines.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Analyzing the seed loop, declaration above it or match arm yields
 NS (1,1,1). A subsequent if in the loop yields (1,2,1). Restore the outer
