@@ -46,13 +46,24 @@ checks the execution host and current inputs before relying on them.
 | Same analyzer after a Rust file cut off inside the loop after inner, then a Rust function with an if, then a C++ function with a switch | Each following function scores 1 on both trees. With and without NS, the seed loop has identical names, lines, NLOC, token counts, parameter counts and CCN on both trees. |
 | `python -m unittest test.testNestedStructures` with B's tests on both trees | Exactly four failures on A. For name, count, pick and scoped the scores change from 0,2,1,1 to 1,3,2,0. All 35 tests pass on B despite the false warning. |
 
+## Execution state
+
+- Story Branch Mode on `claude/keep-enclosing-rust-loops-and-matches-out-of-loc`,
+  Take published at `93bf0510`. This branch holds the records only. Product
+  changes go on the local branch `pr861-publish`, which keeps the PR's history
+  and starts with the merge of master `e98844e7` into `f0d14aac` (`c1f7745a`).
+- Within the near-future direction: it improves an existing metric for one
+  language and changes no external signature.
+- PR #822 changes `lizardnd.py`, not this extension. Its execution times on the
+  same host first, and slice 4 waits for it to finish.
+
 ## Ordered slices
 
 ### 1. Confirm the reproducer and qualification route on the execution host
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the current PR and master, establish which warnings users
 actually see and whether the correction can be qualified on that host.
@@ -67,6 +78,20 @@ Cloud lacked Nix and no benchmark corpus was supplied. If the host or inputs can
 these checks, stop dependent work and revise the proof route. If the symptom
 or head changed, reassess the affected slices before editing.
 
+Observed on 2026-12-21 on the owner's Mac (Nix, Python 3.9.11): the head is
+unchanged, there is no discussion, its hosted checks pass, and a dry-run push
+to the contributor branch is accepted. Master `e98844e7` scores the loop,
+declaration above it, match and later-if cases (1,0,1), (1,0,1), (1,0,1),
+(1,1,1). The merged tree gives (2,1,1), (1,1,1), (2,1,1), (2,2,1). At
+threshold 1 the CLI exits 0 on master and 1 on the merged tree, warning for
+`inner` at line 3. The cut-file sequence scores 1 on both, and results without
+NS are equal with and without the extension. The focused command passes 212
+tests on the merged tree. Two corpora are frozen with SHA-256 lists: 41 Rust
+files (877 KB, 162 `loop`, 411 `match`, 60 pairs of local functions) for the
+NS API, and those files plus 161 Python files (2.0 MB) for the mixed CLI. The
+paired runner loaded the intended checkouts on both. A one-launch screen on
+the busy host was too noisy to use.
+
 ### 2. Separate scope bookkeeping from token handling
 
 Type: Structure
@@ -80,9 +105,10 @@ Sizes below are from B. Preserve behavior, including the known failure.
 - In `lizard_ext/lizardns.py` (254 lines), separate pile operations and
   matching open-if cleanup from token transitions. Keep the extension entry
   point and its Java, indented and implied-semicolon paths intact.
-- In `lizard_languages/rust.py` (325), move `RustStates` to `rust_states.py`
-  and import it back for `RustReader`. Keep tokenization and comment handling
-  in the reader. The states also construct themselves for match arms.
+- `RustStates` already moved to `rust_states.py` with #858 and #703. The PR's
+  two lines leave `lizard_languages/rust.py` at 281, so move the nested block
+  comment flattening and its patterns to their own module. Keep tokenization
+  in the reader.
 - In `test/testNestedStructures.py` (449), group reader-specific and
   cross-file tests separately from C++ tests. Move the braceless C++ cases
   together to keep the C++ module within the limit. Preserve `process_cpp`
