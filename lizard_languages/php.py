@@ -70,8 +70,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         special_tokens = token_class is not None or '#[' in source_code
         if addition == '' and token_class is None:
-            # Match delimiters and whitespace before trying PHP-specific rules.
-            addition = r"|[()\[\]{},;\n]|[^\S\n]+"
+            # Match common tokens first. Leave numeric literals to the shared rules.
+            addition = r"|[()\[\]{},;\n]|[^\S\n]+|[a-zA-Z_]\w*"
         addition += r"|(?:\$\w+)"
         addition += (
             r"|<<<[ \t]*(?P<heredoc_quote>['\"]?)(?P<heredoc_label>\w+)"
@@ -90,7 +90,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             if source_code[current_pos:match.start()]:
                 yield '"' + source_code[current_pos:match.start()] + '"'
             for token_match in pattern.finditer(source_code, match.end()):
-                if token_match.group(0) == '?>':
+                token = token_match[0]
+                if token == '?>':
                     current_pos = token_match.end()
                     break
                 if special_tokens:
@@ -98,9 +99,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                         yield token_class(token_match)
                         continue
                     if token_match.lastgroup == 'attribute_start':
-                        yield _AttributeStart(token_match[0])
+                        yield _AttributeStart(token)
                         continue
-                yield token_match[0]
+                yield token
             else:
                 return
         if source_code[current_pos:]:
