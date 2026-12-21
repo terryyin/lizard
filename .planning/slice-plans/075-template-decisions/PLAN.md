@@ -132,7 +132,7 @@ On a busy host, defer this slice.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a template literal holds a condition, Lizard on master counts it
 for the function or callback it belongs to. PR #745 is merged, or stays open
@@ -146,6 +146,16 @@ with a reproducible reason.
    as guard once required hosted checks pass and merging is authorized.
 3. Confirm the seed's key examples on updated master, the first one through
    the CLI in both variants.
+
+Result, December 21: the developer approved the merge, and PR #745 is merged as
+`cfb07b47`, guarded by head `c6ce7380` with its hosted checks green. Its tree is
+`5a4a1824`, the one that passed the full pytest run (4,982 passed, 6 skipped)
+and `make`, with pylint at 9.10. The diff review found no defect. #822 landed
+after slice 1 and touches no code that JavaScript or TypeScript analysis uses,
+so the timing stands. On the merged revision all key examples give the seed's
+values in JS, JSX, TS and TSX, and `callback.jsx` and `callback.tsx` each warn
+about the callback alone and exit 1. Commenting was not authorized, so the
+accepted limit has not been mentioned on the PR.
 
 Proof: the seed's key examples on the merged revision and the contributed
 tests. They discriminate: master is silent for `callback.jsx` and fails 13 of
