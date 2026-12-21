@@ -41,10 +41,11 @@ another sufficient check) before accepting them, or return them as uncovered.
 Reuse a trustworthy recorded selection and result when they still match the
 claimed command, filter, and candidate; do not rerun solely for process.
 
-When the change alters an operation or contract, a message or value, a
-default, rendered output, or shared text, compare the return's named effect
-with the diff and the plan's affected behavior, then accept under
+Compare each changed effect in the diff and the plan's affected behavior
+with the return's rows and observations under
 [choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect).
+Return the slice for missing proof of any applicable row even if a named gate
+or a proposed alternative passed.
 A discovered failure keeps the [failure policy](failure-policy.md) and the
 consumer's legitimate promise.
 

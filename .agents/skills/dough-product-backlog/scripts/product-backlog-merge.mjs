@@ -14,11 +14,11 @@
 import {
   mergeValue,
   mergeWork,
-  reorderedWork,
   sameState,
 } from "./product-backlog-combine.mjs";
 import { directionHeading } from "./product-backlog-direction.mjs";
 import { queueHeading, takenHeading } from "./product-backlog-document.mjs";
+import { reorderedWork } from "./product-backlog-order-changes.mjs";
 import { listOrder } from "./product-backlog-order.mjs";
 import { BacklogError } from "./product-backlog-refusal.mjs";
 import {
@@ -28,15 +28,26 @@ import {
 } from "./product-backlog-version.mjs";
 import { groupWork } from "./product-backlog-work.mjs";
 
-function refuse(conflicts) {
+// The agents' account of every conflict, and the work they dispute as data.
+// Each disputed item is named as the first branch to list it names it, so a
+// caller can find that work in the versions it supplied.
+function refuse(conflicts, groups, branches) {
+  const keys = new Set(conflicts.flatMap((conflict) => conflict.disputed));
+  const disputed = groups
+    .filter((group) => keys.has(group.key))
+    .map(({ states }) => {
+      const holder = branches.find((branch) => states.has(branch.label));
+      return states.get(holder.label).identity;
+    });
   throw new BacklogError(
     [
       `The two branch versions make different changes to the same meaning, ` +
         `so nothing was merged and no part of the result was written.`,
-      ...conflicts,
+      ...conflicts.map((conflict) => conflict.message),
       `Decide what each of these should say, repair the versions by hand, ` +
         `and merge them again.`,
     ].join("\n"),
+    { disputed },
   );
 }
 
@@ -105,7 +116,7 @@ export function mergeBacklogs(ancestorText, firstBranchText, secondBranchText) {
   for (const group of groups) {
     const outcome = mergeWork(group, versions, reprioritized);
     if (outcome.conflict) {
-      conflicts.push(outcome.conflict);
+      conflicts.push({ message: outcome.conflict, disputed: [group.key] });
     } else {
       merged.set(group.key, outcome.state);
     }
@@ -141,12 +152,12 @@ export function mergeBacklogs(ancestorText, firstBranchText, secondBranchText) {
     if ("value" in outcome) {
       around[value] = outcome.value;
     } else {
-      conflicts.push(said.clash);
+      conflicts.push({ message: said.clash, disputed: [] });
     }
   }
 
   if (conflicts.length > 0) {
-    refuse(conflicts);
+    refuse(conflicts, groups, [one, other]);
   }
 
   const candidate = publishableCandidate(ancestor, {

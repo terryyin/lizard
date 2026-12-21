@@ -8,7 +8,8 @@
 // new claim on a completed identity. No filesystem, Git, or Node-only imports,
 // so every reader of published records shares it.
 
-import { agentHosts, agentNameOf } from "./product-backlog-agent-profile.mjs";
+import { agentNameOf } from "./product-backlog-agent-identity.mjs";
+import { agentHosts } from "./product-backlog-agent-profile.mjs";
 import { BacklogError } from "./product-backlog-refusal.mjs";
 
 // Done records live beside the backlog, one file per completed identity.
@@ -16,7 +17,7 @@ export const doneRecordDirectory = "done";
 
 // How long a done record stays: `complete` removes records completed more
 // than this many days before it runs, and readers leave them out.
-export const doneRecordWindowDays = 30;
+const doneRecordWindowDays = 30;
 
 const dayMilliseconds = 24 * 60 * 60 * 1000;
 
@@ -186,7 +187,7 @@ export function renderDoneRecord(facts) {
 
 // Reads published record text back into the facts renderDoneRecord takes:
 // { ok: true, record } or { ok: false, error }. Unrecorded facts stay absent.
-export function parseDoneRecord(text) {
+function parseDoneRecord(text) {
   let data;
   try {
     data = JSON.parse(text);

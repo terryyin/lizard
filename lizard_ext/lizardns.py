@@ -12,14 +12,14 @@ originally written by Mehrdad Meh and Terry Yin.
 from lizard import FunctionInfo
 from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
-from .extension_base import ExtensionBase
 from .indented_structures import count_indented_structures
+from .structure_scopes import StructureScopes
 
 
 DEFAULT_NS_THRESHOLD = 3
 
 
-class LizardExtension(ExtensionBase):  # pylint: disable=R0903
+class LizardExtension(StructureScopes):  # pylint: disable=R0903
     """The intent of the code is to detect control structures as entities.
 
     The implementation relies on nesting level metric for tokens
@@ -53,7 +53,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                       'do', 'try', 'catch', 'switch', 'finally',
                       'except', 'with'])
     matching_structures = set(['else', 'elif', 'elseif', 'catch', 'finally'])
-    _use_function_scope = False
     _branch_ends = frozenset(('{', '}', ';'))
 
     @staticmethod
@@ -69,12 +68,10 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     def __init__(self):
         super(LizardExtension, self).__init__(None)
-        self._open_ifs = None
         self._if_head = False
         self._continuation = False
         self._aliases = {}
         self._block_closers = frozenset()
-        self.structure_piles = [0]  # Invariant: must always have at least one element
         self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
@@ -85,11 +82,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
-        self._use_function_scope = 'java' in getattr(reader, 'language_names', ())
         super(LizardExtension, self)._start_file(reader)
-        self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self._if_head = False
-        self.structure_piles = [0]
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._open_if = False
         self._aliases = getattr(reader, 'structure_aliases', None)
@@ -122,50 +116,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     def _indented_structures(self, tokens, reader):
         self.context = reader.context
         yield from count_indented_structures(tokens, reader, self.context, self.structures)
-
-    def _push_scope(self):
-        """Push a new scope level. Safe to call anytime."""
-        self.structure_piles.append(0)
-
-    def _pop_scope(self):
-        """Pop a scope level. Maintains invariant of at least one element."""
-        if len(self.structure_piles) > 1:
-            if self._open_ifs:
-                self._close_ifs(len(self.structure_piles))
-            self.structure_piles.pop()
-
-    def _increment_current_scope(self):
-        """Increment structure count in current scope. Safe even if piles corrupted."""
-        if not self.structure_piles:
-            self.structure_piles = [0]  # Restore invariant
-        self.structure_piles[-1] += 1
-
-    def _reset_or_decrement_current_scope(self, decrement=False):
-        """Reset or decrement current scope counter. Safe even if piles corrupted."""
-        if not self.structure_piles:
-            self.structure_piles = [0]  # Restore invariant
-            return
-        if decrement:
-            self.structure_piles[-1] -= 1
-        else:
-            self.structure_piles[-1] = 0
-
-    def pile_up_within_block(self):
-        function = self.context.current_function
-        if self._block_closers and function is self.context.global_pseudo_function:
-            return  # File guards do not nest the functions inside them.
-        self._increment_current_scope()
-        levels = self.structure_piles
-        # Java's nesting stack records the brace depth at the method
-        # declaration. Slot zero is the scope outside those braces.
-        if self._use_function_scope:
-            levels = levels[function.top_nesting_level + 1:]
-        cur_level = sum(levels)
-        # Is there a path around _state_global?
-        if not hasattr(function, "max_nested_structures"):
-            function.max_nested_structures = 0
-        if function.max_nested_structures < cur_level:
-            function.max_nested_structures = cur_level
 
     def _state_global(self, token):
         if token not in self._global_tokens:
@@ -235,9 +185,11 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
 
     @CodeStateMachine.read_inside_brackets_then("()")
     def _in_structure_head(self, token):
-        self.pile_up_within_block()
+        # File guards do not nest the functions inside them.
+        if not self._block_closers or self.context.current_function is not self.context.global_pseudo_function:
+            self.pile_up_within_block()
         if self._open_ifs is not None and self._if_head:
-            self._open_ifs.append((len(self.structure_piles), self.structure_piles[-1]))
+            self._remember_if()
         if self._block_closers and token == ')':
             self._state = self._after_head
         elif self._block_closers and token == ':':
@@ -265,11 +217,7 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
                      and not getattr(token, 'is_member_name', False)
                      and not (self._block_closers and self.context.current_function
                               is self.context.global_pseudo_function))
-        if (decrement and token in ('else', 'elseif') and self._open_ifs
-                and self._open_ifs[-1][0] == len(self.structure_piles)):
-            # The else replaces its if and all the structures in its arm.
-            self.structure_piles[-1] = self._open_ifs.pop()[1] - 1
-        else:
+        if not (decrement and token in ('else', 'elseif') and self._replace_matching_if()):
             # A callback or initializer can end in a brace before the
             # enclosing expression ends. Keep the matching if until then.
             if (self._open_ifs and not decrement
@@ -278,10 +226,6 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
             self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global
         self._state(token)
-
-    def _close_ifs(self, scope):
-        while self._open_ifs and self._open_ifs[-1][0] >= scope:
-            self._open_ifs.pop()
 
 
 def _init_nested_structure_data(self, *_):
