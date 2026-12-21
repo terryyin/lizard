@@ -19,8 +19,15 @@ PR #838. The reported name of an escaped function or parameter is out.
   reach neither block nor TSX tag detection. `typescript_type_annotation.py`
   ends a completed type at a backslash on a new line, which keeps the escaped
   method after a class property. Both changes are needed, as the premises show.
-- The PR's tests already prove every key example. No test is added unless the
-  review in slice 2 finds a gap.
+- Correction, December 22: PR #811 made a leading backslash start a statement
+  on master. Merged there, the PR loses a function returning `Types.` with
+  `\u{43}ount` on the next line, and one of its own tests fails. In
+  `typescript_type_annotation.py`, an unfinished qualified name now continues
+  across a line break in every annotation, and the PR's backslash check there
+  is gone because the statement rule covers it. One test is added for class
+  members, which had the same gap. The candidate is `0f2c3a06`, on local branch
+  `pr-838-escaped-type-names`: PR head, a merge of master `08452a54`, and the
+  correction.
 - The tokenizer is shared, so a braced escape counts as two tokens instead of
   five in JavaScript and JSX too. The story accepts this.
 - Any correction goes to the contributor's branch, which allows maintainer
@@ -57,7 +64,7 @@ Slice 1 settles the cost before the PR is accepted.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate merged with current master, when Lizard analyzes
 JavaScript and TypeScript through the API or a mixed tree through the CLI, the
@@ -75,6 +82,25 @@ identifier now tries, and repeat the PR's tests after any change.
 
 Proof: `combine_launches.py` reports `passes` for both comparisons under the
 [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
+
+Result, December 22: both comparisons pass. Baseline master `08452a54`,
+candidate `0f2c3a06`, Nix Python 3.9.11, 12 launches each, none replaced, on AC
+power with no other Lizard benchmark running.
+
+| Comparison | Files | Change | 95% interval |
+| --- | --- | --- | --- |
+| API, JS/TS | 104 | +0.63% | +0.03% to +1.23% |
+| CLI, mixed | 246 | +0.28% | +0.11% to +0.44% |
+
+The corpora are the ones PR #811 was timed on: every 8th file, per project and
+suffix, of Axios `ff6f6289`, Mongoose `d98b4036` and VS Code `5752945b`, plus
+Lizard's packages in the mixed one. A first series, before the correction,
+compared `1a2e0cb9` merged into `bcb64b4e` with that master and also passed,
+with upper bounds of 1.16% and 0.41%.
+
+On `0f2c3a06`, 5,017 tests pass and 6 skip, `make` exits 0, and the seed's key
+examples give their expected values. Over 14 nearby positions in TS and TSX,
+escaped type names report the same functions as literal ones.
 
 Condition: a quiet host on AC power with nothing else running, for 24 launches
 of a minute or more. Check `uptime`, `pmset -g batt` and other Lizard sessions,
