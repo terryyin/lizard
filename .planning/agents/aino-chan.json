@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Aino-chan",
+  "email": "aino-chan@example.org",
+  "identity": "SEED-091#pr-838-escaped-generic",
+  "mode": "story-branch",
+  "branch": "claude/keep-functions-with-escaped-generic-return-types",
+  "host": "claude"
+}

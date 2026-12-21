@@ -115,11 +115,11 @@ class _StatementCounter(_BraceCounter):
         'await', 'case', 'do', 'else', 'new', 'return', 'then', 'throw',
         'try', 'try?', 'try!'}
 
-    def _new_line(self, token):
+    def _new_line(self, line, token):
         state = self.state
         if state.logical and self._inserts_semicolon(token):
             state.logical.pop(state.pdepth, None)
-        super()._new_line(token)
+        super()._new_line(line, token)
 
     def _inserts_semicolon(self, token):
         state = self.state

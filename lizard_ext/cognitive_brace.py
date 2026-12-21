@@ -28,6 +28,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         super(_BraceCounter, self).__init__(reader, profile, gated)
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
+        if profile.not_ternary_next is not None:
+            self._not_ternary_next = profile.not_ternary_next
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -40,8 +42,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         if token == '?' and getattr(token, 'is_optional', False):
             return
         state = self.state
-        if self.line != state.line:
-            self._new_line(token)
+        line = self.line
+        if line != state.line:
+            self._new_line(line, token)
         if state.pending:
             self._resolve_pending(token)
         bracket = token  # The lambda scan keeps the original spelling.
@@ -110,9 +113,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
 
     # -- statement boundaries ---------------------------------------------------
 
-    def _new_line(self, _token):
+    def _new_line(self, line, token):
         state = self.state
-        state.line = self.line
+        state.line = line
+        if state.logical and not state.pdepth:
+            starts = getattr(self.reader, 'starts_new_logical_sequence', None)
+            if starts and starts(state.prev, token):
+                state.logical.pop(0, None)
         if not self.profile.newline_ends_statement or state.pdepth or \
                 state.prev == ',':
             return
