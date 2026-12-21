@@ -440,6 +440,13 @@ class TestScala(unittest.TestCase):
         self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
                          [t for t in tokens if not t.isspace()])
 
+    def test_common_separators_keep_longer_operators_together(self):
+        source = ":: := =:= =>> => ... == === . : ="
+
+        tokens = ScalaReader.generate_tokens(source)
+
+        self.assertEqual(source.split(), [token for token in tokens if not token.isspace()])
+
     def test_signature_tokens_take_priority_over_custom_separators(self):
         source = "def is_<:() = x.##"
 
