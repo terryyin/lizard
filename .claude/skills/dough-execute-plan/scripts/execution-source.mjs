@@ -19,6 +19,7 @@ import {
   readStoryDependencies,
   withoutStoryDependencies,
 } from "../../dough-product-backlog/scripts/product-backlog-story-dependencies.mjs";
+import { requireStoryBranchPlan } from "./execution-hosted-start.mjs";
 import { startRefusal } from "./execution-start-refusal.mjs";
 import { requireDecidedMode } from "./plan-execution-mode.mjs";
 import { git } from "./publication-git.mjs";
@@ -212,13 +213,12 @@ export async function readPublishedExecutionSource(request, remoteRef) {
   }
   // A new claim starts in the mode its published plan decided; an owned
   // claim or retained candidate keeps the mode its claim records.
-  const decidedMode =
-    !claim && !request.retained && preview.approach.kind === "planned"
-      ? requireDecidedMode(
-          plan ?? sectionOf(home, entry.href).text,
-          request.mode,
-        )
-      : undefined;
+  let decidedMode;
+  if (!claim && !request.retained && preview.approach.kind === "planned") {
+    const decisions = plan ?? sectionOf(home, entry.href).text;
+    requireStoryBranchPlan(request, decisions);
+    decidedMode = requireDecidedMode(decisions, request.mode);
+  }
   const preparation = selection.read(home, declaredPlan, plan);
   return {
     ...(claim ? { existing: entry, claim } : {}),
