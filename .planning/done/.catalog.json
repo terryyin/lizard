@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-861-rust-local-functions.json",
+      "identity": "SEED-091#pr-861-rust-local-functions",
+      "completedAt": "2026-12-21T15:44:33.628Z",
+      "blob": "abaeb8c5a669ac799b873adc8ac60b12b1902681"
+    },
+    {
+      "fileName": "SEED-091_pr-745-template-owner.json",
+      "identity": "SEED-091#pr-745-template-owner",
+      "completedAt": "2026-12-21T14:33:57.184Z",
+      "blob": "845f3c8870e43b36d037b21164f0aea6957ea32c"
+    },
+    {
+      "fileName": "SEED-091_pr-822-condition-block-nesting.json",
+      "identity": "SEED-091#pr-822-condition-block-nesting",
+      "completedAt": "2026-12-21T12:59:54.692Z",
+      "blob": "271168381642be289a58071a61a6a292d79325c4"
+    },
+    {
       "fileName": "SEED-091_pr-667-csharp-interpolation.json",
       "identity": "SEED-091#pr-667-csharp-interpolation",
       "completedAt": "2026-12-21T03:41:54.432Z",
@@ -294,12 +312,6 @@
       "identity": "SEED-071#process-hafez-prs-nov21-23",
       "completedAt": "2026-11-23T01:48:35.243Z",
       "blob": "3dfd320aeaa1dc483f311bb10f2c3a45bda7ecbc"
-    },
-    {
-      "fileName": "SEED-070_process-hafez-prs-nov19-21.json",
-      "identity": "SEED-070#process-hafez-prs-nov19-21",
-      "completedAt": "2026-11-21T10:27:16.051Z",
-      "blob": "58a766198217e18c2b494d8cdfdf181ee5a6154c"
     }
   ],
   "unreadable": []
