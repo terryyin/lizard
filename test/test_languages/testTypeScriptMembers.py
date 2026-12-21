@@ -46,7 +46,7 @@ class Test_TypeScript_members(unittest.TestCase):
 
     def test_statement_keyword_method_after_a_generic_field_value_without_semicolon(self):
         for suffix in ('ts', 'tsx'):
-            for name in ('do', 'else', 'try'):
+            for name in ('do', 'else', 'try', 'const', 'let', 'var', 'final'):
                 with self.subTest(suffix=suffix, name=name):
                     functions = analyze_file.analyze_source_code('handler.' + suffix, f"""class Handler {{
   retries = new Map<string, number>()
