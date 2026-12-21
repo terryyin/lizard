@@ -706,16 +706,20 @@ class TestLogicalStatementBoundaries(unittest.TestCase):
                 self.assertEqual([3], cogc(filename, code))
 
     def test_scala_leading_symbolic_name_can_continue_the_sequence(self):
-        self.assertEqual([1], cogc("Permissions.scala", """
+        for operator in ("and_+", "and_⊕"):
+            with self.subTest(operator=operator):
+                source = """
             object Permissions {
-              extension (flag: Boolean) infix def and_+(other: Boolean): Boolean = flag & other
+              extension (flag: Boolean) infix def OPERATOR(other: Boolean): Boolean = flag & other
 
               def visible(a: Boolean, b: Boolean, c: Boolean, d: Boolean): Boolean = {
                 a && b
-                  and_+ c && d
+                  OPERATOR c && d
               }
             }
-        """)[-1:])
+        """.replace("OPERATOR", operator)
+
+                self.assertEqual([1], cogc("Permissions.scala", source)[-1:])
 
 
 class TestOtherBraceLanguages(unittest.TestCase):
