@@ -1,5 +1,5 @@
-// The one rule this whole reconciliation is made of, asked of one value, of
-// one work item, and of one list's order.
+// The one rule this whole reconciliation is made of, asked of one value and of
+// one work item. product-backlog-order-changes.mjs asks it of a list's order.
 //
 // A value a branch left as the ancestor wrote it accepts the other branch's
 // change; a change both branches made the same way is applied once; and two
@@ -187,77 +187,4 @@ export function mergeWork(group, versions, reprioritized) {
   }
 
   return clashes.size > 0 ? { conflict: [...clashes].join("\n") } : { state };
-}
-
-// The entries both orders list, each in the order that lists them. Reading
-// only what two orders share is what keeps an item one branch took, added, or
-// removed from reading as the other branch reordering a list it never touched.
-function sharedPlaces(one, other) {
-  const shared = new Set(one.filter((key) => other.includes(key)));
-  return [
-    one.filter((key) => shared.has(key)),
-    other.filter((key) => shared.has(key)),
-  ];
-}
-
-// Two orderings agree when the entries both of them hold come in the same
-// sequence.
-export function sameOrder(one, other) {
-  const [held, also] = sharedPlaces(one, other);
-  return (
-    held.length === also.length && held.every((key, at) => key === also[at])
-  );
-}
-
-// How much of two orders of the same entries already agrees: the most entries
-// both of them list in the same relative order.
-function agreedLength(one, other) {
-  let row = new Array(other.length + 1).fill(0);
-  for (const key of one) {
-    const previous = row;
-    row = [0];
-    for (const [at, also] of other.entries()) {
-      row.push(
-        key === also ? previous[at] + 1 : Math.max(previous[at + 1], row[at]),
-      );
-    }
-  }
-  return row[other.length];
-}
-
-// The work whose place among the rest changed, read from one list's order in
-// two versions. Only the entries both of them list can have a place here to
-// have changed, which is what keeps the entries that shifted up behind work a
-// branch took or removed from reading as a reprioritization of themselves.
-//
-// What changed is the smallest account of it: the entries that have to have
-// moved for everything else to still stand in the order it stood in. Where
-// more than one such account exists the versions do not establish which entry
-// moved, so every entry any of those accounts blames is named — inferring one
-// of them is exactly the decision this tool leaves to a human.
-export function reorderedWork(ancestral, order) {
-  const [held, also] = sharedPlaces(ancestral, order);
-  const agreed = agreedLength(held, also);
-  const without = (sequence, key) => sequence.filter((at) => at !== key);
-  return new Set(
-    held.filter(
-      (key) => agreedLength(without(held, key), without(also, key)) === agreed,
-    ),
-  );
-}
-
-// The same rule again, on a list's order. This establishes only the relative
-// order the versions already agree on; where a newly listed item belongs among
-// the others is a priority decision, not an ordering this can infer.
-export function mergeOrder(ancestor, one, other) {
-  if (sameOrder(one, ancestor)) {
-    return { value: other };
-  }
-  if (sameOrder(other, ancestor)) {
-    return { value: one };
-  }
-  if (sameOrder(one, other)) {
-    return { value: one };
-  }
-  return {};
 }

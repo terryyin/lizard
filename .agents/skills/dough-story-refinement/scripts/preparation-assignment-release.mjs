@@ -13,6 +13,7 @@ import {
 } from "../../dough-product-backlog/scripts/product-backlog-document.mjs";
 import { occupiedAssignments } from "../../dough-execute-plan/scripts/agent-assignments.mjs";
 import {
+  fetchBranch,
   git,
   revParse,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
@@ -100,7 +101,7 @@ export async function releasePreparation(input) {
   const { workspace, remote } = request;
   const ref = remoteRef(request);
   try {
-    await git(workspace, "fetch", "--quiet", remote);
+    await fetchBranch(workspace, remote, request.target);
   } catch (error) {
     return stop("source-refused", { workspace, error: errorText(error) });
   }
