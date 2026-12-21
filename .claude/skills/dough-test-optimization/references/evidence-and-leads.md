@@ -57,8 +57,7 @@ Name the evidence before you use it:
 
 When no retained proof can be read, state that gap, close it by its kind
 above when you can, and continue only with evidence that does not depend on
-it. When the developer asks for this project's CI to retain proof, follow the
-[CI proof summary](ci-proof-summary.md) recipe.
+it.
 
 ## Read runner output by bounded extraction
 
