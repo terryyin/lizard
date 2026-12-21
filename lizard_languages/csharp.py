@@ -77,10 +77,9 @@ class CSharpReader(CLikeReader):
 
     def preprocess(self, tokens):
         if isinstance(tokens, _UnconditionalTokens):
-            return super().preprocess(tokens.raw)
-        # The shared preprocessor drops directives before the reader sees them.
-        declarations = self.parallel_states[0]
-        return super().preprocess(declarations.expression.preprocess(tokens, self.macro_pattern))
+            return self._preprocess(tokens.raw, None)
+        expression = self.parallel_states[0].expression
+        return expression.before_code(self._preprocess(tokens, expression))
 
     @staticmethod
     @_check_branches
@@ -142,6 +141,7 @@ class _ExpressionBody:
         self.method = False
         self.depth = 0
         self.branches = []
+        self.alternate = False
         self.pending_end = False
 
     def read(self, token):
@@ -159,35 +159,33 @@ class _ExpressionBody:
             # A lambda inside a field initializer can end at its enclosing brace.
             self.declarations.end_expression(token)
 
-    def preprocess(self, tokens, macro_pattern):
-        alternate = False
+    def save_depth(self):
+        if self.alternate:
+            self._restart_branch()
+        return self.depth
+
+    def alternate_branch(self, entry):
+        # Wait for code. An #error branch has no braces to read.
+        self.alternate = entry is not None
+
+    def end_branch(self):
+        self.branches.pop()
+        self.alternate = False
+        if self.pending_end and not any(self.branches):
+            self.declarations.end_expression()
+
+    def before_code(self, tokens):
         for token in tokens:
-            if token[0] == '#':
-                macro = macro_pattern.match(token)
-                directive = macro and macro.group(1)
-                if directive == 'if':
-                    if alternate:
-                        self._restart_branch()
-                        alternate = False
-                    self.branches.append(self.depth)
-                elif self.branches and directive in ('else', 'elif'):
-                    # Wait for code. An #error branch has no braces to read.
-                    alternate = self.branches[-1] is not None
-                elif self.branches and directive == 'endif':
-                    self.branches.pop()
-                    alternate = False
-                    if self.pending_end and not any(self.branches):
-                        self.declarations.end_expression()
-            elif (alternate or self.pending_end) and not (
+            if (self.alternate or self.pending_end) and not (
                     token.isspace() or token.startswith(('//', '/*'))):
-                if alternate:
+                if self.alternate:
                     self._restart_branch()
-                    alternate = False
                 else:
                     self.declarations.end_expression()
             yield token
 
     def _restart_branch(self):
+        self.alternate = False
         entry = self.branches[-1]
         while self.depth > entry:
             self.declarations.context.pop_nesting()
