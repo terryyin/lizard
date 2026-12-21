@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { isDirectCliEntry } from "../../dough-execute-plan/scripts/ci-direct-entry.mjs";
 import {
+  fetchRemoteWith,
   git,
   lsRemoteSha,
   originTrackingRef,
@@ -71,7 +72,7 @@ export async function retireWorktree({
       return keep("dirty checkout");
     }
   }
-  await git(management, "fetch", remote);
+  await fetchRemoteWith(management, remote, targetBranchName(targetRef));
   const tracking = originTrackingRef(targetRef, remote);
   const branchRef = `refs/heads/${branch}`;
   const branchPresent = await refExists(management, branchRef);

@@ -142,9 +142,7 @@ class TSXTokenizer(JSTokenizer):
         if alias is None:
             self._type_alias = TypeAliasContext()
             return False
-        if token.startswith(('//', '/*')):
-            token = '\n' if '\n' in token else ' '
-        if (alias.last_token is None and not token.isspace()) or alias(token):
+        if alias.read(token):
             # The next 'type' can end one alias and start another.
             self._type_alias = TypeAliasContext() if token == 'type' else None
             return False

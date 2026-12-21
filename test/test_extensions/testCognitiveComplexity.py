@@ -579,6 +579,20 @@ class TestOtherBraceLanguages(unittest.TestCase):
               return self.isNew() ? 'create' : 'update';  // +1
             }"""))
 
+    def test_js_and_ts_ternary_branch_starts_with_super(self):
+        code = """
+            class Base {
+              supports() { return true; }
+            }
+            class Derived extends Base {
+              supports(useBase = true) {
+                return useBase ? super.supports() : false;
+              }
+            }"""
+        for filename in ("a.js", "a.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([0, 1], cogc(filename, code))
+
     def test_javascript_optional_chaining_and_nullish_coalescing(self):
         self.assertEqual([0], cogc("a.js", "function f(a) { return a?.b ?? c; }"))
 
@@ -1437,6 +1451,48 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
               const set = value => model.value = (value) && ready(value);  // +1
               return set;
             }"""))
+
+
+class TestJavaScriptNestedDeclarations(unittest.TestCase):
+
+    def test_object_method_does_not_call_surrounding_function(self):
+        self.assertEqual([0, 0], cogc("task.js", """
+            class Task {
+              run() {
+                return { run() { return startTask(); } };
+              }
+            }
+        """))
+
+    def test_typed_nested_function_does_not_call_surrounding_function(self):
+        self.assertEqual([0, 0], cogc("task.ts", """
+            function schedule() {
+              function schedule(): boolean { return true; }
+              return schedule;
+            }
+        """))
+
+    def test_recursive_property_value_keeps_its_increment(self):
+        self.assertEqual([2], cogc("task.js", """
+            function load(remaining) {
+              if (remaining <= 0) return {};
+              return { load: load(remaining - 1) };
+            }
+        """))
+
+    def test_recursive_ternary_call_in_class_field_keeps_its_increment(self):
+        functions = analyze("cache.js", """
+            function load(remaining) {
+              if (remaining <= 0) return 0;
+              return new class {
+                value = remaining > 0
+                  ? load(remaining - 1)
+                  : { fallback: 1 }.fallback
+              }().value;
+            }
+        """).function_list
+        enclosing = min(functions, key=lambda function: function.start_line)
+        self.assertEqual(3, enclosing.cognitive_complexity)
 
 
 class TestJavaScriptCallsInCaseBlocks(unittest.TestCase):

@@ -153,14 +153,6 @@ def _read_type_arguments(arguments, token, state):
     return None, packed_type_arguments(token) and state.type_argument_context(), True
 
 
-def _read_type_alias(alias, token):
-    if token.startswith(_COMMENT_STARTS):
-        if '\n' not in token:
-            return alias
-        token = '\n'
-    return None if alias(token) else alias
-
-
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
@@ -353,9 +345,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
                     # when the runtime reader has left a multiline alias.
-                    type_alias = _read_type_alias(type_alias, token)
-                    if (type_alias is not None and type_alias.in_name
-                            and not token.startswith(_COMMENT_STARTS)):
+                    if type_alias.read(token):
+                        type_alias = None
+                    elif type_alias.in_name and not token.startswith(_COMMENT_STARTS):
                         token = TypeAliasName(token)
                 if not token.isspace():
                     if keyword is not None:
