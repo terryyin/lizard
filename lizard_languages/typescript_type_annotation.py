@@ -350,10 +350,18 @@ class TypeAliasContext(TypeScriptTypeAliasStates):
         self.in_body = False
         self.next(self._name)
 
+    def read(self, token):
+        if token.startswith(('//', '/*')):
+            token = '\n' if '\n' in token else ' '
+        return self(token)
+
     def _name(self, token):
         if token.isspace():
             if '\n' in token:
                 self.statemachine_return()
+        elif self.last_token is None:
+            # Without a separator, the next token still belongs to the identifier.
+            self.statemachine_return()
         elif token == '\\' or is_identifier(token):
             self.next(self._name_parts)
         else:
