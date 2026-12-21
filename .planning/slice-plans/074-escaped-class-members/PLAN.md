@@ -51,7 +51,7 @@ settles the cost before the PR is accepted.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a class whose field `a = (v) => v || 1` has no semicolon and
 is followed by a method with an escaped name, when Lizard analyzes it as JS,
@@ -61,6 +61,17 @@ line 3 with CCN 2.
 Proof: a new test beside the PR's escaped-method test in
 `testJavaScriptClassFields.py`. It discriminates, because master reports `a`
 on lines 2–3 with CCN 3. The PR's three tests cover the other key examples.
+
+Result, December 21: local commit `d3c5435b` on the PR head `5379d5fe` adds
+the test. It is not pushed yet, because the contributor's branch needs the
+developer's go-ahead.
+
+- The test passes on that commit. Master `ff09d4cc` fails it, with `a` on
+  lines 2–3, CCN 3 and no escaped method.
+- Merge tree `0ec0713c` (`d3c5435b` into `ff09d4cc`) gives the seed's values
+  for all four key examples and extensions, and `-C1 -w` warns about line 3.
+- On that merge `python -m pytest` gives 4,974 passed and 6 skipped, and
+  `make` exits 0.
 
 ### 2. Show that JavaScript and TypeScript analysis stays fast enough
 
