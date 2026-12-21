@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "b47b2972-0bdf-47d8-b587-d4669a3c3377",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-20T05:02:24.398Z",
+  "story": "SEED-091#pr-822-condition-block-nesting",
+  "ranges": [
+    {
+      "base": "bbe739c0f6766a9c078810bd1e9a777b237da39e",
+      "candidate": "b9852bf66a4d61c35b5138997b8d63f19842d8f3"
+    }
+  ]
+}
