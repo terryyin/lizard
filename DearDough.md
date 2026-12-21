@@ -239,6 +239,27 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: The hosts disagreed on one comparison: -1.65% to +0.00% on the Mac with Python 3.9, and +0.93% to +3.47% in the cloud with Python 3.13. The developer accepted that cost.
   - Inference: The gate names no interpreter or machine, so its verdict can depend on which host was free.
 
+- Execution: SEED-091#pr-745-template-owner at `cfb07b47`
+  - Timestamp: 2026-12-21T18:10:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 075 at `a948b535`, slice 1 result; PR #745, merged as `cfb07b47`.
+  - Observed effect: The series was ready at 18:20 and waited until 20:46 for another session's. It was also queued behind a third session, which ended without timing or leaving a signal, so the driver would have kept waiting for a file that never came. Once started, it gave its 36 valid launches in 103 minutes with one replaced for host load.
+  - Observed effect: The plan expected launches of one to two minutes, but one pass over its corpus took 18 seconds, which means about 15 minutes a launch. Taking every 8th file before any timing gave launches of 64 to 142 seconds. Nobody had timed a pass while planning.
+  - Inference: A lock that is released when its session ends would have avoided the stale wait. Timing one pass when the corpus is chosen would have caught the wrong size.
+
+- Execution: SEED-091#pr-861-rust-local-functions at `0863e6f7`
+  - Timestamp: 2026-12-21T17:33:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 071 at `ac5dc53e`, slice 4 result; PR #861, merged as `8ee9cab4`.
+  - Observed effect: The fix was committed at 17:43 and qualified at 23:38. Its 24 valid launches took 67 minutes, with three replaced for host load. The rest was mostly waiting for other sessions' series.
+  - Observed effect: This session agreed by message to time after #822 but left no waiting process or marker. #822 ended at 20:45. The next session saw no process, took this one as ended and started at 20:47, so the slot was lost for 1 hour 44 minutes. A queued driver that always writes an end marker then held the next slot.
+  - Observed effect: This session's single screening run overlapped the first launch of #822's series, which was dropped and restarted.
+  - Inference: A message does not hold a slot once its session is idle. A queued process or a lock per host does.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -293,6 +314,16 @@ Former local code: DD-502.
 
 [Account and evidence at ODF-640](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-640.md#evidence-2026-12-21-lizard-dd-502)
 Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+
+- Execution: SEED-091#pr-822-condition-block-nesting at `5e31b82e`
+  - Timestamp: 2026-12-21T17:32:48+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 072 at `134cb2c0`, slice 1 result; PR #822, merged as `5e31b82e`.
+  - Observed effect: Four Lizard sessions started within a minute of each other. The first two series were stopped before any result, because sibling sessions reported a benchmark and a corpus sweep. The third gave all 60 valid launches in three hours, with five replaced for host load and 58 minutes spent waiting for the host to settle.
+  - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
+  - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
 
 ## Retention
 
