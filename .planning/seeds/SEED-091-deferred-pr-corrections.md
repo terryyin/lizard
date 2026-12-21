@@ -98,147 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-703-rust-braced-return-types"></a>
-
-### Find Rust function bodies after braced return types without a per-token filter
-
-**Identity:** SEED-091#pr-703-rust-braced-return-types
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
-```
-
-**Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
-
-**Goal** — Rust users get the whole function, with its decisions, when its
-signature holds braces or an attribute. The contributor gets a decision on
-the PR. Analyzing ordinary Rust stays as fast as before.
-
-**Scope** — Keep const arguments, braced type macros and const bounds inside
-the signature. A signature cut short inside a macro leaves the enclosing
-and following functions intact. Read code that follows an attribute on the
-same line, and keep documentation examples out of the metrics. The PR
-contains all of this, so accept its head if it still qualifies and correct
-it only for a confirmed defect.
-
-Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
-bound strictly below 3%. The PR's attribute grouping may replace the shared
-token loop for files containing `#`, but may not add another pass over the
-tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
-closes generics (master also loses that function), and the sibling fixes for
-[tuple fields](https://github.com/terryyin/lizard/pull/858) (merged) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
-  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
-  line 3 only, with CCN 1.
-- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
-  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
-  is still reported.
-- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
-  next function.
-- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
-  omits it.
-
-<a id="pr-667-csharp-interpolation"></a>
-
-### Count C# interpolation holes like other C# code
-
-**Identity:** SEED-091#pr-667-csharp-interpolation
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/070-csharp-interpolation-holes/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"7914525c2aa5368030dd4efe356bbddca394fd2787f5c3f187b45a7ee3686e97","plan":"eb8bd7e5af96d9d1238ed923ba72f17040b7f5984d0edd78c1442f9f15d581f2"}}
-```
-
-**Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`566b1598` (rechecked December 20). The earlier review read `ea21f628`.
-
-**Goal** — C# users can trust the report for code that uses interpolated
-strings. A quote or brace inside a hole no longer hides the methods after it,
-and a decision counts the same inside a hole as outside. The contributor
-gets a decision on the PR. Analyzing C# stays about as fast as before.
-
-**Scope** — Read regular, verbatim and raw interpolated strings, nested to
-any depth. The code in their holes counts toward CCN, nesting, cognitive
-complexity and tokens. Their text and format specifiers count toward none
-of these. Function boundaries come from the surrounding code only. The
-revised head contains all of this and replaced the recursive readers that
-lost whole files, so accept it if its cost qualifies. Correct it only for a
-confirmed defect.
-
-Each C# API workload, with and without `-Ecognitive`, and the mixed CLI
-needs a paired 95% upper slowdown bound strictly below 3%. That proof needs a
-quiet host on AC power. Out of scope are better recovery from unterminated
-strings, which read as on master, and new rules for what C# counts as a
-decision.
-
-**Key examples**
-
-- In the PR example, `return $"{string.Join("\n{", values)}";` leaves `Join`
-  at lines 3–6 and `Count` at line 8. Master reports only `Join`, at 3–9.
-- `string H(Item i){ return $"{i?.Name}"; }` and
-  `string M(Item i){ return i?.Name; }` both have CCN 2. Master gives `H` 1.
-- `$"{(b ? "t" : "f")},{(c ? "t" : "f")}"` gives CCN 3 and cognitive
-  complexity 2, as the same two conditionals do outside a string.
-- `$"{count:00//00}"` and `$"{count:0?0}"` add no decision, and the next
-  method is still reported.
-- Return `('$"{' * 550) + 'x' + ('}"' * 550)`, generated in Python, from
-  `string F()` and follow it with `int G(){return 1;}`. Both are reported.
-
-<a id="pr-822-condition-block-nesting"></a>
-
-### Keep nesting depth through condition blocks with one branch-directive owner
-
-**Identity:** SEED-091#pr-822-condition-block-nesting
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/072-condition-block-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"55aac4cc59a5376c1ef8338855fbd31bb413feeea44a6e04346d54e9ea21cd08","plan":"fe1fa5a89b22e50ab0ef030354c8a66e6b66d56509051626591d08467aa66b9d"}}
-```
-
-**Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
-`9ff06b10` (rechecked December 20). The earlier review read `07cfa244`.
-
-**Goal** — C, C++, Objective-C and Java users can trust the nesting depth
-(ND) of a function whose condition holds a block. The `if` around a lambda
-keeps its level, so deep code no longer slips under the limit. The
-contributor gets a decision on the PR. Analysis stays about as fast as before.
-
-**Scope** — With `-End`, a lambda, block, compound literal, initializer or
-statement expression inside parentheses keeps the levels around it, and
-statements inside it end as usual. Alternative `#if` branches that each open
-the same condition count it once. One reader hook handles branch directives
-for both ND and C# expression bodies. The revised head contains all of this,
-so accept it if its cost qualifies. Correct it only for a confirmed defect.
-Results without ND stay as on master.
-
-The C-family, Java and C# ND API workloads, the plain C-family API and the
-mixed CLI each need a paired 95% upper slowdown bound strictly below 3%. That
-proof needs a quiet host on AC power. Out of scope are other languages' ND
-(C# lambdas in conditions keep master's result) and a condition opened in two
-separate `#ifdef` / `#ifndef` blocks, which master also miscounts.
-
-**Key examples**
-
-Save this as `allowed.cpp`.
-
-```cpp
-bool allowed(const int* first, const int* last, bool verified) {
-    if (std::any_of(first, last, [](int score) { return score > 0; })) {
-        if (verified) return true;
-    }
-    return false;
-}
-```
-
-- `python lizard.py -End -N 1 -w allowed.cpp` warns with 2 ND and exits 1.
-  Master reports 1 ND, stays silent and exits 0.
-- A Java lambda, an Objective-C block, a C compound literal or a C statement
-  expression in place of the lambda also gives 2. The next function stays at 0.
-- With `#ifdef G`, `if (!(w & 1) ||`, `#else`, `if (`, `#endif`,
-  `(h >> 8) % 31) { return 1; }`, two later `if` blocks at the same level
-  leave the function at 1. Master gives 2. In zlib, `inflate` gives 6, as its
-  first branches do alone. Master gives 11.
-
 <a id="pr-752-php-word-operators"></a>
 
 ### Count PHP `and` / `or` with less tokenizer machinery
@@ -291,70 +150,154 @@ strictly below 3%. That proof needs a quiet host on AC power.
 ### Attribute template decisions to the arrow callback in JSX and TSX
 
 **Identity:** SEED-091#pr-745-template-owner
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/075-template-decisions/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e956e11fb3eb22d0842bf6caa32edbfda3c5acbf31c2cca2b576323fc4982938","plan":"7bb367fff452758ef83c7a3e140efc6678f70fa453000caf1133a9ed6c884ce8"}}
+```
 
-For users of [#745](https://github.com/terryyin/lizard/pull/745)
-at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
-For both JSX and TSX analyze this function with
-`-Ecognitive -Tcognitive_complexity=0 -w`.
+**Source:** [PR #745](https://github.com/terryyin/lizard/pull/745) at
+`c6ce7380` (rechecked December 21). The earlier review read `12872e2d`, which
+still gave the callback's decision to `outer`.
+
+**Goal** — JavaScript and TypeScript users can trust the cognitive complexity
+of a function that builds text with template literals. A condition inside `${}`
+counts, and it counts for the function it belongs to. In JSX and TSX the same
+holds for CCN. The contributor gets a decision on the PR.
+
+**Scope** — Count ternaries and logical operators inside `${}` at their nesting
+level, in JS, JSX, TS, TSX, Vue and Svelte. When an arrow callback's body starts
+with a template, that callback owns the template's decisions. Conditional types
+inside a template literal type add nothing. The revised PR does all of this, so
+accept it if its cost qualifies. Correct it only for a confirmed defect. CCN
+changes only for such callbacks in JSX and TSX, and no other metric changes.
+
+The plain API, the cognitive API and the mixed CLI each need a paired 95% upper
+slowdown bound strictly below 3%. That proof needs a quiet host on AC power.
+
+Out of scope is a template whose text spans lines inside an unbraced `if` or a
+ternary branch. The line break ends that structure too early, so a decision
+after it scores one level low. Master scores it lower still. Custom TSX readers
+that override `process_token` are also out. None ship with Lizard.
+
+**Key examples**
+
+Save this as `callback.jsx` and as `callback.tsx`.
 
 ```jsx
 function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
 ```
 
-Warn on the callback alone. Its cognitive score should be 1 and
-`outer` should score 0, just as when the template has parentheses.
-The candidate reverses those scores. The atomic template scan
-observes the condition before the reader establishes the callback.
-Verify CCN attribution too, then qualify plain API, cognitive API
-and mixed CLI against master before resolving the PR.
+- `python lizard.py -Ecognitive -Tcognitive_complexity=0 -w callback.jsx` warns
+  about the callback alone and exits 1. The callback has cognitive complexity 1
+  and CCN 2, and `outer` has 0 and 1. Parentheses around the template change
+  nothing. Master is silent, and gives the callback CCN 1 and `outer` CCN 2.
+- The PR's `status`, with one ternary and one `&&` in a template, has cognitive
+  complexity 2 and CCN 3. Master gives 0 and 3.
+- In ``x.map(y => y ? `${y ? 1 : 2}` : 3)`` the callback has cognitive complexity
+  3, because the second ternary is nested. Master gives 1.
 
 <a id="pr-811-escaped-members"></a>
 
 ### Keep escaped methods after class fields while preserving continued callbacks
 
 **Identity:** SEED-091#pr-811-escaped-members
-
-JavaScript and TypeScript users need both the line 6 callback in
-[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
-(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
-
-```js
-class C {
-  a = 0
-  \u0072ead(x) { if (x) return 1; return 0; }
-  after(q) { return q; }
-}
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/074-escaped-class-members/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"8f6ca67c5466c215bb08656079495725f2c9d491f180f020734e05d61ef6cf2b","plan":"05de0a7c845d796963f70543a08c0d735c5e37428e7b84b19a94e2d1eacd3ef0"}}
 ```
 
-Node accepts the escaped name. On `1f85cc9d` the warning disappears
-after applying the PR unless a semicolon or literal name is used.
-Distinguish an escaped member from a leading operator in JS, JSX, TS
-and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+**Source:** [PR #811](https://github.com/terryyin/lizard/pull/811), originally
+reviewed at `f32354f9` and revised at `5379d5fe`.
+
+**Goal** — JavaScript and TypeScript users see the callbacks in a class
+field that continues on the next line. They still see the method after a
+field without a semicolon when its name starts with a Unicode escape.
+
+**Scope** — A class field without a semicolon ends at the next line unless
+that line starts with a token that continues an expression, such as `+`,
+`||` or `?`. A backslash starts a new member. This holds in JS, JSX, TS and
+TSX. The contributor's revision already does this, so the work is to
+qualify the revised head against current master and decide the PR. Confirm
+that paired plain API and mixed CLI slowdown stays below 3%. The reported
+name of an escaped method stays as master gives it, `u0072ead` here. After
+a field without a semicolon, a next line starting with `*` or `in` is no
+longer read as a method. Node rejects that source, so no result is promised
+for it.
+
+**Key examples**
+
+- Analyze this class as `.js`, `.jsx`, `.ts` and `.tsx`. Report line 3 with
+  parameter `x` and CCN 2, and `after(q)` on line 4 with CCN 1. With
+  `-C1 -w`, the CLI warns about line 3. The first revision lost line 3.
+
+  ```js
+  class C {
+    a = 0
+    \u0072ead(x) { if (x) return 1; return 0; }
+    after(q) { return q; }
+  }
+  ```
+
+- Replace line 2 with `a = (v) => v || 1`. Report `a` on line 2 alone with
+  CCN 2, then the same two methods. Master reports `a` on lines 2–3 with
+  CCN 3 and no escaped method.
+- In the PR's `Chart` class, `series = 1` continues with
+  `+ Number(new (Metric)<number>(value => value || 2).normalize(0));` on
+  line 6. Report that callback with parameter `value` and CCN 2, and `read`
+  on line 7. Master reports no callback.
+- A field `handler = this.onClick` continues on line 3 with
+  `|| (event => event && event.preventDefault())`. Report the callback on
+  line 3 with CCN 2 and the next method on line 4.
 
 <a id="pr-838-escaped-generic"></a>
 
 ### Keep functions with escaped generic return types in the TypeScript report
 
 **Identity:** SEED-091#pr-838-escaped-generic
-
-For TypeScript users, keep the original assertion example in
-[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
-line 5 with CCN 2, and accept a braced escape before type arguments.
-
-```ts
-type Value<T> = T;
-function test(x: number): Valu\u{65}<number> {
-  if (x) return x;
-  return 0;
-}
-function after(q: number) { return q; }
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/076-escaped-generic-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e0c187b8b188606974e00070cd43a27ceae1c86713c538e72576e3b3267c8a2d","plan":"e83b2f2b7279b01e31dff303f2786c721183be16630d06fc3069a58ed6a3a5ab"}}
 ```
 
-TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
-The candidate loses it in TS and spans the next function in TSX.
-Match literal `Value<number>` in both variants. Report `test(x)` on
-lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
-plain API and mixed CLI performance on the corrected merge.
+**Source:** [PR #838](https://github.com/terryyin/lizard/pull/838), originally
+reviewed at `215d4283` and revised at `1a2e0cb9`.
+
+**Goal** — TypeScript users see the whole function, and the function after
+it, when a type name in its signature contains a braced Unicode escape such
+as `Valu\u{65}`.
+
+**Scope** — Read a braced escape as part of the name it sits in, so its
+braces neither open a function body nor a TSX tag. Type arguments after the
+name work as they do after `Value`. This holds in TS and TSX for return
+types, assertion subjects, parameter types and type parameters. The
+contributor's revision already does this, so the work is to qualify the
+revised head against current master and decide the PR. Confirm that paired
+plain API and mixed CLI slowdown stays below 3%. The tokenizer is shared with
+JavaScript and JSX, so there too a braced escape now counts as two tokens
+instead of five. The reported name of an escaped function or parameter stays
+as master gives it, such as `st` for `t\u{65}st`.
+
+**Key examples**
+
+- Analyze this as `.ts` and `.tsx`. Report `test(x)` on lines 2–5 with CCN 2
+  and `after(q)` on line 6 with CCN 1, as for a literal `Value<number>`.
+  TypeScript 6.0.3 accepts the source. Master ends `test` on line 2 with
+  CCN 1, and in TSX it also loses `after`. The first revision lost `test` in
+  TS and spanned the next function in TSX.
+
+  ```ts
+  type Value<T> = T;
+  function test(x: number): Valu\u{65}<number> {
+    if (x) return x;
+    return 0;
+  }
+  function after(q: number) { return q; }
+  ```
+
+- In the PR's `Validator` class, `check(value: unknown): asserts \u{76}alue`
+  continues with `is string {` on the next line. Report `check` on lines 2–5
+  with CCN 2 and the next method on line 6. Master ends `check` on line 2
+  with CCN 1.
+- A class property `count: number` without a semicolon is followed by
+  `\u{61}dd(n: number) { if (n > 0) this.count += n; }`. Report that method
+  on line 3 with CCN 2 and the constructor on line 4, as master does.
 
 <a id="pr-845-modified-ccn"></a>
 
@@ -467,7 +410,7 @@ The enclosing function still counts its own structures.
 `while`. Count structures separately for each function. Resume the enclosing
 function's count when a local function ends. Keep subsequent files independent
 and preserve function boundaries and non-NS metrics. Changes to other languages,
-[braced return types](#pr-703-rust-braced-return-types) and
+[braced return types](https://github.com/terryyin/lizard/pull/703) and
 [tuple fields](#pr-858-rust-tuple-fields) are outside this correction.
 
 Before resolving #861, qualify the correction against current master on a

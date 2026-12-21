@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Kirara-chan",
-  "email": "kirara-chan@example.org",
-  "identity": "SEED-091#pr-667-csharp-interpolation",
-  "mode": "story-branch",
-  "branch": "claude/count-c-interpolation-holes-like-other-c-code",
-  "host": "claude"
-}
