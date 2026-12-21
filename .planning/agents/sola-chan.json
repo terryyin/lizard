@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Sola-chan",
-  "email": "sola-chan@example.org",
-  "identity": "SEED-091#pr-858-rust-tuple-fields",
-  "mode": "story-branch",
-  "branch": "claude/preserve-rust-tuple-fields-across-whitespace-and",
-  "host": "claude"
-}

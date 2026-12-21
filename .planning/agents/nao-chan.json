@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Nao-chan",
+  "email": "nao-chan@example.org",
+  "identity": "SEED-091#pr-811-escaped-members",
+  "mode": "story-branch",
+  "branch": "claude/keep-escaped-methods-after-class-fields-while-pr",
+  "host": "claude"
+}
