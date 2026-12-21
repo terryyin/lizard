@@ -218,6 +218,17 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
 - Executions: SEED-091#scala-pr-qualification, SEED-090#c-family-brace-counter, SEED-094#and-before-assignment, SEED-091#merged-batch-performance, SEED-091#pr-batch-performance-qualification, SEED-094#qualify-parser-prs, SEED-091#pr-858-rust-tuple-fields. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-557.md#evidence-2026-12-21-lizard-odf-557). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
 
+- Execution: SEED-091#pr-811-escaped-members at `d3c5435b`
+  - Timestamp: 2026-12-22T01:03:07+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 074 at this log's revision, slice 2 result; PR #811, merged as `18e672c4`.
+  - Observed effect: The series was queued by about 21:00 and started at 01:03, after the series of #745 and #752. It then gave its 24 valid launches in about an hour, with one replaced for host load.
+  - Observed effect: While it waited, four sibling PRs merged. One of them changed the JavaScript and TypeScript reader, so the full suite, `make` and the examples had to run again on a new merge. The timing was kept, because the measured edits were unchanged.
+  - Observed effect: Two sessions held different views of the queue order, and messages had to correct them.
+  - Inference: A long queue also ages the baseline, not only the verdict.
+
 - Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
   - Timestamp: 2026-12-20T10:36:00+08:00
   - Tool: Claude Code
