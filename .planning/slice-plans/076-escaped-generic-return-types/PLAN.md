@@ -111,7 +111,7 @@ load average was above 10. On a busy host, defer this slice.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a type name in a TypeScript or TSX signature contains a braced
 Unicode escape, Lizard on master reports the whole function and the function
@@ -122,6 +122,17 @@ after it. PR #838 is merged, or stays open with a reproducible reason.
 2. Run the full checks below on the final candidate. Merge with the exact head
    SHA as guard once required hosted checks pass and merging is authorized.
 3. Confirm the seed's key examples through `analyze_file` on updated master.
+
+Result, December 22: the developer approved the push, the merge and a comment.
+PR #838 is merged as `ad8e3b02`, guarded by head `0f2c3a06`, with its hosted
+checks passing. The
+[comment](https://github.com/terryyin/lizard/pull/838#issuecomment-7928418001)
+thanks the contributor and names the correction and the added test.
+
+- Production code and tests on master equal `0f2c3a06`, so slice 1's timing and
+  full runs stand.
+- The merged revision gives the seed's values for all key examples in TS and
+  TSX, and the 191 focused tests pass.
 
 Proof: those examples on the merged revision, and the passing hosted checks on
 the merged head.
@@ -142,3 +153,12 @@ process.
 Slice-plan refinement was not needed: one measurement and one PR decision, each
 with its own proof. The only remaining concern is the open cost premise, which
 slice 1 bounds.
+
+## Execution complete
+
+Product advice: no change. Escaped type names now follow the same rules as
+literal ones, and one rule decides whether a type ends at a line break. On the
+104 Axios, Mongoose and VS Code files that were timed, merged master `ad8e3b02`
+gives each of 1,463 functions the same names, lines and metrics as master
+`08452a54`. Those files hold no braced escapes, so they show the absence of
+regressions, and the seed's examples show the fix.

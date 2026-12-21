@@ -229,6 +229,16 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Two sessions held different views of the queue order, and messages had to correct them.
   - Inference: A long queue also ages the baseline, not only the verdict.
 
+- Execution: SEED-091#pr-838-escaped-generic at `0f2c3a06`
+  - Timestamp: 2026-12-22T02:04:55+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 076 at this log's revision, both slice results; PR #838, merged as `ad8e3b02`.
+  - Observed effect: The series waited more than three hours behind four others. All four PRs merged meanwhile. The 24 launches passed, but on the new merge one of the PR's own tests failed, because PR #811 had changed a shared rule. The correction needed a second series of 24 launches.
+  - Observed effect: The hosted checks still showed the PR as clean, because they had run against the older master.
+  - Inference: Running the focused tests on a fresh merge just before the first launch would have saved the first series.
+
 - Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
   - Timestamp: 2026-12-20T10:36:00+08:00
   - Tool: Claude Code
