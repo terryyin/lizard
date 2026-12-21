@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   agentIdentity,
   agentNameOf,
-} from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+} from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import { execWithInput, git } from "./publication-git.mjs";
 
 // "configured" when the workspace's ordinary commits can be authored through

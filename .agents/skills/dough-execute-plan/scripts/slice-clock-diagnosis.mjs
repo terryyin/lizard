@@ -11,7 +11,7 @@ import {
   reachesLimit,
 } from "./slice-clock-active-time.mjs";
 
-export const defaultRoundsAuthorized = 3;
+const defaultRoundsAuthorized = 3;
 
 // How reports and errors name the diagnosis.
 export function diagnosisLabel({ identity, diagnosis }) {
