@@ -44,13 +44,18 @@ class Test_TypeScript_members(unittest.TestCase):
                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                          for f in functions])
 
-    def test_statement_keyword_method_after_a_generic_field_value_without_semicolon(self):
+    def test_statement_keyword_member_after_a_generic_field_value_without_semicolon(self):
+        names = ('do', 'else', 'try', 'const', 'let', 'var', 'final')
+        method = '(e: boolean) { if (e) return 1; return 0 }'
+        members = [(name, name + method) for name in names]
+        members += [(name, name + '?' + method) for name in names + ('catch', 'if')]
+        members.append(('class', 'class = (e: boolean) => e ? 1 : 0'))
         for suffix in ('ts', 'tsx'):
-            for name in ('do', 'else', 'try', 'const', 'let', 'var', 'final'):
-                with self.subTest(suffix=suffix, name=name):
+            for name, member in members:
+                with self.subTest(suffix=suffix, member=member):
                     functions = analyze_file.analyze_source_code('handler.' + suffix, f"""class Handler {{
   retries = new Map<string, number>()
-  {name}(e: boolean) {{ if (e) return 1; return 0 }}
+  {member}
   next() {{ return 1 }}
 }}""").function_list
 
