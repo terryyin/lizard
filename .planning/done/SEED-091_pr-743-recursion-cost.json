@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-743-recursion-cost",
+  "title": "Distinguish nested declarations from recursion within the cognitive API budget",
+  "completedAt": "2026-12-20T05:11:31.340Z",
+  "developer": "Terry Yin"
+}
