@@ -6,6 +6,7 @@ from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
+from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import (
@@ -33,7 +34,9 @@ OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
 OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
                  r"\?(?=\s*(?:[:,)]|\Z)))")
 # JavaScript identifiers can contain dollar signs as well as word characters.
-JS_IDENTIFIER = r"|(?:[\w$]+)"
+# Keep the braces of a Unicode escape out of block and JSX tag detection.
+# The preceding backslash still marks the start of an escaped member.
+JS_IDENTIFIER = r"|(?:(?<=\\)u\{[0-9a-fA-F]+\}|[\w$]+)"
 
 
 class Tokenizer(object):
@@ -171,6 +174,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
     _class_field_annotations = True
+    _interpolation_observer = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'while', 'catch'}
@@ -215,12 +219,27 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
 
+    def observe_interpolations(self, observer):
+        """Share the CCN scan without exposing the inner tokens to other metrics."""
+        self._interpolation_observer = observer
+
+    @staticmethod
+    def starts_new_logical_sequence(previous, token):
+        return previous and previous.endswith('`') and starts_statement(token)
+
     def _count_interpolation_conditions(self, token, in_expression):
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
         earlier = previous = None
-        for start, end in interpolation_code(token, in_expression):
+        observe = self._interpolation_observer
+        emit = observe is not None and ('?' in token or '&&' in token or '||' in token)
+        expression = [] if emit else None
+        for part in interpolation_code(token, in_expression, delimiters=emit):
+            if isinstance(part, str):
+                expression.append(part)
+                continue
+            start, end = part
             for inner in self.script_tokens(token[start:end]):
                 # A word after a dot names a member; `1. ? a : b` is a ternary.
                 if (inner in conditions and (previous not in _MEMBER_ACCESS
@@ -232,6 +251,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 elif not (inner.isspace()
                           or inner.startswith(_COMMENT_STARTS)):
                     earlier, previous = previous, inner
+                    if emit:
+                        expression.append(inner)
+        if emit:
+            observe(TypeScriptStates.interpolation_tokens(self.context, expression))
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -277,6 +300,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         after_interpolation = previous == '${'
         scan_atomic = type(self)._scan_atomic_templates
         for token in tokens:
+            # A template can start an arrow body. Enter the callback
+            # before charging it for conditions in the template.
+            consume(token)
             if after_interpolation:
                 self._count_interpolation_conditions(token, True)
                 after_interpolation = False
@@ -285,7 +311,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             elif scan_atomic and token[:1] == '`' and '${' in token:
                 self._count_interpolation_conditions(token, False)
             previous = token
-            consume(token)
             yield token
         self._previous_token = previous
         state.statemachine_before_return()

@@ -18,13 +18,6 @@ _GROUPED_OBJECT_PAREN = _GroupedObjectDelimiter('(')
 _GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
 
 
-class _InterpolationEnd(str):
-    """A template close that still acts as a logical separator."""
-
-
-_INTERPOLATION_END = _InterpolationEnd(',')
-
-
 class _AttributeEnd(str):
     """The synthetic semicolon that the reader uses to end a JSX attribute."""
 
@@ -123,6 +116,20 @@ class _Counter(_FunctionCandidates):
             state.prev2, state.prev = state.prev, token
         return source_token
 
+    def process_interpolation(self, tokens):
+        """Count grouped decisions in the function that owns the opaque token."""
+        function = self.context.current_function
+        held = self.candidates and self._involved(function)
+        for token in tokens:
+            # Keep only operators and their grouping. Names in the opaque
+            # expression cannot start a call or a statement in this function.
+            if token not in self.logical_ops and token not in ('?', ':', '(', ')', '[', ']', ','):
+                token = ''
+            if held:
+                self._hold(function, token)
+            else:
+                self.process(token, self.context.current_line, function)
+
     def finish(self):
         """The end of the file: count what is still held."""
         if self.held:
@@ -142,8 +149,8 @@ class _Counter(_FunctionCandidates):
         two (``if (list.some(item => item.ok))``); the enclosing function
         would otherwise never see its bracket close.
 
-        The ``}`` of a template interpolation acts like a comma outside a
-        control header. Inside a header it closes just that interpolation."""
+        Group an interpolation so its decisions cannot end the logical
+        sequence or ternary that contains the template."""
         openers = self.openers
         if _is_markup(token):
             if _markup_opens_jsx_attribute(token):
@@ -155,6 +162,8 @@ class _Counter(_FunctionCandidates):
                 openers.append((_GROUPED_OBJECT_BRACE, function))
                 return function, '['
             openers.append((token, function))
+            if token == '${':
+                token = '('
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
                 _, function = openers.pop()
@@ -162,7 +171,7 @@ class _Counter(_FunctionCandidates):
         elif openers and _CLOSER_OF[openers[-1][0]] == token:
             opener, function = openers.pop()
             if opener == '${':
-                token = _INTERPOLATION_END
+                token = ')'
             elif opener is _GROUPED_OBJECT_BRACE:
                 token = ']'
         return function, token
