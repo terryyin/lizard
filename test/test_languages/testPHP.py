@@ -20,6 +20,15 @@ class Test_tokenizing_PHP(unittest.TestCase):
         tokens = PHPReader.generate_tokens('<?php $name;', token_class=lambda match: match.group().upper())
         self.assertEqual([' ', '$NAME', ';'], list(tokens))
 
+    def test_names_keep_unicode_suffixes(self):
+        self.check_tokens([' ', 'return', ' ', 'total_é', '(', "1_000", ')', ';'],
+                          "<?php return total_é(1_000);")
+
+    def test_custom_pattern_takes_priority_over_names(self):
+        tokens = PHPReader.generate_tokens('<?php Status::ready();', addition=r'|Status::ready')
+
+        self.assertEqual([' ', 'Status::ready', '(', ')', ';'], list(tokens))
+
     def test_no_code_block(self):
         self.check_tokens(['"<html></html>"'], '<html></html>')
 
