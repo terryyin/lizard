@@ -74,11 +74,12 @@ def test_javascript_angle_comparisons_keep_the_array_separator():
     ('"low".length', '"high".length'),
     ("super.min", "super.max"),
     ("import.meta.url.length", "import.meta.url.length"),
+    ("typeof import.meta.url", "typeof import.meta.url"),
 ])
 def test_comparison_members_keep_the_array_separator(extension, lower, upper):
     source = f"""
         class Limits extends Range {{
-            score = 1;
+            score: any = 1;
 
             within(preferDefault: boolean) {{
                 return [preferDefault ? false : this.score < {lower},
