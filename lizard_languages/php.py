@@ -14,6 +14,8 @@ from .token_pattern import compiled_token_pattern
 _BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
 _DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
 _COMMENT_STARTS = ('//', '/*', '#')
+_BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
+_AFTER_WORD_NAME = {'=', ':', ';'}
 
 
 def _adjacent_php_code(tokens, index, step, skip=0):
@@ -58,6 +60,16 @@ class _AttributeStart(str):
     starts_attribute = True
 
 
+class _WordOperator(str):
+    is_word_operator = True
+
+
+_WORD_OPERATORS = {
+    ''.join(spelling): _WordOperator(operator)
+    for word, operator in (('and', '&&'), ('or', '||'))
+    for spelling in product(*zip(word, word.upper()))}
+
+
 class PHPReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
@@ -71,7 +83,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'foreach', 'while', 'catch', 'match'}
-    _logical_operators = {'&&', '||'}  # PHP also has 'and', 'or' with different precedence
+    _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
     # Operators that contain '?' but are not the ternary operator
@@ -129,17 +141,28 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [PHPLanguageStates(context)]
 
     def preprocess(self, tokens):
-        tokens = [token for token in tokens if not token.isspace() or token == '\n']
-        keywords = _STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | self.control_flow_keywords | self.case_keywords
+        source = list(tokens)
+        tokens = [token for token in source if not token.isspace() or token == '\n']
+        keywords = (_STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | frozenset(_WORD_OPERATORS)
+                    | self.control_flow_keywords | self.case_keywords)
         keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
+        word_positions = (
+            position for position, token in enumerate(source) if token in _WORD_OPERATORS)
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
+            token = tokens[index]
             prefix = _adjacent_php_code(tokens, index, -1)
-            if prefix in _BEFORE_MEMBER_NAME or (
+            if token in _WORD_OPERATORS:
+                position = next(word_positions)
+                if not ('\\' in source[max(position - 1, 0):position + 2]
+                        or prefix in _BEFORE_WORD_NAME and not isinstance(prefix, MemberName)
+                        or _adjacent_php_code(tokens, index, 1) in _AFTER_WORD_NAME):
+                    tokens[index] = _WORD_OPERATORS[token]
+            elif prefix in _BEFORE_MEMBER_NAME or (
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
-                tokens[index] = MemberName(tokens[index])
-            elif _BRANCH_WORDS.get(tokens[index]) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
+                tokens[index] = MemberName(token)
+            elif _BRANCH_WORDS.get(token) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
                     not getattr(prefix, 'is_inline_text', False)
                     or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
                 # A closing tag ends the statement before this branch.
-                tokens[index] = _AfterClosingTag(tokens[index])
+                tokens[index] = _AfterClosingTag(token)
         return tokens
