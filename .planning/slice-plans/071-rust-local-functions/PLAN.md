@@ -56,6 +56,9 @@ checks the execution host and current inputs before relying on them.
   language and changes no external signature.
 - PR #822 changes `lizardnd.py`, not this extension. Its execution times on the
   same host first, and slice 4 waits for it to finish.
+- On 2026-12-21 the developer authorized slice 5 once every gate passes: push
+  to `pr/rust-ns-match-loop`, merge #861 when its hosted checks are green, and
+  post a short thank-you comment explaining the changes.
 
 ## Ordered slices
 
@@ -164,7 +167,7 @@ and no score rose. A `for<'a>` inside a body still counts, as on master.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: The corrected head keeps the example results under the project's
 local checks and meets the performance budget on representative workloads.
@@ -179,10 +182,21 @@ on the frozen inputs, 20 pairs per launch. Combine each set with
 the merge. The API digest omits NS, so retain slice 3's scores separately.
 
 Declared before the first launch: 12 launches of each workload, alternating
-API then CLI, comparing `0863e6f7` with master `e98844e7`. Start each launch
-once the one-minute load is below 3. Add no launches, and replace one only for
-an invalid report or a recorded competing load. PR #822's timing on this host
-goes first.
+API then CLI. The PR branch now includes master `ff09d4cc`, which has #822, as
+`acd8f6c2`. That revision is the candidate and `ff09d4cc` the baseline. A launch
+starts after three 10-second samples with under 200% CPU used by other work.
+Replace one only for an invalid report, battery power, another Lizard
+measurement, or a mean above 300% CPU used by other work during it. Results
+play no part in that choice. The run follows PR #745's timing on this host and
+does the full checks first.
+
+Observed on `acd8f6c2`: the full suite and `make` each pass 4985 tests with 6
+skipped. Over 12 launches the 95% interval of the slowdown is -1.24% to 1.08%
+for the Rust NS API and -0.62% to 1.75% for the mixed CLI, so both pass. One
+API and two CLI launches were replaced for a mean above 300% CPU used by other
+work. The example scores and warnings hold on this revision. Master then
+gained #745, which changes only JavaScript, TypeScript and cognitive
+complexity code, so this proof still applies. Hosted checks cover the merge.
 
 ### 5. Resolve the verified PR
 
