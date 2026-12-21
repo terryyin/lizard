@@ -71,7 +71,7 @@ settles it before anything depends on it.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the PR merged with current master, when Lizard analyzes C#
 through the API or a mixed tree through the CLI, the paired 95% upper slowdown
@@ -109,7 +109,7 @@ of one to two minutes each. Check with `uptime` and `pmset -g batt`, and check
 for other Lizard sessions: #703 and #858 also need this host for timing. On a
 busy host, defer this slice.
 
-#### Result: the bound is not met, awaiting a decision
+#### Result: one bound missed, cost accepted by the developer
 
 Measured December 20 and 21 on the merge of the unchanged head with master
 `c122a084` (tree `aa217c17`). 12 launches per comparison, 95% intervals:
@@ -134,8 +134,8 @@ Measured December 20 and 21 on the merge of the unchanged head with master
   6 skipped, `make` exits 0, and the seed's examples read as stated. The
   corpus comparison on `c122a084` gives the same function counts as above.
 
-Decision needed: accept this cost for PR #667, authorize more optimization, or
-leave the PR open. Slice 2 waits for it.
+Decision, December 21: the developer accepted this cost and authorized the
+merge, as recorded in the story.
 
 ### 2. Report C# methods and decisions around interpolated strings
 
@@ -158,6 +158,23 @@ PR #667 is merged, or stays open with a reproducible reason.
 Proof: the seed's key examples on the merged revision and the contributed C#
 tests. They discriminate: on master `Count` is missing and `H` has CCN 1.
 
+#### Result: merged
+
+- The complete diff review found no defect. Tests are only added.
+- Head `566b1598` merged December 21 as `f918761c`, with the exact head as
+  guard and the PR's required checks green. Its tree `31714128` is the one
+  that passed the full suite and `make`.
+- On updated master, `analyze_file` gives the results of all the seed's key
+  examples, including both methods around 550 nested levels.
+- No comment was posted on the PR.
+
+## Story obligations
+
+### G1. The cognitive workload misses the 3% bound
+Reported: slice 1 — "Interpolation-heavy cognitive: +0.93% to +3.47%, confirmed slowdown."
+Story clause: "needs a paired 95% upper slowdown bound strictly below 3%"
+Disposition: owner changed "the developer accepted the measured cost of `-Ecognitive` on interpolation-heavy files, +0.93% to +3.47%, for PR #667"
+
 ## Verification
 
 ```sh
@@ -174,4 +191,4 @@ process. Reuse the results above while the merge tree is unchanged.
 Slice-plan refinement was not needed: one measurement, then one PR decision,
 each with its own proof. The only remaining concern is the open cost premise,
 which slice 1
-measured. It now awaits a decision.
+measured and the developer settled.

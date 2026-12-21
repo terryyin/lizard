@@ -169,7 +169,9 @@ confirmed defect.
 
 Each C# API workload, with and without `-Ecognitive`, and the mixed CLI
 needs a paired 95% upper slowdown bound strictly below 3%. That proof needs a
-quiet host on AC power. Out of scope are better recovery from unterminated
+quiet host on AC power. On December 21 the developer accepted the measured
+cost of `-Ecognitive` on interpolation-heavy files, +0.93% to +3.47%, for
+PR #667. Out of scope are better recovery from unterminated
 strings, which read as on master, and new rules for what C# counts as a
 decision.
 
