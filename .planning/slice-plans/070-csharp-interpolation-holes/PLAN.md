@@ -141,7 +141,7 @@ merge, as recorded in the story.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a C# method holds an interpolated string, Lizard on master
 reports the method, its decisions inside the holes and the methods after it.
