@@ -44,7 +44,7 @@ export { FreshnessRefusal };
 const exitCodes = { unchanged: 0, amended: 1, conflict: 2, refused: 3 };
 
 // The comparison `check` prints and the working-tree writes `absorb` makes.
-export async function inspectSourceFreshness({
+async function inspectSourceFreshness({
   workspace,
   identity,
   remote,
@@ -179,7 +179,7 @@ export async function inspectSourceFreshness({
 
 // Writes the clean application of every amended record into the working
 // tree; a conflict writes nothing.
-export async function absorbSourceFreshness(request) {
+async function absorbSourceFreshness(request) {
   const { report, writes } = await inspectSourceFreshness(request);
   if (report.result === "conflict") return { ...report, written: [] };
   const repository = resolve(request.workspace);

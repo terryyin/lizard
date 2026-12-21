@@ -19,7 +19,9 @@ import {
   readStoryDependencies,
   withoutStoryDependencies,
 } from "../../dough-product-backlog/scripts/product-backlog-story-dependencies.mjs";
+import { requireStoryBranchPlan } from "./execution-hosted-start.mjs";
 import { startRefusal } from "./execution-start-refusal.mjs";
+import { requireDecidedMode } from "./plan-execution-mode.mjs";
 import { git } from "./publication-git.mjs";
 import {
   backlogPath,
@@ -209,6 +211,14 @@ export async function readPublishedExecutionSource(request, remoteRef) {
   ) {
     throw new Error("queued planless authority or plan link is inconsistent");
   }
+  // A new claim starts in the mode its published plan decided; an owned
+  // claim or retained candidate keeps the mode its claim records.
+  let decidedMode;
+  if (!claim && !request.retained && preview.approach.kind === "planned") {
+    const decisions = plan ?? sectionOf(home, entry.href).text;
+    requireStoryBranchPlan(request, decisions);
+    decidedMode = requireDecidedMode(decisions, request.mode);
+  }
   const preparation = selection.read(home, declaredPlan, plan);
   return {
     ...(claim ? { existing: entry, claim } : {}),
@@ -224,5 +234,6 @@ export async function readPublishedExecutionSource(request, remoteRef) {
     ).text,
     publishedClaimOwned: Boolean(publishedClaimOwned),
     planSource: plan,
+    ...(decidedMode ? { decidedMode } : {}),
   };
 }
