@@ -13,6 +13,23 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
 
+    def test_member_access_keeps_word_suffixes(self):
+        self.check_tokens(
+            ['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name', ' ', '?:', ' ', '"none"', ')', '\n'],
+            'send(user!!.id, item?.name ?: "none")\n')
+
+    def test_digits_keep_word_suffixes(self):
+        self.check_tokens(['1?', '.', 'plus', '(', '2!!', ')'], '1?.plus(2!!)')
+
+    def test_script_shebang_is_one_token(self):
+        self.check_tokens(
+            ['#!/usr/bin/env kotlin', '\n', 'println', '(', '"Hello"', ')', '\n'],
+            '#!/usr/bin/env kotlin\nprintln("Hello")\n')
+
+    def test_custom_pattern_takes_priority_over_parentheses(self):
+        tokens = KotlinReader.generate_tokens('load()', r'|\(\)')
+        self.assertEqual(['load', '()'], list(tokens))
+
 
 class Test_parser_for_Kotlin(unittest.TestCase):
 

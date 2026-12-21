@@ -21,7 +21,7 @@ observer is armed: report `pendingCi: unobserved` unless this coordinator's own
 observer of that exact trunk target already covers it, with verified ownership
 and receipts. Do not start a second observer or register that claim on
 the story-branch observer; that observer still covers ordinary delivery once
-armed. Discovery continues after later publications without new setup.
+armed.
 Publication success closes routine delivery without waiting for CI or deployment.
 The execution/review completion boundary below is the only routine CI wait; never wait after each slice or repair publication.
 
@@ -33,17 +33,7 @@ A published SHA absent from those receipts is [missing CI registration](trunk-pu
 An unavailable host bridge is missing coverage: report it once and continue
 without AI polling or promised notifications.
 
-The observer uses no AI calls. It emits failure, incomplete, and lost-coverage
-records incrementally; it never dispatches or retries a check, observes
-deployment, or changes the checkout. Assess coverage with runtime-setup bounds. Registering a revision checks it at once, so a finished run needs no poll wait.
-
-Within the startup snapshot, inspect the newest completed attempt and unfinished
-attempts. Preserve opaque run and attempt identities. Retain unfinished
-identities across later discovery requests. For the GitHub default, a run absent
-from that snapshot, or a later attempt, remains eligible even when GitHub's
-second-precision `createdAt` equals the startup second; failed-job names support
-classification after delivery. Retained custom adapter history stays available for
-registered revisions; unrelated completed history stays quiet.
+Assess CI coverage from notifications and registered revision receipts.
 
 Select the **non-model notification bridge for the current host**:
 
@@ -63,8 +53,7 @@ normal execution completion, follow
 that one operation owns the applicable wait and local shutdown together.
 Preserve unread evidence; missing terminal evidence means lost coverage. Handle
 delivered failures before claiming completion. Never kill by a broad process-name
-pattern. Retain installed hook registration; shutdown does not unregister or
-rewrite host settings. Story wrap-up may still need coverage after that
+pattern. Leave installed hook registration in place. Story wrap-up may still need coverage after that
 shutdown; follow [wrap-up closure publication](wrap-up-closure-publication.md)
 to continue Trunk Mode observation.
 ## Handle a notification
@@ -100,12 +89,9 @@ until that missing history is accounted for.
 1. **Classify before pausing.** For the GitHub default, read the failed
    attempt's failed jobs, failed steps, and bounded log excerpts with
    `node '/ABSOLUTE/RESOLVED/SKILL/scripts/ci-github-diagnostic.mjs' failure OWNER/REPO RUN_ID ATTEMPT`,
-   kept out of coordinator context except relevant excerpts. Every failed job
-   lists the `failures` its whole log names in known formats; excerpts cover
-   only the first ten jobs' marked errors. `inventory.complete` is false while any
-   `inventory.gaps` entry remains: an unfinished attempt, a missing log, omitted
-   lines, or a job naming no failing test or check. Treat a gap as unknown evidence,
-   never as passing or infrastructure; diagnose again once an unfinished attempt ends.
+   kept out of coordinator context except relevant excerpts. Use `failures`
+   and `inventory.gaps` to account for every failing job. Treat gaps as unknown
+   evidence and diagnose again once an unfinished attempt ends.
    Exit 75 signals a hold; for held logs use each job's numeric `logWaitSeconds` and
    `logUnavailable`, retaining readable steps/excerpts. Rerun only after directed waits end,
    never a wait inferred from prose. Other missing logs (HTTP 404/410, output bounds, failed
@@ -121,12 +107,9 @@ until that missing history is accounted for.
    acquisition failure for a repository cause, such as work inside the step's deadline.
    `CI_MONITOR_UNAVAILABLE` means observation failed, not that CI passed or the
    server caused a test failure; report lost coverage once and continue.
-   `CI_MONITOR_THROTTLED` is informational: GitHub directed the observer to wait, and it resumes
-   by itself at `resumesAt`. It is neither a CI result nor lost coverage, and needs no action.
-   Without a discovered run or fresh queue progress, a long unexplained discovery
-   gap may emit one informational `CI_DISCOVERY_DELAYED`; observation continues.
-   A registered revision with no exact run stays undiscovered, which is no
-   verdict.
+   For `CI_MONITOR_THROTTLED`, let the observer resume at `resumesAt`. For
+   `CI_DISCOVERY_DELAYED`, continue observation. Both are informational. An
+   undiscovered exact run alone supplies no verdict.
    Act only on a failure delivered for a registered revision.
    `CI_INCOMPLETE` needs a bounded inspection of cancellation/skipping; ignore
    proven supersession, not an unexplained missing result. If a failed run's

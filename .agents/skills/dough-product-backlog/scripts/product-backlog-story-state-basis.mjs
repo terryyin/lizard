@@ -99,7 +99,7 @@ function sha256Hex(text) {
     .join("");
 }
 
-export function normalizeLineEndings(source) {
+function normalizeLineEndings(source) {
   return source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
