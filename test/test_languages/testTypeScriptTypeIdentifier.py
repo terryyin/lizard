@@ -15,6 +15,23 @@ def summary(filename, code):
 
 class Test_TypeScript_type_identifier(unittest.TestCase):
 
+    def test_type_prefix_in_a_runtime_identifier(self):
+        for name in (r'type\u0046oo', 'type\u0301'):
+            code = 'const ' + name + ' = (x: number) => { if (x) return 1; return 2 }\nfunction after() {}'
+            for filename in ('a.ts', 'a.tsx'):
+                with self.subTest(filename=filename, name=name):
+                    functions = summary(filename, code)
+
+                    self.assertEqual([(1, 1, 2), (2, 2, 1)], [row[1:] for row in functions])
+                    self.assertEqual('after', functions[-1][0])
+
+    def test_comment_separates_type_from_the_alias_name(self):
+        code = 'type/**/Factory = { create: () => void }\nfunction after() {}'
+
+        for filename in ('a.ts', 'a.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([('after', 2, 2, 1)], summary(filename, code))
+
     def test_template_after_alias_keeps_both_functions(self):
         code = """function label(value: boolean) {
   type Label = string
