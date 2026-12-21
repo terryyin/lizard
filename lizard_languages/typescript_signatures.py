@@ -69,20 +69,17 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
         and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
 
 
-def arrow_type_parameter_bounds(tokens, ternary_depth):
+def arrow_type_parameter_bounds(tokens, ternary_depth, require_type_syntax=False):
     """Find the type close and formal open of a confirmed generic arrow."""
-    has_comma = False
-
     def type_tokens():
-        nonlocal has_comma
         for offset, token in enumerate(tokens):
             if getattr(token, 'is_jsx_markup', False):
                 return
             if not token.isspace() and not token.startswith(('//', '/*')):
-                has_comma |= token == ','
                 yield offset, token
 
     code = type_tokens()
+    has_type_syntax = False
     for offset, token in code:
         if token == '>':  # The closing bracket can follow a trailing comma.
             break
@@ -91,6 +88,7 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
         if not token.replace('$', '_').isidentifier():
             return None
         offset, token = next(code, (0, ''))
+        has_type_syntax |= token in (',', 'extends', '=')
         if token == 'extends':
             offset, token = _type_parameter_annotation_end(code)
         if token == '=':
@@ -101,8 +99,10 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
             return None
     else:
         return None
+    if require_type_syntax and not has_type_syntax:
+        return None
     formal_open, opening = next(code, (0, ''))
-    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+    if opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
         return offset, formal_open
     return None
 
