@@ -169,6 +169,12 @@ the 109 focused tests pass.
 Proof: the seed's key examples on the merged revision and the contributed
 tests. They discriminate: master gives 1 for `allowed` and fails 9 of them.
 
+## Execution complete
+
+Product advice: no change. PR #822 delivers the story's goal within its cost
+bound, and no correction is needed. Conditions opened in two separate `#ifdef`
+/ `#ifndef` blocks stay out of scope: none of the 9,932 files checked has one.
+
 ## Verification
 
 ```sh
