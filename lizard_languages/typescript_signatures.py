@@ -229,7 +229,7 @@ def call_type_argument_span(tokens):
                 previous = token
                 continue
             identifier = token.replace('$', '_').isidentifier()
-            qualified = previous in ('.', 'typeof')
+            qualified = previous == '.' or previous == 'typeof' and token != 'import'
             if not identifier and (qualified or token[0] not in "'\""):
                 return 0
             expects_type = False
