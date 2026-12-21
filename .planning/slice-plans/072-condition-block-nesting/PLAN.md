@@ -142,7 +142,7 @@ On a busy host, defer this slice.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a condition holds a block, Lizard on master with `-End` reports
 the levels around it and leaves the next function alone. PR #822 is merged, or
@@ -156,6 +156,15 @@ stays open with a reproducible reason.
    as guard once required hosted checks pass and merging is authorized.
 3. Confirm the seed's key examples on updated master, the first one through
    the CLI.
+
+Result, December 21: the developer approved the merge and a comment. PR #822
+is merged as `5e31b82e`, guarded by head `9ff06b10`, with its hosted checks
+green. The [comment](https://github.com/terryyin/lizard/pull/822#issuecomment-7912695670)
+names the accepted `#ifdef` / `#ifndef` limit. `lizard.py`, `lizard_core/`,
+`lizard_languages/`, `lizard_ext/` and `test/` on master equal the tree slice 1
+qualified, so its full runs stand. On master, `allowed.cpp` warns with 2 ND and
+exits 1, the other key examples give their expected ND, `inflate` gives 6, and
+the 109 focused tests pass.
 
 Proof: the seed's key examples on the merged revision and the contributed
 tests. They discriminate: master gives 1 for `allowed` and fails 9 of them.
