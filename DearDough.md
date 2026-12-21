@@ -244,7 +244,7 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Tool: Claude Code
   - Model: claude-opus-5-5
   - Open Dough release: 0.3.125
-  - Evidence: Plan 071 at this log's revision, slice 4 result; PR #861, merged as `8ee9cab4`.
+  - Evidence: Plan 071 at `ac5dc53e`, slice 4 result; PR #861, merged as `8ee9cab4`.
   - Observed effect: The fix was committed at 17:43 and qualified at 23:38. Its 24 valid launches took 67 minutes, with three replaced for host load. The rest was mostly waiting for other sessions' series.
   - Observed effect: This session agreed by message to time after #822 but left no waiting process or marker. #822 ended at 20:45. The next session saw no process, took this one as ended and started at 20:47, so the slot was lost for 1 hour 44 minutes. A queued driver that always writes an end marker then held the next slot.
   - Observed effect: This session's single screening run overlapped the first launch of #822's series, which was dropped and restarted.
