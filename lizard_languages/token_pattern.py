@@ -111,8 +111,8 @@ def _compile_token_pattern(addition, flags):
         r"|.)", re.M | re.S | flags)
 
 
-def _token_text(match):
-    return match.group(0)
+# Called for every token, so avoid a Python function.
+_token_text = itemgetter(0)
 
 
 def tokens_in_span(pattern, source, start, end, token_class=None,
