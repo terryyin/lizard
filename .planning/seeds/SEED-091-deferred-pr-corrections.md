@@ -203,22 +203,50 @@ strictly below 3%. That proof needs a quiet host on AC power.
 ### Attribute template decisions to the arrow callback in JSX and TSX
 
 **Identity:** SEED-091#pr-745-template-owner
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/075-template-decisions/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e956e11fb3eb22d0842bf6caa32edbfda3c5acbf31c2cca2b576323fc4982938","plan":"7bb367fff452758ef83c7a3e140efc6678f70fa453000caf1133a9ed6c884ce8"}}
+```
 
-For users of [#745](https://github.com/terryyin/lizard/pull/745)
-at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
-For both JSX and TSX analyze this function with
-`-Ecognitive -Tcognitive_complexity=0 -w`.
+**Source:** [PR #745](https://github.com/terryyin/lizard/pull/745) at
+`c6ce7380` (rechecked December 21). The earlier review read `12872e2d`, which
+still gave the callback's decision to `outer`.
+
+**Goal** — JavaScript and TypeScript users can trust the cognitive complexity
+of a function that builds text with template literals. A condition inside `${}`
+counts, and it counts for the function it belongs to. In JSX and TSX the same
+holds for CCN. The contributor gets a decision on the PR.
+
+**Scope** — Count ternaries and logical operators inside `${}` at their nesting
+level, in JS, JSX, TS, TSX, Vue and Svelte. When an arrow callback's body starts
+with a template, that callback owns the template's decisions. Conditional types
+inside a template literal type add nothing. The revised PR does all of this, so
+accept it if its cost qualifies. Correct it only for a confirmed defect. CCN
+changes only for such callbacks in JSX and TSX, and no other metric changes.
+
+The plain API, the cognitive API and the mixed CLI each need a paired 95% upper
+slowdown bound strictly below 3%. That proof needs a quiet host on AC power.
+
+Out of scope is a template whose text spans lines inside an unbraced `if` or a
+ternary branch. The line break ends that structure too early, so a decision
+after it scores one level low. Master scores it lower still. Custom TSX readers
+that override `process_token` are also out. None ship with Lizard.
+
+**Key examples**
+
+Save this as `callback.jsx` and as `callback.tsx`.
 
 ```jsx
 function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
 ```
 
-Warn on the callback alone. Its cognitive score should be 1 and
-`outer` should score 0, just as when the template has parentheses.
-The candidate reverses those scores. The atomic template scan
-observes the condition before the reader establishes the callback.
-Verify CCN attribution too, then qualify plain API, cognitive API
-and mixed CLI against master before resolving the PR.
+- `python lizard.py -Ecognitive -Tcognitive_complexity=0 -w callback.jsx` warns
+  about the callback alone and exits 1. The callback has cognitive complexity 1
+  and CCN 2, and `outer` has 0 and 1. Parentheses around the template change
+  nothing. Master is silent, and gives the callback CCN 1 and `outer` CCN 2.
+- The PR's `status`, with one ternary and one `&&` in a template, has cognitive
+  complexity 2 and CCN 3. Master gives 0 and 3.
+- In ``x.map(y => y ? `${y ? 1 : 2}` : 3)`` the callback has cognitive complexity
+  3, because the second ternary is nested. Master gives 1.
 
 <a id="pr-811-escaped-members"></a>
 
