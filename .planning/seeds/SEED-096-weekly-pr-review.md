@@ -33,8 +33,9 @@ Already owned, so this story does not take them over:
   [PR #865](https://github.com/terryyin/lizard/pull/865) are the in-progress
   deliveries of SEED-091#pr-800-ts-call-type-arguments and
   SEED-091#pr-770-kotlin-expression-bodies.
-- These open pull requests already have SEED-091 stories: #667, #703, #729,
-  #745, #752, #770, #781, #811, #820, #822, #838, #845, #861.
+- These open pull requests already have SEED-091 stories: #729, #745, #752,
+  #770, #781, #811, #820, #822, #838, #845, #861. Pull requests #667 and #703
+  merged on master after this set was frozen, and their stories are done.
 
 This story reviews the rest:
 
