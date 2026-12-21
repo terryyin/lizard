@@ -55,7 +55,7 @@ Observed December 20 under Nix Python 3.9.11 on an Apple M4 Max, in
 | C# and ND tests on master `c122a084` plus #667 `566b1598` plus this head | 109 passed. |
 | `gh pr view 822` | Open, mergeable, maintainer edits allowed, no reviews, checks pass with web skipped. |
 
-**Open: the cost.** Other sessions were timing on this host, so nothing was
+**The cost, settled by slice 1.** When this was planned, nothing had been
 measured here. The contributor measured this same head merged into master
 `1573bcb4` on Python 3.13.15:
 
@@ -67,9 +67,8 @@ measured here. The contributor measured this same head merged into master
 | `api` with `nd`, 60 Java files, 20 pairs | −0.27% to +1.28% |
 | `cli` with `nd`, 52 JS, TS and Python files, 20 pairs | −0.27% to +0.98% |
 
-These suggest the bound holds. They do not settle it: they use another
-interpreter and an older master, and they are not 12 fresh launches. Slice 1
-settles it before anything depends on it.
+These suggested the bound holds. They use another interpreter and an older
+master, and they are not 12 fresh launches. Slice 1's result settles it.
 
 ## Ordered slices
 
@@ -77,7 +76,7 @@ settles it before anything depends on it.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the PR merged with current master, when Lizard analyzes
 C-family, Java or C# code through the API or a mixed tree through the CLI, the
@@ -109,6 +108,30 @@ PR open with the figures.
 
 Proof: `combine_launches.py` reports `passes` for each of the five comparisons
 under the [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
+
+Result, December 21: all five comparisons pass. Baseline master `e98844e7`,
+candidate merge tree `e9ae9e5b` (`9ff06b10` into it), Nix Python 3.9.11,
+Apple M4 Max on AC power, 12 launches each.
+
+| Comparison | Files | Change | 95% interval |
+| --- | --- | --- | --- |
+| C-family `api` with `nd` | 227 | +0.53% | +0.14% to +0.92% |
+| C-family `api` | 227 | −0.13% | −1.69% to +1.45% |
+| Java `api` with `nd` | 264 | −0.48% | −1.92% to +0.99% |
+| C# `api` with `nd` | 74 | −0.43% | −1.14% to +0.28% |
+| Mixed `cli` | 708 | +0.17% | −0.12% to +0.46% |
+
+- The first C-family `api` and Java launches read −7%. Without them the upper
+  bounds are +1.17% and +0.80%, so the verdicts do not rest on them.
+- Other projects used the host. Each launch waited until other processes were
+  below 200% CPU. Five more launches were replaced under a rule written before
+  any result: other processes averaged above 300% CPU during them.
+- Master had gained #667 (C#) and #703 (Rust) since the table above, so the
+  affected checks ran again on the new merge: 4,970 tests pass and 6 skip,
+  `make` exits 0, and every key example of the seed gives its expected ND.
+- On these corpora nothing changes without ND. With ND, 7 functions change,
+  all outside C#, and only in their ND.
+- Review of the complete diff found no defect. No code was changed.
 
 Condition: a quiet host on AC power with nothing else running, for 60 launches
 of one to two minutes each. Check with `uptime` and `pmset -g batt`, and check
