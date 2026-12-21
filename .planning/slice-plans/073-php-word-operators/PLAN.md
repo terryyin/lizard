@@ -98,7 +98,7 @@ about 0.7%. Slice 2 still owns the bound.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the corrected candidate merged with current master, when Lizard
 analyzes PHP through the API or a mixed tree through the CLI, the paired 95%
@@ -120,6 +120,29 @@ Condition: a quiet host on AC power with nothing else running, for 24 launches
 of a minute or more. Check `uptime`, `pmset -g batt` and other Lizard sessions,
 because several sibling stories need this host for timing. On a busy host,
 defer this slice.
+
+Result, December 22: both comparisons pass. Master `1b0d1016` against the
+slice 1 tree `3341da2e`, 12 fresh launches each in rotation, Python 3.9.11 on
+this host on AC power, after the timing series of #822, #745 and #861.
+
+| Corpus | Workload | Change | Combined 95% interval |
+| --- | --- | --- | --- |
+| PHP: 2,033 files, PHP-Parser `de4244d3` `lib/` and Laravel `82955e4c` `src/` | `api` | +0.43% | −0.11% to +0.97% |
+| Mixed: the same plus 142 files of Lizard's packages | `cli` | +0.06% | −0.42% to +0.55% |
+
+The rule written before the first launch replaced two launches, the first of
+each comparison, for a mean foreign CPU load above 300%. None was replaced for
+its result. The corpus hashes were unchanged afterwards.
+
+Master then moved to `d8072ad5` with #822, #745 and #861. The result is reused
+for that merge. Those changes are in `lizard_ext` extensions, which neither
+workload loads, in readers of other languages, and in `clike.py` from
+`CLikeReader` down. `lizard.py`, `lizard_core`, `code_reader.py`,
+`token_pattern.py`, `python.py`, `php_states.py` and `CCppCommentsMixin` are
+unchanged, so both sides run the same code as timed, apart from `php.py`.
+
+The developer authorized pushing to the contributor's branch, commenting and
+merging PR #752 if this slice passed.
 
 ### 3. Give PHP users the result and the contributor a decision
 
