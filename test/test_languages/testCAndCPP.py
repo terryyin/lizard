@@ -226,6 +226,37 @@ bool can_move(Job& job) {
             [(fn.name, fn.cyclomatic_complexity) for fn in result],
         )
 
+    def test_split_macro_prefix_accepts_line_splices_and_trailing_comments(self):
+        for body in ("\\\n    (left right)", "(left right) /* join */"):
+            with self.subTest(body=body):
+                source = f"""#define JOIN(left, right) {body}
+bool allowed(bool ready, bool cached) {{ return JOIN(ready &&, cached); }}
+bool after() {{ return true; }}
+"""
+
+                functions = get_cpp_function_list(source)
+
+                self.assertEqual([("allowed", 2), ("after", 1)],
+                                 [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_changed_guard_does_not_turn_a_type_macro_into_an_expression(self):
+        source = """struct Job {};
+#define TYPES
+#ifdef TYPES
+#define JOIN(left, right) __is_same(left, right)
+#else
+#define JOIN(left, right) (left right)
+#endif
+#undef TYPES
+#ifndef TYPES
+bool same() { return JOIN(Job&&, Job); }
+#endif
+"""
+
+        functions = get_cpp_function_list(source)
+
+        self.assertEqual([("same", 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
     def test_split_macro_prefix_follows_the_conditional_definition(self):
         source = """template<class Left, class Right>
 constexpr bool same_type = false;
