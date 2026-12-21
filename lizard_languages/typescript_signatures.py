@@ -192,9 +192,10 @@ class TypeArgumentComma(str):
     is_type_argument_comma = True
 
 
-# The type parser reads these as complete types. Their value forms can
-# still have members in comparisons, such as `score < this.min`.
-_UNQUALIFIED_TYPE_ATOMS = frozenset(('this', 'true', 'false', 'null', 'void'))
+# A dot after these words never continues a type reference. Their value forms
+# can still have members in comparisons, such as `score < this.min`.
+_UNQUALIFIED_TYPE_ATOMS = frozenset((
+    'this', 'true', 'false', 'null', 'void', 'super', 'import'))
 
 
 def can_start_call_type_arguments(previous):
