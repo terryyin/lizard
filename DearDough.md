@@ -299,7 +299,7 @@ Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
   - Tool: Claude Code
   - Model: claude-opus-5-5
   - Open Dough release: 0.3.125
-  - Evidence: Plan 072 at this log's revision, slice 1 result; PR #822, merged as `5e31b82e`.
+  - Evidence: Plan 072 at `134cb2c0`, slice 1 result; PR #822, merged as `5e31b82e`.
   - Observed effect: Four Lizard sessions started within a minute of each other. The first two series were stopped before any result, because sibling sessions reported a benchmark and a corpus sweep. The third gave all 60 valid launches in three hours, with five replaced for host load and 58 minutes spent waiting for the host to settle.
   - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
   - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
