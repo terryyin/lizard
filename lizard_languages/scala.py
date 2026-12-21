@@ -414,7 +414,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             # Match common separators before trying the signature patterns.
             # A name ending in an underscore or followed by a dollar sign
             # can still be part of an operator definition.
-            addition = r'|[^\S\n]+|[\n(){}\[\],;]|[^\W\d]\w*(?<!_)(?![\w$])' + addition
+            addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
+                        r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             xml = _XML_START.search(source_code)
             strings = '"""' in source_code or '${' in source_code or '$"' in source_code
             if xml or strings or _SYMBOLIC_DEF.search(source_code):
