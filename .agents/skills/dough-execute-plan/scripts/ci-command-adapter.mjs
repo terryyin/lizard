@@ -21,6 +21,8 @@ const unavailableReasonBytes = 600;
 // integrated-state candidates, even when the ordinary
 // notification stream suppresses completed startup history. Integrated-state
 // facts come only from the poll's own discovery: none survive a failed one.
+// A declared `pushExclusion` is the observer's `pushExclusionPolicy`
+// (ci-excluded-revision.mjs).
 export function createCommandAcquisition(options) {
   const currentRuns = createStartupRunFilter();
   let retained = [];
@@ -55,6 +57,7 @@ export function createCommandAcquisition(options) {
       if (!polled) throw new Error("CI adapter discovery is unavailable");
       return currentCommandAttempt(polled, run);
     },
+    pushExclusionPolicy: options.pushExclusion,
   };
 }
 

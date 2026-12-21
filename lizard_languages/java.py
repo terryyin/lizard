@@ -145,6 +145,7 @@ class JavaReader(CLikeReader):
 
     ext = ['java']
     language_names = ['java']
+    has_expression_blocks = True
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
 

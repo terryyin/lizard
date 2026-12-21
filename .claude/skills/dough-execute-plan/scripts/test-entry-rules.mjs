@@ -26,11 +26,7 @@ export async function testEntryRules(project, sourcePaths) {
   return selectTestEntryRules(settings.text, sourcePaths);
 }
 
-export async function changedTestEntryRules(
-  project,
-  committed = [],
-  paths = [],
-) {
+async function changedTestEntryRules(project, committed = [], paths = []) {
   const git = (root, args) =>
     execFileSync("git", ["-C", root, ...args], {
       encoding: "utf8",

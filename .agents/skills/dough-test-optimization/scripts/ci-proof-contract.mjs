@@ -14,6 +14,7 @@ import {
   breakdownProblems,
   figuresProblems,
   isObject,
+  isPathIn,
   isText,
 } from "./ci-proof-figures.mjs";
 
@@ -24,7 +25,7 @@ export {
   unitNoun,
 } from "./ci-proof-evidence.mjs";
 
-export const FRAGMENT_SCHEMA_VERSION = 2;
+const FRAGMENT_SCHEMA_VERSION = 2;
 export const SUMMARY_SCHEMA_VERSION = 2;
 
 // The most bytes of a CI proof summary Intent reads, from either proof
@@ -89,6 +90,13 @@ export function fragment(identity, entry, { unit }, counts, extras = {}) {
   };
 }
 
+const sourceRootProblems = (value, where) =>
+  value.sourceRoot === undefined ||
+  (typeof value.sourceRoot === "string" &&
+    isPathIn(`${value.sourceRoot}/check`, value.sourceRoot))
+    ? []
+    : [`${where}sourceRoot is not a repository-relative path`];
+
 export const isPositive = (value) => Number.isSafeInteger(value) && value >= 1;
 
 // Why VALUE does not name exactly one attempt identity, where GITHUB are the
@@ -119,7 +127,8 @@ export function fragmentProblems(value) {
   for (const field of ["entry", "revision"]) {
     if (!isText(value[field])) problems.push(`${field} is not a string`);
   }
-  problems.push(...unitProblems(value, ""));
+  const roots = sourceRootProblems(value, "");
+  problems.push(...roots, ...unitProblems(value, ""));
   for (const field of ["part", "of"]) {
     if (!isPositive(value[field])) {
       problems.push(`${field} is not a positive integer`);
@@ -133,9 +142,9 @@ export function fragmentProblems(value) {
   return [
     ...problems,
     ...figures,
-    ...(figures.length > 0 || !isText(value.entry)
+    ...(figures.length > 0 || roots.length > 0 || !isText(value.entry)
       ? []
-      : breakdownProblems(value, value.entry, "", value)),
+      : breakdownProblems(value, value.sourceRoot ?? value.entry, "", value)),
   ];
 }
 
@@ -143,7 +152,8 @@ export function fragmentProblems(value) {
 function entryProblems(entry, index) {
   const where = `entries[${index}].`;
   if (!isObject(entry)) return [`entries[${index}] is not an object`];
-  const problems = isText(entry.path) ? [] : [`${where}path is not a string`];
+  const problems = sourceRootProblems(entry, where);
+  if (!isText(entry.path)) problems.push(`${where}path is not a string`);
   if (!Array.isArray(entry.evidence) || entry.evidence.length === 0) {
     return [...problems, `${where}evidence is not a non-empty array`];
   }
@@ -164,7 +174,7 @@ function entryProblems(entry, index) {
       ...resultsProblems(
         evidence,
         here,
-        unit.length > 0 ? undefined : entry.path,
+        unit.length > 0 ? undefined : (entry.sourceRoot ?? entry.path),
       ),
     );
   });
