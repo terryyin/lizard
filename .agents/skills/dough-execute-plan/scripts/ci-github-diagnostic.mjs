@@ -200,7 +200,7 @@ export async function diagnoseFailedAttempt({
   };
 }
 
-export async function describeSelectedWorkflow({
+async function describeSelectedWorkflow({
   repo,
   github = createGitHubActions({ repo }),
   signal,

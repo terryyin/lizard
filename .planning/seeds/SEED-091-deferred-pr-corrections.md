@@ -98,248 +98,210 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-703-rust-braced-return-types"></a>
-
-### Find Rust function bodies after braced return types without a per-token filter
-
-**Identity:** SEED-091#pr-703-rust-braced-return-types
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
-```
-
-**Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
-
-**Goal** — Rust users get the whole function, with its decisions, when its
-signature holds braces or an attribute. The contributor gets a decision on
-the PR. Analyzing ordinary Rust stays as fast as before.
-
-**Scope** — Keep const arguments, braced type macros and const bounds inside
-the signature. A signature cut short inside a macro leaves the enclosing
-and following functions intact. Read code that follows an attribute on the
-same line, and keep documentation examples out of the metrics. The PR
-contains all of this, so accept its head if it still qualifies and correct
-it only for a confirmed defect.
-
-Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
-bound strictly below 3%. The PR's attribute grouping may replace the shared
-token loop for files containing `#`, but may not add another pass over the
-tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
-closes generics (master also loses that function), and the sibling fixes for
-[tuple fields](#pr-858-rust-tuple-fields) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
-  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
-  line 3 only, with CCN 1.
-- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
-  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
-  is still reported.
-- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
-  next function.
-- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
-  omits it.
-
-<a id="pr-667-csharp-interpolation"></a>
-
-### Count C# interpolation holes like other C# code
-
-**Identity:** SEED-091#pr-667-csharp-interpolation
-
-**Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`ea21f628` (rechecked December 18).
-
-**Outcome:** the PR example reports `Join` at lines 3–6 and `Count` at
-line 8. An expression has the same CCN inside an interpolation hole as
-outside it. `string H(Item i){ return $"{i?.Name}"; }` and
-`string M(Item i){ return i?.Name; }` both have CCN 2 on master's rule.
-
-**Remaining work** — The revised head fixes the inconsistent question-mark
-count. Its recursive literal and hole readers still lose the entire file on
-deep nesting. Generate an expression in Python with
-`('$"{' * 550) + 'x' + ('}"' * 550)`, return it from `string F()` inside a
-class and follow it with `int G(){return 1;}`. Master reports F and G.
-The PR reports a RecursionError and no functions. Use an iterative scan
-and verify both methods along with the ordinary format and CCN controls.
-
-<a id="pr-822-condition-block-nesting"></a>
-
-### Keep nesting depth through condition blocks with one branch-directive owner
-
-**Identity:** SEED-091#pr-822-condition-block-nesting
-
-**Source:** [PR #822](https://github.com/terryyin/lizard/pull/822) at
-`07cfa244`.
-
-**Outcome:** with `-END`, a lambda, block, compound literal or statement
-expression inside an `if`/`while` condition keeps the branch nesting (1→2 in
-the PR's C++, Java and ObjC examples). Exactly one hook tracks `#if` branches,
-shared with the C#-only tracker that
-[PR #719](https://github.com/terryyin/lizard/pull/719) adds.
-
-**Remaining work:** the PR's behavior is correct, and 8 corpus changes in
-Java are all corrections. But the ND extension writes `reader.save_branch_depth`
-and `context.has_expression_blocks` at runtime, and `CLikeReader.preprocess`
-reads them back. It also adds a second `#if` tracker. Merge these into one
-reader-owned branch-directive hook.
-
-<a id="pr-752-php-word-operators"></a>
-
-### Count PHP `and` / `or` with less tokenizer machinery
-
-**Identity:** SEED-091#pr-752-php-word-operators
-
-**Source:** [PR #752](https://github.com/terryyin/lizard/pull/752) at
-`5e00fd48`.
-
-**Outcome:** `return $ready and $reviewed;` has CCN 2, and `xor` is not
-counted. Case-insensitive forms count; member, constant and named-argument
-uses do not. In
-`function shortTag($a, $b) { ?><? if ($a and $b) { echo 1; } ?><?php }`,
-`shortTag` has CCN 3. The PR gives 2.
-
-**Remaining work:** fix the short-tag case. Decide whether the roughly 100
-lines of PHP tokenizer and preprocess handling should shrink toward adding
-`'and', 'or'` to `_logical_operators`. That smaller change fails 8 of the
-PR's edge tests. Coordinate with #753, which rewrites the same PHP
-`generate_tokens` / `preprocess`.
-
-<a id="pr-743-recursion-cost"></a>
-
-### Distinguish nested declarations from recursion within the cognitive API budget
-
-**Identity:** SEED-091#pr-743-recursion-cost
-
-JavaScript and TypeScript users need correct recursion scores on
-[#743](https://github.com/terryyin/lizard/pull/743), head `d04105fd`.
-For `class Task { run() { return { run() { return true } } } }` both
-methods should score 0. Keep the score of 2 for a guarded recursive
-`return { load: load(remaining - 1) }`.
-
-Against `fd039b3f` the fix passed these examples, but 20 paired cognitive
-API observations on the 88-file JS/TS corpus gave a 95% slowdown interval
-of +1.59% to +3.63%. Mixed CLI passed (−0.85% to +0.99%). Investigate the
-parenthesis check in `_Counter.process` (32,590 calls per corpus pass)
-and the reader's declaration marker. Preserve genuine recursive calls.
-Recheck both workloads on current master with upper bounds below 3%
-before resolving the PR.
-
-<a id="pr-745-template-owner"></a>
-
-### Attribute template decisions to the arrow callback in JSX and TSX
-
-**Identity:** SEED-091#pr-745-template-owner
-
-For users of [#745](https://github.com/terryyin/lizard/pull/745)
-at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
-For both JSX and TSX analyze this function with
-`-Ecognitive -Tcognitive_complexity=0 -w`.
-
-```jsx
-function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
-```
-
-Warn on the callback alone. Its cognitive score should be 1 and
-`outer` should score 0, just as when the template has parentheses.
-The candidate reverses those scores. The atomic template scan
-observes the condition before the reader establishes the callback.
-Verify CCN attribution too, then qualify plain API, cognitive API
-and mixed CLI against master before resolving the PR.
-
-<a id="pr-811-escaped-members"></a>
-
-### Keep escaped methods after class fields while preserving continued callbacks
-
-**Identity:** SEED-091#pr-811-escaped-members
-
-JavaScript and TypeScript users need both the line 6 callback in
-[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
-(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
-
-```js
-class C {
-  a = 0
-  \u0072ead(x) { if (x) return 1; return 0; }
-  after(q) { return q; }
-}
-```
-
-Node accepts the escaped name. On `1f85cc9d` the warning disappears
-after applying the PR unless a semicolon or literal name is used.
-Distinguish an escaped member from a leading operator in JS, JSX, TS
-and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
-
 <a id="pr-838-escaped-generic"></a>
 
 ### Keep functions with escaped generic return types in the TypeScript report
 
 **Identity:** SEED-091#pr-838-escaped-generic
-
-For TypeScript users, keep the original assertion example in
-[#838](https://github.com/terryyin/lizard/pull/838) at `215d4283` through
-line 5 with CCN 2, and accept a braced escape before type arguments.
-
-```ts
-type Value<T> = T;
-function test(x: number): Valu\u{65}<number> {
-  if (x) return x;
-  return 0;
-}
-function after(q: number) { return q; }
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/076-escaped-generic-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e0c187b8b188606974e00070cd43a27ceae1c86713c538e72576e3b3267c8a2d","plan":"e83b2f2b7279b01e31dff303f2786c721183be16630d06fc3069a58ed6a3a5ab"}}
 ```
 
-TypeScript 6.0.3 accepts this. On `d154a6c3`, `test` ends too soon.
-The candidate loses it in TS and spans the next function in TSX.
-Match literal `Value<number>` in both variants. Report `test(x)` on
-lines 2–5 with CCN 2 and `after(q)` on line 6 with CCN 1. Verify
-plain API and mixed CLI performance on the corrected merge.
+**Source:** [PR #838](https://github.com/terryyin/lizard/pull/838), originally
+reviewed at `215d4283` and revised at `1a2e0cb9`.
+
+**Goal** — TypeScript users see the whole function, and the function after
+it, when a type name in its signature contains a braced Unicode escape such
+as `Valu\u{65}`.
+
+**Scope** — Read a braced escape as part of the name it sits in, so its
+braces neither open a function body nor a TSX tag. Type arguments after the
+name work as they do after `Value`. This holds in TS and TSX for return
+types, assertion subjects, parameter types and type parameters. The
+contributor's revision already does this, so the work is to qualify the
+revised head against current master and decide the PR. Confirm that paired
+plain API and mixed CLI slowdown stays below 3%. The tokenizer is shared with
+JavaScript and JSX, so there too a braced escape now counts as two tokens
+instead of five. The reported name of an escaped function or parameter stays
+as master gives it, such as `st` for `t\u{65}st`.
+
+**Key examples**
+
+- Analyze this as `.ts` and `.tsx`. Report `test(x)` on lines 2–5 with CCN 2
+  and `after(q)` on line 6 with CCN 1, as for a literal `Value<number>`.
+  TypeScript 6.0.3 accepts the source. Master ends `test` on line 2 with
+  CCN 1, and in TSX it also loses `after`. The first revision lost `test` in
+  TS and spanned the next function in TSX.
+
+  ```ts
+  type Value<T> = T;
+  function test(x: number): Valu\u{65}<number> {
+    if (x) return x;
+    return 0;
+  }
+  function after(q: number) { return q; }
+  ```
+
+- In the PR's `Validator` class, `check(value: unknown): asserts \u{76}alue`
+  continues with `is string {` on the next line. Report `check` on lines 2–5
+  with CCN 2 and the next method on line 6. Master ends `check` on line 2
+  with CCN 1.
+- A class property `count: number` without a semicolon is followed by
+  `\u{61}dd(n: number) { if (n > 0) this.count += n; }`. Report that method
+  on line 3 with CCN 2 and the constructor on line 4, as master does.
 
 <a id="pr-845-modified-ccn"></a>
 
-### Ignore type member names when counting modified CCN in generic calls
+### Keep type-only syntax in call type arguments out of TypeScript metrics
 
 **Identity:** SEED-091#pr-845-modified-ccn
-
-For users of [#845](https://github.com/terryyin/lizard/pull/845) at
-`c0f98b2d`, preserve the cognitive correction for `label` (score 2,
-nesting depth and nested structures 0) without changing modified CCN.
-
-```ts
-declare function lookup<K,V>(x:K,y:V):V;
-function foo(x:any, y:string) {
-  return { text: lookup<{ case: boolean }, string>(x, y) };
-}
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c3503d038d24a9187c929fc73eaa67b9c472cf4218823b6ed50de08bb3f212e2","plan":"c43c741ec9ddebd5d1d7cd856a503ce175d13c8b64fd47adfa70fae17edd98a6"}}
+```
+```json dough-story-dependencies
+{"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"waiting"}]}
 ```
 
-With `-m --csv`, expect 1 for `foo`, also when renaming `case` to
-`switch`. On `ee02d541` the candidate changes 1 to 0 and 2 respectively.
-Align modified CCN with the reader's type argument markers. Preserve
-real switch behavior and check custom marked tokens across readers.
-Qualify plain API, NS, ND and mixed CLI after the fix.
+**Source:** [PR #845](https://github.com/terryyin/lizard/pull/845) at
+`c0b1a8cd`. The contributor fixed the modified CCN defect of the December 15
+review there on December 19.
+
+**Goal** — TypeScript users get the same metrics for a function whatever
+types a generic call in a property value spells out. Syntax inside the call's
+type arguments is not runtime code. It adds no decision, nesting or function
+and ends no expression. The contributor gets #845 resolved.
+
+**Scope** — Deliver after
+[the #800 story](#pr-800-ts-call-type-arguments), on the call type list its
+reader confirms. The maintainer decided this order on December 21. #845 and #800
+recognize the same lists in the same reader code, and one reader must own
+them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
+ported.
+
+- Cover CCN, cognitive complexity, nesting depth, nested structures and the
+  function list in TS, TSX and Vue for the cases of #845 that #800 leaves
+  wrong. These are conditional types, method signatures, keyword-named
+  members, braces and line breaks between type members.
+- Keep modified CCN unchanged for a type member named `case` or `switch`,
+  and keep counting a real `switch`.
+- The mark on these tokens is consumed by counters every language shares.
+  Only the TypeScript family may set it. Show that other readers' results do
+  not move.
+- Other positions of a generic call, single type arguments and general type
+  parsing are not promised here.
+- Measure against master with #800 by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md):
+  12 fresh launches each for `api`, `api` with `ns`, `nd` and `cognitive`, and
+  `cli`, each upper bound below 3%. This needs a quiet host.
+- Land as a replacement that credits the contributor. Closing #845 and
+  commenting need authority when execution starts.
+
+**Key examples**
+
+```ts
+function label(title: string, fallback: string) {
+  return { text: title || lookup<KEY, string>(options, fallback || "Untitled") };
+}
+function after(flag: boolean) { return flag ? 1 : 0; }
+```
+
+- With `{ focus: () => void; if: boolean; for: number }` as `KEY`, report
+  `label` on lines 1–3 with CCN 3, cognitive 2, nesting depth 0 and nested
+  structures 0, then `after` on line 4 with CCN 2 and cognitive 1. The #800
+  branch at `c1167acb` reports an extra function `focus` and gives `label`
+  cognitive 1.
+- With `number extends string ? never : number` as `KEY`, the same values.
+  The conditional type is not a decision.
+- `active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : ""`
+  as the property value gives `label` nesting depth 2, also when the type
+  literal spreads over three lines without separators.
+- With `-m`, `return { text: lookup<{ case: boolean }, string>(x, y) };`
+  gives its function CCN 1, also for a member named `switch`. A following
+  `switch (n) { case 1: ...; case 2: ...; }` function keeps CCN 2.
 
 <a id="pr-729-receiver-recursion"></a>
 
 ### Detect recursion through each language's receiver syntax via the existing owner
 
 **Identity:** SEED-091#pr-729-receiver-recursion
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/078-receiver-recursion/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"3db91da7f314cf3a38002df9a5f1a0851c70eab199aae4293d38395c9d37afc8","plan":"31b5ab6342e1225ac84c5fac0a7df5eb29ddc237f22edd0827b98d5e574da0ac"}}
+```
 
 **Source:** [PR #729](https://github.com/terryyin/lizard/pull/729) at
-`8a9c8d90`.
+`9c4504f5` (rechecked December 21). The earlier review read `8a9c8d90`.
 
-**Outcome:** with `-Ecognitive`, `$this->run()` recursion counts and
-`$fallback?->refresh()` does not. Groovy `o?.g()` and `l*.h()` do not count,
-and Kotlin `this?.i()` counts. Lua `self:b()` counts for both
-`M.b = function(self) ... end` and `function M.d(self) ... end`. The PR gives
-`M.d` 0.
+**Goal** — With `-Ecognitive`, users of PHP, Groovy, Kotlin and Lua get the
+recursion point when a method calls itself on its own receiver, and no point
+when it calls a same-named method on another object. The contributor gets
+#729 resolved. The counter keeps one place that decides whether a call
+reaches the current function.
 
-**Remaining work:** the PR adds about 100 lines of grouped-receiver tracking,
-language-named state on the shared context (`context.lua_member_assignments`)
-and `precedes_operand` hooks. Try the existing owner first: add `$this` to
-`_SELF_REFERENCES`, set `optional_chaining` for Groovy and Kotlin, and treat
-Lua `:` with `self`. Also update the PR's
-`test_php_grouped_receiver_after_word_operators` expectation if #752 lands.
+**Scope** — Decide each call from the token before the member operator, in
+the counter's existing receiver check. A call counts when that token names
+the current object, and does not count when it names anything else.
+
+- PHP: `$this` before `->` or `?->`.
+- Groovy: `this` before `.` or `?.`. A spread call `*.` runs on the elements
+  and never counts.
+- Kotlin: `this`, `this?` and `this!!` before `.`.
+- Lua: `self` before `:` or `.`, for `M.f = function(self)` and for
+  `function M.f(self)`. The second form is named `M.f`, and a call matches
+  its last part.
+- Cyclomatic complexity, names, line ranges and other languages' cognitive
+  results do not move.
+
+The revised PR at `9c4504f5` gives these results and also `M.d` 1. It does
+so with about 100 lines of grouped-receiver tracking in the shared counter,
+a `precedes_operand` hook on two readers and receiver state set by the Lua
+reader. On December 21 a five-line scratch change to the existing check gave
+every result under Key examples and passed the 4,970 tests. It was not kept.
+
+Not promised, because each needs the tracking this story leaves out:
+
+- A receiver in parentheses, such as `($this)->run()`. Master gives 0 and
+  that stays. The PR gives 1.
+- A Lua call through the table name, such as `M:g()` inside
+  `M.g = function(self)`. Master counts it only because it counts every
+  `x:g()` there, so it drops to 0. The contributor found no such call in
+  3,523 Lua files.
+- Lua `M.h(self)` inside `function M.h(self)`, PHP `self::f()` and
+  `static::f()`, and `function M:e()`, which the Lua reader names `M`.
+  Master gives 0 for each.
+
+Compare cognitive results with the PR on PHP, Groovy, Kotlin and Lua corpora
+and explain every difference by the list above. The `api` workload with
+`cognitive` and the `cli` workload each need a paired 95% upper slowdown
+bound strictly below 3% by the
+[paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+from 12 fresh launches on a quiet host.
+
+Land as a replacement that credits the contributor. Closing #729 and
+commenting need authority when execution starts.
+
+**Key examples** — cognitive complexity per function.
+
+```php
+class RetryPlan {
+    public function refresh($fallback) { $fallback?->refresh(null); }
+    public function run(int $remaining): int {
+        if ($remaining > 0) return $this->run($remaining - 1);
+        return 0;
+    }
+}
+```
+
+- `refresh` has 0 and `run` has 2. Master gives 1 and 1.
+- `function opt() { $this?->opt(); }` has 1.
+  `function via($f) { getProvider($f)?->via(); }` has 0, where master gives 1.
+- Groovy `def g(o) { o?.g() }` and `def h(l) { l*.h() }` have 0, where
+  master gives 1 for each. `def k() { this?.k() }` keeps 1.
+- Kotlin `fun i() { this?.i() }` and `fun l() { this!!.l() }` have 1, where
+  master gives 0. `fun j(o: A?) { o?.j() }` keeps 0.
+- Lua `M.b = function(self) self:b() end` keeps 1, and
+  `function M.d(self) self:d() end` has 1, where master gives 0.
+- Lua `function M.find(path) path:find() end` keeps 0.
+  `M.f = function(self, o) o:f() end` has 0, where master gives 1.
 
 <a id="pr-781-ruby-nesting-depth"></a>
 
@@ -386,76 +348,3 @@ affects Go. The combined 4-second paired runs against master gave
 whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
 literal-brace lookup and `last_token` tracking to every Go token. Move that
 work out of the per-token path, then measure again.
-
-<a id="pr-858-rust-tuple-fields"></a>
-
-### Preserve Rust tuple fields across whitespace and comments
-
-**Identity:** SEED-091#pr-858-rust-tuple-fields
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
-```
-
-**Source:** [PR #858](https://github.com/terryyin/lizard/pull/858) at
-`5ef71dfe`, deferred during SEED-091#rust-pr-qualification.
-
-**Outcome** — Rust users get the same token count and warnings when
-formatting chained tuple accesses. For example, save this as `fields.rs`.
-
-```rust
-pub fn spaced(t: ((u8,u8),)) -> u8 { t .0.1 }
-```
-
-Run `python lizard.py -w -T token_count=22 fields.rs` under Nix.
-Master `d0b4863f` reports 23 tokens and warns. The simulated merge reports
-21 and drops the warning. Require 23 and a warning for each of `t.0.1`,
-`t .0.1`, `t. 0.1`, `t /*...*/.0.1` and a newline before `.0.1`.
-
-**Remaining work** — Keep the two indices separate in the Rust reader
-when the decimal rule cannot see the operand immediately before the dot.
-Cover the variants above and preserve true decimals, ranges, assignments
-and the 29-token `scale`. Recheck consumers, then qualify the corrected
-head against current master on a quiet host with the plain Rust API
-(paired 95% upper slowdown bound below 3%) and mixed CLI. Require full
-local and applicable hosted checks before merge.
-
-<a id="pr-861-rust-local-functions"></a>
-
-### Keep enclosing Rust loops and matches out of local function metrics
-
-**Identity:** SEED-091#pr-861-rust-local-functions
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
-```
-
-**Source:** [PR #861](https://github.com/terryyin/lizard/pull/861) at
-`f0d14aac`, deferred during SEED-091#rust-pr-qualification.
-
-**Outcome** — Rust users see only a function's own control structures in
-its NS metric. Save the following as `local.rs`.
-
-```rust
-pub fn outer() {
-    loop {
-        fn inner(x: bool) { if x {} }
-        inner(true);
-        break;
-    }
-}
-pub fn next(x: bool) { if x {} }
-```
-
-Run `python lizard.py -ENS --NS 1 -w local.rs` under Nix. Master
-`d0b4863f` gives NS 1 for `inner` but misses the loop in `outer`.
-The simulated merge counts the loop in both functions, so `inner` scores
-2 and triggers a false warning. Expect 1 for each function and no warning.
-Moving the declaration above the loop or into a match arm must leave
-`inner` at 1.
-
-**Remaining work** — Isolate the NS stack for local Rust functions and
-restore the enclosing function's structures on return. Rust reports
-`top_nesting_level` 0 for both functions here. Test these cases, the
-contributor's four examples, following files and non-NS metrics.
-Requalify against current master with the Rust NS API on a quiet host
-(paired 95% upper slowdown bound below 3%), mixed CLI, full local and
-applicable hosted checks before merge.
