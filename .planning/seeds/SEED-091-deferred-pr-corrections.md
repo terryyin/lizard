@@ -98,94 +98,6 @@ scope.
   the caller's CCN to 2. The same decision stays with the caller after
   `fun(n: Int) = n < LIMIT`.
 
-<a id="pr-703-rust-braced-return-types"></a>
-
-### Find Rust function bodies after braced return types without a per-token filter
-
-**Identity:** SEED-091#pr-703-rust-braced-return-types
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/067-rust-braced-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"78f507976ce8cefb35e5ef14be16129af667ac2b025e035dafd745f39bf3e60c","plan":"2119eb1b950a415315e8e507b8b4cf428201fc707e1e6a494bbc7478531a3b5b"}}
-```
-
-**Source:** [PR #703](https://github.com/terryyin/lizard/pull/703) at
-`b0914b61` (rechecked December 19). The earlier deferral measured `418dcbee`.
-
-**Goal** — Rust users get the whole function, with its decisions, when its
-signature holds braces or an attribute. The contributor gets a decision on
-the PR. Analyzing ordinary Rust stays as fast as before.
-
-**Scope** — Keep const arguments, braced type macros and const bounds inside
-the signature. A signature cut short inside a macro leaves the enclosing
-and following functions intact. Read code that follows an attribute on the
-same line, and keep documentation examples out of the metrics. The PR
-contains all of this, so accept its head if it still qualifies and correct
-it only for a confirmed defect.
-
-Each Rust API workload and the mixed CLI needs a paired 95% upper slowdown
-bound strictly below 3%. The PR's attribute grouping may replace the shared
-token loop for files containing `#`, but may not add another pass over the
-tokens. Out of scope are `Token![fn]` read as a declaration, a `>>=` that
-closes generics (master also loses that function), and the sibling fixes for
-[tuple fields](https://github.com/terryyin/lizard/pull/858) (merged) and
-[local functions](#pr-861-rust-local-functions).
-
-**Key examples**
-
-- In the PR example, `fn header(cached: bool) -> Option<Tag<{ b'A' + 1 }>> {`
-  with an `if`/`else` body spans lines 3–5 with CCN 2. Master reports
-  line 3 only, with CCN 1.
-- `-> Foo<{ N > 2 }> {`, `-> my_ty!{u8} {` and
-  `where Assert<{3 > 2}>: IsTrue {` keep their bodies, and the next function
-  is still reported.
-- `-> Tag<{ #[allow(unused)] { 1 } }> {` on one line keeps its body and the
-  next function.
-- `#[inline] fn f(x: bool) { if x {} }` reports `f` with CCN 2. Master
-  omits it.
-
-<a id="pr-667-csharp-interpolation"></a>
-
-### Count C# interpolation holes like other C# code
-
-**Identity:** SEED-091#pr-667-csharp-interpolation
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/070-csharp-interpolation-holes/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"7914525c2aa5368030dd4efe356bbddca394fd2787f5c3f187b45a7ee3686e97","plan":"eb8bd7e5af96d9d1238ed923ba72f17040b7f5984d0edd78c1442f9f15d581f2"}}
-```
-
-**Source:** [PR #667](https://github.com/terryyin/lizard/pull/667) at
-`566b1598` (rechecked December 20). The earlier review read `ea21f628`.
-
-**Goal** — C# users can trust the report for code that uses interpolated
-strings. A quote or brace inside a hole no longer hides the methods after it,
-and a decision counts the same inside a hole as outside. The contributor
-gets a decision on the PR. Analyzing C# stays about as fast as before.
-
-**Scope** — Read regular, verbatim and raw interpolated strings, nested to
-any depth. The code in their holes counts toward CCN, nesting, cognitive
-complexity and tokens. Their text and format specifiers count toward none
-of these. Function boundaries come from the surrounding code only. The
-revised head contains all of this and replaced the recursive readers that
-lost whole files, so accept it if its cost qualifies. Correct it only for a
-confirmed defect.
-
-Each C# API workload, with and without `-Ecognitive`, and the mixed CLI
-needs a paired 95% upper slowdown bound strictly below 3%. That proof needs a
-quiet host on AC power. Out of scope are better recovery from unterminated
-strings, which read as on master, and new rules for what C# counts as a
-decision.
-
-**Key examples**
-
-- In the PR example, `return $"{string.Join("\n{", values)}";` leaves `Join`
-  at lines 3–6 and `Count` at line 8. Master reports only `Join`, at 3–9.
-- `string H(Item i){ return $"{i?.Name}"; }` and
-  `string M(Item i){ return i?.Name; }` both have CCN 2. Master gives `H` 1.
-- `$"{(b ? "t" : "f")},{(c ? "t" : "f")}"` gives CCN 3 and cognitive
-  complexity 2, as the same two conditionals do outside a string.
-- `$"{count:00//00}"` and `$"{count:0?0}"` add no decision, and the next
-  method is still reported.
-- Return `('$"{' * 550) + 'x' + ('}"' * 550)`, generated in Python, from
-  `string F()` and follow it with `int G(){return 1;}`. Both are reported.
-
 <a id="pr-822-condition-block-nesting"></a>
 
 ### Keep nesting depth through condition blocks with one branch-directive owner
@@ -467,7 +379,7 @@ The enclosing function still counts its own structures.
 `while`. Count structures separately for each function. Resume the enclosing
 function's count when a local function ends. Keep subsequent files independent
 and preserve function boundaries and non-NS metrics. Changes to other languages,
-[braced return types](#pr-703-rust-braced-return-types) and
+[braced return types](https://github.com/terryyin/lizard/pull/703) and
 [tuple fields](#pr-858-rust-tuple-fields) are outside this correction.
 
 Before resolving #861, qualify the correction against current master on a

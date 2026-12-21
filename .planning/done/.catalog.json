@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-667-csharp-interpolation.json",
+      "identity": "SEED-091#pr-667-csharp-interpolation",
+      "completedAt": "2026-12-21T03:41:54.432Z",
+      "blob": "ad2a0144fc82b9b468e742a1082a363df5c1d7b3"
+    },
+    {
+      "fileName": "SEED-091_pr-703-rust-braced-return-types.json",
+      "identity": "SEED-091#pr-703-rust-braced-return-types",
+      "completedAt": "2026-12-20T16:21:09.745Z",
+      "blob": "e62fc7ef423e98dee74e770b78f67a50aec3132a"
+    },
+    {
       "fileName": "SEED-091_pr-858-rust-tuple-fields.json",
       "identity": "SEED-091#pr-858-rust-tuple-fields",
       "completedAt": "2026-12-20T06:14:11.185Z",
@@ -288,24 +300,6 @@
       "identity": "SEED-070#process-hafez-prs-nov19-21",
       "completedAt": "2026-11-21T10:27:16.051Z",
       "blob": "58a766198217e18c2b494d8cdfdf181ee5a6154c"
-    },
-    {
-      "fileName": "SEED-068_js-asi-parenthesized-assignment.json",
-      "identity": "SEED-068#js-asi-parenthesized-assignment",
-      "completedAt": "2026-11-20T16:21:49.473Z",
-      "blob": "00dc3c76f45bb9c6ce566edf62277b0198441fa1"
-    },
-    {
-      "fileName": "SEED-067_cognitive-comma-ends-ternary.json",
-      "identity": "SEED-067#cognitive-comma-ends-ternary",
-      "completedAt": "2026-11-20T15:33:20.899Z",
-      "blob": "f5b4c0446c0ea7aac3b7724d6c9437bbf4fde4c1"
-    },
-    {
-      "fileName": "SEED-066_land-hafez-js-prs-under-performance.json",
-      "identity": "SEED-066#land-hafez-js-prs-under-performance",
-      "completedAt": "2026-11-20T07:21:46.339Z",
-      "blob": "e8ef0f2a5e9962fad00792f923c247e71d703be3"
     }
   ],
   "unreadable": []
