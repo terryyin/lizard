@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Kaoru-chan",
-  "email": "kaoru-chan@example.org",
-  "identity": "SEED-091#pr-745-template-owner",
-  "mode": "story-branch",
-  "branch": "claude/attribute-template-decisions-to-the-arrow-callba",
-  "host": "claude"
-}
