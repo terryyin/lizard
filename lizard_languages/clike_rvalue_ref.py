@@ -23,6 +23,7 @@ class CppRValueRefStates(CodeStateMachine):
     _LABEL_ADDRESS_PREFIX = {"(", "==", "!=", "not_eq", "!", "not", "sizeof", "__extension__"}
     _PARAMETER_TYPE_KEYWORDS = _REFERENCE_TYPE_KEYWORDS | {"bool", "wchar_t", "char8_t", "char16_t", "char32_t"}
     _NON_LOGICAL_AND = "operator or label"
+    _POSSIBLE_CALL = "possible logical call"
     _GROUPED_OPERAND = "grouped operand"
     _GROUPED_SUBSCRIPT = "grouped subscript"
 
@@ -32,6 +33,7 @@ class CppRValueRefStates(CodeStateMachine):
         self._recognize_references = context is not None and not context.fileinfo.filename.lower().endswith(".c")
         # Track whether a counted && can still be deducted at an initializer.
         self._initializer_deduction = None
+        self._before_last = None
         self._type_before_paren = False
         self._lambda = None
         self._events = self._IDLE_TOKENS
@@ -40,7 +42,7 @@ class CppRValueRefStates(CodeStateMachine):
         events = self._events
         if events is None or token in events:
             self._state(token)
-        self.last_token = token
+        self._before_last, self.last_token = self.last_token, token
 
     def _set_state(self, state, events=None):
         self._state = state
@@ -68,6 +70,8 @@ class CppRValueRefStates(CodeStateMachine):
         previous = self.last_token
         if self._initializer_deduction is None:
             self._initializer_deduction = True
+            if self._before_last in ("return", "=", "(") or (previous and previous.isdecimal()):
+                self._initializer_deduction = self._POSSIBLE_CALL
         if (self._initializer_deduction is not False and
                 (previous in self._LABEL_ADDRESS_PREFIX or (previous == "operator" and self._recognize_references))):
             self._initializer_deduction = self._NON_LOGICAL_AND
@@ -110,7 +114,10 @@ class CppRValueRefStates(CodeStateMachine):
             return
         if token in ("[", "("):
             if token == "(":
-                if self.last_token == "&&" and self._initializer_deduction is True:
+                if self._initializer_deduction == self._POSSIBLE_CALL and self.last_token.isidentifier():
+                    # An assignment inside the call cannot initialize the outer reference.
+                    self._set_state(self._state_global, self._IDLE_TOKENS)
+                elif self.last_token == "&&" and self._initializer_deduction in (True, self._POSSIBLE_CALL):
                     self._initializer_deduction = self._GROUPED_OPERAND
                 elif (self._initializer_deduction == self._GROUPED_OPERAND and
                       self._recognize_references and self.last_token not in ("&&", "(")):

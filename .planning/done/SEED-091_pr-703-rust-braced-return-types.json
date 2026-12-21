@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-703-rust-braced-return-types",
+  "title": "Find Rust function bodies after braced return types without a per-token filter",
+  "completedAt": "2026-12-20T16:21:09.745Z",
+  "developer": "Terry Yin",
+  "agent": "Yuma-chan",
+  "host": "claude"
+}

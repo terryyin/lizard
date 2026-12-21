@@ -139,7 +139,9 @@ function withdrawnStory(current, published, original, href) {
   return joinSource({ ...document, lines });
 }
 
-async function withdrawPublishedDrafts(request, sha) {
+// Restores in the originating checkout what the drafts admission published
+// at `sha` replaced, leaving every draft edited, re-moded or staged since.
+export async function withdrawPublishedDrafts(request, sha) {
   const checkout = request.integration;
   const head = await draftCheckoutHead(checkout, request.target);
   if (!head) return;
