@@ -72,13 +72,13 @@ def test_javascript_angle_comparisons_keep_the_array_separator():
 @pytest.mark.parametrize("lower, upper", [
     ("this.min", "this.max"),
     ('"low".length', '"high".length'),
+    ("super.min", "super.max"),
+    ("import.meta.url.length", "import.meta.url.length"),
 ])
 def test_comparison_members_keep_the_array_separator(extension, lower, upper):
     source = f"""
-        class Limits {{
+        class Limits extends Range {{
             score = 1;
-            min = 2;
-            max = 3;
 
             within(preferDefault: boolean) {{
                 return [preferDefault ? false : this.score < {lower},
