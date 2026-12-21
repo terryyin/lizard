@@ -203,45 +203,102 @@ strictly below 3%. That proof needs a quiet host on AC power.
 ### Attribute template decisions to the arrow callback in JSX and TSX
 
 **Identity:** SEED-091#pr-745-template-owner
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/075-template-decisions/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e956e11fb3eb22d0842bf6caa32edbfda3c5acbf31c2cca2b576323fc4982938","plan":"7bb367fff452758ef83c7a3e140efc6678f70fa453000caf1133a9ed6c884ce8"}}
+```
 
-For users of [#745](https://github.com/terryyin/lizard/pull/745)
-at `12872e2d`, keep `status` at cognitive complexity 2 and CCN 3.
-For both JSX and TSX analyze this function with
-`-Ecognitive -Tcognitive_complexity=0 -w`.
+**Source:** [PR #745](https://github.com/terryyin/lizard/pull/745) at
+`c6ce7380` (rechecked December 21). The earlier review read `12872e2d`, which
+still gave the callback's decision to `outer`.
+
+**Goal** — JavaScript and TypeScript users can trust the cognitive complexity
+of a function that builds text with template literals. A condition inside `${}`
+counts, and it counts for the function it belongs to. In JSX and TSX the same
+holds for CCN. The contributor gets a decision on the PR.
+
+**Scope** — Count ternaries and logical operators inside `${}` at their nesting
+level, in JS, JSX, TS, TSX, Vue and Svelte. When an arrow callback's body starts
+with a template, that callback owns the template's decisions. Conditional types
+inside a template literal type add nothing. The revised PR does all of this, so
+accept it if its cost qualifies. Correct it only for a confirmed defect. CCN
+changes only for such callbacks in JSX and TSX, and no other metric changes.
+
+The plain API, the cognitive API and the mixed CLI each need a paired 95% upper
+slowdown bound strictly below 3%. That proof needs a quiet host on AC power.
+
+Out of scope is a template whose text spans lines inside an unbraced `if` or a
+ternary branch. The line break ends that structure too early, so a decision
+after it scores one level low. Master scores it lower still. Custom TSX readers
+that override `process_token` are also out. None ship with Lizard.
+
+**Key examples**
+
+Save this as `callback.jsx` and as `callback.tsx`.
 
 ```jsx
 function outer(x) { return x.map(y => `${y ? 1 : 2}`); }
 ```
 
-Warn on the callback alone. Its cognitive score should be 1 and
-`outer` should score 0, just as when the template has parentheses.
-The candidate reverses those scores. The atomic template scan
-observes the condition before the reader establishes the callback.
-Verify CCN attribution too, then qualify plain API, cognitive API
-and mixed CLI against master before resolving the PR.
+- `python lizard.py -Ecognitive -Tcognitive_complexity=0 -w callback.jsx` warns
+  about the callback alone and exits 1. The callback has cognitive complexity 1
+  and CCN 2, and `outer` has 0 and 1. Parentheses around the template change
+  nothing. Master is silent, and gives the callback CCN 1 and `outer` CCN 2.
+- The PR's `status`, with one ternary and one `&&` in a template, has cognitive
+  complexity 2 and CCN 3. Master gives 0 and 3.
+- In ``x.map(y => y ? `${y ? 1 : 2}` : 3)`` the callback has cognitive complexity
+  3, because the second ternary is nested. Master gives 1.
 
 <a id="pr-811-escaped-members"></a>
 
 ### Keep escaped methods after class fields while preserving continued callbacks
 
 **Identity:** SEED-091#pr-811-escaped-members
-
-JavaScript and TypeScript users need both the line 6 callback in
-[#811](https://github.com/terryyin/lizard/pull/811) at `f32354f9`
-(parameter `value`, CCN 2) and a warning on line 3 with `-C1 -w` here.
-
-```js
-class C {
-  a = 0
-  \u0072ead(x) { if (x) return 1; return 0; }
-  after(q) { return q; }
-}
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/074-escaped-class-members/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"8f6ca67c5466c215bb08656079495725f2c9d491f180f020734e05d61ef6cf2b","plan":"05de0a7c845d796963f70543a08c0d735c5e37428e7b84b19a94e2d1eacd3ef0"}}
 ```
 
-Node accepts the escaped name. On `1f85cc9d` the warning disappears
-after applying the PR unless a semicolon or literal name is used.
-Distinguish an escaped member from a leading operator in JS, JSX, TS
-and TSX. Retain `after(q)`, then recheck plain API and mixed CLI cost.
+**Source:** [PR #811](https://github.com/terryyin/lizard/pull/811), originally
+reviewed at `f32354f9` and revised at `5379d5fe`.
+
+**Goal** — JavaScript and TypeScript users see the callbacks in a class
+field that continues on the next line. They still see the method after a
+field without a semicolon when its name starts with a Unicode escape.
+
+**Scope** — A class field without a semicolon ends at the next line unless
+that line starts with a token that continues an expression, such as `+`,
+`||` or `?`. A backslash starts a new member. This holds in JS, JSX, TS and
+TSX. The contributor's revision already does this, so the work is to
+qualify the revised head against current master and decide the PR. Confirm
+that paired plain API and mixed CLI slowdown stays below 3%. The reported
+name of an escaped method stays as master gives it, `u0072ead` here. After
+a field without a semicolon, a next line starting with `*` or `in` is no
+longer read as a method. Node rejects that source, so no result is promised
+for it.
+
+**Key examples**
+
+- Analyze this class as `.js`, `.jsx`, `.ts` and `.tsx`. Report line 3 with
+  parameter `x` and CCN 2, and `after(q)` on line 4 with CCN 1. With
+  `-C1 -w`, the CLI warns about line 3. The first revision lost line 3.
+
+  ```js
+  class C {
+    a = 0
+    \u0072ead(x) { if (x) return 1; return 0; }
+    after(q) { return q; }
+  }
+  ```
+
+- Replace line 2 with `a = (v) => v || 1`. Report `a` on line 2 alone with
+  CCN 2, then the same two methods. Master reports `a` on lines 2–3 with
+  CCN 3 and no escaped method.
+- In the PR's `Chart` class, `series = 1` continues with
+  `+ Number(new (Metric)<number>(value => value || 2).normalize(0));` on
+  line 6. Report that callback with parameter `value` and CCN 2, and `read`
+  on line 7. Master reports no callback.
+- A field `handler = this.onClick` continues on line 3 with
+  `|| (event => event && event.preventDefault())`. Report the callback on
+  line 3 with CCN 2 and the next method on line 4.
 
 <a id="pr-838-escaped-generic"></a>
 

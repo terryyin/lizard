@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Julia-chan",
-  "email": "julia-chan@example.org",
-  "activity": "preparation",
-  "identity": "SEED-091#pr-811-escaped-members",
-  "host": "claude",
-  "model": "fable"
-}
