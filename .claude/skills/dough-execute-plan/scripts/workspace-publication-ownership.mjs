@@ -5,7 +5,7 @@ import {
   parseBacklog,
   takenHeading,
 } from "../../dough-product-backlog/scripts/product-backlog-document.mjs";
-import { git } from "./publication-git.mjs";
+import { fetchRemoteWith, git, revParse } from "./publication-git.mjs";
 
 export const backlogPath = ".planning/PRODUCT-BACKLOG.md";
 
@@ -100,6 +100,11 @@ export const remoteOf = (request) => request.remote ?? "origin";
 export const targetOf = (request) => request.target ?? "main";
 export const remoteRef = (request) =>
   `${remoteOf(request)}/${targetOf(request)}`;
+// Fetch the request's target into `cwd`, and its tip there.
+export async function fetchTrunk(request, cwd) {
+  await fetchRemoteWith(cwd, remoteOf(request), targetOf(request));
+  return revParse(cwd, remoteRef(request));
+}
 export const pathOf = (request) => request.backlogPath ?? backlogPath;
 
 export function stopped(status, fields) {
