@@ -221,6 +221,12 @@ CLI cases hold, and the focused tests pass. The
 [thank-you comment](https://github.com/terryyin/lizard/pull/861#issuecomment-7917608087)
 explains the correction and the lower trait method scores.
 
+## Execution complete
+
+Product advice: no change. The delivered scores match the story, and the
+review found nothing to correct. A `for<'a>` type inside a function body still
+counts as a structure, as it did before; no user has reported it.
+
 ## Verification
 
 Run serially, as required by [AGENTS.md](../../../AGENTS.md) and the PR
