@@ -96,7 +96,7 @@ comparisons to every Go token. Slice 5 settles it.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a Go `if` whose header has an initializer semicolon, a
 literal with an explicit type, or braces inside parentheses or brackets,
@@ -113,6 +113,12 @@ break after the initializer. Include the cases that keep their value:
 a plain nested `if` 2, `a := 1; b := 2` before nested `if`s 2, and
 `if []byte(s)[0] == 1 {` with a nested `if` 2. Then
 `test/test_languages/testGo.py` and the full suite.
+
+Observed December 22: `TestGoIfHeaderNestingDepth` has 16 tests, of which
+11 failed before the `go.py` change. With it, the two Go test files give
+35 passed, the full suite 5,102 passed and 6 skipped, and `make` exits 0.
+The scratch patch's `}` rule for `case` clauses was left to slice 3, so
+`switch` followed by `if` still gives 2 here.
 
 ### 2. Read a function literal in a header as ordinary statements
 

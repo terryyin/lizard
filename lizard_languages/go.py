@@ -9,6 +9,23 @@ from .go_function import (
     GoToken, function_signature, starts_declaration, variable_declaration)
 from .token_pattern import compiled_token_pattern
 
+_LITERAL_TYPE_STARTS = ('map', 'struct', 'func')
+_TYPE_PUNCTUATION = frozenset(('[', ']', '.', '*', ')'))
+
+
+def _can_index(previous):
+    """A "[" after an operand indexes it; any other "[" starts a type."""
+    return previous in (')', ']', '}') or (
+        previous != 'if' and (previous[0].isalnum() or previous[0] in '_"`\''))
+
+
+def _continues_type(token, function_type):
+    """A name or type punctuation continues a type. A "(" after a type
+    converts, unless it lists a func's parameters."""
+    if token == '(':
+        return function_type
+    return token in _TYPE_PUNCTUATION or token[0].isalpha() or token[0] == '_'
+
 
 class GoReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
@@ -37,6 +54,62 @@ class GoReader(CodeReader, CCppCommentsMixin):
                     pattern.finditer(source_code, match.end()))
                 token = GoToken(token, declaration)
             yield token
+
+    def nesting_depth_tokens(self, tokens):
+        """Keep the header of an if inside the level the if opened."""
+        context = self.context
+        tokens = iter(tokens)
+        for token in tokens:
+            if token == '(':
+                context.open_condition()
+            elif token == ')':
+                context.close_condition()
+            yield token
+            if token == 'if':
+                yield from self._if_header(tokens)
+
+    def _if_header(self, tokens):
+        """Read up to the body brace: the first one outside every group
+        that does not follow an explicit literal type."""
+        context = self.context
+        context.open_condition()
+        groups = 0
+        type_groups = None  # the group depth where a literal type started
+        function_type = False
+        previous = 'if'
+        for token in tokens:
+            if token == '{':
+                if not groups and type_groups is None:
+                    context.close_condition()
+                    yield token
+                    return
+                # A brace in the header does not take the level.
+                context.open_expression(None)
+                if type_groups == groups and previous not in ('struct', 'interface'):
+                    type_groups = None
+                groups += 1
+                yield token
+            elif token == '}':
+                groups -= 1
+                yield token
+                context.close_expression()
+            else:
+                if token in (')', ']'):
+                    groups -= 1
+                if token in _LITERAL_TYPE_STARTS or (token == '[' and (
+                        context.newline or not _can_index(previous))):
+                    if type_groups is None:
+                        type_groups = groups
+                        function_type = False
+                    function_type = function_type or token == 'func'
+                elif type_groups is not None and (groups < type_groups or (
+                        groups == type_groups
+                        and not _continues_type(token, function_type))):
+                    type_groups = None
+                if token in ('(', '['):
+                    groups += 1
+                yield token
+            previous = token
 
     def __call__(self, tokens, reader):
         self.context = reader.context
