@@ -1115,6 +1115,24 @@ sub marker { return 1; }
             [('message', 1, 5, 5), ('marker', 6, 6, 1)],
             [(f.name, f.start_line, f.end_line, f.nloc) for f in functions])
 
+    def test_heredoc_for_a_carp_function_keeps_the_next_function_at_the_top(self):
+        for opener in ('croak << "HERE"', 'confess <<"HERE"', "carp <<'HERE'", 'cluck <<HERE'):
+            with self.subTest(opener=opener):
+                code = """sub require_tmpdir {
+    %s;
+Couldn't find a writable temporary directory.
+HERE
+}
+# Don't reuse a missing directory.
+sub tail { return 1 if $_[0]; return 0; }
+""" % opener
+                functions = analyze_file.analyze_source_code("Temp.pm", code).function_list
+
+                self.assertEqual(
+                    [('require_tmpdir', 1, 5, 1, False), ('tail', 7, 7, 2, False)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.defined_in_function)
+                     for f in functions])
+
     def test_defined_or_keeps_the_rest_of_the_line(self):
         code = """sub retry_count {
     my ($count, $override) = @_;
