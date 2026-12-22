@@ -350,21 +350,96 @@ end
 ### Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis
 
 **Identity:** SEED-091#pr-820-go-if-initializers
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/080-go-if-header-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c4973479e746301a5c02f3b690ef2d6f1a451dd1e555e87230582e78bb292caa","plan":"44fe18199e63e411857aaabfc7d0ed688a118e111e5c96fcda4687d4817a7279"}}
+```
 
-**Source:** [PR #820](https://github.com/terryyin/lizard/pull/820) at
-`8ba1042a`.
+**Source:** [PR #820](https://github.com/terryyin/lizard/pull/820), reviewed
+at `8ba1042a` on December 15. The contributor revised it on December 18 to
+`dc7e6542` to answer the review's performance finding.
 
-**Outcome:** with `-END`, `if n := len(q); n > 0 { if … }` has nesting depth
-2 (master gives 1), and so do `if v, ok := m[k]; ok`, slice literals and
-struct literals in the initializer. Function lists, NLOC, CCN, tokens, NS and
-CogC stay identical on the Go standard library corpus. Paired Go API
-measurements, with and without `-END`, have a 95% upper slowdown bound below
-3%.
+**Goal** — Go users who run `-END` get a nesting depth that keeps an `if`
+body one level inside its `if`, whatever the header holds before the body
+brace. Go users who do not ask for nesting depth pay nothing for it. The
+contributor gets #820 resolved.
 
-**Remaining work:** the review sampled 276 ND changes in the Go standard
-library, and all were corrections. #820 is the only accepted change that
-affects Go. The combined 4-second paired runs against master gave
-[0.75%, 4.93%] for the API and [3.13%, 7.72%] with `-END`. The PR adds
-whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
-literal-brace lookup and `last_token` tracking to every Go token. Move that
-work out of the per-token path, then measure again.
+**Scope** — The header of an `if` runs from the keyword to its body brace.
+Nothing inside it closes the level the `if` opened or becomes its body:
+
+- the semicolon after an initializer, as in `if n := len(q); n > 0`;
+- the braces of a literal with an explicit type (`[]T{…}`, `[N]T{…}`,
+  `map[K]V{…}`, `struct{…}{…}`), in the initializer or in the condition;
+- braces inside parentheses or brackets, such as a literal passed to a call.
+  A function literal there stays its own function with its own depth.
+
+The level still ends with the body, so a following `if` is a sibling. A
+`case` or `default` clause also ends at the closing brace of its `switch` or
+`select`. On master the next statement inherits that clause's level. The
+review accepted both corrections in #820.
+
+#820 at `dc7e6542` is the reference for results. It merges cleanly into
+master at `3098af7b`, and its 29 Go tests pass there. The correction may land
+on that branch or as a replacement that credits the contributor. Slice
+planning chooses, after reading the revision's design:
+
+- The first version put the literal checks on every Go token. The revision
+  moves them into `if` headers by letting the tokenizer read how far the
+  reader has consumed, with a fallback for processors that read ahead.
+- It adds a second reader hook to the nesting depth extension. Master
+  already has `nesting_depth_tokens` for a reader that tracks its own
+  statement boundaries.
+- It changes the Go token pattern, which every Go analysis uses.
+
+Qualify the result before resolving #820:
+
+- On the Go standard library corpus, function lists, NLOC, CCN, token
+  counts, NS and CogC are identical to master. Every nesting depth difference
+  from #820 at `dc7e6542` is explained by the list below.
+- By the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  the Go `api` workload and `api` with `nd` each have a 95% upper slowdown
+  bound strictly below 3% against master, from 12 fresh launches on a quiet
+  host. The review measured [0.75%, 4.93%] and [3.13%, 7.72%] at `8ba1042a`.
+  For the revision the contributor reports −10.20% and [−7.96%, +0.48%] from
+  one launch on 59 files. That is a screening result. It was not repeated
+  during refinement, because the host load was 7.75.
+
+Not promised. Master and #820 agree on each unless noted, and that result
+may stay:
+
+- A `for` header. `for i := 0; i < n; i++ { if y {…} }` and
+  `for _, x := range []int{1, 2} { if y {…} }` report 1 for the same reason
+  as the `if` initializer. #820 does not cover them. This is a separate
+  correction that no story holds yet.
+- A named literal inside an index in the condition, such as
+  `if m[key{1, 2}] {`, which reports 1.
+- Successive `case` clauses, which stack a level each, and a nested `if` in
+  an `else if` body, which reports 1.
+- A function literal whose `map` result type breaks the line before `[`.
+  Master folds it into the enclosing function and #820 reports it
+  separately. Keeping #820's result here changes the function list, so it
+  must then be shown apart from the corpus comparison.
+- #820's handling of custom tokenizers and of processors that read ahead.
+  It serves that design and is needed only if the design is kept.
+
+Closing #820 and commenting need authority when execution starts.
+
+**Key examples** — nesting depth with `-END`.
+
+```go
+func send(queue []string, online bool) {
+    if n := len(queue); n > 0 {
+        if online { println(queue[0]) }
+    }
+}
+```
+
+- `send` has 2, where master gives 1. So does a function whose outer header
+  is `if v, ok := m[k]; ok {`, `if cfg := []bool{a}; cfg[0] {`,
+  `if []bool{a}[0] {` or `if err := run(Opts{A: 1}); err != nil {`.
+- With `if err := do(func() { if y { println(1) } }); err != nil {` as the
+  outer header, the enclosing function has 2 and `anonymous__0` keeps 1.
+- Two `if v, ok := m[k]; ok { println(v) }` statements in a row give 1.
+  `a := 1; b := 2` followed by `if y { if a > b {…} }` keeps 2.
+- `switch x { case 1: println(x) }` followed by `if y { println(x) }` gives
+  1, where master gives 2.
