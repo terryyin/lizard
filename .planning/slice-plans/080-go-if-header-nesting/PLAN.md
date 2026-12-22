@@ -231,7 +231,7 @@ the lists in the execution checkout's `.planning/evidence/pr-820/`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the story branch with the PR head merged in, when Lizard
 analyzes Go with `nd`, every Go nesting depth test of the PR and of slices
@@ -251,6 +251,24 @@ analyzes Go with `nd`, every Go nesting depth test of the PR and of slices
 
 Proof: the Go test files, then the full suite and `make`, on the merged
 tree. The merge commit keeps the PR head as its second parent.
+
+Observed December 23: merge `a7313b21` has parents `2549df13` and the PR
+head `c0dfe77f`, and its three production files equal the PR head.
+`testGo.py` is back to 213 lines, master's plus the PR's tokenizer test.
+Seven PR cases repeated ported ones and were dropped. The other two are in
+`testGoNestingDepthTokenLookahead.py`. 27 Go nesting depth tests remain,
+the full suite gives 5,358 passed and 6 skipped, and `make` exits 0. The
+refactor pass changed comments only.
+
+Read against the story, the PR's change gave the same results as master
+without `nd` on 66 probe snippets. Only `GoReader` defines
+`handle_nesting_boundary`. Left as they are, for the developer:
+
+- G1 under Story obligations. The PR's design counts parentheses and marks literals with an explicit type but does not follow brackets after a name. The story takes #820's results as its reference and leaves the index case out. A type argument in an initializer is the same mechanism in another place, and no function of the slice 4 corpus has one. Reported to the developer at completion.
+- A custom `token_class` whose tokens are not strings now raises in
+  `GoReader.generate_tokens`. Nothing in the repository passes one.
+- The open `if` header is held in four places: the tokenizer, the hook,
+  `function.go_if_braces` and `GoStates.reading_tokens`.
 
 ### 6. Show what the PR's design changes on the Go standard library
 
@@ -376,6 +394,13 @@ merged, or stays open with a reproducible reason.
 
 Proof: the full checks on the final candidate here. The examples on the
 landed revision and its hosted checks belong to Story Wrap Up.
+
+## Story obligations
+
+### G1. A brace inside brackets after a name still takes the level
+Reported: slice 5 — "`func w(y bool){ if x := f[struct{}](); x { if y { p() } } }` gives 1, as on master."
+Story clause: "braces inside parentheses or brackets, such as a literal passed to a call."
+Disposition: excluded "A named literal inside an index in the condition, such as"
 
 ## Verification
 

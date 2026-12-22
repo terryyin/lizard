@@ -1,8 +1,8 @@
 from lizard import FileAnalyzer, get_extensions
 
 
-def functions_with_nesting_depth(code):
-    analyzer = FileAnalyzer(get_extensions(['nd']))
+def functions_with_nesting_depth(code, *extensions):
+    analyzer = FileAnalyzer(get_extensions([*extensions, 'nd']))
     return analyzer.analyze_source_code('work.go', 'package work\n' + code).function_list
 
 

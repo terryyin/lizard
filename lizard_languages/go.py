@@ -15,6 +15,8 @@ from .token_pattern import compiled_token_pattern
 
 # A bracket after an operand can index it. After these tokens a new
 # operand can start with an explicit array, slice, map or struct type.
+# The shared pattern splits '&^', '<<', '>>' and '<-'. A custom tokenizer
+# can add them as single tokens.
 _OPERAND_STARTS = frozenset((
     'if', ';', '(', '[', '{', ',', ':', '=', ':=',
     '&&', '||', '==', '!=', '<', '<=', '>', '>=',
@@ -105,7 +107,12 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
 
 def _literal_tokens(matches, token_class, last_token=None, header=None):
-    """Read through the body brace, including any nested function literals."""
+    """Mark the braces of composite literals in the tokens that follow.
+
+    With a header, stop after the brace that takes its if level. Function
+    literals nested in the header are read through. Without one, read the
+    rest of the source.
+    """
     literal_braces = set()
     for match in matches:
         token = token_class(match) if token_class else match[0]
