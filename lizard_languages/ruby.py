@@ -250,7 +250,7 @@ class RubyReader(RubylikeReader):
                 has_documentation, start=position)
             position = 0
             if has_heredoc_commands:
-                tokens = _keep_local_shifts(tokens, source, plain_tokens, known_locals)
+                tokens = _keep_local_shifts(tokens, source, plain_tokens, known_locals, bracket_stack)
             for token in tokens:
                 if type(token) is _HeredocQueue:
                     bodies = _queued_heredoc_bodies(token, source)
@@ -269,7 +269,10 @@ class RubyReader(RubylikeReader):
                     bracket_stack.append("{")
                 elif token == "}":
                     if bracket_stack:
-                        if bracket_stack.pop() == '#{':
+                        opening = bracket_stack.pop()
+                        if isinstance(opening, set):
+                            known_locals &= opening
+                        elif opening == '#{':
                             source = '"'+source[token.begin + 1:]
                             yield token
                             break
@@ -317,8 +320,9 @@ def _queued_heredoc_bodies(token, source):
     return bodies
 
 
-def _keep_local_shifts(tokens, source, addition, known_locals):
-    """A receiver already declared as a local uses << as an operator."""
+def _keep_local_shifts(tokens, source, addition, known_locals, bracket_stack):
+    """A receiver already declared as a local uses << as an operator.
+    The bracket of a `{ |job| ... }` block keeps the locals around it."""
     line_names = set()
     header = None
     previous = None
@@ -366,7 +370,8 @@ def _keep_local_shifts(tokens, source, addition, known_locals):
             elif pin_depth and token == ')':
                 pin_depth -= 1
             if token in ('\n', ';'):
-                if header != 'pattern' or not pattern_depth:
+                if not (header == 'block' or header == 'parameters' and expression_depth
+                        or header == 'pattern' and pattern_depth):
                     header = None
                 line_names.clear()
                 if token == ';' or (previous is not None and (
@@ -377,6 +382,7 @@ def _keep_local_shifts(tokens, source, addition, known_locals):
             elif token == 'def' and previous != '.':
                 known_locals.clear()
                 header = token
+                expression_depth = 0
             elif token == 'for':
                 header = token
             elif token == 'in' and previous != '.':
@@ -388,14 +394,19 @@ def _keep_local_shifts(tokens, source, addition, known_locals):
                 pattern_depth = 0
             elif token == '|' and header != 'pattern':
                 header = 'block' if previous in ('do', '{') else None
+                if previous == '{':
+                    bracket_stack[-1] = known_locals.copy()
             elif token.isidentifier():
                 line_names.add(token)
                 if header == 'def':
                     header = 'parameters'
                 elif header:
                     known_locals.add(token)
-            elif header == 'pattern' and token.endswith(':') and token[:-1].isidentifier():
-                pattern_key = token[:-1]
+            elif header and token.endswith(':') and token[:-1].isidentifier():
+                if header == 'pattern':
+                    pattern_key = token[:-1]
+                else:
+                    known_locals.add(token[:-1])
             if token in ('{', '[', '('):
                 expression_depth += 1
             elif token in ('}', ']', ')') and expression_depth:
