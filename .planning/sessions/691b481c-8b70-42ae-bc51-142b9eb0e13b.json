@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sessionId": "691b481c-8b70-42ae-bc51-142b9eb0e13b",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-21T13:05:23.498Z",
+  "story": "SEED-091#pr-822-condition-block-nesting",
+  "ranges": [
+    {
+      "base": "06d82418eb57670cd01740fd5de86829e441526e",
+      "candidate": "d4affaad5633cd573b795112fcf54379db5efa72"
+    },
+    {
+      "base": "d4affaad5633cd573b795112fcf54379db5efa72",
+      "candidate": "2c10cbe3a918ea33b9fce01f0d33fb75561f258f"
+    },
+    {
+      "base": "2c10cbe3a918ea33b9fce01f0d33fb75561f258f",
+      "candidate": "134cb2c04911c9a61657b74969d294770143cc56"
+    },
+    {
+      "base": "134cb2c04911c9a61657b74969d294770143cc56",
+      "candidate": "bd9157d671029ef29968af32a05f126d9a94dbbc"
+    }
+  ]
+}

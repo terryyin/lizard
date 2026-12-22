@@ -27,6 +27,7 @@ _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
@@ -51,7 +52,6 @@ _XML_SECTION_END = {'<!--': '-->', '<![CDATA[': ']]>', '<?': '?>'}
 
 _STRING_OPENERS = frozenset(('"', '"""'))
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
-_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 _RAW_END = re.compile(r'"""+')
 _RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
 _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
@@ -82,7 +82,7 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
     strings = []
     depth = 0
     xml_enabled = True
-    unclosed = set()
+    comments_nest = True
     while pos < len(source):
         for match in pattern.finditer(source, pos):
             token = match[0]
@@ -106,15 +106,16 @@ def _scala_tokens(pattern, source, pos=0, xml_splice=False):
                     pos = xml_end
                     break
                 xml_enabled = False
-            if token.startswith('/*') and token.find('/*', 2) != -1:
-                start = match.start()
-                pos = _nested_comment_end(source, start, unclosed)
-                if pos is not None:
-                    yield source[start:pos]
-                    break
-                # Keep the first close and resume normal tokenization.
-                yield token
-                continue
+            if comments_nest and token.startswith('/*') and token.find('/*', 2) != -1:
+                end = _nested_comment_end(source, match.start())
+                if end is None:
+                    # As in _tokens_with_nested_comments, scan the rest only once.
+                    comments_nest = False
+                    yield token
+                    continue
+                pos = end
+                yield source[match.start():pos]
+                break
             if token in _STRING_OPENERS:
                 special = _string_pattern(source, match.start(), token)
             elif token == '}' and strings and depth == strings[-1][0]:
@@ -161,23 +162,6 @@ def _string_part(source, delimiter, special):
             end = match.start() if marker == '\n' else match.end()
             return prefix + source[start:end], end, False
     return '"' + source[start:] + '"', len(source), False
-
-
-def _nested_comment_end(source, start, unclosed):
-    if start in unclosed:
-        return None
-    opened = [start]
-    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
-        if marker[0] == '/*':
-            opened.append(marker.start())
-        else:
-            opened.pop()
-            if not opened:
-                return marker.end()
-    # Do not rescan the suffix for another unmatched opener. Later balanced
-    # comments still need their own closing delimiter.
-    unclosed.update(opened)
-    return None
 
 
 def _complete_xml(xml):
@@ -393,6 +377,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
 
+    branch_headers = _CONDITION_KEYWORDS
+
+    @staticmethod
+    def ends_branch(previous, token):
+        return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
+                and token not in _CONTINUES_FROM_LINE_START)
+
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
@@ -429,6 +420,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     return _xml_case_tokens(tokens)
                 return tokens
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+        if not custom and source_code.count('/*') > 1:
+            return _tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
                               token_class, macros=False)
@@ -443,15 +436,25 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1)
         line_start = 0
         keywords = self._member_name_keywords()
-        after_def = False
+        # After def, wait for the first name part across spaces and comments.
+        # Subsequent parts of apply$default$3 must be adjacent.
+        name_part = None
         for token in tokens:
+            if name_part is not None:
+                if name_part == '':
+                    if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                        name_part = token
+                        if token in keywords:
+                            token = code_reader.MemberName(token)
+                elif token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token)):
+                    name_part = token
+                    yield _NameContinuation(token)
+                    continue
+                else:
+                    name_part = None
             if not token.isspace():
-                if after_def and not token.startswith(_COMMENT_STARTS):
-                    if token in keywords:
-                        token = code_reader.MemberName(token)
-                    after_def = False
-                if token == 'def':
-                    after_def = True
+                if token == 'def' and name_part is None:
+                    name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
                 if line_start:
@@ -515,6 +518,35 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             yield token
 
 
+def _tokens_with_nested_comments(pattern, source):
+    """The shared pattern stops at the first closing delimiter."""
+    pos = 0
+    while True:
+        for match in pattern.finditer(source, pos):
+            text = match[0]
+            if text.startswith('/*') and text.find('/*', 2) != -1:
+                pos = _nested_comment_end(source, match.start())
+                if pos is None:
+                    # No outer close. Keep the original boundary and scan the rest only once.
+                    yield text
+                    yield from tokens_in_span(pattern, source, match.end(), len(source), macros=False)
+                    return
+                yield source[match.start():pos]
+                break
+            yield text
+        else:
+            return
+
+
+def _nested_comment_end(source, start):
+    depth = 1
+    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
+        depth += 1 if marker.group() == '/*' else -1
+        if not depth:
+            return marker.end()
+    return None
+
+
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
@@ -524,8 +556,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         super().__init__(context)
         self._interpolations = 0
         self._brackets = 0
-        self._using = False
-        self._named = False
+        self._parameter_name = ''
         self._type_complete = False
         self._parameter = []
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
@@ -562,19 +593,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _expect_function_dec(self, token):
         if token == '(':
             self._brackets = 1
-            self._state = self._first_parameter
+            self._state = self._function_parameters
         elif token == '[':
             super()._expect_function_dec(token)
+        elif isinstance(token, _NameContinuation):
+            self.context.add_to_function_name(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self._abandon_bodyless_declaration(token)
-
-    def _first_parameter(self, token):
-        self._using = token == 'using'
-        self._named = False
-        self._parameter = []
-        self.next(self._function_parameters, token)
 
     def _function_parameters(self, token):
         if self._brackets == 1 and token in (',', ')'):
@@ -584,8 +611,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets = 0
                 self._state = self._expect_function_impl
             return
-        if token == ':' and self._brackets == 1:
-            self._named = True
+        if token == ':' and self._brackets == 1 and not self._parameter_name:
+            self._parameter_name = self.last_token.strip('`')
         elif token in ('(', '[', '{'):
             self._brackets += 1
         elif token in (')', ']', '}'):
@@ -593,14 +620,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._parameter.append(token)
 
     def _finish_parameter(self):
-        parameters = self.context.current_function.full_parameters
-        if parameters:
-            self.context.parameter(',')
-        self.context.parameter(' '.join(self._parameter))
-        if self._using and not self._named:
-            # An anonymous context parameter occupies a slot without a name.
-            parameters[-1] = '()'
-        self._named = False
+        # An anonymous context parameter has no outer colon or name.
+        self.context.parameter(' '.join(self._parameter), name=self._parameter_name)
+        self._parameter_name = ''
         self._parameter = []
 
     def _expect_function_impl(self, token):
@@ -734,3 +756,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def statemachine_before_return(self):
         if self._state in (self._expect_function_body, self._function_body):
             self.context.end_of_function()
+
+
+class _NameContinuation(code_reader.MemberName):
+    """An adjacent part of a method name split at a dollar sign."""
