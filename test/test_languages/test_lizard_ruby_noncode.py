@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from time import process_time
 
 import lizard
 import pytest
@@ -582,3 +583,29 @@ end
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (6, 2)
+
+
+def test_many_shifts_do_not_search_the_file_again_for_a_closing_label():
+    def cost(shifts):
+        source = 'def mask(pages)\n' + '  pages <<~MASK\n' * shifts + '  save if ready\nend\n'
+        start = process_time()
+        function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+        assert (function.end_line, function.cyclomatic_complexity) == (shifts + 3, 2)
+        return process_time() - start
+
+    # Four times the lines take about four times as long in a single pass,
+    # and more than ten times when each shift reads the rest of the file.
+    assert min(cost(8000) for _ in range(2)) < 8 * min(cost(2000) for _ in range(3))
+
+
+def test_a_guarded_command_heredoc_keeps_its_text_out_of_the_method():
+    source = '''def explain(enabled)
+  puts <<~HELP.strip if enabled # it's optional
+    Skip the job if disabled.
+  HELP
+end
+'''
+
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (5, 2)
