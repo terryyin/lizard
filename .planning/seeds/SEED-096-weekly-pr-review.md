@@ -35,9 +35,10 @@ Already owned, so this story does not take them over:
   SEED-091#pr-770-kotlin-expression-bodies is done.
   [PR #770](https://github.com/terryyin/lizard/pull/770) is still open.
 - These open pull requests already have SEED-091 stories: #729, #770, #781,
-  #820, and #845. SEED-091#pr-781-ruby-nesting-depth is now Taken. Pull
-  requests #667, #703, #745, #752, #811, #822, #838, and #861 merged on
-  master after this set was frozen, and their stories are done.
+  #820, and #845. SEED-091#pr-781-ruby-nesting-depth and
+  SEED-091#pr-820-go-if-initializers are now Taken. Pull requests #667,
+  #703, #745, #752, #811, #822, #838, and #861 merged on master after this
+  set was frozen, and their stories are done.
 
 This story reviews the rest:
 
