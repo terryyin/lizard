@@ -134,7 +134,7 @@ The language tests passed, 3,827 with 4 skipped.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given Ruby code with sequential conditions, modifiers, blocks,
 `begin`/`rescue` or parameter defaults, when Lizard analyzes it with `nd`,
@@ -154,6 +154,14 @@ taken from the PR where it has them and added where it does not, including
 `-END -N1` on `render` through the CLI. Seven of the PR's depth tests fail
 on master. Keep the controls that hold their value: nested
 `if`/`while`/`if` 3 and `retry_limit` 2. Then the full suite.
+
+Result: `063039c0` is merged. The new tests are in
+`testRubyNestingDepth.py`, `...Headers.py`, `...Sequences.py` and
+`testRubyReaderConfiguration.py`. On master 13 of the 25 fail, seven of them
+the PR's depth tests. The full suite passed, 5,111 with 6 skipped, and the
+corpus results equal those of the scratch merge. The PR's `next` override is
+gone: it added a call to every state change of Ruby and Lua without `nd`.
+`track_nesting_depth` replaces the global state of a tracking parser instead.
 
 ### 4. End a condition with its argument or bracket
 
@@ -226,7 +234,7 @@ Run 12 fresh launches each of `api` on the Ruby corpus of slice 5, `api
 first launch.
 
 This is the probe for the open cost premise. If a bound is not met, slice 7
-does not start. Profile the candidate, look first at `next` and
+does not start. Profile the candidate, look first at
 `_global_with_nesting`, and repeat the proofs of slices 3 to 5 after any
 change.
 

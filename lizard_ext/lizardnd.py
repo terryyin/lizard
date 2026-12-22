@@ -31,6 +31,9 @@ class LizardExtension(object):  # pylint: disable=R0903
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
+        if hasattr(reader, 'track_nesting_depth'):
+            reader.track_nesting_depth()
+            return tokens
         return self._nesting_depth(tokens, reader, l_depth, implied_semicolons)
 
     @staticmethod

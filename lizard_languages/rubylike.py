@@ -3,7 +3,9 @@ Language parser for Ruby-like languages
 '''
 
 from .code_reader import CodeReader
-from .rubylike_function_states import RubylikeFunctionStates, _ends_value
+from .rubylike_function_states import (
+    RubylikeFunctionStates, _INLINE_DECISIONS, _NESTING_TOKENS,
+    _STATEMENT_BOUNDARIES, _ends_value)
 from .script_language import ScriptLanguageMixIn
 
 
@@ -20,10 +22,34 @@ class RubylikeStateMachine(RubylikeFunctionStates):
     # Each of these opens a block that ends at its own `end` or `}`.
     BLOCK_KEYWORDS = ("begin", "do", "class", "module", "case", "{", "${")
     LOOP_KEYWORDS = ("while", "until", "for")
+    _DEFAULT_KEYWORDS = (FUNC_KEYWORD, BLOCK_KEYWORDS, LOOP_KEYWORDS)
+    _STATE_TOKENS = frozenset(BLOCK_KEYWORDS + LOOP_KEYWORDS + (
+        FUNC_KEYWORD, "it", "end", "}", "if", "unless", "=begin"))
+    nesting = None
+    _filter_global = False
 
     def __init__(self, context):
         super(RubylikeStateMachine, self).__init__(context)
         self.loop_br_count = 0
+        self.loop_keyword = None
+
+    def track_nesting_depth(self, nesting):
+        self.nesting = nesting
+        # A configured parser can act on other tokens too.
+        self._filter_global = type(self) is RubylikeStateMachine and (
+            self.FUNC_KEYWORD, self.BLOCK_KEYWORDS, self.LOOP_KEYWORDS) == self._DEFAULT_KEYWORDS
+        # Built-in and custom states return to `self._state_global`. Replace
+        # it here, so that a parser without depth has no extra step.
+        starts_global = self._state == self._state_global
+        self.saved_state = self._state_global = self._global_with_nesting
+        if starts_global:
+            self._state = self._state_global
+
+    def _global_with_nesting(self, token):
+        if self.context.newline or token in _NESTING_TOKENS:
+            self.nesting.read(self, token)
+        if not self._filter_global or token in self._STATE_TOKENS:
+            self.__class__._state_global(self, token)
 
     def _state_global(self, token):
         # A keyword that the reader marks as a method name, `m.end(0)`,
@@ -33,7 +59,6 @@ class RubylikeStateMachine(RubylikeFunctionStates):
                 self.statemachine_return()
         elif token == self.FUNC_KEYWORD:
             if not getattr(token, 'is_member_name', False):
-                self._state = self._def
                 self.next(self._def)
         elif token == 'it':
             # An RSpec example starts a line or a block: `context { it "x" do`.
@@ -41,10 +66,11 @@ class RubylikeStateMachine(RubylikeFunctionStates):
                     self.is_newline() or self.last_token is None):
                 self._state = self._it
         elif token in self.BLOCK_KEYWORDS and self.last_token != ".":
-            self.sub_state(self.statemachine_clone())
+            self.sub_state(self._block(token))
         elif token in self.LOOP_KEYWORDS:
             if not getattr(token, 'is_member_name', False) and \
                     not self.follows_value():
+                self.loop_keyword = token
                 self.next(self._for_while)
         elif token in ("if", "unless"):
             if getattr(token, 'is_member_name', False):
@@ -52,9 +78,24 @@ class RubylikeStateMachine(RubylikeFunctionStates):
             elif self.follows_value():
                 self.next(self._if)
             else:
-                self.sub_state(self.statemachine_clone())
+                self.sub_state(self._block(token))
         elif token == "=begin":
             self.sub_state(state_embedded_doc)
+
+    def _block(self, opener):
+        state = self.statemachine_clone()
+        if self.nesting:
+            state.track_nesting_depth(self.nesting.block(self.context.current_function, opener))
+        return state
+
+    def statemachine_before_return(self):
+        if self.nesting:
+            self.nesting.finish()
+
+    def starts_statement(self, token):
+        return token in _STATEMENT_BOUNDARIES or (
+            self.context.newline and self.last_token is not None
+            and _ends_value(self.last_token) and token not in ('.', '&', ')', ']', '}'))
 
     def is_newline(self):
         return self.context.newline or self.last_token == ";"
@@ -73,9 +114,14 @@ class RubylikeStateMachine(RubylikeFunctionStates):
         if self.is_newline() or token == "}" and not self.br_count:
             self.br_count = 0
             self.next(self._state_global, token)
+        elif token in _INLINE_DECISIONS and self.nesting:
+            if self.br_count:
+                self.nesting.condition(token)
+            else:
+                self.nesting.read(self, token)
         elif token == "then" and not getattr(token, 'is_member_name', False):
             self.next(self._state_global)
-            self.sub_state(self.statemachine_clone())
+            self.sub_state(self._block(token))
         elif token in ("{", "${"):
             self.br_count += 1
         elif token == "}":
@@ -92,12 +138,14 @@ class RubylikeStateMachine(RubylikeFunctionStates):
             if token == "do" and \
                     not getattr(token, 'is_member_name', False):
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback)
+                self.sub_state(self._block(self.loop_keyword), callback)
                 return
             if self.is_newline():
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback, token)
+                self.sub_state(self._block(self.loop_keyword), callback, token)
                 return
+        if token in _INLINE_DECISIONS and self.nesting:
+            self.nesting.condition(token, self.loop_keyword)
         if token in ("(", "[", "${") or (
                 token == "{" and self.last_token != ")"):
             self.loop_br_count += 1
