@@ -230,7 +230,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
             return False
         if previous == '!':
             return getattr(self, '_postfix_operand', False)
-        return can_take_type_arguments(previous)
+        return can_take_type_arguments(previous) or previous and (
+            self.last_tokens.endswith(('.' + previous)))   # `api.default<K, V>()`
 
     def _starts_function_operand(self):
         """Check whether the explicit function is in expression position."""
