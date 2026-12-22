@@ -173,13 +173,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if isinstance(tokens, TemplateTokens):
             # The extensions look for the braces before they read a token.
             self.interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
-            self._templates = _TemplateStates(self.parallel_states, self._expression_bodies)
-            self.process_token = self._templates.select_for
+            self._templates = _TemplateStates(self.parallel_states[0], self._expression_bodies)
         return self._end_expression_bodies(tokens)
 
-    def eof(self):
-        if self._templates is not None:
-            self._templates.end_unclosed()
+    def __call__(self, tokens, reader):
+        if self._templates is None:
+            return super().__call__(tokens, reader)
+        return self._templates.read(tokens)
 
     def _end_expression_bodies(self, tokens):
         """Offer each significant token to the innermost open expression
@@ -239,23 +239,25 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
 
 class _TemplateStates:
-    """Read each interpolation in its own state. Pass the whole string to its owner.
+    """Read each interpolation in its own state. Pass the whole string to its owner."""
 
-    Most tokens go straight to the current state. This object takes its place
-    for one token when a template marks that token."""
-
-    def __init__(self, states, expression_bodies):
-        self.states = states
-        self.state = states[0]
+    def __init__(self, state, expression_bodies):
+        self.state = state
         self.enclosing = []
         self.expression_bodies = expression_bodies
 
-    def select_for(self, token):
-        if type(token) is not str:
-            self.states[0] = self
-        return False
+    def read(self, tokens):
+        for token in tokens:
+            if type(token) is str:
+                self.state(token)
+            else:
+                self._read_marked(token)
+            yield token
+        self.state.statemachine_before_return()
+        for state, _, _ in reversed(self.enclosing):
+            state.statemachine_before_return()
 
-    def __call__(self, token):
+    def _read_marked(self, token):
         state = self.state
         if token is INTERPOLATION_OPEN:
             scope = _InterpolationScope(self.expression_bodies)
@@ -276,11 +278,6 @@ class _TemplateStates:
                 state(token.literal)
         else:
             state(token)
-        self.states[0] = self.state
-
-    def end_unclosed(self):
-        for state, _, _ in reversed(self.enclosing):
-            state.statemachine_before_return()
 
 
 class _InterpolationScope:
