@@ -179,7 +179,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def __call__(self, tokens, reader):
         if self._templates is None:
             return super().__call__(tokens, reader)
-        return self._templates.read(tokens)
+        return self._templates.read(tokens, self)
 
     def _end_expression_bodies(self, tokens):
         """Offer each significant token to the innermost open expression
@@ -246,16 +246,20 @@ class _TemplateStates:
         self.enclosing = []
         self.expression_bodies = expression_bodies
 
-    def read(self, tokens):
+    def read(self, tokens, reader):
+        states = reader.parallel_states
         for token in tokens:
             if type(token) is str:
                 self.state(token)
             else:
                 self._read_marked(token)
+            if len(states) > 1:  # An extension can add its own.
+                for state in states[1:]:
+                    state(token)
             yield token
-        self.state.statemachine_before_return()
-        for state, _, _ in reversed(self.enclosing):
+        for state in (self.state, *states[1:], *(outer[0] for outer in reversed(self.enclosing))):
             state.statemachine_before_return()
+        reader.eof()
 
     def _read_marked(self, token):
         state = self.state
