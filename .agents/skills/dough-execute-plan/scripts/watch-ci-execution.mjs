@@ -1,5 +1,6 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { createCommandAcquisition } from "./ci-command-adapter.mjs";
+import { InheritedSourceReadFailed } from "./ci-excluded-revision.mjs";
 import { ciAttemptKey } from "./ci-failures.mjs";
 import { createGitHubAcquisition } from "./ci-runs.mjs";
 import {
@@ -25,8 +26,9 @@ export async function watchCiExecution({
   root = process.cwd(),
   observeCoverage = () => [],
   // A failed discovery withdraws locally observed progress as well as any
-  // integrated-state evidence, including without a declared policy.
-  withdrawIntegratedState = () => undefined,
+  // integrated-state and inherited evidence, including without a declared
+  // policy.
+  withdrawPollEvidence = () => undefined,
   registeredRevisions = async () => [],
   // Returns a signal that aborts once a revision is registered after this
   // call; a pending recheck pause then ends at once.
@@ -40,7 +42,8 @@ export async function watchCiExecution({
       "Execution CI observation requires a finite positive budget",
     );
 
-  const { adapter, workflow, integratedPolicy } = readCiConfiguration(root);
+  const { adapter, workflow, integratedPolicy, pushExclusion } =
+    readCiConfiguration(root);
   const observationAbort = new AbortController();
   const stopObservation = () => observationAbort.abort(signal?.reason);
   if (signal?.aborted) stopObservation();
@@ -57,6 +60,7 @@ export async function watchCiExecution({
         root,
         timeoutMs: adapterTimeoutMs,
         registeredRevisions,
+        pushExclusion,
       })
     : createGitHubAcquisition({
         repo,
@@ -130,7 +134,7 @@ export async function watchCiExecution({
         }
         // Ending observation lists nothing: it withdraws no recorded evidence.
         if (observationSignal.aborted) return;
-        await withdrawIntegratedState(error);
+        await withdrawPollEvidence(error);
         consecutiveErrors += 1;
         if (consecutiveErrors === 3) throw error;
         await sleep(pollMs, undefined, { signal: observationSignal });
@@ -146,54 +150,36 @@ export async function watchCiExecution({
           : matching.filter((run) =>
               registeredShas.includes(run.headSha?.toLowerCase()),
             );
-      // Coverage selection runs before failure acquisition so a `not_required`
-      // revision's resolved basis ancestor (an attempt this poll's ordinary
-      // `matching`/`actionable` lists may not include at all — the ancestor is
-      // usually not itself registered here) can be folded into the same
-      // failure-acquisition call as ordinary actionable runs, reusing its
-      // existing per-run/job dedup: a failure shared by several ignored-only
-      // descendants is still delivered exactly once. Coverage's own events are
-      // still emitted after the failure event, preserving prior ordering.
-      let coverageResult;
+      // Coverage's own events are emitted after any failure event. A failed
+      // read of an inherited source is this poll's error, counted below.
+      let coverageEvents = [];
+      let pollError;
       try {
-        coverageResult = await observeCoverage(matching, now(), {
+        coverageEvents = await observeCoverage(matching, now(), {
           ...coverageLookups,
           integratedPolicy,
           signal: observationSignal,
         });
       } catch (error) {
-        if (!held(error)) throw error;
-        await suspendAcquisition(error);
-        continue;
+        if (error instanceof InheritedSourceReadFailed) pollError = error.cause;
+        else if (!held(error)) throw error;
+        else {
+          await suspendAcquisition(error);
+          continue;
+        }
       }
-      const coverageEvents = Array.isArray(coverageResult)
-        ? coverageResult
-        : (coverageResult?.events ?? []);
-      const ancestorRuns = Array.isArray(coverageResult)
-        ? []
-        : (coverageResult?.ancestorRuns ?? []);
-      const actionableKeys = new Set(
-        actionable.map((run) => `${run.databaseId}:${run.attempt}`),
-      );
-      const actionableWithAncestors = ancestorRuns.length
-        ? [
-            ...actionable,
-            ...ancestorRuns.filter(
-              (run) => !actionableKeys.has(`${run.databaseId}:${run.attempt}`),
-            ),
-          ]
-        : actionable;
       // A wait met while inspecting failures keeps what this poll already
       // learned: its coverage and incomplete records are still emitted below.
       let suspension;
       try {
         const { event, observationError, deferredFailureEvent } =
-          await acquireFailure(actionableWithAncestors, observationSignal);
+          await acquireFailure(actionable, observationSignal);
         if (event) await emit(event);
         knownFailureEvent = deferredFailureEvent;
-        if (observationError) {
+        if (observationError) pollError ??= new Error(observationError);
+        if (pollError) {
           consecutiveErrors += 1;
-          if (consecutiveErrors === 3) throw new Error(observationError);
+          if (consecutiveErrors === 3) throw pollError;
         } else {
           consecutiveErrors = 0;
         }

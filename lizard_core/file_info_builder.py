@@ -71,6 +71,9 @@ class FileInfoBuilder(object):
         self.current_function = self.global_pseudo_function
         self.stacked_functions = []
         self._nesting_stack = NestingStack()
+        # Whether a forgive directive was waiting when the latest
+        # declaration began; None when none began since the last one ended.
+        self._forgive_waiting = None
 
     def __getattr__(self, attr):
         # delegating to _nesting_stack
@@ -97,6 +100,7 @@ class FileInfoBuilder(object):
         self.newline = count > 0
 
     def try_new_function(self, name):
+        self._forgive_waiting = self.forgive
         self.current_function = FunctionInfo(
             self.with_namespace(name),
             self.fileinfo.filename,
@@ -133,11 +137,25 @@ class FileInfoBuilder(object):
     def add_parameter_declaration(self, name, declaration):
         self.current_function.add_parameter_declaration(name, declaration)
 
+    def abandon_declaration(self, begun=True):
+        '''A bodyless declaration spends a forgive directive that was
+        waiting for it, unless an enclosing real function owns it.
+        Before the declaration begins, the current function encloses it.'''
+        enclosing = self.stacked_functions + [self.last_function]
+        if not begun:
+            enclosing.append(self.current_function)
+        enclosed = any(f is not None and f is not self.global_pseudo_function
+                       for f in enclosing)
+        if self._forgive_waiting is not False and not enclosed:
+            self.forgive = False
+        self._forgive_waiting = None
+
     def end_of_function(self):
         if not self.forgive:
             if self.current_function.name != '*global*' or not self.forgive_global:
                 self.fileinfo.function_list.append(self.current_function)
         self.forgive = False
+        self._forgive_waiting = None
         if self.stacked_functions:
             self.current_function = self.stacked_functions.pop()
         else:

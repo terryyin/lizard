@@ -579,6 +579,20 @@ class TestOtherBraceLanguages(unittest.TestCase):
               return self.isNew() ? 'create' : 'update';  // +1
             }"""))
 
+    def test_js_and_ts_ternary_branch_starts_with_super(self):
+        code = """
+            class Base {
+              supports() { return true; }
+            }
+            class Derived extends Base {
+              supports(useBase = true) {
+                return useBase ? super.supports() : false;
+              }
+            }"""
+        for filename in ("a.js", "a.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([0, 1], cogc(filename, code))
+
     def test_javascript_optional_chaining_and_nullish_coalescing(self):
         self.assertEqual([0], cogc("a.js", "function f(a) { return a?.b ?? c; }"))
 
@@ -723,6 +737,27 @@ class TestOtherBraceLanguages(unittest.TestCase):
             }"""))
 
 
+class TestQuestionMarkLogicalSequences(unittest.TestCase):
+
+    def test_rust_error_propagation_keeps_one_sequence(self):
+        self.assertEqual([1], cogc("allowed.rs", """
+            fn allowed(a: bool, b: bool, ready: Result<bool, ()>)
+                -> Result<bool, ()>
+            {
+                Ok(a && ready? && b)
+            }"""))
+
+    def test_infix_question_mark_does_not_end_a_sequence(self):
+        self.assertEqual([0, 1], cogc("Permissions.scala", """
+            object PermissionCheck {
+              final class Permissions {
+                def ?(action: String): Boolean = action.startsWith("r")
+              }
+              def canRun(enabled: Boolean, permissions: Permissions, ready: Boolean): Boolean =
+                enabled && permissions ? "run" && ready
+            }"""))
+
+
 class TestJavaScriptNestedFunctions(unittest.TestCase):
     """A nested function is measured on its own.  Its brackets must not
     change how the rest of the enclosing function is counted."""
@@ -810,6 +845,65 @@ class TestJavaScriptNestedFunctions(unittest.TestCase):
               if (errors.fatal) {                          // +1
                 throw errors.fatal;
               }
+            }"""))
+
+    def test_quoted_arrow_default_belongs_to_the_callback(self):
+        self.assertEqual([2, 1, 2], cogc("a.js", """
+            function configure(ready) {
+              return {
+                'write': ({ttl = ready ? 10 : 20} = {}) => ready ? ttl : 0,
+                read: ({ttl = ready ? 10 : 20} = {}) => ttl,
+                'value': (ready ? 1 : 2) || 0,
+              };
+            }"""))
+
+    def test_quoted_arrow_return_type_keeps_the_default_in_the_callback(self):
+        self.assertEqual([1, 0], cogc("a.ts", """
+            function configure(ready: boolean) {
+              return {
+                'write': ({ttl = ready ? 10 : 20}: {ttl?: number} = {}): number => ttl,
+              };
+            }"""))
+
+    def test_quoted_grouped_value_keeps_its_decision_in_the_factory(self):
+        self.assertEqual([2], cogc("a.js", """
+            function configure(ready) {
+              return {'value': (ready ? 1 : 2) || 0};
+            }"""))
+
+    def test_parameter_and_body_expressions_have_independent_scores(self):
+        forms = (
+            "return {'entry': (x = %s) => %s};",
+            "return {entry: (x = %s) => %s};",
+            "const entry = (x = %s) => %s; return entry;",
+            "const entry = async (x = %s) => %s; return entry;",
+            "function entry(x = %s) { return %s; } return entry;",
+            "return {entry(x = %s) { return %s; }};",
+        )
+        cases = (
+            ('a || b', 'x || b'),
+            ('a ? 1 : 2', 'b ? x : 0'),
+        )
+        for form in forms:
+            for default, body in cases:
+                with self.subTest(form=form, default=default):
+                    code = "function factory(a, b) { " + (form % (default, body)) + " }"
+                    self.assertEqual([2, 0], cogc("a.js", code))
+
+    def test_quoted_async_arrow_owns_its_parameter_default(self):
+        for filename, parameter, return_type in (
+                ("a.js", "x", ""),
+                ("a.ts", "x: boolean", ": Promise<boolean>")):
+            with self.subTest(filename=filename):
+                self.assertEqual([2, 0], cogc(filename, """
+                    function factory(a = false, b = false) {
+                      return {'entry': async (%s = a || b)%s => x || b};
+                    }""" % (parameter, return_type)))
+
+    def test_call_to_async_after_quoted_key_keeps_its_argument_in_the_factory(self):
+        self.assertEqual([1], cogc("a.js", """
+            function factory(a, b, async) {
+              return {'entry': async(a || b)};
             }"""))
 
     def test_nested_function_keeps_its_own_score(self):
@@ -900,8 +994,196 @@ class TestJavaScriptNestedFunctions(unittest.TestCase):
             }"""))
 
 
+class TestJavaScriptObjectExpressions(unittest.TestCase):
+
+    def test_property_commas_keep_the_enclosing_ternary_open(self):
+        code = """
+            function settings(hasDraft, canEdit) {
+              return hasDraft ? {
+                label: 'Draft',
+                editable: true
+              } : canEdit ? { editable: true } : { editable: false };
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_logical_sequence_continues_after_an_object_literal(self):
+        code = """
+            function visible(enabled, defaults, overrides, allowed) {
+              return enabled && { ...defaults, ...overrides }.visible && allowed;
+            }
+
+            function publish(enabled, defaults, active, allowed) {
+              return enabled && {
+                ...defaults, visible: active && defaults.visible
+              }.visible && allowed;
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([1, 2], cogc(filename, code))
+
+
+class TestJavaScriptLogicalSequences(unittest.TestCase):
+
+    def test_new_statement_starts_a_new_sequence_after_an_operand(self):
+        code = """
+            function audit(enabled, ready, send) {
+              const options = enabled %s %s
+              ready %s send(options)
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            for operator in ("&&", "||"):
+                for operand in ("debug", "{ debug: true }", "settings.new", "settings.count++", "`debug`"):
+                    with self.subTest(filename=filename, operator=operator, operand=operand):
+                        self.assertEqual([2], cogc(filename, code % (operator, operand, operator)))
+
+    def test_line_break_inside_a_sequence_keeps_the_operator(self):
+        code = """
+            function visible(enabled, settings, ready) {
+              return enabled %s %s %s ready
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            for operator in ("&&", "||"):
+                for operand in ("{ debug: true }.debug\n", "settings\n.debug", "settings\n[key]",
+                                "settings\n()", "settings\n`debug`", "settings\ninstanceof Config",
+                                "typeof\nsettings", "key in\nsettings", "!\nsettings", "\nsettings"):
+                    with self.subTest(filename=filename, operator=operator, operand=operand):
+                        self.assertEqual([1], cogc(filename, code % (operator, operand, operator)))
+
+
 class TestJavaScriptTemplateLiterals(unittest.TestCase):
     """The ``}`` of an interpolation ends no block."""
+
+    def test_callback_owns_its_template_decision(self):
+        for suffix in ('js', 'jsx', 'ts', 'tsx'):
+            for body in ('`${y ? 1 : 2}`', '(`${y ? 1 : 2}`)'):
+                with self.subTest(suffix=suffix, body=body):
+                    code = 'function outer(x) { return x.map(y => ' + body + '); }'
+                    functions = analyze('example.' + suffix, code).function_list
+
+                    self.assertEqual([('(anonymous)', 2, 1), ('outer', 1, 0)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions])
+
+    def test_conditions_inside_template_interpolations(self):
+        code = """
+            function status(ready, enabled) {
+              return `State: ${ready ? 'ready' : 'waiting'} ${enabled && 'online'}`;
+            }
+        """
+        for extension in ("js", "ts", "jsx", "tsx"):
+            with self.subTest(extension=extension):
+                self.assertEqual([2], cogc("status." + extension, code))
+
+    def test_nested_interpolations_keep_the_enclosing_complexity_depth(self):
+        self.assertEqual([6], cogc("status.js", """
+            function status(show, ready, enabled) {
+              if (show) return `${ready ? `state: ${enabled ? 'on' : 'off'}` : 'waiting'}`;
+              return 'hidden';
+            }
+        """))
+
+    def test_nested_templates_keep_the_following_function(self):
+        expression = '`${' * 1500 + "a ? b ? 'a' : 'b' : 'c'" + '}`' * 1500
+        code = 'function label(a, b) { return ' + expression + '; }\nfunction next() {}'
+
+        functions = analyze('label.js', code).function_list
+
+        self.assertEqual([('label', 3), ('next', 0)],
+                         [(f.name, f.cognitive_complexity) for f in functions])
+
+    def test_arrow_body_inside_an_interpolation_has_its_own_complexity(self):
+        self.assertEqual([1], cogc("status.js", """
+            function status(records, enabled) {
+              return `${records.map(item => item.ready ? 'ready' : 'waiting')} ${enabled && 'online'}`;
+            }
+        """))
+
+    def test_template_literal_types_do_not_count_as_runtime_conditions(self):
+        source = """
+            function format<T extends boolean>(value: T) {
+              type Label = `status: ${T extends true ? 'ready' : 'waiting'}`;
+              return `status: ${value ? 'ready' : 'waiting'}` as Label;
+            }
+            function literalType<T extends boolean>(value: T) {
+              type Label = `status: ${T extends true ? 'ready' : 'waiting'}`;
+              return (value ? 'status: ready' : 'status: waiting') as Label;
+            }
+            function typeOnly<T extends boolean>(value: T) {
+              type Label = `${T extends true ? 'yes' : 'no'}`;
+              return { value, labels: [] as Label[] };
+            }
+        """
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([1, 1, 0], cogc(filename, source))
+
+    def test_interface_template_type_and_runtime_template(self):
+        code = """
+            function label<T extends boolean>(enabled: T) {
+              interface Labels { state: `${T extends true ? 'yes' : 'no'}`; }
+              return `${enabled ? 'yes' : 'no'}` as Labels['state'];
+            }
+            function next() {}
+        """
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([1, 0], cogc(filename, code))
+
+    def test_interpolation_comment_does_not_stop_either_metric(self):
+        code = """
+            function label(ready) {
+              return `${ready /* GENERATED CODE is the banner text */ ? 'yes' : 'no'}`;
+            }
+        """
+        ordinary = analyze_file.analyze_source_code("label.js", code).function_list
+        measured = analyze("label.js", code).function_list
+
+        self.assertEqual([("label", 2)], [(f.name, f.cyclomatic_complexity) for f in ordinary])
+        self.assertEqual([("label", 2, 1)], [
+            (f.name, f.cyclomatic_complexity, f.cognitive_complexity) for f in measured
+        ])
+
+    def test_template_literal_types_in_call_arguments_are_not_runtime(self):
+        source = """
+            function empty<T>(value: string) { return value; }
+            function genericType<T extends boolean>() {
+              return empty<`${T extends true ? 'yes' : 'no'}`>('no');
+            }
+            function nestedType<T extends boolean>() {
+              return empty<Readonly<`${T extends true ? 'yes' : 'no'}`>>('no');
+            }
+            function compare(lower: string, flag: boolean) {
+              return lower < `${flag ? 'yes' : 'no'}`;
+            }
+        """
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([0, 0, 0, 1], cogc(filename, source))
+
+    def test_template_statement_after_a_type_alias(self):
+        source = """
+            function label(value: boolean) {
+              type Label = string
+              `${value ? 'yes' : 'no'}`
+              return value
+            }
+        """
+        for filename in ('labels.ts', 'labels.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([1], cogc(filename, source))
+
+    def test_runtime_ternary_and_conditional_type_inside_interpolation(self):
+        self.assertEqual([0, 1], cogc("status.ts", """
+            function label(value: unknown) {
+              return `${value as (unknown extends string ? number : string)}`;
+            }
+
+            function status(value: unknown) {
+              return `${value as boolean ? 'enabled' : 'off'}`;
+            }
+        """))
 
     def test_interpolation_in_block(self):
         self.assertEqual([3], cogc("a.js", """
@@ -919,6 +1201,17 @@ class TestJavaScriptTemplateLiterals(unittest.TestCase):
             function label(a, b, c, d) {
               return a && `${b && c}` && d;        // +1 +1
             }"""))
+
+    def test_plain_template_ends_a_logical_sequence_at_a_new_statement(self):
+        for filename in ('a.js', 'a.ts'):
+            with self.subTest(filename=filename):
+                code = """
+                    function label(a, b) {
+                        a && `text`
+                        b && go()
+                    }"""
+
+                self.assertEqual([2], cogc(filename, code))
 
     def test_logical_operators_in_statements_without_semicolons(self):
         self.assertEqual([2], cogc("a.js", """
@@ -1028,6 +1321,24 @@ sub catch {
 }
 """))
 
+    def test_constructor_operator_does_not_recurse_into_new_method(self):
+        self.assertEqual([0, 1, 2, 2, 2], cogc("factory.js", """
+            class Factory {
+              static new(Ctor) { return new (Ctor)(); }
+            }
+            class Collection {
+              static new(useSet) { return new (useSet ? Set : Map)(); }
+            }
+            class Direct {
+              static new(n) { if (n === 0) return []; return this.new(n - 1); }
+            }
+            class Optional {
+              static new(n) { if (n === 0) return []; return this?.new(n - 1); }
+            }
+            class Grouped {
+              static new(n) { if (n === 0) return []; return (this)?.new(n - 1); }
+            }"""))
+
     def test_goto_is_no_jump(self):
         code = """
             async function open(page, router, url) {
@@ -1071,6 +1382,67 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
               const ok = (active && verified) || guest;     // +1 +1
               return ok;
             }"""))
+
+    def test_logical_operator_before_object_in_grouped_initializer(self):
+        for operator in ('||', '&&'):
+            with self.subTest(operator=operator):
+                functions = analyze("select.js", """
+                    function select(value, fallback) {
+                      const selected = (value %s {value: fallback});
+                      {
+                        if (selected) use(selected)
+                      }
+                      return selected
+                    }
+                """ % operator).function_list
+                self.assertEqual([("select", 3, 2)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_logical_sequence_continues_across_a_grouped_object_lookup(self):
+        for first, second, expected in (('||', '||', 1), ('&&', '&&', 1), ('||', '&&', 2)):
+            for extension in ('js', 'ts'):
+                with self.subTest(first=first, second=second, extension=extension):
+                    code = f'''function pick(cached, source, primary, fallback) {{
+  const selected = (cached {first} {{primary}}[source]
+    {second} fallback);
+  return selected;
+}}'''
+                    functions = analyze('pick.' + extension, code).function_list
+
+                    self.assertEqual([('pick', 3, expected)], [
+                        (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                        for f in functions
+                    ])
+
+    def test_logical_sequence_continues_across_two_grouped_object_lookups(self):
+        code = '''function chooseTarget(
+            cached, region, regionalUs, regionalEu, systemUs, systemEu, fallback) {
+          const selected = (cached
+            || {us: regionalUs, eu: regionalEu}[region]
+            || {us: systemUs, eu: systemEu}[region]
+            || fallback);
+          return selected;
+        }'''
+        for extension in ('js', 'ts'):
+            with self.subTest(extension=extension):
+                functions = analyze('targets.' + extension, code).function_list
+
+                self.assertEqual([('chooseTarget', 4, 1)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
+    def test_object_operand_does_not_join_separate_logical_statements(self):
+        for initializer in ('enabled && {debug: true}', '(enabled && {debug: true})'):
+            with self.subTest(initializer=initializer):
+                code = f'''function separate(enabled, ready, send) {{
+  const options = {initializer}
+  ready && send(options)
+}}'''
+
+                self.assertEqual([2], cogc('separate.js', code))
 
     def test_statement_after_parentheses_on_same_line(self):
         self.assertEqual([3], cogc("a.js", """
@@ -1160,6 +1532,48 @@ class TestJavaScriptGroupedExpressions(unittest.TestCase):
             }"""))
 
 
+class TestJavaScriptNestedDeclarations(unittest.TestCase):
+
+    def test_object_method_does_not_call_surrounding_function(self):
+        self.assertEqual([0, 0], cogc("task.js", """
+            class Task {
+              run() {
+                return { run() { return startTask(); } };
+              }
+            }
+        """))
+
+    def test_typed_nested_function_does_not_call_surrounding_function(self):
+        self.assertEqual([0, 0], cogc("task.ts", """
+            function schedule() {
+              function schedule(): boolean { return true; }
+              return schedule;
+            }
+        """))
+
+    def test_recursive_property_value_keeps_its_increment(self):
+        self.assertEqual([2], cogc("task.js", """
+            function load(remaining) {
+              if (remaining <= 0) return {};
+              return { load: load(remaining - 1) };
+            }
+        """))
+
+    def test_recursive_ternary_call_in_class_field_keeps_its_increment(self):
+        functions = analyze("cache.js", """
+            function load(remaining) {
+              if (remaining <= 0) return 0;
+              return new class {
+                value = remaining > 0
+                  ? load(remaining - 1)
+                  : { fallback: 1 }.fallback
+              }().value;
+            }
+        """).function_list
+        enclosing = min(functions, key=lambda function: function.start_line)
+        self.assertEqual(3, enclosing.cognitive_complexity)
+
+
 class TestJavaScriptCallsInCaseBlocks(unittest.TestCase):
 
     def test_ternary_after_a_call_in_a_case_block(self):
@@ -1175,9 +1589,7 @@ class TestJavaScriptCallsInCaseBlocks(unittest.TestCase):
 
 
 class TestJavaScriptFunctionsInGroupedExpressions(unittest.TestCase):
-    """The reader does not list a function that it meets in the parameters of
-    a possible arrow function.  The function around the expression does not
-    get its score."""
+    """Nested function decisions stay separate from the enclosing function."""
 
     def test_arrow_function(self):
         self.assertEqual([0], cogc("a.js", """
@@ -1192,31 +1604,31 @@ class TestJavaScriptFunctionsInGroupedExpressions(unittest.TestCase):
             }"""))
 
     def test_method(self):
-        self.assertEqual([0], cogc("a.js", """
+        self.assertEqual([1, 0], cogc("a.js", """
             function outer() {
               const obj = ({ m() { if (v) go(); } });
             }"""))
 
     def test_typescript_method_with_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function outer() {
               const obj = ({ m(): void { if (v) go(); } });
             }"""))
 
     def test_typescript_method_with_literal_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function label(v) {
               const obj = ({ m(): 'a' | 'b' { return v ? 'a' : 'b'; } });
             }"""))
 
     def test_typescript_method_with_generic_return_type(self):
-        self.assertEqual([0], cogc("a.ts", """
+        self.assertEqual([1, 0], cogc("a.ts", """
             function outer() {
               const obj = ({ m(): Promise<void> { if (v) go(); } });
             }"""))
 
     def test_tsx_method_with_generic_return_type(self):
-        self.assertEqual([0], cogc("a.tsx", """
+        self.assertEqual([1, 0], cogc("a.tsx", """
             function outer() {
               const obj = ({ m(): Array<number> { return v ? [1] : []; } });
             }"""))
@@ -1335,6 +1747,34 @@ class TestTypeScriptSignatures(unittest.TestCase):
             }"""))
 
 
+class TestJavaScriptConditionalLineBreaks(unittest.TestCase):
+
+    def test_conditional_delimiters_can_start_lines(self):
+        self.assertEqual([3], cogc("labels.js", """
+            function label(ready, retry) { return ready
+              ? 1
+              : retry ? 2 : 3; }
+        """))
+
+    def test_conditional_branch_operands_can_start_lines(self):
+        self.assertEqual([6], cogc("labels.ts", """
+            function label(enabled: boolean, ready: boolean, retry: boolean) {
+              if (enabled)
+                return ready ?
+                  1 :
+                  retry ? 2 : 3;
+            }
+        """))
+
+    def test_next_statement_ends_the_conditional(self):
+        self.assertEqual([2], cogc("labels.js", """
+            function label(ready, retry) {
+              const first = ready ? 1 : 2
+              return retry ? first : 3
+            }
+        """))
+
+
 class TestJavaScriptArrowBodyInParentheses(unittest.TestCase):
     """The reader starts an arrow function at the ``(`` of its body.  That
     function is no grouped expression, also when the reader discards it."""
@@ -1409,7 +1849,7 @@ sub f { unless ($a) { x(); } until ($b) { y(); } if ($c) { } elsif ($d) { } }
 function f($a) { if ($a) { } elseif ($b) { } foreach ($x as $y) { } $z = match($a) { 1 => 2 }; }
 """))
 
-    def test_ruby_unless_is_added_to_what_the_reader_lists(self):
+    def test_ruby_unless_comes_from_its_reader(self):
         self.assertEqual([1], cogc("a.rb", """
 def f(a)
   unless a
@@ -1520,6 +1960,134 @@ class TestFunctionsTheExtensionNeverSees(unittest.TestCase):
         self.assertRegex(result.stdout, r"\s1\s+OneLinerTest::condition_oneliner@")
 
 
+class TestCognitiveConditionalContinuations(unittest.TestCase):
+    def test_nested_conditional_keeps_its_nesting_across_a_comparison(self):
+        formats = (
+            'v >= 2015',
+            'v\n                  >= 2015',
+            'v >= /* edition threshold */\n                  2015',
+            'v\n                  > 2015',
+            'v >\n                  2015',
+            'v\n                  > /* threshold\n                  */ 2015',
+            'v\n                  < 2015',
+            'v <\n                  2015',
+            'v\n                  + 1 >= 2015',
+            'v +\n                  1 >= 2015',
+        )
+        for filename, parameter in (('edition.js', 'v'), ('edition.ts', 'v: number')):
+            for comparison in formats:
+                with self.subTest(filename=filename, comparison=comparison):
+                    source = """
+                        const edition = (%s) =>
+                          v === 0 ? 2026 : %s ? v - 2009 : v;
+                    """ % (parameter, comparison)
+                    self.assertEqual([3], cogc(filename, source))
+
+    def test_generic_closer_does_not_continue_the_previous_conditional(self):
+        source = """
+            declare function choose<T>(value: T): T;
+            function amounts(ready: boolean, retry: boolean) {
+              const pick = ready ? choose : choose<number>
+              retry ? pick(4) : pick(6);
+            }
+        """
+        self.assertEqual([2], cogc('amounts.ts', source))
+
+    def test_switch_case_label_ends_its_ternary_before_the_body(self):
+        for filename, parameters in (
+                ('labels.js', 'kind, ready, retry'),
+                ('labels.ts', 'kind: string, ready: boolean, retry: boolean')):
+            for gap in ('\n                              ', ' '):
+                with self.subTest(filename=filename, gap=gap):
+                    source = """
+                        function label(%s) {
+                          switch (kind) {
+                            case ready ? "active" : "pending":%s%s
+                          }
+                        }
+                    """ % (parameters, gap, 'return retry ? "retry" : "wait";')
+                    self.assertEqual([5], cogc(filename, source))
+
+    def test_switch_case_colon_ends_the_label_after_an_arrow(self):
+        cases = (
+            ('ready ? "active" : (() => retry ? "retry" : "pending")()', '\n'),
+            ('ready ? (() => retry ? "retry" : "active")() : "pending"', '\n'),
+            ('ready ? "active" : () => retry ? "retry" : "pending"', ' '),
+        )
+        for filename, arguments in (
+                ('labels.js', 'kind, ready, retry, fallback'),
+                ('labels.ts', 'kind: unknown, ready: boolean, retry: boolean, fallback: boolean')):
+            for label, body_gap in cases:
+                with self.subTest(filename=filename, label=label):
+                    source = """
+                        function label(%s) {
+                          switch (kind) {
+                            case %s:%s%s
+                          }
+                        }
+                    """ % (arguments, label, body_gap, 'return fallback ? "fallback" : "wait";')
+                    self.assertEqual([1, 5], cogc(filename, source))
+
+    def test_empty_generic_calls_do_not_own_switch_label_colons(self):
+        for label in ('ready ? load<string>() : "pending"',
+                      'ready ? "active" : load<string>()'):
+            with self.subTest(label=label):
+                source = """
+                    function label(kind: string, ready: boolean, retry: boolean) {
+                      switch (kind) {
+                        case %s:
+                          return retry ? "retry" : "wait";
+                      }
+                    }
+                """ % label
+
+                functions = analyze('labels.ts', source).function_list
+
+                self.assertEqual([('label', 4, 5)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions])
+
+    def test_switch_case_colon_ends_the_label_after_a_type_assertion(self):
+        self.assertEqual([5], cogc('labels.ts', """
+            function label(kind: string, ready: boolean, fallback: boolean) {
+              switch (kind) {
+                case ready ? "active" : "pending" as const:
+                  return fallback ? "fallback" : "wait";
+              }
+            }
+        """))
+
+    def test_newline_after_return_ends_a_braceless_if(self):
+        source = """
+            function report(done, value) {
+              if (done) return
+              +value ? save() : skip()
+            }
+        """
+        for filename in ('report.js', 'report.ts', 'report.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
+    def test_wrapped_logical_condition_keeps_its_ternary_parent(self):
+        for condition in ('quoted ||\n                apostrophe',
+                          'quoted\n                || apostrophe'):
+            with self.subTest(condition=condition):
+                source = """
+                    const attrEnd = (missing, quoted, apostrophe, end) =>
+                      missing ? end : %s ? end + 1 : end;
+                """ % condition
+                self.assertEqual([4], cogc('attribute.js', source))
+
+    def test_asi_ends_a_conditional_before_the_next_statement(self):
+        source = """
+            function edition(v: number, available: number | undefined) {
+              const first = v === 0 ? 2026 : available!
+              return v >= 2015 ? v - 2009 : first
+            }
+        """
+        self.assertEqual([2], cogc('edition.ts', source))
+
+
 class TestCommandLine(unittest.TestCase):
 
     def test_default_threshold(self):
@@ -1569,6 +2137,38 @@ class TestCommandLine(unittest.TestCase):
         auto_read.return_value = "void foo() { if (a) { if (b) {} } }"
         self.assertEqual(1, lizard.main(['lizard', '-Ecognitive', '--CogC', '2']))
         self.assertEqual(0, lizard.main(['lizard', '-Ecognitive', '--CogC', '3']))
+
+
+class TestJavaScriptTernaryBranches(unittest.TestCase):
+
+    def test_arrow_ends_before_enclosing_false_branch(self):
+        source = """
+            function select(primary, cached, fallback, value) {
+                return [primary ? cached ? load(value) : (entry) => entry
+                    : fallback ? 2 : 3];
+            }
+        """
+        self.assertEqual(
+            [('(anonymous)', 0, 1), ('select', 5, 4)],
+            [(function.name, function.cognitive_complexity, function.cyclomatic_complexity)
+             for function in analyze("report.js", source).function_list])
+
+    def test_nested_ternaries_in_both_branches_have_equal_nesting(self):
+        source = """
+            function select(primary, cached, fallback) {
+                return primary ? cached ? 0 : 1 : fallback ? 2 : 3;
+            }
+        """
+        self.assertEqual([5], cogc("report.js", source))
+
+    def test_arrow_return_type_colon_preserves_the_branch(self):
+        source = """
+            function select(primary: boolean, cached: boolean, fallback: boolean) {
+                return [primary ? cached ? 0 : (entry: number): number => entry
+                    : fallback ? 2 : 3];
+            }
+        """
+        self.assertEqual([0, 5], cogc("report.ts", source))
 
 
 if __name__ == '__main__':

@@ -50,14 +50,18 @@ class ImpliedSemicolons:
     brackets or an object literal, or while a structure waits for its
     head or its body, `if (ready)` + line break + `run()`."""
 
-    __slots__ = ('before_token',)
+    __slots__ = ('before_token', 'opens_object', 'while_closes_do_body')
 
     def __init__(self):
         self.before_token = False
+        self.while_closes_do_body = False
+        self.opens_object = False  # valid only for the current opening brace
 
     # pylint: disable=R0912,R0914,R0915,R1702
     def read(self, tokens, context):
+        context.closed_class_expression = False
         # Each token passes here, so the state is in local variables.
+        last_closed_operand = context.last_closed_function_operand = None
         blocks = []             # the blocks around the open one
         # What is open between the last "{" and its "}":
         groups = 0              # open "(" and "["
@@ -82,13 +86,21 @@ class ImpliedSemicolons:
             line = context.current_line
             tracked = token in TRACKED
             if tracked or busy or line != last_line:
+                if token == '}':
+                    last_closed_operand = context.last_closed_function_operand
                 if busy or line != last_line or token == '}':
+                    if (previous == '}' and context.closed_class_expression
+                            and token != 'else' and not (token == 'while' and open_loops)):
+                        object_ended = True
                     if found:
                         found = self.before_token = False
                     if loop_ended:
                         found = token != ';'
                     elif groups or head_starts or body_starts:
                         pass
+                    elif (previous == '}' and _braceless_declaration_closed(
+                            context, last_closed_body)):
+                        found = token not in ('else', ';')
                     elif (previous != '}' or object_ended or (
                             _function_closed(context, last_closed_body)
                             # A matching clause continues the structure.
@@ -134,18 +146,21 @@ class ImpliedSemicolons:
                             loop_ends = False
                             busy = True
                     elif token == '}':
+                        context.closed_class_expression = False
                         object_ended = bool(blocks) and is_object
                         if blocks:
                             (groups, head, open_loops, loop_ends,
                              is_object) = blocks.pop()
                         if not (groups or object_ended):
                             last_closed_body = context.last_closed_function_body
+                            busy = True
                     elif token in ('{', '${'):
                         blocks.append(
                             (groups, head, open_loops, loop_ends, is_object))
                         is_object = _object_starts(
                             token, previous, before_previous, groups,
                             line == last_line)
+                        self.opens_object = is_object
                         # The braces of an object literal, a JSX child or
                         # a template interpolation hold an expression, as
                         # parentheses do.
@@ -158,18 +173,22 @@ class ImpliedSemicolons:
                     elif token in POSTFIX:
                         postfix = (
                             line == last_line
-                            and _value_ended(
-                                previous, before_previous, postfix)
+                            and (_value_ended(previous, before_previous, postfix)
+                                 or (previous == '}' and token == '!'
+                                     and context.last_closed_function_operand
+                                     is not last_closed_operand))
                             and not (head_started or body_started))
                     elif tracked and previous not in MEMBER_ACCESS:
                         if token in HEADED:
                             head_starts = busy = True
                             # In `do while (a) run(); while (b)` the first
                             # "while" is the body.
-                            if (token == 'while' and open_loops
-                                    and not body_started):
-                                open_loops -= 1
-                                loop_ends = True
+                            if token == 'while':
+                                self.while_closes_do_body = bool(
+                                    open_loops and not body_started)
+                                if self.while_closes_do_body:
+                                    open_loops -= 1
+                                    loop_ends = True
                         elif token in UNHEADED:
                             body_starts = busy = True
                             if token == 'do':
@@ -190,6 +209,12 @@ class ImpliedSemicolons:
             yield token
 
 
+def starts_statement_after_operand(token, previous, before_previous):
+    """Check a line break after an expression without scanning intervening tokens."""
+    return (starts_statement(token)
+            and _expression_ended(previous, before_previous, ends_expression(before_previous or '')))
+
+
 def _starts_line(token, line, last_line):
     """Whether the token starts on a later line than the last one ended,
     and is not the '{' of a JSX child."""
@@ -202,6 +227,13 @@ def _function_closed(context, last_closed_body):
     function = context.last_closed_function_body
     return (function is not last_closed_body
             and not getattr(function, 'is_braceless_declaration', False))
+
+
+def _braceless_declaration_closed(context, last_closed_body):
+    """A function declaration can be the body of a non-strict JS if."""
+    function = context.last_closed_function_body
+    return (function is not last_closed_body
+            and getattr(function, 'is_braceless_declaration', False))
 
 
 def _expression_ended(previous, before_previous, postfix):

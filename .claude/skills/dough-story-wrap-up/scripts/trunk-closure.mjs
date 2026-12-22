@@ -23,7 +23,7 @@ import { mailboxRoot } from "../../dough-execute-plan/scripts/ci-mailbox-locatio
 import { isDirectCliEntry } from "../../dough-execute-plan/scripts/ci-direct-entry.mjs";
 import { refreshDefaultCheckout } from "../../dough-execute-plan/scripts/maintain-default-checkout.mjs";
 import {
-  git,
+  fetchRemoteWith,
   originTrackingRef,
   resolveManagementContext,
   targetBranchName,
@@ -40,7 +40,7 @@ import {
 import { runFinishCommand } from "./trunk-closure-command.mjs";
 import {
   adoptAdmittedSession,
-  admittedRefreshCheckout,
+  closeAdmittedSession,
 } from "./trunk-closure-admitted-session.mjs";
 import { clearFirstLandingExpectationForContext } from "../../dough-execute-plan/scripts/first-landing-expectation.mjs";
 import {
@@ -102,7 +102,7 @@ export async function finishTrunkClosure({
     });
   }
   const inspection = existsSync(workspace) ? workspace : repository;
-  await git(inspection, "fetch", remote);
+  await fetchRemoteWith(inspection, remote, targetBranchName(targetRef));
   const tracking = originTrackingRef(targetRef, remote);
   if (!(await isAncestor(inspection, beforeCleanup, tracking))) {
     return stop("before-cleanup", {
@@ -122,6 +122,7 @@ export async function finishTrunkClosure({
       remote,
       targetRef,
       tracking,
+      beforeCleanup,
       final,
       backlogPath,
     }));
@@ -198,9 +199,11 @@ export async function finishTrunkClosure({
           observation: completedObservation,
           completion,
         });
+  if (borrowed && closed.record?.status === "published")
+    closeAdmittedSession(workspace, borrowed);
   // After the record stage, so a published record reaches the checkout too.
   const refresh = await refreshDefaultCheckout({
-    checkout: admittedRefreshCheckout(defaultCheckout, borrowed),
+    checkout: defaultCheckout,
     remote,
     integrationBranch: targetBranchName(targetRef),
   });
