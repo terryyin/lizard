@@ -75,6 +75,8 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
                     r"[a-z]*)")
 # Without this, `//` hides the rest of its line, as a comment in C does.
 _EMPTY_REGEXP = r"(?<=[=,(\[{:])[ \t]*(?<!:)//[a-z]*(?=[ \t]*(?:[,)\]}#]|\.\w))"
+# `?(` as a value. In a condition, `ready ?(a) : b`, a name comes first.
+_BRACKET_CHARACTER = r"\?(?:(?<=[=,(\[{:]\?)|(?<=[=,(\[{:] \?))[(\[{](?=[ \t]*[,)\]}\r\n])"
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
@@ -147,7 +149,8 @@ class RubyReader(RubylikeReader):
         addition = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
                     # Keep the colon in ?:, ?\: and $: separate from multiplication.
                     r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
-                    r"|" + _EMPTY_REGEXP + r"|" + _PERCENT_LITERAL + addition)
+                    r"|" + _EMPTY_REGEXP + r"|" + _BRACKET_CHARACTER +
+                    r"|" + _PERCENT_LITERAL + addition)
         bracket_stack = []
         source = source_code
         while source is not None:
