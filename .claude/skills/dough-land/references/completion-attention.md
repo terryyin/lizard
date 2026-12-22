@@ -59,9 +59,7 @@ most one next story: the first in the backlog among this story's `ready` split
 remainder and a retrospective follow-up queued under existing authority, when
 nothing about it awaits a developer's decision. Name none while any decision
 above remains open, for an `unfinished` outcome, or without dashboard launch
-context. The dashboard checks queue membership, readiness, dependencies and the
-trunk build itself, then starts that story with this launch's choices, holds it
-with a reason, or leaves it for a manual start while automatic start is off.
+context.
 
 Without supplied dashboard launch context, direct use makes no dashboard contact;
 do not discover or invent a session to report to.

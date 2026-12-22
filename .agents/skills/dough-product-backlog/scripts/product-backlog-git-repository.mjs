@@ -121,6 +121,17 @@ export function gitPath(repoRoot, name) {
   );
 }
 
+// Several such places from one Git process, in the order asked: Git answers
+// one line per name.
+export function gitPaths(repoRoot, names) {
+  return gitLine(
+    ["rev-parse", ...names.flatMap((name) => ["--git-path", name])],
+    repoRoot,
+  )
+    .split("\n")
+    .map((path) => resolve(repoRoot, path));
+}
+
 // Registers one repository-relative path in shared Git config and attributes,
 // without changing tracked project files. Linked checkouts share registration,
 // while Git runs drivers at the current checkout root: an installed script

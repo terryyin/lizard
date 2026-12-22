@@ -140,25 +140,6 @@ const revisionSnapshot = (directory, sha, options) =>
     cancellation: AbortSignal.abort(),
   });
 
-// Caller-qualified evidence (`options.excluded`) completes a revision only
-// while its live observer's exact coverage holds no attempt or verdict; the
-// receipt keeps that exact state beside it. Exact evidence always wins.
-async function excludedCompletion(directory, sha, options) {
-  if (!options.excluded) return;
-  const snapshot = await revisionSnapshot(directory, sha, options);
-  const exact = snapshot.effectiveEvidence;
-  if (
-    snapshot.unresolvedReason !== "wait_cancelled" ||
-    exact.source !== "exact" ||
-    exact.integrated ||
-    exact.revision.state !== "undiscovered"
-  )
-    return;
-  const { requestedSha, target } = snapshot;
-  const effectiveEvidence = { ...options.excluded, exact: exact.revision };
-  return { requestedSha, target, effectiveEvidence, verdict: "success" };
-}
-
 // Thin completion composition: reuse the read-only applicable wait, then shut
 // down only when that wait's outcome permits ending observation. Failure and
 // an interrupted wait retain the observer for diagnosis or an explicit stop.
@@ -170,14 +151,13 @@ export async function completeRevision(directory, sha, options = {}) {
   if (closed) state.expire();
   let awaited = closed
     ? await revisionSnapshot(directory, sha, options)
-    : ((await excludedCompletion(directory, sha, options)) ??
-      (await awaitRevision(directory, sha, {
+    : await awaitRevision(directory, sha, {
         ...options,
         deadlineMs: Math.min(
           options.deadlineMs ?? revisionWaitDeadlineMs,
           remaining,
         ),
-      })));
+      });
   const handoff = state.handoff;
   if (now() >= handoff.deadline) state.expire();
   if (awaited.verdict !== "failure") {

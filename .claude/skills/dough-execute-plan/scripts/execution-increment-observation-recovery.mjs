@@ -4,7 +4,7 @@
 // That owner filters the observers before any liveness is read, so a live
 // sibling never stands in for an owner that is missing, ended, lost, or
 // ambiguous. Resume never starts or adopts an observer; each gap names what
-// recovers observation.
+// recovers observation. `liveness` defaults to the recorded worker's.
 import {
   eventRecipient,
   hostSessionOwner,
@@ -39,6 +39,7 @@ export function recoverObservationForResume({
   env,
   root,
   storage,
+  liveness,
 }) {
   const target = { repo, branch };
   if (host === "codex") {
@@ -63,7 +64,13 @@ export function recoverObservationForResume({
       ownership: "unidentified",
     });
   }
-  const owned = classifyOwnedObservation({ ...target, owner, root, storage });
+  const owned = classifyOwnedObservation({
+    ...target,
+    owner,
+    root,
+    storage,
+    liveness,
+  });
   if (owned.kind === "live")
     return recovered(owned.directory, eventRecipient({ host, session, env }));
   const others =

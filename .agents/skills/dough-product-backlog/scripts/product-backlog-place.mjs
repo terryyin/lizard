@@ -17,6 +17,7 @@ import {
   takenHeading,
 } from "./product-backlog-document.mjs";
 import {
+  entriesIn,
   findEntry,
   insertEntryLine,
   queueIndexFor,
@@ -91,4 +92,53 @@ export function placeEntry(source, request) {
     entry,
     returned: entry.list === takenHeading,
   };
+}
+
+/**
+ * Apply a complete priority order to the pinned backlog, without writing it.
+ * @param {string} source
+ * @param {readonly string[]} identities
+ */
+export function reorderQueue(source, identities) {
+  const document = parseBacklog(source);
+  const original = entriesIn(document, queueHeading);
+  const missing = new Set(original.map((entry) => entry.identity));
+  if (!Array.isArray(identities)) {
+    throw new BacklogError("Supply an ordered list of queued identities.");
+  }
+  for (const identity of identities) {
+    if (!missing.delete(identity)) {
+      const entry = findEntry(document, identity, "Name only queued stories.");
+      const reason = entry.list === takenHeading ? "is Taken" : "was repeated";
+      throw new BacklogError(
+        `"${identity}" ${reason}. Include each queued story exactly once.`,
+      );
+    }
+  }
+  if (missing.size) {
+    throw new BacklogError(
+      `Include the missing queued stories: ${[...missing].join(", ")}.`,
+    );
+  }
+
+  let placed = source;
+  let queue = original;
+  for (const [index, identity] of identities.entries()) {
+    if (queue[index].identity !== identity) {
+      placed = placeEntry(placed, {
+        identity,
+        before: queue[index].identity,
+      }).source;
+      queue = entriesIn(parseBacklog(placed), queueHeading);
+    }
+  }
+  if (queue === original) return { source, changed: false };
+
+  // Placement can collapse gaps. Fill only the original entry slots, keeping
+  // every separator, including mixed line endings and a missing final newline.
+  const parts = source.split(/(\r?\n)/);
+  original.forEach((entry, index) => {
+    parts[2 * entry.index] = queue[index].line;
+  });
+  return { source: parts.join(""), changed: true };
 }
