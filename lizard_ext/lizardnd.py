@@ -42,6 +42,7 @@ class LizardExtension(object):  # pylint: disable=R0903
                 loops.add('?')
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
+        expression_blocks = getattr(reader, 'has_expression_blocks', False)
         if hasattr(reader, "indent_indicator"):
             indent_indicator = reader.indent_indicator
         else:
@@ -51,6 +52,10 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
+        if hasattr(reader, 'nesting_depth_tokens'):
+            # The reader tracks groups and statement boundaries together.
+            tokens = reader.nesting_depth_tokens(tokens)
+            depth_tokens = depth_tokens.difference(('(', ')'))
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -101,7 +106,10 @@ class LizardExtension(object):  # pylint: disable=R0903
                         context.end_do_body(previous, implied_semicolons)
                     l_depth = context.open_level()
 
-                if token in block_starts:
+                if expression_blocks and token == '{' and context.current_function.condition_depth:
+                    # A lambda or initializer inside parentheses is not the control body.
+                    _open_expression_brace(context.current_function, suspend_condition=True)
+                elif token in block_starts:
                     owner = grouped_owner() if grouped_owner and token == '{' else None
                     if owner is not None:
                         # The reader abandons the provisional function here.
@@ -133,15 +141,35 @@ class LizardExtension(object):  # pylint: disable=R0903
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels',)
+    __slots__ = ('enclosing_levels', 'condition_depth')
 
-    def __init__(self, enclosing_levels):
+    def __init__(self, enclosing_levels, condition_depth):
+        self.condition_depth = condition_depth
         self.enclosing_levels = enclosing_levels
 
 
-def _open_expression_brace(function):
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body))
+def _open_expression_brace(function, suspend_condition=False):
+    depth = function.condition_depth if suspend_condition else None
+    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body, depth))
+    if suspend_condition:
+        # Semicolons end statements inside a lambda, even in a call argument.
+        function.condition_depth = 0
     function.levels_awaiting_body = 0
+
+
+class _ExpressionGroup(_ExpressionBrace):
+    """A group holds pending levels without suspending the enclosing condition."""
+
+    __slots__ = ('header',)
+    condition_depth = None
+
+    def __init__(self, enclosing_levels, header):
+        self.enclosing_levels = enclosing_levels
+        self.header = header
+
+
+# Ordinary calls need only a delimiter, even when nested.
+_ARGUMENT_GROUP = _ExpressionGroup(0, None)
 
 
 class NDFileInfoAddition(FileInfoBuilder):
@@ -160,10 +188,68 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.prev_was_else = False
         self.reset_condition_tracking()
 
+    def save_branch_depth(self):
+        """A split condition can open or close the same parentheses in each branch."""
+        function = self.current_function
+        depth = function.nesting_depth
+        pending = function.levels_awaiting_body
+        condition = function.condition_depth
+        blocks = function.block_levels.copy()
+        after_else = function.prev_was_else
+
+        def restore():
+            if self.current_function is function and function.condition_depth != condition:
+                function.nesting_depth = depth
+                function.levels_awaiting_body = pending
+                function.condition_depth = condition
+                function.block_levels = blocks.copy()
+                self.set_prev_was_else(bool(after_else))
+
+        return restore
+
     def open_level(self):
         """A structure opens a level that its body will close."""
         self.current_function.levels_awaiting_body += 1
         return self.add_nd_condition()
+
+    def close_level(self):
+        """Release one decision without closing its enclosing loops."""
+        if self.current_function.levels_awaiting_body:
+            self.current_function.levels_awaiting_body -= 1
+            self.add_nd_condition(-1)
+
+    def open_expression(self, header):
+        function = self.current_function
+        if header is None and not function.levels_awaiting_body:
+            function.block_levels.append(_ARGUMENT_GROUP)
+            return
+        function.block_levels.append(_ExpressionGroup(function.levels_awaiting_body, header))
+        function.levels_awaiting_body = 0
+
+    def in_argument_group(self):
+        """Check for a group without a control flow header."""
+        levels = self.current_function.block_levels
+        return bool(levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header is None)
+
+    def has_pending_body(self, header):
+        """A matching expression can still own a body at depth zero."""
+        function = self.current_function
+        levels = function.block_levels
+        return bool(function.levels_awaiting_body or (
+            levels and isinstance(levels[-1], _ExpressionGroup) and levels[-1].header == header))
+
+    def close_expression(self, header=None):
+        """Close a group, or just the matching body at the top of the stack."""
+        levels = self.current_function.block_levels
+        if levels and levels[-1] is _ARGUMENT_GROUP:
+            if header is None:
+                levels.pop()
+        elif levels and isinstance(levels[-1], _ExpressionGroup):
+            current = levels[-1].header
+            if header is None or header == current:
+                self.close_block()
+                return current
+        return None
 
     def open_block(self):
         """The block takes over the levels awaiting their body."""
@@ -178,6 +264,8 @@ class NDFileInfoAddition(FileInfoBuilder):
         released = levels.pop() if levels else 1
         if isinstance(released, _ExpressionBrace):
             # The enclosing levels have remained part of the nesting depth.
+            if released.condition_depth is not None:
+                function.condition_depth = released.condition_depth
             enclosing_levels = released.enclosing_levels
             released = function.levels_awaiting_body
             function.levels_awaiting_body = enclosing_levels

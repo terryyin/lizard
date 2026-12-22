@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "f1fa5f6e-2797-4a3d-88a4-2653bfdd93f9",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-20T02:50:36.171Z",
+  "story": "SEED-091#pr-667-csharp-interpolation",
+  "ranges": [
+    {
+      "base": "f74ce68a02d2c91eedabcc8a1c48fbf84f2c5737",
+      "candidate": "1e88882d60818824541e70bdf7deb9c3be3533db"
+    }
+  ]
+}
