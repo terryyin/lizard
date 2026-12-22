@@ -174,3 +174,23 @@ func next(_ ready: Bool) { if ready { print("next") } }
 """
     functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
     assert [(function.name, function.max_nesting_depth) for function in functions] == [('retry', 2), ('next', 1)]
+
+
+def test_repeat_condition_keeps_a_trailing_closure_on_the_next_line():
+    source = """\
+func drain(_ jobs: inout [Bool])
+{
+    repeat
+    {
+        jobs.removeFirst()
+    } while jobs.contains
+    { ready in
+        if ready { return true }
+        return false
+    }
+    if jobs.isEmpty { print("drained") }
+}
+func next(_ ready: Bool) { if ready { print("next") } }
+"""
+    functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
+    assert [(function.name, function.max_nesting_depth) for function in functions] == [('drain', 2), ('next', 1)]
