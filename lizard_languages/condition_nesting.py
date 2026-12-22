@@ -12,6 +12,8 @@ _RUST_BLOCK_PREFIX = _STARTS | frozenset((
     '+', '-', '*', '/', '%', '|', '&', '^', ':',
     'unsafe', 'const', 'async', 'loop'))
 _SWIFT_TAIL_PREFIX = _EXPRESSION_CONTINUATIONS | {'while', 'as', 'is', 'try', 'await'}
+# An infix operator at the start of a line continues the expression.
+_SWIFT_INFIX = (_EXPRESSION_CONTINUATIONS | {'as', 'is', ':'}) - {'(', '[', '{', '!'}
 _SWIFT_STATEMENT_STARTS = frozenset((
     'if', 'while', 'repeat', 'let', 'var', 'guard', 'switch', 'return', 'throw',
     'for', 'do', 'defer', 'break', 'continue'))
@@ -32,17 +34,17 @@ class _Header:  # pylint: disable=too-few-public-methods
 
 class _Group:  # pylint: disable=too-few-public-methods
 
-    repeats = False
-
-    def __init__(self, opener, suspends):
+    def __init__(self, opener, suspends, repeats=False):
         self.opener = opener
         self.suspends = suspends
+        self.repeats = repeats
 
 
 class RustConditionNesting:
     """A brace after an operator, in a pattern or after a match value is part of the condition."""
 
-    _starts = _STARTS
+    # The tokens to read outside a condition. A "}" ends the level of a match guard.
+    _reads = _STARTS | {'}'}
 
     def __init__(self, context):
         self.context = context
@@ -50,9 +52,9 @@ class RustConditionNesting:
 
     def read(self, tokens):
         previous = None
-        starts = self._starts
+        reads = self._reads
         for token in tokens:
-            if token == '\n' or not self._open and token not in starts:
+            if token == '\n' or not self._open and token not in reads:
                 closed = None
             else:
                 closed = self._read(token, previous)
@@ -66,6 +68,8 @@ class RustConditionNesting:
     def _read(self, token, previous):
         header = self._header()
         if token in _CLOSERS:
+            if token == '}':
+                self.context.end_statement()
             return self._pop_group(_CLOSERS[token])
         if token in _STARTS and not getattr(token, 'is_member_name', False):
             if header:
@@ -131,7 +135,7 @@ class SwiftConditionNesting(RustConditionNesting):
     level ends with the expression.
     """
 
-    _starts = _STARTS | {'repeat'}
+    _reads = _STARTS | {'repeat'}
     _repeated = False
 
     def _read(self, token, previous):
@@ -139,22 +143,20 @@ class SwiftConditionNesting(RustConditionNesting):
         if header and self._ends_condition(header, token, previous):
             self._open.pop()
             self.context.end_statement()
+        repeated, self._repeated = self._repeated, False
         if self._open and self._open[-1].opener == 'repeat':
             self._open.pop()
             if token == '{':
                 self.context.open_level()
-                body = _Group('{', suspends=False)
-                body.repeats = True
-                self._open.append(body)
+                self._open.append(_Group('{', suspends=False, repeats=True))
                 return None
         if token == 'repeat':
             if not getattr(token, 'is_member_name', False):
                 self._open.append(_Group('repeat', suspends=False))
             return None
         closed = super()._read(token, previous)
-        if token == 'while' and self._repeated and previous == '}':
+        if repeated and token == 'while':
             self._open[-1].tail_line = self.context.current_line
-        self._repeated = False
         return closed
 
     def _ends_condition(self, header, token, previous):
@@ -163,7 +165,7 @@ class SwiftConditionNesting(RustConditionNesting):
             starts_statement = token in _SWIFT_STATEMENT_STARTS and not getattr(token, 'is_member_name', False)
             # A comma at the depth of the condition can separate generic arguments.
             ends = token in (';', '}', ')', ']') or line != header.tail_line and (
-                starts_statement or previous not in _SWIFT_TAIL_PREFIX and token not in ('.', '>', ','))
+                starts_statement or previous not in _SWIFT_TAIL_PREFIX and token not in _SWIFT_INFIX)
             header.tail_line = line
             return ends
         closing_line, header.closing_line = header.closing_line, None
