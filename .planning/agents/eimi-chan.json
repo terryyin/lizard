@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Eimi-chan",
-  "email": "eimi-chan@example.org",
-  "activity": "preparation",
-  "identity": "SEED-091#pr-820-go-if-initializers",
-  "host": "claude",
-  "model": "fable"
-}

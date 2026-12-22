@@ -346,9 +346,35 @@ Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
   - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
   - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
 
+## DD-503 — Focused Kotlin test split omitted two contributed PR tests
+
+Concrete defect. The story scope required keeping the PR's tests. After the 641-line PR suite was split into focused modules, completion inventory against PR #770 at `7e84e582` found `test_cast_to_parenthesized_type_does_not_take_next_lambda` and `test_anonymous_function_body_with_a_comparison_ends_at_a_comma` missing. Direct observation on `8044d922` already matched the PR assertions. Slice 7 restored the tests at `92e6e3f4`. Intent coverage on `11fa0e74` later Caught the relocated following-`if` promise.
+
+### Occurrences
+- Execution: SEED-091#pr-770-kotlin-expression-bodies
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 066 slice 7; conversation inventory on `8044d922` listed both names missing; restored tests in `testKotlinExpressionContinuation.py` and `testKotlinExpressionCallbacks.py`. Event date 2026-12-22.
+  - Observed effect: The focused suite passed while two contributed tests were absent. Completion inventory caught the gap before wrap-up. Slice 7 restored both tests; the reader was unchanged.
+
+## DD-504 — Direct Python observations failed until PYTHONPATH was set inside Nix
+
+Other. This repository's analyzer is imported from the checkout. Direct `python` probes need `nix develop -c env PYTHONPATH=. python ...`. Setting `PYTHONPATH` outside Nix, or omitting it, raised `ModuleNotFoundError: lizard`. The same failure recurred after session compaction when the working form had to be reconstructed.
+
+### Occurrences
+- Execution: SEED-091#pr-770-kotlin-expression-bodies
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Completion observation retries for `/tmp/kotlin-completion-observe.py`; later successful command `nix develop -c env PYTHONPATH=. python /tmp/kotlin-completion-observe.py`. Event date 2026-12-22.
+  - Observed effect: Seed-example and inventory observations failed until the import path was set inside Nix. Passing pytest runs were unaffected.
+
 ## Retention
 
-- Highest allocated local number: 502
+- Highest allocated local number: 504
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).

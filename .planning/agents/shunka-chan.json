@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "agent": "Shunka-chan",
   "email": "shunka-chan@example.org",
-  "activity": "preparation",
   "identity": "SEED-091#pr-781-ruby-nesting-depth",
-  "host": "claude",
-  "model": "fable"
+  "mode": "story-branch",
+  "branch": "claude/end-ruby-nesting-depth-at-statement-and-block-bo",
+  "host": "claude"
 }
