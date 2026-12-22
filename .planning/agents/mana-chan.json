@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Mana-chan",
-  "email": "mana-chan@example.org",
-  "identity": "SEED-091#pr-861-rust-local-functions",
-  "mode": "story-branch",
-  "branch": "claude/keep-enclosing-rust-loops-and-matches-out-of-loc",
-  "host": "claude"
-}

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "sessionId": "7a5612f4-18a1-414d-82f9-f5bd0380803e",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-22T08:09:31.456Z",
+  "story": "SEED-091#pr-781-ruby-nesting-depth",
+  "ranges": [
+    {
+      "base": "b917b3bbe1eb78e63cbe5a7aa293bda2f87efc53",
+      "candidate": "f3c117c42480ace6b6fda8cc918fc19603bb3ec5"
+    },
+    {
+      "base": "f3c117c42480ace6b6fda8cc918fc19603bb3ec5",
+      "candidate": "9f3467f459104ed5298d7097d91a64e3a953ac72"
+    },
+    {
+      "base": "9f3467f459104ed5298d7097d91a64e3a953ac72",
+      "candidate": "65e871e3fa93d6ffa2df5360bef413256cfd58a2"
+    },
+    {
+      "base": "65e871e3fa93d6ffa2df5360bef413256cfd58a2",
+      "candidate": "9bac8bb2868c7c038816acd111740c9f588aa35c"
+    },
+    {
+      "base": "9bac8bb2868c7c038816acd111740c9f588aa35c",
+      "candidate": "7560a882d0b6a193af3cf6a7aa5ded51f100a7b7"
+    },
+    {
+      "base": "7560a882d0b6a193af3cf6a7aa5ded51f100a7b7",
+      "candidate": "71e49637c090b37a58ac16a9d9bb58461ec2cb45"
+    },
+    {
+      "base": "71e49637c090b37a58ac16a9d9bb58461ec2cb45",
+      "candidate": "6b15df9b62cca048ab835aad8c90c89a5d37d17a"
+    },
+    {
+      "base": "6b15df9b62cca048ab835aad8c90c89a5d37d17a",
+      "candidate": "20c7ae9929995aa2e3be4894bd46fb48636a67d6"
+    }
+  ]
+}
