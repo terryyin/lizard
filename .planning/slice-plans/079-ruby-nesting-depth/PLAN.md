@@ -35,7 +35,8 @@ parameter lists that end early are out, as the story lists.
   - `test/test_languages/testRubyControlFlow.py` has 137 lines, and 540
     with the PR. Slice 3 puts the PR's tests in new topic files, each under
     250 lines, and leaves this file as it is on master.
-- `lizard_languages/ruby.py` goes from 171 to 241 lines and stays.
+- `lizard_languages/ruby.py` goes from 171 to 241 lines in slice 3. Slice 4
+  moves its nesting class out.
 - The PR changes six of the methods slice 2 moves. In slice 3, merge the PR
   head and resolve `rubylike.py` by taking the PR's text of each moved
   method into the new module. This keeps the contributor's history.
@@ -46,7 +47,7 @@ parameter lists that end early are out, as the story lists.
   other case is removed as covered elsewhere.
 - `_STATE_TOKENS` in `RubylikeStateMachine` repeats the tokens that
   `_state_global` acts on. `LuaStateMachine` already does the same on
-  master. Keep it unless slice 5 passes without it.
+  master. Keep it unless slice 6 passes without it.
 - Deliver on a branch that merges the PR head, to the contributor's branch
   or as a replacement that credits the contributor. Follow the
   [PR process](../../../.agents/skills/lizard-process-pr/SKILL.md).
@@ -73,13 +74,22 @@ master `3098af7b`. Production code is the same at both master revisions.
 | `wc -l` and `grep -n` on the two files that slices 1 and 2 split | `lizardnd.py` lines 141 to 375 are 235 lines and leave 140. `rubylike.py` lines 88 to 205 are 118 lines and leave 138. Each half fits under 250 with its imports, and the second still does with the PR's 76 added lines spread over both. |
 | `gh pr view 781` | Open, maintainer edits allowed, checks pass with web skipped. |
 
-**Open: real code.** Most of the frozen Ruby files are test fixtures, and
-some are this PR's own. Slice 4 freezes real projects and is the first
-comparison on them.
+**Real code, checked early on December 22.** The merge of `063039c0` into
+master `f740f34d` was compared with master on 326 Ruby files of Action Pack,
+Active Model and Jekyll, 1,125 other Rails library files and 167 Neovim Lua
+files. Only Ruby depths moved, 1,176 of 16,219, and Lua was equal. Ruby's own
+parser, Prism, gave a reference depth for 16,127 of the functions: 14,954
+agree on master and 16,084 on the merge. Of the changes, 1,131 are exact, 12
+come closer, 31 have no single matching `def` in the tree, and two are not
+corrections. `format_url` in Jekyll goes from 2
+to 3 and `apply_form_for_options!` in Rails from 1 to 2, where the tree gives
+1. Both hold sibling ternaries in the arguments of one call. Master counts
+such siblings as nested too, but there the `}` of an interpolation closed
+some of them. Slice 4 corrects this. Slice 5 repeats the comparison.
 
-**Open: the cost.** No valid timing exists. Without `-END` the merge adds
+**The cost** is within the bound, as slice 6 records. Without `-END` the merge adds
 one check per state change and none per token. With `-END` it replaces the
-extension's token loop with the reader's handler. Slice 5 settles it.
+extension's token loop with the reader's handler.
 
 ## Ordered slices
 
@@ -87,7 +97,7 @@ extension's token loop with the reader's handler. Slice 5 settles it.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Move the expression frames, `NDFileInfoAddition`, the patch helpers and
 `_init_nesting_depth_data` from `lizard_ext/lizardnd.py` into their own
@@ -98,11 +108,15 @@ before slice 3 adds the reader hand-over to it.
 Proof: `python -m pytest` passes unchanged, and `wc -l` gives fewer than 250
 lines for both files.
 
+Result: the context is in `lizard_ext/nesting_depth_context.py`, 243 lines,
+and `lizardnd.py` has 139. The moved text differs only in the now public
+`open_expression_brace`. The full suite passed, 5,086 with 6 skipped.
+
 ### 2. Move the method-definition states out of the shared parser
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Move the twelve states listed under Current decisions from
 `lizard_languages/rubylike.py` into a base class of `RubylikeStateMachine`
@@ -112,11 +126,15 @@ the block and statement tracking that slice 3 adds to the parser.
 Proof: `python -m pytest test/test_languages` passes unchanged, and `wc -l`
 gives fewer than 250 lines for both files.
 
+Result: `RubylikeFunctionStates` in `rubylike_function_states.py`, 152 lines,
+holds the twelve states verbatim, with `_ends_value`. `rubylike.py` has 120.
+The language tests passed, 3,827 with 4 skipped.
+
 ### 3. End each Ruby level with its statement or block
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given Ruby code with sequential conditions, modifiers, blocks,
 `begin`/`rescue` or parameter defaults, when Lizard analyzes it with `nd`,
@@ -137,13 +155,58 @@ taken from the PR where it has them and added where it does not, including
 on master. Keep the controls that hold their value: nested
 `if`/`while`/`if` 3 and `retry_limit` 2. Then the full suite.
 
-### 4. Show that only depth moves on real Ruby and Lua code
+Result: `063039c0` is merged. The new tests are in
+`testRubyNestingDepth.py`, `...Headers.py`, `...Sequences.py` and
+`testRubyReaderConfiguration.py`. On master 13 of the 25 fail, seven of them
+the PR's depth tests. The full suite passed, 5,111 with 6 skipped, and the
+corpus results equal those of the scratch merge. The PR's `next` override is
+gone: it added a call to every state change of Ruby and Lua without `nd`.
+`track_nesting_depth` replaces the global state of a tracking parser instead.
+
+### 4. End a condition with its argument or bracket
 
 Type: Behavior
 
-Status: planned
+Status: done
 
-Behavior: Given master and the slice 3 candidate, when both analyze the
+Behavior: Given one Ruby statement with several ternaries or modifiers in
+separate arguments or brackets, when Lizard analyzes it with `nd`, they are
+siblings. A condition inside another one still nests, and a modifier still
+covers everything before it in its bracket or statement.
+
+| Statement | Depth | Before |
+| --- | --- | --- |
+| `f(a ? 1 : 2, b ? 3 : 4)` | 1 | 2 |
+| `[(x if a), (y if b)]` | 1 | 2 |
+| `f(a ? 1 : 2) + g(b ? 3 : 4)` | 1 | 2 |
+| `h = {a: b ? 1 : 2, c: d ? 3 : 4}` | 1 | 2 |
+| `x ? f(a, b ? 1 : 2) : 3` | 2 | 2 |
+| `f(a ? 1 : 2, b ? 3 : 4) if c` | 2 | 3 |
+
+The nesting block already holds a statement's conditions. Let it hold them
+per bracket, starting at the first condition, so that statements without one
+read no more tokens. `ruby.py` would pass 250 lines, so the nesting class
+moves to its own module first. This is the correction for the two changes
+named under Decisive premises.
+
+Proof: the table as tests through `FileAnalyzer` with `nd`, the tests of
+slice 3 unchanged, and no function on the frozen Ruby files further from the
+syntax tree than on master.
+
+Result: `RubyNesting` in `ruby_nesting.py`, 116 lines, holds a statement's
+conditions in groups, and `ruby.py` has 177. The 26 cases are in
+`testRubyNestingDepthSiblings.py`; 18 failed before the change. The full
+suite passed, 5,137 with 6 skipped. On the frozen Ruby files 16,098 of 16,127
+functions equal the syntax tree, no function is further from it than on
+master, and none moved further than after slice 3.
+
+### 5. Show that only depth moves on real Ruby and Lua code
+
+Type: Behavior
+
+Status: done
+
+Behavior: Given master and the slice 4 candidate, when both analyze the
 same real Ruby and Lua files with no extension, `nd`, `ns` and both, every
 difference is a Ruby nesting depth, and every sampled change is a
 correction. Lua results are equal.
@@ -156,30 +219,42 @@ correction. Lua results are equal.
 3. Read at least 30 depth changes, with every increase among them.
 
 This is the probe for the open real-code premise. A difference other than
-Ruby depth, or a change that is not a correction, stops slice 6 and changes
-slice 3.
+Ruby depth, or a change that is not a correction, stops slice 7 and changes
+slice 4.
 
 Proof: the counts and the list of read changes with a verdict for each,
 kept as [local evidence](../../../.agents/skills/lizard-process-pr/SKILL.md#keep-evidence-local).
 
-### 5. Show that Ruby and Lua analysis stays fast enough
+Result, for `9bac8bb2` against master `f740f34d`: with `none`, `nd`, `ns` and
+`nd+ns`, only Ruby nesting depth moves, in 1,185 of 16,219 functions, the same
+ones with `nd` and `nd+ns`. All 4,064 Lua functions are equal. Every change is
+judged against the syntax tree and not only a sample: 1,144 are exact, 10 come
+closer and none is worse. The other 31 sit where master already misreads a
+heredoc or a regular expression, so no `def` has their lines. All 31 go down,
+and reading them showed each to be nearer the code. The corpus is 326 Ruby
+files of Action Pack and Active Model (rails `45d82717`) and Jekyll
+(`97c3bdc8`), 1,125 files of six other Rails libraries, and 167 Lua files of
+Neovim (`361fa347`), kept with the scripts in
+`~/.cache/lizard-SEED-091-ruby-nd`.
+
+### 6. Show that Ruby and Lua analysis stays fast enough
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and current master, when Lizard analyzes Ruby
 through the API with and without `nd`, and Lua without it, each paired 95%
 upper slowdown bound is below 3%.
 
-Run 12 fresh launches each of `api` on the Ruby corpus of slice 4, `api
+Run 12 fresh launches each of `api` on the Ruby corpus of slice 5, `api
 --extension nd` on it and `api` on the Lua corpus, in rotation, with a new
 `--out` each. Write down the three comparisons and the count before the
 first launch.
 
-This is the probe for the open cost premise. If a bound is not met, slice 6
-does not start. Profile the candidate, look first at `next` and
-`_global_with_nesting`, and repeat the proofs of slices 3 and 4 after any
+This is the probe for the open cost premise. If a bound is not met, slice 7
+does not start. Profile the candidate, look first at
+`_global_with_nesting`, and repeat the proofs of slices 3 to 5 after any
 change.
 
 Proof: `combine_launches.py` reports `passes` for the three comparisons
@@ -190,7 +265,16 @@ launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because several sibling stories need this host for timing.
 On a busy host, defer this slice.
 
-### 6. Give users the result and the contributor a decision
+Result: `passes` for all three, for `9bac8bb2` against `f740f34d`, 12
+launches each and all kept. Another job ran during a few of them.
+
+| Comparison | Mean | 95% interval |
+| --- | --- | --- |
+| Ruby | +0.80% | [-0.21%, 1.83%] |
+| Ruby with `nd` | +1.85% | [1.15%, 2.56%] |
+| Lua | +0.91% | [0.03%, 1.79%] |
+
+### 7. Give users the result and the contributor a decision
 
 Type: Behavior
 
@@ -201,7 +285,7 @@ or closed in favor of a replacement that credits the contributor, with the
 corrections stated, or stays open with a reproducible reason.
 
 1. Refresh the PR head, discussion and master. If the head moved, repeat
-   slices 3 and 4 against it.
+   slices 3 to 5 against it.
 2. Run the full checks below on the final candidate. Land it once landing
    is authorized.
 3. Comment on #781, and close it if it was replaced, once that is
@@ -210,6 +294,18 @@ corrections stated, or stays open with a reproducible reason.
 
 Proof: those examples on the landed revision, and passing hosted checks on
 it.
+
+## Story obligations
+
+### G1. A ternary on a command call with a `do` block
+Reported: slice 4 — "`log a ? 1 : 2, m.each do |p| x end ? 1 : 2` now gives 1, where HEAD and the tree give 2."
+Story clause: "warns about real nesting and not about sequential conditions"
+Disposition: no user cost "warns about real nesting and not about sequential conditions": the shape is a ternary on a whole command call without parentheses, whose arguments hold another ternary and which takes a `do` block. Generated code found it. None of the 16,127 functions compared in Rails and Jekyll has it.
+
+### G2. Siblings around an `unless` modifier
+Reported: slice 4 — "`f(a ? 1 : 2) unless b ? 3 : 4` gives 2 where the tree gives 1, because nothing ends the earlier conditions at `unless`."
+Story clause: "A level ends with its block, statement, parameter default or header."
+Disposition: no user cost "A level ends with its block, statement, parameter default or header.": the level ends with its statement, as the story promises, and master also gives 2. None of the 16,127 functions compared has it.
 
 ## Verification
 
@@ -224,8 +320,8 @@ process.
 
 ## Plan review
 
-Slice-plan refinement was not needed: two moves that make room, one rule,
+Slice-plan refinement was not needed: two moves that make room, two rules,
 two measurements and one PR decision, each with its own proof. Two concerns
-remain, the open real-code premise and the open cost premise. Slices 4 and 5
-bound them, and each stops slice 6 on failure. Slice 3 carries a merge with
+remained, the real-code premise and the cost premise. Slices 5 and 6
+bound them, and each stops slice 7 on failure. Slice 3 carries a merge with
 six methods to resolve by hand, which may take it near its 15 minutes.
