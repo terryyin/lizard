@@ -89,6 +89,29 @@ class TestScala(unittest.TestCase):
         self.assertEqual("foo", result[0].name)
         self.assertEqual(2, result[0].parameter_count)
 
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def readNotice(locale: String, notice: String = """Service is unavailable.
+Try again later."""): String = locale + notice
+}
+''')
+        self.assertEqual(["locale", "notice"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
+    def test_annotation_arguments_do_not_name_the_parameter(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def read(@deprecated(message = """Use the new
+API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
+    def after(): Int = 0
+}
+''')
+        self.assertEqual(
+            [("read", ["id", "locale"], 3), ("after", [], 0)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
+
     def test_function_with_complexity(self):
         result = get_scala_function_list('''
             def foo(query: String): Bool = {
