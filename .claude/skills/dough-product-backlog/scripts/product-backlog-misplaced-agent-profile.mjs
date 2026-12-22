@@ -4,8 +4,8 @@
 // nothing is moved. No filesystem, Git, or Node-only imports, so a merge
 // adapter reading its index and a publisher reading a candidate share it.
 
+import { agentProfileDirectory } from "./product-backlog-agent-identity.mjs";
 import {
-  agentProfileDirectory,
   parseAgentProfileFile,
   profileAgentName,
 } from "./product-backlog-agent-profile.mjs";

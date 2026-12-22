@@ -16,7 +16,7 @@ function assertExpectedWorkflowName(runs, workflow) {
     );
 }
 
-export function matchingCiRuns(runs, { branch, sha, workflow }) {
+function matchingCiRuns(runs, { branch, sha, workflow }) {
   assertExpectedWorkflowName(runs, workflow);
   return runs.filter(
     (run) =>
@@ -130,7 +130,9 @@ function createGitHubRunAcquisition({ branch, startedAt, github }) {
 // of `matching` once seen (createGitHubRunAcquisition's startup/observed-run
 // pruning), so `discoverIntegratedCandidates` supplies the observed branch's
 // bounded history as integrated-state candidates, whose current attempt
-// `readCurrentAttempt` reads afresh.
+// `readCurrentAttempt` reads afresh. `pushExclusionPolicy` names the selected
+// check whose published push trigger may exclude a revision
+// (ci-excluded-revision.mjs).
 export function createGitHubAcquisition({
   repo,
   branch,
@@ -147,6 +149,7 @@ export function createGitHubAcquisition({
       discoverIntegratedCandidateRuns({ branch, github, signal }),
     readCurrentAttempt: async (run, { jobs } = {}) =>
       readCurrentGitHubAttempt({ github, run, jobs, signal }),
+    pushExclusionPolicy: { check: github.selector, context: "push" },
   };
 }
 

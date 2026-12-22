@@ -2,6 +2,102 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-098_ad-hoc-work.json",
+      "identity": "SEED-098#ad-hoc-work",
+      "completedAt": "2026-12-22T14:47:14.412Z",
+      "blob": "9e37ce2e1dad4088fbe003f7d4f928440a011097"
+    },
+    {
+      "fileName": "SEED-097_ruby-inline-modifier-before-end.json",
+      "identity": "SEED-097#ruby-inline-modifier-before-end",
+      "completedAt": "2026-12-22T10:40:22.415Z",
+      "blob": "191168f3544ae286d8a49661b18938cc052abaff"
+    },
+    {
+      "fileName": "SEED-091_pr-781-ruby-nesting-depth.json",
+      "identity": "SEED-091#pr-781-ruby-nesting-depth",
+      "completedAt": "2026-12-22T08:04:08.168Z",
+      "blob": "2fb8d6ce9c705d32ed9f6f0cb227c9e2ebb0967c"
+    },
+    {
+      "fileName": "SEED-091_pr-729-receiver-recursion.json",
+      "identity": "SEED-091#pr-729-receiver-recursion",
+      "completedAt": "2026-12-22T06:09:54.742Z",
+      "blob": "fba8241ca00d4c78ad942f2dedf0af69df0d39a5"
+    },
+    {
+      "fileName": "SEED-091_pr-770-kotlin-expression-bodies.json",
+      "identity": "SEED-091#pr-770-kotlin-expression-bodies",
+      "completedAt": "2026-12-22T05:52:58.693Z",
+      "blob": "d9b0937072309187359b9b3d1c40d98177ef16cf"
+    },
+    {
+      "fileName": "SEED-091_pr-838-escaped-generic.json",
+      "identity": "SEED-091#pr-838-escaped-generic",
+      "completedAt": "2026-12-21T22:16:55.167Z",
+      "blob": "e16b94b3902b28181db2f8bcb1cbc629d050b675"
+    },
+    {
+      "fileName": "SEED-091_pr-811-escaped-members.json",
+      "identity": "SEED-091#pr-811-escaped-members",
+      "completedAt": "2026-12-21T18:09:10.770Z",
+      "blob": "b145a9bcc23fc858e3df0dac4fc093aad312f5b7"
+    },
+    {
+      "fileName": "SEED-091_pr-752-php-word-operators.json",
+      "identity": "SEED-091#pr-752-php-word-operators",
+      "completedAt": "2026-12-21T17:13:34.800Z",
+      "blob": "9d6a9d49b5fd3e1e9a883747cff7b0f9fa8fa7e7"
+    },
+    {
+      "fileName": "SEED-091_pr-861-rust-local-functions.json",
+      "identity": "SEED-091#pr-861-rust-local-functions",
+      "completedAt": "2026-12-21T15:44:33.628Z",
+      "blob": "abaeb8c5a669ac799b873adc8ac60b12b1902681"
+    },
+    {
+      "fileName": "SEED-091_pr-745-template-owner.json",
+      "identity": "SEED-091#pr-745-template-owner",
+      "completedAt": "2026-12-21T14:33:57.184Z",
+      "blob": "845f3c8870e43b36d037b21164f0aea6957ea32c"
+    },
+    {
+      "fileName": "SEED-091_pr-822-condition-block-nesting.json",
+      "identity": "SEED-091#pr-822-condition-block-nesting",
+      "completedAt": "2026-12-21T12:59:54.692Z",
+      "blob": "271168381642be289a58071a61a6a292d79325c4"
+    },
+    {
+      "fileName": "SEED-091_pr-667-csharp-interpolation.json",
+      "identity": "SEED-091#pr-667-csharp-interpolation",
+      "completedAt": "2026-12-21T03:41:54.432Z",
+      "blob": "ad2a0144fc82b9b468e742a1082a363df5c1d7b3"
+    },
+    {
+      "fileName": "SEED-091_pr-703-rust-braced-return-types.json",
+      "identity": "SEED-091#pr-703-rust-braced-return-types",
+      "completedAt": "2026-12-20T16:21:09.745Z",
+      "blob": "e62fc7ef423e98dee74e770b78f67a50aec3132a"
+    },
+    {
+      "fileName": "SEED-091_pr-858-rust-tuple-fields.json",
+      "identity": "SEED-091#pr-858-rust-tuple-fields",
+      "completedAt": "2026-12-20T06:14:11.185Z",
+      "blob": "82b9d2c17e380d81209e32954ce1cd70cf6905dc"
+    },
+    {
+      "fileName": "SEED-091_pr-743-recursion-cost.json",
+      "identity": "SEED-091#pr-743-recursion-cost",
+      "completedAt": "2026-12-20T05:11:31.340Z",
+      "blob": "d542a7249a5e3a8892ae9d2f93240526cc4f0f26"
+    },
+    {
+      "fileName": "SEED-094_qualify-parser-prs.json",
+      "identity": "SEED-094#qualify-parser-prs",
+      "completedAt": "2026-12-19T14:04:00.071Z",
+      "blob": "317e16e8c66aaaef0d79be6576a6b8c65c0ac531"
+    },
+    {
       "fileName": "SEED-091_pr-batch-performance-qualification.json",
       "identity": "SEED-091#pr-batch-performance-qualification",
       "completedAt": "2026-12-19T00:41:53.559Z",
@@ -264,54 +360,6 @@
       "identity": "SEED-071#process-hafez-prs-nov21-23",
       "completedAt": "2026-11-23T01:48:35.243Z",
       "blob": "3dfd320aeaa1dc483f311bb10f2c3a45bda7ecbc"
-    },
-    {
-      "fileName": "SEED-070_process-hafez-prs-nov19-21.json",
-      "identity": "SEED-070#process-hafez-prs-nov19-21",
-      "completedAt": "2026-11-21T10:27:16.051Z",
-      "blob": "58a766198217e18c2b494d8cdfdf181ee5a6154c"
-    },
-    {
-      "fileName": "SEED-068_js-asi-parenthesized-assignment.json",
-      "identity": "SEED-068#js-asi-parenthesized-assignment",
-      "completedAt": "2026-11-20T16:21:49.473Z",
-      "blob": "00dc3c76f45bb9c6ce566edf62277b0198441fa1"
-    },
-    {
-      "fileName": "SEED-067_cognitive-comma-ends-ternary.json",
-      "identity": "SEED-067#cognitive-comma-ends-ternary",
-      "completedAt": "2026-11-20T15:33:20.899Z",
-      "blob": "f5b4c0446c0ea7aac3b7724d6c9437bbf4fde4c1"
-    },
-    {
-      "fileName": "SEED-066_land-hafez-js-prs-under-performance.json",
-      "identity": "SEED-066#land-hafez-js-prs-under-performance",
-      "completedAt": "2026-11-20T07:21:46.339Z",
-      "blob": "e8ef0f2a5e9962fad00792f923c247e71d703be3"
-    },
-    {
-      "fileName": "SEED-065_process-pr-575.json",
-      "identity": "SEED-065#process-pr-575",
-      "completedAt": "2026-11-20T04:32:44.989Z",
-      "blob": "3a5c90db8739d2c4e4e032f5dcbe8be6385aea9b"
-    },
-    {
-      "fileName": "SEED-064_process-pr-577.json",
-      "identity": "SEED-064#process-pr-577",
-      "completedAt": "2026-11-20T04:32:44.922Z",
-      "blob": "8f9e435100bd50883222661cd0dedc7f13cf7ab4"
-    },
-    {
-      "fileName": "SEED-063_process-pr-578.json",
-      "identity": "SEED-063#process-pr-578",
-      "completedAt": "2026-11-20T04:32:44.822Z",
-      "blob": "7b7d46f12249210dfa4da3e071e9327d76662bff"
-    },
-    {
-      "fileName": "SEED-062_process-pr-576.json",
-      "identity": "SEED-062#process-pr-576",
-      "completedAt": "2026-11-20T04:32:44.710Z",
-      "blob": "570e4a7cb6590846ca70bde6b0deddfb578d4827"
     }
   ],
   "unreadable": []

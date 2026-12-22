@@ -10,7 +10,7 @@ const eventFilePattern = /^(\d{12})\.json$/;
 const defaultTerminalResultDeadlineMs = 5_000;
 const terminalResultPollMs = 20;
 export const terminalResultDeadlineCode = "CI_OBSERVER_TERMINAL_DEADLINE";
-export const terminalResultDeadlineReason =
+const terminalResultDeadlineReason =
   "CI observer terminal result was not published before its lifecycle deadline";
 
 export function readMailboxEvents(directory, after = 0) {
