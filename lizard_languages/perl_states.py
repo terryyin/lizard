@@ -180,6 +180,9 @@ class PerlStates(CodeStateMachine):
         elif token == '(':
             self.paren_count = 1
             self.sub_state(self._state_function_prototype)
+        elif not (token[0].isalpha() or token[0] in "_:'"):
+            # A hash key, `$info->{sub}` or `sub => 1`, declares nothing.
+            self.next(self._state_function_body, token)
         else:
             self._start_function(token, nested=True)
             self.next(self._state_nested_named_sub_brace_search)
