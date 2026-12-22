@@ -246,6 +246,30 @@ tests live in `testKotlinExpressionNesting.py`. Focused Kotlin pytest
 passed 153 tests after the coordinator recheck of the refactored reader.
 Language and extension suites passed 4168 tests with 4 skipped.
 
+### 7. Keep the remaining contributed expression tests
+
+Type: Behavior
+
+Status: done
+
+Behavior: Restore the two contributed tests omitted when the PR suite was
+split into focused modules. A parenthesized cast must leave the following
+lambda outside `snapshot`. An anonymous comparison to a number must end at
+the comma so the next argument stays with `f`.
+
+Proof: Port `test_cast_to_parenthesized_type_does_not_take_next_lambda`
+and `test_anonymous_function_body_with_a_comparison_ends_at_a_comma` from
+PR #770 at `7e84e582`. Keep the existing LIMIT comparison controls. Run
+the focused Kotlin suite.
+
+Accepted: the two contributed tests are restored. The parenthesized cast
+reports snapshot 3–3 CCN 1 and handler 1–5 CCN 2. The comparison-comma
+fixture reports anonymous 3–3 CCN 1 and `f` 2–5 CCN 2. LIMIT controls
+remain. The tests live in `testKotlinExpressionContinuation.py` and
+`testKotlinExpressionCallbacks.py`. Focused Kotlin pytest passed 155
+tests. The reader was unchanged, so the language and extension suites
+were not rerun. The refactor pass found the restored tests already clean.
+
 ## Verification
 
 Use Kotlin source strings through get_kotlin_function_list or analyze_file
@@ -276,6 +300,13 @@ each slice. Before completion run `nix develop -c python -m pytest` and
 - Setter parameter names on the Call fixture remain empty, as on the
   pre-slice reader. The seed asked that accessors stay separate on lines
   13 and 14.
+- Completion inventory against PR #770 at `7e84e582` found two contributed
+  tests missing after the focused-module split:
+  `test_cast_to_parenthesized_type_does_not_take_next_lambda` and
+  `test_anonymous_function_body_with_a_comparison_ends_at_a_comma`.
+  Direct observation on `8044d922` already matches the PR assertions:
+  snapshot 3–3 CCN 1 with handler 1–5 CCN 2, and anonymous 2–2 CCN 1
+  with `f` 1–4 CCN 2. Slice 7 restores those tests.
 
 ## Plan review
 

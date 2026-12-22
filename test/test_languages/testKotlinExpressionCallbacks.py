@@ -5,6 +5,15 @@ from .kotlin_helpers import function_range_and_ccn, get_kotlin_function_list
 
 class TestKotlinExpressionCallbacks(unittest.TestCase):
 
+    def test_anonymous_function_body_with_a_comparison_ends_at_a_comma(self):
+        result = get_kotlin_function_list('''
+fun f() {
+    consume(fun(a: Int) = a < 0,
+        if (true) 1 else 0)
+}
+        ''')
+        self.assertEqual([("", 3, 3, 1), ("f", 2, 5, 2)], function_range_and_ccn(result))
+
     def test_anonymous_function_body_with_a_comparison_to_a_name_ends_at_a_comma(self):
         result = get_kotlin_function_list('''
 fun choose(limit: Int, strict: Boolean): Pair<(Int) -> Boolean, Int> {

@@ -131,6 +131,19 @@ fun register(values: Any) {
         ''')
         self.assertEqual([("snapshot", 2, 2, 1), ("register", 1, 4, 1)], function_range_and_ccn(result))
 
+    def test_cast_to_parenthesized_type_does_not_take_next_lambda(self):
+        result = get_kotlin_function_list('''\
+fun handler(enabled: Boolean, callback: Any): () -> Unit = run {
+    @Suppress("UNCHECKED_CAST")
+    fun snapshot() = callback as (() -> Unit)
+    { if (enabled) snapshot()() }
+}
+        ''')
+        self.assertEqual(
+            [("snapshot", 3, 3, 1), ("handler", 1, 5, 2)],
+            function_range_and_ccn(result),
+        )
+
     def test_lambda_on_the_line_after_a_complete_expression_body_is_not_part_of_it(self):
         result = get_kotlin_function_list('''
 fun makeCounter(enabled: Boolean): () -> Int = run {
