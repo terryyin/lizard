@@ -278,7 +278,7 @@ launches each and all kept. Another job ran during a few of them.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Lizard on master gives the seed's key examples. PR #781 is merged,
 or closed in favor of a replacement that credits the contributor, with the
@@ -294,6 +294,22 @@ corrections stated, or stays open with a reproducible reason.
 
 Proof: those examples on the landed revision, and passing hosted checks on
 it.
+
+Result, with the developer's authorization on December 22: landed on master
+as `6bc03abd`. Its production code and tests equal those of `9bac8bb2`, whose
+full checks passed with 5,137 tests. The key examples give the story's values
+on the landed revision and its hosted checks passed. #781 was still at
+`063039c0` without discussion. The landing merged it with the contributor's
+commits, and [a comment](https://github.com/terryyin/lizard/pull/781#issuecomment-7942401636)
+states the corrections.
+
+## Execution complete
+
+Product advice: no correction to this work is needed. One existing defect is
+worth a story of its own: a modifier `if` before an `end` on the same line,
+as in `jobs.each do |job| job.run if job.ready? end`, hides that `end`, so
+the function around it is missing from the results. Master did so before this
+work, with and without `nd`.
 
 ## Story obligations
 
