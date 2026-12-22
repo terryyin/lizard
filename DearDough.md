@@ -130,6 +130,13 @@ When slice planning names an already-oversized suite as the only proof home and 
 - Execution: SEED-075#ruby-percent-literal-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-075#perl-word-operator-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-075#kotlin-adjacent-nested-comments at `09437ff0`. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 081 at `102e0fea` put a test in `testLua.py` (505 lines, unmentioned) and all Ruby tests in `testRubyBlockEnds.py` (210 lines before about 70 more); session `75a95a41-6b74-4e90-acc2-e9c94b28b495`, refactor stop on 2026-12-22 between 18:33 and 18:39 +08:00; new files `testRubyModifierEnds.py` and `testLuaModifierEnds.py` at `d255622d`
+  - Observed effect: The refactor pass split the Ruby file and stopped on `testLua.py`. The coordinator moved the new test to its own file, reran `make` and resumed the reviewer. No human decision was needed.
 
 ## DD-491 — Black assumed as selective formatter, then `git checkout` wiped the slice
 
@@ -155,6 +162,15 @@ Former local code: DD-492.
 
 [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-550.md#evidence-2026-11-30-lizard-dd-492).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+- Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`
+  - Timestamp: 2026-12-22T18:29:43+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: session `75a95a41-6b74-4e90-acc2-e9c94b28b495`; run records `red.log` and `green.log`; delegation guidance allows local work "only for a single interactive slice"
+  - Observed effect: The coordinator implemented the plan's one slice itself, in 2.9 active minutes, in a background session where no developer took part. A separate agent did the refactor pass.
+  - Inference: Whether a one-slice plan in a background session counts as interactive is unclear in the guidance.
 
 ## DD-493 — Absolute one-second Svelte timing assertions fail `make` under host load
 
