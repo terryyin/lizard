@@ -1,3 +1,5 @@
+import pytest
+
 from lizard import FileAnalyzer, get_extensions
 
 
@@ -134,3 +136,22 @@ func next(_ ready: Bool) { if ready { print("next") } }
 """
     functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
     assert [(function.name, function.max_nesting_depth) for function in functions] == [('poll', 2), ('next', 1)]
+
+
+@pytest.mark.parametrize('operator, depth', [
+    ('&', 2), ('|', 2), ('^', 2), ('<<', 2), ('===', 2), ('!==', 2), ('&&', 2), ('??', 2),
+    ('as? Int ??', 2), ('? 0 :', 3)])
+@pytest.mark.parametrize('line_break', ['\n        {} ', ' {}\n        '])
+def test_repeat_condition_continues_on_either_side_of_an_operator(operator, depth, line_break):
+    source = """\
+func poll(_ jobs: [Int], _ flags: Int) {
+    repeat { print("poll") } while flags%sjobs.reduce(0) { total, job in
+        if job < 0 { return total }
+        return total | job
+    } != 0
+    if flags != 0 { print("done") }
+}
+func next(_ ready: Bool) { if ready { print("next") } }
+""" % line_break.format(operator)
+    functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
+    assert [(function.name, function.max_nesting_depth) for function in functions] == [('poll', depth), ('next', 1)]
