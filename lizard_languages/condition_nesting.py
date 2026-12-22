@@ -34,6 +34,12 @@ class _Group:  # pylint: disable=too-few-public-methods
         self.repeats = repeats
 
 
+_EXPRESSION_GROUPS = {opener: _Group(opener, suspends=True) for opener in '([{'}
+_REPEAT = _Group('repeat', suspends=False)
+_REPEAT_BODY = _Group('{', suspends=False, repeats=True)
+_BLOCK = _Group('{', suspends=False)
+
+
 class RustConditionNesting:
     """A brace after an operator, in a pattern or after a match value is part of the condition."""
 
@@ -41,7 +47,7 @@ class RustConditionNesting:
     _reads = _STARTS | {'}'}
     # The tokens to read inside a condition or a group.
     _condition_reads = _STARTS | _BRACKETS | {'let', '=', 'match', ';', '=>'}
-    # Whether the next token decides something, whatever it is.
+    # Whether _read_pending needs the next token, whatever it is.
     _pending = False
 
     def __init__(self, context):
@@ -54,26 +60,37 @@ class RustConditionNesting:
         condition_reads = self._condition_reads
         opened = self._open
         for token in tokens:
-            if not (opened or token in reads) or token == '\n':
+            if not opened and token not in reads:
                 yield token
                 continue
             if token not in condition_reads and not self._pending:
-                previous = token
+                if token != '\n':
+                    previous = token
                 yield token
                 continue
-            closed = self._read(token, previous)
+            if token == '\n':
+                yield token
+                continue
+            if self._pending and self._read_pending(token):
+                closed = None
+            else:
+                closed = self._read(token, previous)
             previous = token
             yield token
             if closed is not None:
                 # The shared depth code has released the levels inside the group.
                 self._close(closed)
 
+    def _read_pending(self, token):
+        """Return whether the token has no other meaning."""
+        raise NotImplementedError
+
     def _read(self, token, previous):
-        header = self._header()
         if token in _CLOSERS:
             if token == '}':
                 self.context.end_statement()
             return self._pop_group(_CLOSERS[token])
+        header = self._header()
         if token in _STARTS and not getattr(token, 'is_member_name', False):
             if header:
                 self.context.open_expression(None)
@@ -82,8 +99,8 @@ class RustConditionNesting:
             self._open_group(token)
         elif token == '{':
             self._open_brace(header, previous)
-        elif header:
-            self._read_condition(header, token)
+        else:
+            self._read_word(header, token)
         return None
 
     def _header(self):
@@ -91,11 +108,11 @@ class RustConditionNesting:
 
     def _open_group(self, opener):
         self.context.open_expression(None)
-        self._open.append(_Group(opener, suspends=True))
+        self._open.append(_EXPRESSION_GROUPS[opener])
 
     def _open_brace(self, header, previous):
         if header is None:
-            self._open.append(_Group('{', suspends=False))
+            self._open.append(_BLOCK)
         elif self._in_condition(header, previous):
             self._open_group('{')
         else:
@@ -104,10 +121,11 @@ class RustConditionNesting:
                 self._open.append(_Group('{', suspends=header.nested))
 
     def _pop_group(self, opener):
-        while self._header() or opener == '{' and self._open and self._open[-1].opener != '{':
-            self._open.pop()
-        if self._open and self._open[-1].opener == opener:
-            return self._open.pop()
+        opened = self._open
+        while opened and opened[-1].opener != opener and (opened[-1].opener is None or opener == '{'):
+            opened.pop()
+        if opened and opened[-1].opener == opener:
+            return opened.pop()
         return None
 
     def _close(self, group):
@@ -120,7 +138,9 @@ class RustConditionNesting:
             return True
         return header.pattern or previous in _RUST_BLOCK_PREFIX
 
-    def _read_condition(self, header, token):
+    def _read_word(self, header, token):
+        if header is None:
+            return
         if token == 'let':
             header.pattern = True
         elif token == '=':
@@ -141,7 +161,7 @@ class SwiftConditionNesting(RustConditionNesting):
     _condition_reads = _STARTS | _BRACKETS | {'repeat', ';'}
     _repeated = False
 
-    def _read(self, token, previous):
+    def _read_pending(self, token):
         self._pending = False
         header = self._header()
         if header and header.closing_line is not None:
@@ -150,31 +170,30 @@ class SwiftConditionNesting(RustConditionNesting):
                 self.context.end_statement()
             header.closing_line = None
         repeated, self._repeated = self._repeated, False
-        if self._open and self._open[-1].opener == 'repeat':
+        if self._open and self._open[-1] is _REPEAT:
             self._open.pop()
             if token == '{':
-                self._open.append(_Group('{', suspends=False, repeats=True))
-                return None
-        if token == 'repeat':
-            if not getattr(token, 'is_member_name', False):
-                self._open.append(_Group('repeat', suspends=False))
-                self._pending = True
-            return None
-        if repeated and token == 'while':
-            return None
-        return super()._read(token, previous)
+                self._open.append(_REPEAT_BODY)
+                return True
+        return repeated and token == 'while'
 
     def _in_condition(self, header, previous):
         return True
 
     def _close(self, group):
         super()._close(group)
+        if group.opener != '{':
+            return
         self._repeated = self._pending = group.repeats
         header = self._header()
-        if header and group.opener == '{':
+        if header:
             header.closing_line = self.context.current_line
             self._pending = True
 
-    def _read_condition(self, header, token):
-        if token == ';':
+    def _read_word(self, header, token):
+        if token == 'repeat':
+            if not getattr(token, 'is_member_name', False):
+                self._open.append(_REPEAT)
+                self._pending = True
+        elif token == ';' and header:
             self._open.pop()
