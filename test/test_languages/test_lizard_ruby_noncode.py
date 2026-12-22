@@ -490,3 +490,44 @@ def test_a_ruby_comment_can_forgive_a_warning(tmp_path):
     _, result = _run_forgiveness_check(tmp_path, '#lizard forgive\n')
     assert result.returncode == 0, result.stderr
     assert 'warning: real has' not in result.stdout
+
+
+@pytest.mark.parametrize('command', [
+    'puts <<~HELP', 'raise UsageError, <<~HELP', 'expect(notice).to eq <<~HELP',
+    "return <<~'HELP' unless tap", 'puts <<~HELP # if asked', 'log([<<~HELP,\n  notice])'])
+def test_text_with_an_apostrophe_does_not_hide_its_method(command):
+    opener, _, rest = command.partition('\n')
+    source = f'''
+def explain(tap)
+  notice = <<~NOTICE
+    It's ready.
+  NOTICE
+  {opener}
+    To do this in #{{tap.path}} with #{{Gem.ruby}}, use the author's settings.
+  HELP
+  {rest}
+  finish if notice
+end
+
+def verified
+  ready
+end
+'''
+    result = analyze_file.analyze_source_code('notices.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in result.function_list] == [
+        ('explain', 2, 11, 2 + ('unless' in command)), ('verified', 13, 15, 1)]
+
+
+def test_a_shift_of_a_local_keeps_the_guard_before_its_operand_line():
+    source = '''
+def mask(pages)
+  pages <<~MASK
+  save if ready
+  MASK
+end
+'''
+    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (6, 2)

@@ -113,22 +113,27 @@ _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
 # The opener can stand alone, follow an assignment, or appear in a call.
-# Keep a shift such as pages <<~mask separate.
+# Keep a shift such as pages <<~mask separate. An apostrophe inside a word
+# is never code, so any opener before such text starts a heredoc.
 _HEREDOC_MEMBER = r"\.[A-Za-z_]\w*[!?]?(?:\([ \t]*(?:'[^'\r\n]*'|:\w+|\w+)?[ \t]*\))?"
 _HEREDOC_COMMAND_NAME = r"[a-z_]\w*[!?]?"
 _HEREDOC_COMMAND_PREFIX = r"^[ \t]*(?P<heredoc_command>" + _HEREDOC_COMMAND_NAME + r")[ \t]+"
 _MAYBE_HEREDOC_COMMAND = re.compile(_HEREDOC_COMMAND_PREFIX + r"<<", re.M)
+_HEREDOC_END = r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
+_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*"
 _SIMPLE_HEREDOC = (
     r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|"
-    + _HEREDOC_COMMAND_PREFIX + r")"
+    + _HEREDOC_COMMAND_PREFIX + r"|(?P<heredoc_prose>))"
     r"(?P<heredoc_opener><<(?P<heredoc_indent>[-~])?"
     r"(?P<heredoc_quote>['\"`])?(?P<heredoc_label>[A-Za-z_]\w*)"
     r"(?(heredoc_quote)(?P=heredoc_quote)))"
-    r"(?P<heredoc_suffix>(?:" + _HEREDOC_MEMBER + r")*"
+    r"(?P<heredoc_suffix>(?(heredoc_prose)(?:(?!<<)[^\r\n])*|(?:" + _HEREDOC_MEMBER + r")*"
     r"(?(heredoc_call)(?:[ \t]*,[ \t]*(?:\w+:[ \t]+)?[:@]?\w+)*[ \t]*[)\]]*)"
-    r"(?:[ \t]*\#[^\r\n]*)?)[ \t]*\r?\n"
-    r"(?P<heredoc_body>(?:(?!^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$)[^\n]*\n)*)"
-    r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
+    r"(?:[ \t]*\#[^\r\n]*)?))[ \t]*\r?\n"
+    # The limit keeps a file with many shifts from being searched again and again.
+    r"(?(heredoc_prose)(?=(?:" + _HEREDOC_LINE + r"\n){0,99}?" + _HEREDOC_LINE + r"\w'\w)"
+    r"(?=(?:" + _HEREDOC_LINE + r"\n){1,100}" + _HEREDOC_END + r"))"
+    r"(?P<heredoc_body>(?:" + _HEREDOC_LINE + r"\n)*)" + _HEREDOC_END
 )
 _QUEUE_LABEL = r"""(?:'[A-Za-z_]\w*'|"[A-Za-z_]\w*"|`[A-Za-z_]\w*`|[A-Za-z_]\w*)"""
 _QUEUE_OPENER = r"<<[-~]?" + _QUEUE_LABEL

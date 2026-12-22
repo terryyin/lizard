@@ -138,6 +138,8 @@ class RubylikeStateMachine(RubylikeFunctionStates):
             self.next(self._state_global)
             self.sub_state(self._block("do"), token=token)
         else:
+            if self.nesting:
+                self.nesting.block(self.context.current_function, "do").finish()
             self.br_count += 1
             self.next(self._if, token)
 

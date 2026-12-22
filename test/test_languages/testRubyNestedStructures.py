@@ -30,6 +30,10 @@ def test_conditions_in_separate_arguments_or_statements_are_siblings(statement):
     ('x if a while b', 2),
     ('jobs.each do |job| x if a; y if b end', 2),
     ('x if jobs.any? { |job| y; z if job }; w if b', 2),
+    ('return if jobs.any? do _1.ready? end', 2),
+    ('return if jobs.any? do |job| job.ready? end', 2),
+    ('x if jobs.any? do _1.ready? end; y if b', 2),
+    ('x if jobs.any? do _1.ready? end && b\n  jobs.each do y end', 2),
     ('x ? y : z', 0),
 ])
 def test_only_enclosing_structures_add_a_level(statement, expected):
