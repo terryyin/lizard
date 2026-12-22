@@ -50,10 +50,11 @@ class ImpliedSemicolons:
     brackets or an object literal, or while a structure waits for its
     head or its body, `if (ready)` + line break + `run()`."""
 
-    __slots__ = ('before_token', 'opens_object')
+    __slots__ = ('before_token', 'opens_object', 'while_closes_do_body')
 
     def __init__(self):
         self.before_token = False
+        self.while_closes_do_body = False
         self.opens_object = False  # valid only for the current opening brace
 
     # pylint: disable=R0912,R0914,R0915,R1702
@@ -182,10 +183,12 @@ class ImpliedSemicolons:
                             head_starts = busy = True
                             # In `do while (a) run(); while (b)` the first
                             # "while" is the body.
-                            if (token == 'while' and open_loops
-                                    and not body_started):
-                                open_loops -= 1
-                                loop_ends = True
+                            if token == 'while':
+                                self.while_closes_do_body = bool(
+                                    open_loops and not body_started)
+                                if self.while_closes_do_body:
+                                    open_loops -= 1
+                                    loop_ends = True
                         elif token in UNHEADED:
                             body_starts = busy = True
                             if token == 'do':
@@ -204,6 +207,12 @@ class ImpliedSemicolons:
             before_previous = previous
             previous = token
             yield token
+
+
+def starts_statement_after_operand(token, previous, before_previous):
+    """Check a line break after an expression without scanning intervening tokens."""
+    return (starts_statement(token)
+            and _expression_ended(previous, before_previous, ends_expression(before_previous or '')))
 
 
 def _starts_line(token, line, last_line):

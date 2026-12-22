@@ -1,9 +1,12 @@
 """JavaScript function signatures, bodies, optimistic arrow recognition,
 and where an expression-bodied arrow ends."""
 
+from lizard_core.file_info_builder import FileInfoBuilder
+
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import (
-    JSXChildBrace, JSXMarkup, OPERAND_WORDS, active_js_state, ends_expression,
+    FunctionCallParen, JSXChildBrace, JSXMarkup, OPERAND_WORDS,
+    active_js_state, ends_expression,
     parameter_group, starts_statement)
 
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
@@ -27,8 +30,20 @@ class _ArrowEndingColon(_ConditionalColon):
     ends_arrow_body = True
 
 
+class _CaseLabelColon(str):
+    """The separator between a switch case label and its body."""
+
+    is_case_label_colon = True
+
+
+class _ArrowEndingCaseLabelColon(_CaseLabelColon):
+    ends_arrow_body = True
+
+
 _CONDITIONAL_COLON = _ConditionalColon(':')
 _ARROW_ENDING_COLON = _ArrowEndingColon(':')
+_CASE_LABEL_COLON = _CaseLabelColon(':')
+_ARROW_ENDING_CASE_LABEL_COLON = _ArrowEndingCaseLabelColon(':')
 
 
 class JavaScriptFunctionsMixin:
@@ -73,6 +88,14 @@ class JavaScriptFunctionsMixin:
         annotation = active_js_state(self)._state
         return (isinstance(annotation, TypeScriptTypeAnnotationStates)
                 and annotation.owns_return_type_question)
+
+    def generic_async_arrow(self):
+        """Only an async value can open a generic arrow, not a method named async."""
+        state = self.parameter_initializer_arrow('async') or active_js_state(self)
+        if (state._state == state._state_global and state._prev_token == 'async'
+                and (not state.as_object or state._in_prop_value)):
+            return state
+        return None
 
     def parameter_initializer_arrow(self, previous):
         """Find the initializer state that can open an arrow signature."""
@@ -121,9 +144,13 @@ class JavaScriptFunctionsMixin:
             self._discard_signature()
             if not self.started_function:
                 return
-        if (self._state == self._state_global
+        if (self._state == self._state_global and not self._class_body_pending
                 and ends_expression(self.last_token)
                 and starts_statement(token)):
+            self._end_statement()
+        elif (isinstance(self._state, TypeScriptTypeAnnotationStates)
+              and self._state.runtime_assertion and self._state.ends_before_line(token)):
+            # The annotation will replay this token after the counters run.
             self._end_statement()
         elif (self._pending_type_alias and ends_expression(self.last_token)
               and starts_statement(token)):
@@ -263,6 +290,7 @@ class JavaScriptFunctionsMixin:
                 if self.started_function and not self._signature:
                     # For the extensions: this "(" can open a group.
                     self.context.current_function.optimistic = True
+                self._signature_paren = token if isinstance(token, FunctionCallParen) else None
             if (self._in_abstract_context and self.as_namespace_class
                     and getattr(self.function_name, 'is_member_name', False)):
                 # This signature did not open its own function record.
@@ -329,6 +357,9 @@ class JavaScriptFunctionsMixin:
             return
         event = self._read_parameter_binding(token)
         if event.ended:
+            if (self.started_function and not self._expression_body
+                    and hasattr(self.context, 'cognitive_formals_end')):
+                self.context.cognitive_formals_end = self.context.current_function
             self._state = self._expecting_func_opening_bracket
             self.context.ended_signatures.append(self)
         elif (not event.in_expression or event.root_separator) and token != '(':
@@ -387,7 +418,8 @@ class JavaScriptFunctionsMixin:
             return
         # Do not reset started_function for arrow functions (=>)
         if token == ':':
-            self.next(self._state_global)
+            if not self.as_class or self.function_name not in ('new', 'get new', 'set new'):
+                self.next(self._state_global)
             self._consume_type_annotation(
                 return_annotation=True,
                 property_arrow_return=self._in_prop_value and not self.as_class
@@ -403,16 +435,42 @@ class JavaScriptFunctionsMixin:
             self._discard_signature()
         self.next(self._state_global, token)
 
+    @classmethod
+    def interpolation_tokens(cls, source, tokens):
+        """A callback in an interpolation owns its own decisions. Keep its
+        functions out of the source file and use the normal expression states
+        to distinguish conditional colons from property colons."""
+        typed = source.class_field_annotations
+        if typed and 'extends' in tokens:
+            tokens = list(_without_conditional_types(tokens))
+        if not ('=>' in tokens or 'function' in tokens or '{' in tokens):
+            # No function or object can own a colon. Keep nested templates
+            # on the iterative path even when they contain many ternaries.
+            for token in tokens:
+                yield _CONDITIONAL_COLON if token == ':' else token
+            return
+        context = FileInfoBuilder(source.fileinfo.filename)
+        context.class_field_annotations = typed
+        context.newline = False
+        context.expression_arrows = []
+        context.ended_signatures = []
+        yield from _outer_tokens(cls(context), tokens)
+
     def conditional_colon(self, token):
-        """Mark the runtime colon and whether it ends an expression arrow."""
+        """Mark a switch label or ternary separator in runtime code."""
         state = active_js_state(self)
-        if (state._state == state._state_global
-                and state._ternary_depth and state.last_tokens != 'default'):
-            if (state._expression_body and
-                    state._ternary_depth == state._expression_ternary_depth):
-                return _ARROW_ENDING_COLON
-            return _CONDITIONAL_COLON
-        return token
+        if not state._ternary_depth or state.last_tokens == 'default':
+            return token
+        case_label = state._ternary_depth == state._case_colon_depth
+        owner = state._state
+        if owner != state._state_global and not (
+                case_label and isinstance(owner, TypeScriptTypeAnnotationStates)
+                and not owner.owns_colon):
+            return token
+        if (state._expression_body and
+                state._ternary_depth == state._expression_ternary_depth):
+            return _ARROW_ENDING_CASE_LABEL_COLON if case_label else _ARROW_ENDING_COLON
+        return _CASE_LABEL_COLON if case_label else _CONDITIONAL_COLON
 
     def _field(self, token):
         if token in ('(', '['):
@@ -424,3 +482,28 @@ class JavaScriptFunctionsMixin:
             return
         self.last_tokens += token
         self._state = self._state_global
+
+
+def _without_conditional_types(tokens):
+    """An extends clause inside a substitution can own a type question
+    mark, regardless of where the template literal type appears."""
+    annotation = previous = None
+    for token in tokens:
+        if token == 'extends' and previous not in ('.', '?.'):
+            annotation = TypeScriptTypeAnnotationStates(None)
+        previous = token
+        if annotation is not None:
+            if not annotation(token):
+                continue
+            annotation = None
+        yield token
+
+
+def _outer_tokens(state, tokens):
+    context = state.context
+    for token in tokens:
+        if token == ':':
+            token = state.conditional_colon(token)
+        state(token)
+        if context.current_function is context.global_pseudo_function:
+            yield token

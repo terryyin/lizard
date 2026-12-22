@@ -4,6 +4,7 @@ from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import TypeArguments, can_take_type_arguments
 
 
 class ReturnTypeColon(str):
@@ -18,6 +19,27 @@ class ArrowTypeParameter(MemberName):
     """Type parameter tokens cannot act as runtime keywords."""
 
 
+def constructor_has_function_type(tokens):
+    """Leave comparisons such as new Date < (() => now)() to the value reader."""
+    code = _signature_tokens(tokens)
+    annotation = TypeScriptTypeAnnotationStates(None)
+    has_arrow = direct_arrow = False
+    for token in code:
+        if token == '(' and ends_expression(annotation.last_token or ''):
+            return False  # A call inside a comparison.
+        if token == '=>':
+            has_arrow = True
+            direct_arrow |= not annotation._brackets
+        if annotation(token):
+            if token == ',':
+                annotation = TypeScriptTypeAnnotationStates(None)
+            else:
+                # A nested arrow can also be a grouped runtime expression.
+                return (token == '>' and has_arrow
+                        and (direct_arrow or next(code, None) in ('(', ';', ',', ')', ']', '}', None)))
+    return False
+
+
 def is_grouped_property_value(tokens):
     """Distinguish a grouped expression from the formals of a property arrow."""
     code = _signature_tokens(tokens)
@@ -29,6 +51,16 @@ def is_grouped_property_value(tokens):
     return _parenthesis_follower(first, code) not in (None, '=>', ':')
 
 
+def is_generator_method(tokens, ternary_depth):
+    """Distinguish *new(params) {} from multiplication by new (Ctor)."""
+    code = _signature_tokens(tokens)
+    opening = next(code, '')
+    if opening != '(':
+        return opening.startswith('<')
+    follower = _parenthesis_follower(next(code, None), code)
+    return follower == '{' or follower == ':' and not ternary_depth
+
+
 def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
     """Check the token after a possible arrow's parameters."""
     code = _signature_tokens(tokens)
@@ -38,20 +70,17 @@ def is_arrow_parameter_group(tokens, has_annotations, ternary_depth):
         and (not ternary_depth or return_type_colon(tokens, ternary_depth)))
 
 
-def arrow_type_parameter_bounds(tokens, ternary_depth):
+def arrow_type_parameter_bounds(tokens, ternary_depth, require_type_syntax=False):
     """Find the type close and formal open of a confirmed generic arrow."""
-    has_comma = False
-
     def type_tokens():
-        nonlocal has_comma
         for offset, token in enumerate(tokens):
             if getattr(token, 'is_jsx_markup', False):
                 return
             if not token.isspace() and not token.startswith(('//', '/*')):
-                has_comma |= token == ','
                 yield offset, token
 
     code = type_tokens()
+    has_type_syntax = False
     for offset, token in code:
         if token == '>':  # The closing bracket can follow a trailing comma.
             break
@@ -60,6 +89,7 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
         if not token.replace('$', '_').isidentifier():
             return None
         offset, token = next(code, (0, ''))
+        has_type_syntax |= token in (',', 'extends', '=')
         if token == 'extends':
             offset, token = _type_parameter_annotation_end(code)
         if token == '=':
@@ -70,8 +100,10 @@ def arrow_type_parameter_bounds(tokens, ternary_depth):
             return None
     else:
         return None
+    if require_type_syntax and not has_type_syntax:
+        return None
     formal_open, opening = next(code, (0, ''))
-    if has_comma and opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
+    if opening == '(' and is_arrow_parameter_group(tokens, True, ternary_depth):
         return offset, formal_open
     return None
 
@@ -91,6 +123,43 @@ def _signature_tokens(tokens):
     return (token for token in tokens
             if not (token.isspace() or token.startswith(('//', '/*'))
                     or getattr(token, 'is_jsx_markup', False)))
+
+
+def _branch_punctuation(tokens):
+    """Yield top-level questions and colons up to the expression boundary."""
+    closing = JavaScriptBindings.BRACKETS
+    stack = []
+    arguments = None
+    type_comma = False
+    previous = ''
+    line_start = False
+    for token in tokens:
+        if token.isspace() or token.startswith(('//', '/*')):
+            line_start |= '\n' in token
+            continue
+        if arguments is not None:
+            arguments, closed = arguments(token)
+            if arguments is None and not closed and type_comma:
+                # A comparison followed by a declarator comma, not map<A, B>.
+                return
+        elif not stack and token == '<' and can_take_type_arguments(previous):
+            arguments = TypeArguments()
+            type_comma = False
+        if not stack:
+            if line_start and ends_expression(previous) and starts_statement(token):
+                return
+            if token in (';', ')', ']', '}') or token == ',' and arguments is None:
+                return
+            if token == ',':
+                type_comma = True
+            elif token in ('?', ':'):
+                yield token
+        if token in closing:
+            stack.append(closing[token])
+        elif stack and token == stack[-1]:
+            stack.pop()
+        previous = token
+        line_start = False
 
 
 def _parenthesis_follower(first, code):
@@ -122,34 +191,14 @@ def return_type_colon(tokens, depth):
 
 
 def _has_branch_separators(tokens, required):
-    closing = JavaScriptBindings.BRACKETS
-    stack = []
     questions = 0
-    previous = ''
-    line_start = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            line_start |= '\n' in token
-            continue
-        if not stack:
-            if (line_start and ends_expression(previous)
-                    and starts_statement(token)):
-                return False
-            if token in (';', ',', ')', ']', '}'):
-                return False
-            if token == '?':
-                questions += 1
-            elif token == ':':
-                if not questions:
-                    required -= 1
-                    if not required:
-                        return True
-                else:
-                    questions -= 1
-        if token in closing:
-            stack.append(closing[token])
-        elif stack and token == stack[-1]:
-            stack.pop()
-        previous = token
-        line_start = False
+    for token in _branch_punctuation(tokens):
+        if token == '?':
+            questions += 1
+        elif questions:
+            questions -= 1
+        else:
+            required -= 1
+            if not required:
+                return True
     return False

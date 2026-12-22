@@ -47,6 +47,7 @@ export async function projectOf(request, gitHub) {
   const locations = intentLocations(root);
   let scope;
   if (request.scope?.length) scope = request.scope.map(repositoryPath);
-  else if (locations.length > 0) scope = locations.map((at) => at.path);
+  else if (locations.length > 0)
+    scope = locations.map((at) => at.id ?? at.path);
   return { root, requested: { spec, revision }, ci, scope };
 }
