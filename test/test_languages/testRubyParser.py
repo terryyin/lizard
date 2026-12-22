@@ -254,6 +254,29 @@ end
                     [('fetch', 5, 2, ['key', 'cache', 'limit']), ('valid', 8, 2, ['text'])],
                     [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in functions])
 
+    def test_a_default_can_call_do_and_hold_nested_blocks(self):
+        for default in ('actions.do', 'client.do(1)', 'range.end', 'Hash.new do |map, rows|\n'
+                        '  sum = rows.sum do |row|\n    row.size\n  end\n  map.store rows, sum\nend',
+                        'build do |range|\n  last = range.end\n  store range, last\nend',
+                        '[build do |a, b|\n  store a, b\nend]'):
+            for metrics in ([], ['nd'], ['ns']):
+                with self.subTest((default, metrics)):
+                    source = f'''def run(key, value = {default}, limit: 1)
+  log if key
+end
+def valid(text)
+  log if text
+end
+'''
+                    lines = source.count('\n')
+
+                    analyzer = FileAnalyzer(get_extensions(metrics))
+                    functions = analyzer.analyze_source_code('run.rb', source).function_list
+
+                    self.assertEqual(
+                        [('run', lines - 3, 2, ['key', 'value', 'limit']), ('valid', lines, 2, ['text'])],
+                        [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in functions])
+
     def test_a_header_with_an_unread_literal_ends_before_the_body(self):
         for default in ('fallback ||  ?(', 'fallback ||  ?(.ord', 'fallback == ?[', 'ready && // =~ text'):
             for metrics in ([], ['nd'], ['ns']):
