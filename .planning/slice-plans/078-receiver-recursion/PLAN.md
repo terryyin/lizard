@@ -16,7 +16,8 @@ table name, static PHP calls and `function M:e()` are out, as the story lists.
 
 ## Current decisions
 
-- The existing owner is `_arm_word` in `lizard_ext/cognitive_counter.py`. It
+- The existing owner is `_arm_word`, in `lizard_ext/cognitive_lookahead.py`
+  since slice 1. It
   already reads the token before a member operator and compares it with
   `_SELF_REFERENCES`. Extend that check and add no second one. Add no state
   to the counter, the shared context or the readers.
@@ -25,6 +26,15 @@ table name, static PHP calls and `function M:e()` are out, as the story lists.
 - Lua's `:` is a member operator only for Lua. Declare it on Lua's profile.
   Do not test the language name in the counter, and do not add `:` to the
   shared `_MEMBER_ACCESS`, where it would catch ternaries and labels.
+- Lua's `self` is the current object only in a function whose first parameter
+  is `self`, as the story's two forms are. In a closure without it, `self`
+  belongs to the enclosing method, and `on_detach = function()
+  self:on_detach() end` is no recursion. Declare this on Lua's profile too and
+  read the parameters the function already has. This replaces the premise that
+  the receiver token alone decides. Neovim `b3098850` showed it on December
+  22: the PR changes `skip` in `_watchdirs.lua:187` and `on_detach` and
+  `on_changedtree` in `treesitter/highlighter.lua` from 1 to 0, and the
+  token-only rule would keep 1.
 - `function M.f(self)` is named `M.f`. Compare a called name with the part
   after the last `.`, in the same comparison that now uses
   `unqualified_name`.
@@ -78,7 +88,7 @@ settles it.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Move `_arm_word`, `_is_structure` and `_resolve_pending` from
 `cognitive_counter.py` into their own module as a base of `_Counter`. No
@@ -87,6 +97,9 @@ the receiver check.
 
 Proof: `python -m pytest test/test_extensions` passes unchanged, and
 `wc -l` gives fewer than 250 lines for both files.
+
+Observed December 22: 469 extension tests and the full suite (5,017 passed, 6
+skipped) pass with no test changed. The files have 228 and 58 lines.
 
 ### 2. Count a call on the method's own receiver, and no other
 
@@ -101,13 +114,14 @@ object and nothing otherwise.
 
 One rule serves the four languages: the receiver token decides. The
 languages differ only in data, which are the receiver tokens, the member
-operators and Groovy's `optional_chaining`.
+operators, Groovy's `optional_chaining` and Lua's declared `self`.
 
 Proof: the seed's key examples as tests in
 `testCognitiveReceiverRecursion.py`, through `analyze_file` with the
 cognitive extension. They discriminate: master gives a different value for
 at least one function in each language. Include the cases that keep their
-value, so the rule is not simply inverted: `$this?->opt()` 1, Groovy
+value, so the rule is not simply inverted, and the Lua closure without a
+`self` parameter, which has 0: `$this?->opt()` 1, Groovy
 `this?.k()` 1, Kotlin `o?.j()` 0 and Lua `path:find()` 0. Then the full
 suite.
 
