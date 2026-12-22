@@ -255,6 +255,11 @@ refactor. Language and cognitive suites passed 3817 tests and skipped 4;
 the wider Cognitive glob passed 4135 and skipped 4. Slice 7 paired
 intervals remain stale until remeasurement. PR #800 stays open.
 
+## Execution complete
+
+Product advice: no change. Keep current queue order. SEED-091#pr-845
+stays waiting until this replacement lands. GitHub PR #800 stays open.
+
 ## Verification and PR disposition
 
 For each slice run `nix develop -c python -m pytest test/test_languages test/test_extensions/testCognitive*.py`
@@ -356,6 +361,13 @@ is not sent for review.
   confirmation. Confirm the call at `<` in both places.
 - Slice 7's paired intervals were measured before the later reader repairs.
   Remeasure against current master before resolving #800.
+- Quiet-host 12-launch remeasure against master `b8ce0c6a` and candidate
+  `6f6e6e33` used the reconstructed 141-file corpus. Combined `api` passed
+  at 1.99% with interval [1.42%, 2.56%]. Combined `api-parameters` was a
+  confirmed slowdown at 2.11% with interval [1.18%, 3.04%]. Combined
+  cognitive was a confirmed slowdown at 2.39% with interval [1.51%, 3.27%].
+  Profiling found a distributed reader cost, not one accidental hotspot.
+  Qualification is not claimed. PR #800 stays open.
 - After slice 8, `confirmed_call_type_list` owns the `<` lookahead.
   `call_type_argument_list` skips the parenthesized specifier of
   `typeof import("./m")` and still rejects `import.meta`.
