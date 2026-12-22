@@ -34,11 +34,14 @@ Already owned, so this story does not take them over:
 - [PR #865](https://github.com/terryyin/lizard/pull/865) merged on master and
   SEED-091#pr-770-kotlin-expression-bodies is done.
   [PR #770](https://github.com/terryyin/lizard/pull/770) is still open.
-- These open pull requests already have SEED-091 stories: #770, #820, and
-  #845. SEED-091#pr-820-go-if-initializers is Taken. Pull request #781
+- These open pull requests already have SEED-091 stories: #770, #820,
+  #845, #733, #750, and #774. SEED-091#pr-820-go-if-initializers is Taken.
+  SEED-091#pr-733-statement-breaks, SEED-091#pr-750-scala-interpolation,
+  and SEED-091#pr-774-optional-recursion are queued. Pull request #781
   merged, and pull request #729 was closed after its story landed. Pull
-  requests #667, #703, #745, #752, #811, #822, #838, and #861 also merged
-  on master after this set was frozen, and those stories are done.
+  requests #667, #669, #697, #703, #705, #712, #721, #732, #745, #752,
+  #754, #759, #763, #794, #804, #811, #822, #829, #830, #838, #844, and
+  #861 also merged on master after this set was frozen.
 
 This story reviews the rest:
 
@@ -83,21 +86,16 @@ open.
 **Issue #856 — still open, owned by SEED-093.** The bare domain did not
 answer within 20 seconds and `www.lizard.ws` returned HTTP 500.
 
-**Pull requests #712, #829, #830, and #844 — real defects, not merged.**
-Each diff only corrects an existing reader or the cognitive extension and
-adds tests. No CLI option, output column, or public API changes. On master,
-`a && ready? && b` scores cognitive complexity 2 where the pull request
-expects 1; a Scala doc comment that contains `/*+` and `def exampleOnly`
-reports that inner name; `apply$default$3` is missing from the function
-list; and `abstract read(): number` followed by `static create` reports no
-function. The new tests pass on each pull request head (`9e6dcf86`,
-`16a77821`, `4a745571`, `670e4237`). Hosted `ci-proof` passed on those
-heads. They stay open because this review did not run the paired 12-launch
-performance bound or `make` on a simulated merge. Nix is not available in
-the review environment, and one launch would not be a pass.
+**Pull requests #712, #829, #830, and #844 — merged on master.** This
+review had held them because the paired 12-launch performance bound and
+`make` on a simulated merge were not run. They later merged on master
+(`fa10b96b`, `0feed13e`, `d236b4b7`, `4f69c64d`).
 
-**The other thirteen pull requests — not yet compared.** Their file lists
-are reader, extension, and test changes, and hosted `ci-proof` passed.
-#705 also edits `lizard_core/function_info.py`, and #733 also edits
-`lizard_core/file_analyzer.py`. No example was run, so none is accepted or
-rejected.
+**Pull requests #669, #697, #705, #721, #732, #754, #759, #763, #794, and
+#804 — merged on master.** This review had listed them and not compared
+them. They later merged on master.
+
+**Pull requests #733, #750, and #774 — still open, owned by SEED-091.**
+SEED-091#pr-733-statement-breaks, SEED-091#pr-750-scala-interpolation, and
+SEED-091#pr-774-optional-recursion are queued. This story does not take
+them over.
