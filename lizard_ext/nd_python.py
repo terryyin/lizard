@@ -1,5 +1,5 @@
 """Nesting depth for Python suites and expressions."""
-from lizard_languages.python_tokens import FStringExpressionToken
+from lizard_languages.python_token_syntax import FStringExpressionToken, FStringFieldStart
 
 
 _PYTHON_SUITES = frozenset(('if', 'elif', 'else', 'for', 'while', 'try',
@@ -24,10 +24,13 @@ class _PythonDepth:  # pylint: disable=R0903
         self.in_header = False
         self.declaring_function = None
         self.expressions = [_PythonExpression()]
+        self.field_groups = 0  # the open groups around the current f-string field
 
     def read(self, token):
         line = self.context.current_line
         interpolation = isinstance(token, FStringExpressionToken)
+        if self.field_groups and (not interpolation or isinstance(token, FStringFieldStart)):
+            self._end_field()
         if (line != self.last_line and len(self.expressions) == 1 and not interpolation and
                 line - token.count('\n') != self.last_line):
             self._start_statement()
@@ -35,6 +38,9 @@ class _PythonDepth:  # pylint: disable=R0903
         if token == '\\\n' or (self.statement_start and token == 'async'):
             return
         function = self.declaring_function or self.context.current_function
+        if isinstance(token, FStringFieldStart):
+            self.field_groups = len(self.expressions)
+            self.expressions.append(_PythonExpression())
         if self.statement_start and token == 'def':
             # The declaration and its defaults execute in the enclosing scope.
             function.max_nesting_depth = max(function.max_nesting_depth, function.nesting_depth + 1)
@@ -47,8 +53,18 @@ class _PythonDepth:  # pylint: disable=R0903
         elif token in ('if', 'for'):
             self.expressions[-1].add_decision(function, token)
         self.statement_start = False
-        if not interpolation:
-            self._read_delimiter(function, token)
+        self._read_delimiter(function, token)
+
+    def _end_field(self):
+        function = self.declaring_function or self.context.current_function
+        while len(self.expressions) > self.field_groups:
+            self._close_group(function)
+        self.field_groups = 0
+
+    def _close_group(self, function):
+        group = self.expressions.pop()
+        group.finish(function)
+        self.expressions[-1].include_group(group.peak)
 
     def _start_statement(self):
         self.declaring_function = None
@@ -65,8 +81,7 @@ class _PythonDepth:  # pylint: disable=R0903
         if token in ('(', '[', '{'):
             self.expressions.append(_PythonExpression())
         elif token in (')', ']', '}') and len(self.expressions) > 1:
-            self.expressions.pop().finish(function)
-            self.expressions[-1].include_group(expression.peak)
+            self._close_group(function)
         elif token == ',' and not expression.comprehension and not expression.lambda_heads:
             expression.finish(function)
         elif token == 'else':
@@ -75,6 +90,9 @@ class _PythonDepth:  # pylint: disable=R0903
             expression.lambda_heads += 1
         elif token == ':' and expression.lambda_heads:
             expression.lambda_heads -= 1
+        elif token == ':' and len(self.expressions) > 1:
+            # A dictionary value or a slice bound is a peer of the operand before it.
+            expression.finish(function)
         elif len(self.expressions) == 1 and (
                 token == ';' or token == ':' and (self.in_header or self.declaring_function is not None)):
             self._end_expression(function)
@@ -84,6 +102,7 @@ class _PythonDepth:  # pylint: disable=R0903
         suites = function.block_levels
         function.nesting_depth = suites[-1][1] if suites else 0
         self.expressions = [_PythonExpression()]
+        self.field_groups = 0
         self.in_header = False
 
 
