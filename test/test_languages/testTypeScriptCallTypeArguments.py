@@ -7,6 +7,9 @@ from lizard import FileAnalyzer, get_extensions
 @pytest.mark.parametrize('suffix', ['ts', 'tsx', 'vue'])
 @pytest.mark.parametrize('key_type, key', [
     ('number', '0'),
+    ('number extends string ? never : number', '0'),
+    ('`id${number extends string ? never : number}`', '"id1"'),
+    ('{ focus: () => void; if: boolean; for: number }', 'options'),
     ('ReadonlyArray<number>', '[0]'),
 ])
 def test_generic_call_in_property_keeps_argument_decisions(suffix, key_type, key):
@@ -38,6 +41,71 @@ function after(flag: boolean) { return flag ? 1 : 0; }"""
 
     assert [(f.name, f.start_line, f.end_line, f.cognitive_complexity)
             for f in result.function_list] == [('report', 2, 5, 4), ('after', 6, 6, 1)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('result_type', [
+    '{ label: string }',
+    '{\n    label: string\n    value: string\n  }',
+])
+def test_function_type_keeps_the_outer_conditional_open(suffix, result_type):
+    source = f"""function label(active: boolean, fallback: boolean, load: any) {{
+  return {{ text: active ? lookup<() => {result_type}, string>(load, fallback ? "Yes" : "No") : "" }}
+}}
+function after(flag: boolean) {{ return flag ? 1 : 0 }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+            for f in result.function_list] == [('label', 3, 3, 2), ('after', 2, 1, 1)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_type_literal_keeps_the_outer_fallback_sequence(suffix):
+    source = """function label(title: string, options: any) {
+  return { text: title || lookup<{ id: number }, string>(options) || "Untitled" };
+}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+            for f in result.function_list] == [('label', 3, 1)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+@pytest.mark.parametrize('key_type', [
+    '{ if: boolean }',
+    'number extends string ? never : number',
+    '() => number extends string ? never : number',
+])
+def test_constructor_types_in_a_property_add_no_decision(suffix, key_type):
+    source = f"""function label(cache: any, entries: any) {{
+  return {{ cache: cache || new Map<{key_type}, string>(entries || []) }};
+}}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nested_structures)
+            for f in result.function_list] == [('label', 3, 2, 0)]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx'])
+def test_type_literal_does_not_end_the_statement_around_the_call(suffix):
+    source = """function load(ready: boolean, options: any) {
+  if (ready) use({ value: lookup<{ id: number }, string>(options, () => {
+    if (options) run();
+  }) });
+  else stop();
+}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.max_nested_structures)
+            for f in result.function_list] == [('(anonymous)', 2, 1, 2), ('load', 2, 1, 1)]
 
 
 @pytest.mark.parametrize('order', [('cognitive', 'nd'), ('nd', 'cognitive')])
