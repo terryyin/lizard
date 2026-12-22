@@ -6,7 +6,7 @@ def nesting_depth(filename, source):
     return [(function.name, function.max_nesting_depth) for function in functions]
 
 
-def test_rust_conditions_keep_one_logical_level_across_expression_blocks():
+def test_rust_conditions_keep_their_level_across_expression_blocks():
     source = """\
 pub struct Job { pub ready: bool }
 
@@ -84,15 +84,15 @@ pub fn tail_before_body(online: bool, ready: bool, cached: bool) -> bool {
 }
 """
     assert nesting_depth('jobs.rs', source) == [
-        ('ready', 2), ('with_block', 3), ('with_callback', 3),
-        ('with_body', 3), ('while_ready', 2), ('with_pattern', 2),
-        ('with_match', 3), ('with_nested_condition', 3),
-        ('check_struct', 2), ('struct_before_body', 3),
-        ('check_tail', 2), ('tail_before_body', 3),
+        ('ready', 1), ('with_block', 2), ('with_callback', 2),
+        ('with_body', 1), ('while_ready', 1), ('with_pattern', 1),
+        ('with_match', 2), ('with_nested_condition', 2),
+        ('check_struct', 1), ('struct_before_body', 2),
+        ('check_tail', 1), ('tail_before_body', 2),
     ]
 
 
-def test_rust_value_blocks_keep_the_final_condition_level():
+def test_rust_value_blocks_keep_the_condition_level():
     source = """\
 pub fn unsafe_condition(flag: *const bool, enabled: bool, stop: bool) -> bool {
     if unsafe { *flag && enabled } {
@@ -131,12 +131,12 @@ pub fn callback_predicate(flag: *const bool, enabled: bool, stop: bool) -> bool 
 }
 """
     assert nesting_depth('jobs.rs', source) == [
-        ('unsafe_condition', 3), ('grouped_condition', 3), ('grouped_while', 3),
-        ('unsafe_then_test', 3), ('evaluate', 0), ('callback_predicate', 2),
+        ('unsafe_condition', 2), ('grouped_condition', 2), ('grouped_while', 2),
+        ('unsafe_then_test', 2), ('evaluate', 0), ('callback_predicate', 2),
     ]
 
 
-def test_swift_conditions_keep_one_logical_level_across_closures():
+def test_swift_conditions_keep_their_level_across_closures():
     source = """\
 struct Job { let ready: Bool }
 
@@ -191,11 +191,22 @@ func afterMember(_ job: Job, _ online: Bool, _ cached: Bool, _ ready: Bool) {
     job.repeat {}
     while online && cached && ready { break }
 }
+func chainAfterClosure(_ jobs: [Bool], _ online: Bool, _ cached: Bool) {
+    if jobs.contains { $0 } {
+        if online { return }
+    } else if jobs.allSatisfy { $0 } {
+        if cached { return }
+    } else {
+        if online { return }
+    }
+    if cached { return }
+}
 """
     assert nesting_depth('Jobs.swift', source) == [
-        ('ready', 2), ('withClosure', 3), ('withCallback', 3),
-        ('withBody', 3), ('whileReady', 2), ('separateStatement', 2),
-        ('standaloneBeforeCondition', 3), ('`repeat`', 0), ('afterMember', 2),
+        ('ready', 1), ('withClosure', 2), ('withCallback', 2),
+        ('withBody', 1), ('whileReady', 1), ('separateStatement', 1),
+        ('standaloneBeforeCondition', 3), ('`repeat`', 0), ('afterMember', 1),
+        ('chainAfterClosure', 2),
     ]
 
 
@@ -249,8 +260,22 @@ pub fn label_condition(ready: bool, cached: bool, retry: bool) -> bool {
     }
     false
 }
+
+pub fn nested_operand(ready: bool, cached: bool, retry: bool) -> bool {
+    if ready == if cached { true } else { false } {
+        if retry { return true; }
+    }
+    false
+}
+
+pub fn sibling(ready: bool, retry: bool) -> bool {
+    if { ready } { return true; }
+    if retry { return true; }
+    false
+}
 """
     assert nesting_depth('retry.rs', source) == [
-        ('negated_block', 3), ('negated_group', 3), ('block_with_sibling', 2),
-        ('bare_block_operand', 4), ('let_condition_block', 3), ('label_condition', 2),
+        ('negated_block', 2), ('negated_group', 2), ('block_with_sibling', 2),
+        ('bare_block_operand', 2), ('let_condition_block', 2), ('label_condition', 2),
+        ('nested_operand', 2), ('sibling', 1),
     ]

@@ -1,0 +1,140 @@
+"""Keep the level of an "if" or "while" across the braces in its condition.
+
+Rust blocks and Swift closures can precede the statement body. The body must
+own the level, so the condition suspends it at each of those braces.
+"""
+from .swift_conditions import _brace_is_body
+
+_STARTS = frozenset(('if', 'while'))
+_CLOSERS = {')': '(', ']': '[', '}': '{'}
+_RUST_BLOCK_PREFIX = _STARTS | frozenset((
+    'else', '&&', '||', '!', '=', '==', '!=', '<', '<=', '>', '>=',
+    '+', '-', '*', '/', '%', '|', '&', '^', ':',
+    'unsafe', 'const', 'async', 'loop'))
+
+
+class _Header:  # pylint: disable=too-few-public-methods
+    """A condition that has not reached its body."""
+
+    opener = None
+    pattern = False
+    match = False
+    closing_line = None
+
+    def __init__(self, nested):
+        self.nested = nested
+
+
+class _Group:  # pylint: disable=too-few-public-methods
+
+    def __init__(self, opener, suspends):
+        self.opener = opener
+        self.suspends = suspends
+
+
+class RustConditionNesting:
+    """A brace after an operator, in a pattern or after a match value is part of the condition."""
+
+    def __init__(self, context):
+        self.context = context
+        self._open = []
+
+    def read(self, tokens):
+        previous = None
+        for token in tokens:
+            if token == '\n' or not self._open and token not in _STARTS:
+                closed = None
+            else:
+                closed = self._read(token, previous)
+            if token != '\n':
+                previous = token
+            yield token
+            if closed is not None:
+                # The shared depth code has released the levels inside the group.
+                self._close(closed)
+
+    def _read(self, token, previous):
+        header = self._header()
+        if token in _CLOSERS:
+            return self._pop_group(_CLOSERS[token])
+        if token in _STARTS and not getattr(token, 'is_member_name', False):
+            if header:
+                self.context.open_expression(None)
+            self._open.append(_Header(nested=header is not None))
+        elif token in ('(', '['):
+            self._open_group(token)
+        elif token == '{':
+            self._open_brace(header, previous)
+        elif header:
+            self._read_condition(header, token)
+        return None
+
+    def _header(self):
+        return self._open[-1] if self._open and self._open[-1].opener is None else None
+
+    def _open_group(self, opener):
+        self.context.open_expression(None)
+        self._open.append(_Group(opener, suspends=True))
+
+    def _open_brace(self, header, previous):
+        if header is None:
+            self._open.append(_Group('{', suspends=False))
+        elif self._in_condition(header, previous):
+            self._open_group('{')
+        else:
+            self._open.pop()
+            if self._open:
+                self._open.append(_Group('{', suspends=header.nested))
+
+    def _pop_group(self, opener):
+        while self._header() or opener == '{' and self._open and self._open[-1].opener != '{':
+            self._open.pop()
+        if self._open and self._open[-1].opener == opener:
+            return self._open.pop()
+        return None
+
+    def _close(self, group):
+        if group.suspends:
+            self.context.close_expression()
+
+    def _in_condition(self, header, previous):
+        if header.match:
+            header.match = False
+            return True
+        return header.pattern or previous in _RUST_BLOCK_PREFIX
+
+    def _read_condition(self, header, token):
+        if token == 'let':
+            header.pattern = True
+        elif token == '=':
+            header.pattern = False
+        elif token == 'match':
+            header.match = True
+        elif token in (';', '=>'):
+            self._open.pop()
+
+
+class SwiftConditionNesting(RustConditionNesting):
+    """The token after a closing brace tells a trailing closure from the body."""
+
+    def _read(self, token, previous):
+        header = self._header()
+        if header and header.closing_line is not None:
+            if header.closing_line != self.context.current_line or _brace_is_body('if', token):
+                self._open.pop()
+                self.context.end_statement()
+            header.closing_line = None
+        return super()._read(token, previous)
+
+    def _in_condition(self, header, previous):
+        return True
+
+    def _close(self, group):
+        super()._close(group)
+        header = self._header()
+        if header and group.opener == '{':
+            header.closing_line = self.context.current_line
+
+    def _read_condition(self, header, token):
+        if token == ';':
+            self._open.pop()

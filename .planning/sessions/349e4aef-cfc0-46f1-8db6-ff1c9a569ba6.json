@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "349e4aef-cfc0-46f1-8db6-ff1c9a569ba6",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-15T23:32:30.498Z",
+  "story": "SEED-090#c-family-brace-counter",
+  "ranges": [
+    {
+      "base": "023d6e9a959f690d21fafac231ad88ae69f34cb5",
+      "candidate": "956dff3666cc5b907546e30b3e6af14693f45755"
+    }
+  ]
+}

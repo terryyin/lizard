@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "96c45dc5-4c75-4faf-949f-5fcb865eb683",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-15T23:14:48.811Z",
+  "story": "SEED-090#lambda-argument-statement-depth",
+  "ranges": [
+    {
+      "base": "c7a42c7ec1fa496e194787ab489ace4957c60689",
+      "candidate": "1947c36802b62077cf495911a683fe8f840c995d"
+    }
+  ]
+}
