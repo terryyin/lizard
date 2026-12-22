@@ -217,6 +217,44 @@ attribute. `nix develop -c python -m pytest` passed 4843 tests and
 skipped 6. `nix develop -c make` passed, pylint 9.07. GitHub PR #800
 stays open. This slice used 6.0 active minutes.
 
+### 8. Keep remaining generic calls and comparisons apart
+
+Type: Behavior
+
+Status: done
+
+Behavior: A generic call scores the same cognitive complexity as its
+inferred form after a less-than comparison and after a type alias with
+no semicolon. A comparison against `typeof import.meta` keeps the array
+comma as an expression separator. A type query `typeof import("./m")`
+inside a call type list keeps that call open. Confirm a call's type
+arguments even when an earlier `<` is still being scanned, and even when
+a type alias body is still open. `typeof import.meta` is a value, not a
+type; `typeof import("./m")` is a type query.
+
+Proof: Show the new cases failing first. In TS and TSX,
+`primary ? low < read<string, number>("key") : fallback ? 1 : 2` scores 3,
+the same as `read("key")`. After `type Score = number` with no semicolon,
+`[primary ? read<string, Score>("score") : fallback ? 1 : 2]` scores 3.
+The `typeof import.meta.url` comparison array scores 2. The
+`make<typeof import("./m"), number>(a)` call scores 3. Keep
+`make<typeof this.min, number>`, the plain generic call, the import.meta
+comparison without `typeof`, and the class-field methods. Put the new
+cases in a new focused module so `testCognitivePeerCommaEndsTernary.py`
+stays at 249 lines. Do not grow `typescript_preprocess.py` past 250 lines
+or `typescript_type_annotation.py`. After the repair, slice 7's paired
+intervals are stale and must be remeasured before resolving #800.
+
+Accepted: `testCognitiveCallTypeArguments.py` observes the less-than and
+semicolonless-alias generic calls at cognitive `[3]`, matching their
+inferred forms, the `typeof import.meta.url` array at `[2]`, and
+`make<typeof import("./m"), number>(a)` at `[3]` in TS and TSX. Keep cases
+stay at `[3]` or `[2]` as named. Class-field `catch` remains CCN 2.
+Focused pytest passed 52 tests after the reader change and again after
+refactor. Language and cognitive suites passed 3817 tests and skipped 4;
+the wider Cognitive glob passed 4135 and skipped 4. Slice 7 paired
+intervals remain stale until remeasurement. PR #800 stays open.
+
 ## Verification and PR disposition
 
 For each slice run `nix develop -c python -m pytest test/test_languages test/test_extensions/testCognitive*.py`
@@ -306,8 +344,38 @@ is not sent for review.
   member name or regex literal therefore ends a semicolonless field for
   the next keyword method. `do`, `try` and `else` keep that method only
   when statement dispatch ignores `is_member_name`, as `catch` already
-  does. Call confirmation rejects `import.meta` unless `typeof` owns it,
+  does.   Call confirmation rejects `import.meta` unless `typeof` owns it,
   so the comparison array stays at cognitive 2.
+- Allowing `typeof import.meta` as a type query made
+  `this.score < typeof import.meta.url, typeof import.meta.url > (score)`
+  confirm as a call. TypeScript parses that `<` as a comparison, and
+  `typeof import.meta` is not type syntax. `typeof import("./m")` is.
+- After `low <`, TypeArguments stays open, so `read<string, number>` never
+  reaches call confirmation. After `type Score = number` with no semicolon,
+  the alias body stays open across the next `[`, and preprocess skips that
+  confirmation. Confirm the call at `<` in both places.
+- Slice 7's paired intervals were measured before the later reader repairs.
+  Remeasure against current master before resolving #800.
+- After slice 8, `confirmed_call_type_list` owns the `<` lookahead.
+  `call_type_argument_list` skips the parenthesized specifier of
+  `typeof import("./m")` and still rejects `import.meta`.
+
+## Story obligations
+
+### G1. Comparison against typeof import.meta scores 3
+Reported: slice 7 — "typeof import.meta comparison scores 3"
+Story clause: "Preserve real expression separators, comparisons and generic async arrow signatures."
+Disposition: proved by slice 8: `testCognitiveCallTypeArguments.py` `test_comparison_with_typeof_import_meta_keeps_the_array_separator` observes cognitive `[2]` in TS and TSX through `cogc`.
+
+### G2. Generic calls after less-than or a type alias score 2
+Reported: slice 7 — "generic after less than scores 2; generic after type alias scores 2"
+Story clause: "TypeScript users get the same cognitive complexity when a call spells out its type arguments as when it infers them."
+Disposition: proved by slice 8: `test_generic_call_after_less_than_matches_inferred_call` and `test_generic_call_after_semicolonless_type_alias_matches_inferred_call` observe cognitive `[3]` for the generic and inferred forms in TS and TSX.
+
+### G3. Type query typeof import() does not keep the generic call open
+Reported: slice 7 — "make typeof import type query scores 2"
+Story clause: "Cover the PR's nested references, type queries and calls named `async`"
+Disposition: proved by slice 8: `test_import_type_query_keeps_the_generic_call_open` observes cognitive `[3]` in TS and TSX.
 
 ## Plan review
 
@@ -315,4 +383,5 @@ After the second overrun the story boundary was reassessed. Slices 1–3
 are a proved field boundary. The remaining comma behavior is the rest of
 the same correction, and the user asked to finish that correction rather
 than close it early. Former slice 4 is omitted. Slices 5–7 replace it.
-The plan has six slices. Execution resumes at slice 5.
+Slice 8 repairs the remaining call-type cases found after those slices.
+The plan has seven slices. Execution resumes at slice 8.

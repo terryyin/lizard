@@ -71,18 +71,37 @@ def generic_arrow_markup(tokens, state):
     return tokens, [ArrowTypeParameter('<'), *rest]
 
 
+def confirmed_call_type_list(tokens, state):
+    """Look ahead after '<' and report whether a call type list follows."""
+    if not state.type_argument_context():
+        return tokens, False
+    tokens, lookahead = tee(tokens)
+    confirmed = call_type_argument_list(lookahead, state)
+    del lookahead
+    return tokens, confirmed
+
+
 def call_type_argument_list(tokens, state):
     """Whether tokens after an accepted '<' are type arguments and then '('."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
+    import_specifier_depth = 0
     for token in tokens:
         if token.isspace():
             continue
-        # `import.meta` is a value, not a type, unless a `typeof` query owns it.
-        if (not token.startswith(_COMMENT_STARTS)
-                and previous == 'import' and token == '.'
-                and before != 'typeof'):
-            return False
+        if import_specifier_depth:
+            if token == '(':
+                import_specifier_depth += 1
+            elif token == ')':
+                import_specifier_depth -= 1
+            continue
+        if not token.startswith(_COMMENT_STARTS):
+            # `typeof import.meta` is a value; `typeof import("./m")` is a type.
+            if previous == 'import' and token == '.':
+                return False
+            if before == 'typeof' and previous == 'import' and token == '(':
+                import_specifier_depth = 1
+                continue
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.

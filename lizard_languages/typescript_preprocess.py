@@ -18,7 +18,7 @@ from .typescript_type_annotation import (
     TypeAliasContext, TypeArguments, followed_by_new_statement)
 from .typescript_type_lookahead import (
     _mapped_type_modifier, _read_async_angle, _read_type_alias,
-    _read_type_arguments, call_type_argument_list, generic_arrow_markup)
+    _read_type_arguments, confirmed_call_type_list, generic_arrow_markup)
 
 
 class TypeScriptPreprocessMixin:
@@ -110,13 +110,16 @@ class TypeScriptPreprocessMixin:
                             and token not in special_tokens and token[0] != '<'):
                         yield token
                         continue
-                    if type_alias is not None and type_alias.in_body:
+                    alias_body = (type_alias is not None and type_alias.in_body
+                                  and not mark_call_commas)
+                    if alias_body:
                         type_arguments = None
+                        call_type_open = token == '<'
                     elif self.context.class_field_annotations:
                         if token == 'type' and type_alias is None:
                             type_alias = TypeAliasContext()
                         if type_arguments is not None or token[0] == '<':
-                            call_type_open = type_arguments is None and token == '<'
+                            call_type_open = token == '<'
                             type_arguments, closes_arguments, simple_arguments = _read_type_arguments(
                                 type_arguments, token, state)
                             if not type_arguments or closes_arguments:
@@ -186,11 +189,8 @@ class TypeScriptPreprocessMixin:
                         else:
                             yield token
                         break
-                    elif (call_type_open and not member_access
-                          and state.type_argument_context()):
-                        tokens, lookahead = tee(tokens)
-                        confirmed = call_type_argument_list(lookahead, state)
-                        del lookahead
+                    elif call_type_open and not member_access:
+                        tokens, confirmed = confirmed_call_type_list(tokens, state)
                         if confirmed:
                             type_arguments = TypeArguments(
                                 qualify_query_operand=True)
