@@ -147,3 +147,23 @@ func encodeHeader(header Header) [unsafe.Sizeof(Header{})]byte'''
         result = get_go_function_list(source + suffix)
         assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                 for f in result] == [('reset', 7, 12, 2), ('encodeHeader', 14, 14, 1)]
+
+
+def test_directive_after_a_bodyless_array_result_belongs_to_the_next_function():
+    result = get_go_function_list('''package wire
+
+import "unsafe"
+
+type Header struct{ Version, Flags uint32 }
+
+func encodeHeader(header Header) [unsafe.Sizeof(Header{})]byte
+// #lizard forgives
+func reset(flags uint32) uint32 {
+    if flags == 0 {
+        return 1
+    }
+    return 0
+}
+''')
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in result] == [('encodeHeader', 7, 7, 1)]
