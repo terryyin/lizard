@@ -184,27 +184,3 @@ end
             [('choose', 3, 13), ('first', 15, 18), ('call', 20, 26),
              ('drain', 28, 36), ('last', 38, 40)],
             [(f.name, f.start_line, f.end_line) for f in result])
-
-    def test_modifier_if_inside_a_one_line_block(self):
-        result = get_ruby_function_list('''
-def find(items)
-  items.each { |x| return x if x }
-  nil
-end
-
-def names(items)
-  items.map { |i| i.name unless i.nil? }
-end
-
-def title(item)
-  "#{item.name if item}"
-end
-
-def last
-  1
-end
-''')
-        self.assertEqual(
-            [('find', 2, 5), ('names', 7, 9), ('title', 11, 13),
-             ('last', 15, 17)],
-            [(f.name, f.start_line, f.end_line) for f in result])

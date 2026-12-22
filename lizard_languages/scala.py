@@ -26,6 +26,7 @@ _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
+_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
@@ -55,6 +56,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         return ((token[0].isalnum() or token[0] == '_')
                 and not isinstance(token, _LeadingInfixName))
 
+    branch_headers = _CONDITION_KEYWORDS
+
+    @staticmethod
+    def ends_branch(previous, token):
+        return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
+                and token not in _CONTINUES_FROM_LINE_START)
+
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
@@ -70,6 +78,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             # Match common separators before trying the signature patterns.
             addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+        if not custom and source_code.count('/*') > 1:
+            return _tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
                               token_class, macros=False)
@@ -84,19 +94,29 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1)
         line_start = 0
         keywords = self._member_name_keywords()
-        after_def = False
+        # After def, wait for the first name part across spaces and comments.
+        # Subsequent parts of apply$default$3 must be adjacent.
+        name_part = None
         pending = None
         for token in tokens:
             if pending is not None:
                 yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
                 pending = None
+            if name_part is not None:
+                if name_part == '':
+                    if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                        name_part = token
+                        if token in keywords:
+                            token = code_reader.MemberName(token)
+                elif token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token)):
+                    name_part = token
+                    yield _NameContinuation(token)
+                    continue
+                else:
+                    name_part = None
             if not token.isspace():
-                if after_def and not token.startswith(_COMMENT_STARTS):
-                    if token in keywords:
-                        token = code_reader.MemberName(token)
-                    after_def = False
-                if token == 'def':
-                    after_def = True
+                if token == 'def' and name_part is None:
+                    name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
                 if line_start:
@@ -139,6 +159,35 @@ def _symbolic_suffix(token):
     return first in '!#%&*+-/:<=>?@\\^|~' or category(first) in ('Sm', 'So')
 
 
+def _tokens_with_nested_comments(pattern, source):
+    """The shared pattern stops at the first closing delimiter."""
+    pos = 0
+    while True:
+        for match in pattern.finditer(source, pos):
+            text = match[0]
+            if text.startswith('/*') and text.find('/*', 2) != -1:
+                pos = _nested_comment_end(source, match.start())
+                if pos is None:
+                    # No outer close. Keep the original boundary and scan the rest only once.
+                    yield text
+                    yield from tokens_in_span(pattern, source, match.end(), len(source), macros=False)
+                    return
+                yield source[match.start():pos]
+                break
+            yield text
+        else:
+            return
+
+
+def _nested_comment_end(source, start):
+    depth = 1
+    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
+        depth += 1 if marker.group() == '/*' else -1
+        if not depth:
+            return marker.end()
+    return None
+
+
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     FUNC_KEYWORD = 'def'
@@ -147,8 +196,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
         self._brackets = 0
-        self._using = False
-        self._named = False
+        self._parameter_name = ''
         self._type_complete = False
         self._parameter = []
         # (bracket depth, keyword) of each open `if (`, `while (`, `for (`.
@@ -176,19 +224,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _expect_function_dec(self, token):
         if token == '(':
             self._brackets = 1
-            self._state = self._first_parameter
+            self._state = self._function_parameters
         elif token == '[':
             super()._expect_function_dec(token)
+        elif isinstance(token, _NameContinuation):
+            self.context.add_to_function_name(token)
         else:
             # A definition without parameters, such as `def size = 1`, is
             # not a function. Its tokens count in the enclosing function.
             self._abandon_bodyless_declaration(token)
-
-    def _first_parameter(self, token):
-        self._using = token == 'using'
-        self._named = False
-        self._parameter = []
-        self.next(self._function_parameters, token)
 
     def _function_parameters(self, token):
         if self._brackets == 1 and token in (',', ')'):
@@ -198,8 +242,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets = 0
                 self._state = self._expect_function_impl
             return
-        if token == ':' and self._brackets == 1:
-            self._named = True
+        if token == ':' and self._brackets == 1 and not self._parameter_name:
+            self._parameter_name = self.last_token.strip('`')
         elif token in ('(', '[', '{'):
             self._brackets += 1
         elif token in (')', ']', '}'):
@@ -207,14 +251,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._parameter.append(token)
 
     def _finish_parameter(self):
-        parameters = self.context.current_function.full_parameters
-        if parameters:
-            self.context.parameter(',')
-        self.context.parameter(' '.join(self._parameter))
-        if self._using and not self._named:
-            # An anonymous context parameter occupies a slot without a name.
-            parameters[-1] = '()'
-        self._named = False
+        # An anonymous context parameter has no outer colon or name.
+        self.context.parameter(' '.join(self._parameter), name=self._parameter_name)
+        self._parameter_name = ''
         self._parameter = []
 
     def _expect_function_impl(self, token):
@@ -348,3 +387,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def statemachine_before_return(self):
         if self._state in (self._expect_function_body, self._function_body):
             self.context.end_of_function()
+
+
+class _NameContinuation(code_reader.MemberName):
+    """An adjacent part of a method name split at a dollar sign."""

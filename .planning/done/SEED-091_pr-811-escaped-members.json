@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-811-escaped-members",
+  "title": "Keep escaped methods after class fields while preserving continued callbacks",
+  "completedAt": "2026-12-21T18:09:10.770Z",
+  "developer": "Terry Yin",
+  "agent": "Nao-chan",
+  "host": "claude"
+}
