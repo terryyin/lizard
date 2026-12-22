@@ -19,13 +19,20 @@ lists.
 
 ## Current decisions
 
-- Deliver as a replacement from master with the contributor as co-author.
-  The seed allows either route, and the PR's branch allows maintainer edits.
-  The replacement is chosen for three reasons, each observed on December 22.
-  It changes only `lizard_languages/go.py`, about 65 lines, where the PR
-  adds 131 production lines in three files. It leaves the Go tokenizer and
-  its pattern alone, so nothing can move for Go analysis without `-END`. It
-  uses the hook the nesting depth extension already has.
+- **Changed December 23 by the developer: land the PR's own design.** The
+  replacement from master was chosen first, for its size and because it
+  left the tokenizer alone. Slices 1 to 4 delivered it on the story branch.
+  It then missed the speed bound with `nd` twice, at 4.46% and, after the
+  one set lookup, at 3.19% with [2.44%, 3.95%]. The PR's design screened
+  faster than master. The decisions below about the hook, the tokenizer and
+  `go_function.py` describe that replacement and no longer bind slices 5 to
+  8.
+- Take the PR's commits onto the story branch by a merge, so the
+  contributor's history lands with the story and GitHub marks #820 merged
+  when the branch reaches master. In `lizard_languages/go.py` the merge
+  keeps the PR's side: the replacement hook goes. The story branch's tests
+  stay, because they state the story's examples and pass on the PR's
+  design.
 - The existing owner is `nesting_depth_tokens`, which `lizard_ext/lizardnd.py`
   calls when a reader defines it. Kotlin uses it to track its own groups and
   statement boundaries. Give `GoReader` this hook. Add no second hook, and
@@ -220,28 +227,76 @@ such a name. No story holds this yet.
 The corpus and the three source trees are in `~/.cache/lizard-pr-820/`, and
 the lists in the execution checkout's `.planning/evidence/pr-820/`.
 
-### 5. Show that Go analysis stays fast enough
+### 5. Put the PR's design on the story branch
 
 Type: Behavior
 
 Status: planned
 
-Behavior: Given the candidate and current master, when Lizard analyzes Go
-through the API, with and without `nd`, the paired 95% upper slowdown bound
-is strictly below 3%.
+Behavior: Given the story branch with the PR head merged in, when Lizard
+analyzes Go with `nd`, every Go nesting depth test of the PR and of slices
+1 to 3 passes on the PR's implementation, and the replacement hook is gone.
 
-Run 12 fresh launches each of `api` and `api --extension nd` on the slice 4
-corpus, in rotation, with a new `--out` each. Write the two comparisons and
-the count down before the first launch.
+1. Refresh the PR head. Merge it into the story branch. The only conflict
+   is `lizard_languages/go.py`; keep the PR's side there, and take the PR's
+   `go_function.py` and `lizardnd.py` as they merge.
+2. `test/test_languages/testGo.py` would have 445 lines after the merge and
+   has 200 on master. Keep it as on master. Move the PR's
+   `TestGoNestingDepth` cases that slices 1 to 3 did not already port into
+   the Go nesting depth test files, each under 250 lines, without changing
+   an expected value. A case that only repeats a ported one is dropped.
+3. Read the PR's production change, 131 lines in `go.py`, `go_function.py`
+   and `lizardnd.py`, against the story's scope and its list of what is not
+   promised. Return a defect as a finding; do not redesign.
 
-This is the probe for the open cost premise. If the `nd` bound is not met,
-slice 6 does not start. Look first at the comparisons the hook makes on
-every token: one set lookup can replace them. Repeat the proof of slices 1
-to 4 after any change. If the bound still fails, stop and report: the
-remaining route is the PR's branch, which keeps its own design.
+Proof: the Go test files, then the full suite and `make`, on the merged
+tree. The merge commit keeps the PR head as its second parent.
+
+### 6. Show what the PR's design changes on the Go standard library
+
+Type: Behavior
+
+Status: planned
+
+Behavior: Given the slice 5 candidate and current master, when both analyze
+the slice 4 corpus, function lists, NLOC, CCN, token counts, NS and CogC
+are equal, or each difference is the split `map` result type the story
+names and is shown apart. Every nesting depth difference from the slice 4
+replacement candidate is a kind the story lists.
+
+Reuse the slice 4 scripts and its frozen corpus. Export current master and
+the candidate as source trees first.
+
+This repeats slice 4 for the design that lands. A difference outside the
+story's list stops slice 8.
+
+Proof: the comparison summary and the list of differing functions, kept as
+local evidence.
+
+### 7. Show that Go analysis stays fast enough
+
+Type: Behavior
+
+Status: planned
+
+Behavior: Given the slice 5 candidate and current master, when Lizard
+analyzes Go through the API, with and without `nd`, the paired 95% upper
+slowdown bound is strictly below 3%.
+
+Run 12 fresh launches each of `api` and `api --extension nd` on
+`~/.cache/lizard-pr-820/corpus-go-every40`, in rotation. Write the
+comparisons, the trees and the replacement rule down before the first
+launch. Each launch waits until no other benchmark runs and the one-minute
+load is below 5, and is replaced once when its own report records a load of
+5 or more or is invalid.
+
+If a bound is not met, slice 8 does not start: stop and report.
 
 Proof: `combine_launches.py` reports `passes` for both comparisons under the
 [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
+
+History of this slice on the replacement, which it measured as slice 5
+before the route changed:
 
 Written down December 22 before the first launch: two comparisons, `api`
 and `api --extension nd`, 12 launches each, 24 in rotation, none added
@@ -300,35 +355,32 @@ Not tried: binding `_HEADER_MARKERS` to a local in `_if_header`, as
 Timing reports are in the execution checkout's
 `.planning/evidence/pr-820/timing/`.
 
-Condition: a quiet host on AC power with nothing else running, for 24
-launches of a minute or more. Check `uptime`, `pmset -g batt` and other
-Lizard sessions, because several sibling stories need this host for timing.
-On a busy host, defer this slice.
-
-### 6. Give users the result and the contributor a decision
+### 8. Give users the result and the contributor a decision
 
 Type: Behavior
 
 Status: planned
 
-Behavior: Lizard on master gives the seed's key examples. PR #820 is closed
-in favor of the replacement, with the reason and the differences stated, or
-stays open with a reproducible reason.
+Behavior: Lizard on master gives the seed's key examples, and PR #820 is
+merged, or stays open with a reproducible reason.
 
-1. Refresh the PR head, discussion and master. If the head moved, repeat
-   slice 4 against it.
-2. Run the full checks below on the final candidate. Land the replacement
-   with the contributor as co-author once landing is authorized.
-3. Comment on and close #820 once that is authorized.
-4. Confirm the seed's key examples through `analyze_file` on updated master.
+1. Refresh the PR head, discussion and master. If the head moved, merge it
+   again and repeat the proof of slices 5 to 7 that the movement affects.
+2. Run the full checks below on the final candidate.
+3. Landing is Story Wrap Up's: it integrates the story branch into master
+   under the authority the execution started with. Confirm there that
+   GitHub shows #820 merged and that the seed's key examples hold through
+   `analyze_file` on updated master.
+4. A comment on #820 needs the developer's authorization. Without it,
+   report the comment as pending.
 
-Proof: those examples on the landed revision, and passing hosted checks on
-it.
+Proof: the full checks on the final candidate here. The examples on the
+landed revision and its hosted checks belong to Story Wrap Up.
 
 ## Verification
 
 ```sh
-nix develop -c python -m pytest -q test/test_languages/testGoNestingDepth.py test/test_languages/testGo.py
+nix develop -c python -m pytest -q test/test_languages/testGo*.py
 nix develop -c python -m pytest
 nix develop -c make
 ```
@@ -338,7 +390,18 @@ process.
 
 ## Plan review
 
-Slice-plan refinement was not needed: three behaviors with one hook and one
-rule for the header, two measurements and one PR decision, each with its
-own proof. Two concerns remain, the open corpus premise and the open cost
-premise. Slices 4 and 5 bound them, and each stops slice 6 on failure.
+Replanned December 23 for the remaining work after the developer chose the
+PR's design. Slice-plan refinement was not needed: one adoption, two
+measurements that repeat known procedures on the adopted design, and the
+landing. Eight slices in all. Settled before writing, on December 23:
+
+| Consuming operation | Result |
+| --- | --- |
+| `gh pr view 820` | Head `c0dfe77f`, a merge of master `aec7743f` into `dc7e6542` by the contributor. Open, mergeable, maintainer edits allowed, checks pass with web skipped. |
+| `git merge-tree` of that head into the story branch | One conflict, `lizard_languages/go.py`. |
+| The PR head's tree with the story branch's three Go test files added | `testGo.py` and the two nesting depth files give 54 passed: the PR's 29 and the 25 of slices 1 to 3. |
+| Line counts at the PR head | `lizardnd.py` 191, `go.py` 226, `go_function.py` 160, `testGo.py` 445. |
+
+One concern remains: the PR's cost is known from two screening launches
+against an older master only. Slice 7 bounds it and stops slice 8 on
+failure.

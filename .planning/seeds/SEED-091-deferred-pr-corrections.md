@@ -309,7 +309,7 @@ end
 
 **Identity:** SEED-091#pr-820-go-if-initializers
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/080-go-if-header-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c4973479e746301a5c02f3b690ef2d6f1a451dd1e555e87230582e78bb292caa","plan":"44fe18199e63e411857aaabfc7d0ed688a118e111e5c96fcda4687d4817a7279"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/080-go-if-header-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c4973479e746301a5c02f3b690ef2d6f1a451dd1e555e87230582e78bb292caa","plan":"152e38f3793ddc3dcc2ee705aaca1f59c8eb8bf3264c05b885e7358ff4f58e6f"}}
 ```
 
 **Source:** [PR #820](https://github.com/terryyin/lizard/pull/820), reviewed
