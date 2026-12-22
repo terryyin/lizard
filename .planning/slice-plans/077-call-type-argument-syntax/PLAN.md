@@ -19,7 +19,7 @@ parsing, and any change to the #800 story's own examples.
 ## Current decisions
 
 - Start only when master contains the
-  [#800 replacement](../../seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments).
+  #800 replacement at `40f0eb6b922d2ba0a408cb3836e5abd459d70a94:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments`.
   The story records this as a blocking dependency. The maintainer chose this
   order on December 21.
 - The reader that confirms a call type list for #800 also confirms the lists
