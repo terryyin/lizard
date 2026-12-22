@@ -187,6 +187,24 @@ end
              for fn in functions])
         self.assertEqual([3, 4, 1], [fn.parameter_count for fn in functions])
 
+    def test_a_bracket_character_as_a_default_does_not_open_a_group(self):
+        source = '''
+def wrap(text, opening = ?(, closing = "]", limit: ?[)
+  log(text)
+end
+
+def valid(text)
+  true
+end
+'''
+
+        functions = get_ruby_function_list(source)
+
+        self.assertEqual(
+            [('wrap', 2, 4, 1, ['text', 'opening', 'closing', 'limit']), ('valid', 6, 8, 1, ['text'])],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameters)
+             for fn in functions])
+
     def test_one_function_loc(self):
         result = get_ruby_function_list('''
             def f
