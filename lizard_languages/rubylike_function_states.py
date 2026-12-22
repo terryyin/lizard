@@ -98,7 +98,7 @@ class RubylikeFunctionStates(CodeStateMachine):
         # the expression while the parameter parser reads every token.
         if not self.br_count and token in (',', ')') or self._starts_body(token):
             self.nesting = self.nesting.end_default()
-        elif not getattr(token, 'is_member_name', False):
+        elif not getattr(token, 'is_member_name', False) and not self._opens_block(token):
             if self.context.newline or token in self.nesting.tokens:
                 self.nesting.read(self, token)
             if token == 'end':
@@ -188,7 +188,7 @@ class RubylikeFunctionStates(CodeStateMachine):
             return
         if self.br_count:
             self.br_count += (token in ('(', '[', '{', '${')) - (token in (')', ']', '}'))
-        elif token in (',', ')') and not self._in_block_of_default():
+        elif token in (',', ')'):
             self._finish_parameter()
             if token == ')':
                 self._plain_parameters(token)
@@ -200,8 +200,16 @@ class RubylikeFunctionStates(CodeStateMachine):
             self.next(self._plain_parameters, token)
             return
         self.parameter_slot.append(token)
+        if self._opens_block(token):
+            self.sub_state(self._block(token))
+            return
         if not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
             self.br_count = 1
+
+    def _opens_block(self, token):
+        """A `do` in a default. Its block can hold commas and an `end`."""
+        return token == 'do' and not getattr(token, 'is_member_name', False) and (
+            self.br_count or self._slot_takes_an_expression())
 
     def _starts_body(self, token):
         """In a header, only a comma, a bracket or a call can follow a value
@@ -215,9 +223,6 @@ class RubylikeFunctionStates(CodeStateMachine):
         start, *rest = self.parameter_slot or ('',)
         return start == '(' or start[:-1].isidentifier() and start[-1] == ':' or (
             start.isidentifier() and rest[:1] == ['='])
-
-    def _in_block_of_default(self):
-        return 'do' in self.parameter_slot and 'end' not in self.parameter_slot
 
     def _finish_parameter(self):
         slot, self.parameter_slot = self.parameter_slot, []
