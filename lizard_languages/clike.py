@@ -4,15 +4,22 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
+from .clike_states import CppStates
 from .clike_states import CLikeStates
+from .clike_brackets import COLON_PUNCTUATION
+from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
-# Tokenizer fragment for C++ empty-delimiter raw strings R"(...)" (optional u8/u/U/L
-# prefix). Stops at the first ')"'. Custom delimiters use the normal string rule.
-# See #451, #478; subgroup-free per CodeReader.generate_tokens.
-_CPP_RAW_STRING_TOKEN = r"|(?:u8|u|U|L)?R\"\((?:[^)]|\)(?!\"))*\)\""
+_MACRO_PATTERN = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+
+# Raw strings end only at the opening delimiter, which has at most 16 d-chars.
+_CPP_RAW_STRING_TOKEN = (
+    r'|(?:u8|u|U|L)?R"(?P<cpp_raw_delimiter>[^\s()\\]{0,16})'
+    r'\(.*?\)(?P=cpp_raw_delimiter)"')
 # In C and C++, a backslash at the end of a line continues a // comment on the next line.
 _C_LINE_COMMENT = r"|\/\/(?:\\\n|[^\n])*"
+_HEADER_OPERATOR_COMMA_FOLLOWERS = frozenset(('?', '==', '!='))
 
 
 class CCppCommentsMixin(object):  # pylint: disable=R0903
@@ -25,33 +32,74 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
 
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
+    return tokens_in_span(clike_token_pattern(addition), source_code, 0, len(source_code), token_class)
+
+
+def clike_token_pattern(addition=''):
     addition = _CPP_RAW_STRING_TOKEN + \
         r"|(?:\d*\.\d+(?:[eE][-+]?\d+)?)" + \
         r"|(?:\d+\.(?:\d+)?(?:[eE][-+]?\d+)?)" + \
         addition
-    return CodeReader.generate_tokens(source_code, addition, token_class)
+    return compiled_token_pattern(addition)
 
 
 # pylint: disable=R0903
 class CLikeReader(CodeReader, CCppCommentsMixin):
     ''' This is the reader for C, C++ and Java. '''
 
+    has_do_while = True
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
-    macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    macro_pattern = _MACRO_PATTERN
+    semicolon_terminated_branches = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
         self.parallel_states = (
-                CLikeStates(context),
+                CppStates(context),
                 CLikeNestingStackStates(context),
-                CppRValueRefStates(context))
+                CppRValueRefStates(context, self.conditions))
+
+    @property
+    def cpp_operator_names(self):
+        """Whether ``operator`` names a C++ operator rather than a C identifier."""
+        filename = self.context.fileinfo.filename
+        return filename.endswith('.C') or filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
+
+    @property
+    def operator_comma_followers(self):
+        """Tokens after ``operator,`` that make it a C++ operator name in a
+        header shared by C and C++: they cannot start a C operand."""
+        if self.context.fileinfo.filename.lower().endswith('.h'):
+            return _HEADER_OPERATOR_COMMA_FOLLOWERS
+        return frozenset()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return clike_tokens(source_code, addition + _C_LINE_COMMENT, token_class)
+        return clike_tokens(
+            source_code, addition + _C_LINE_COMMENT + COLON_PUNCTUATION,
+            token_class)
+
+    @property
+    def has_expression_blocks(self):
+        return 'cpp' in self.language_names
+
+    def _read_macro_directive(self, directive, definition):
+        for state in self.parallel_states:
+            if isinstance(state, CppRValueRefStates):
+                state.read_macro_directive(directive, definition)
+                break
 
     def preprocess(self, tokens):
+        branches = None
+        if self.has_expression_blocks and hasattr(self.context, 'save_branch_depth'):
+            branches = _BranchDepth(self.context.save_branch_depth)
+        return self._preprocess(tokens, branches)
+
+    def _preprocess(self, tokens, branches):
+        pattern = self.macro_pattern
+        custom = pattern is not _MACRO_PATTERN
         tilde = False
         for token in tokens:
             if token == '~':
@@ -60,38 +108,22 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 tilde = False
                 yield "~" + token
             elif not token.isspace() or token == '\n':
-                macro = self.macro_pattern.match(token)
+                macro = pattern.match(token) if custom or token[:1] == '#' else None
                 if macro:
-                    if macro.group(1) in ('if', 'ifdef', 'elif'):
+                    directive = macro.group(1)
+                    if branches is not None:
+                        _conditional_branch(directive, branches)
+                    if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
-                    elif macro.group(1) == 'include':
+                    elif directive == 'include':
                         yield "#include"
                         yield macro.group(2) or "\"\""
                     for _ in macro.group(2).split('\n')[1:]:
                         yield '\n'
+                    if directive in MacroPrefixDefinitions.DIRECTIVES:
+                        self._read_macro_directive(directive, macro.group(2))
                 else:
                     yield token
-
-
-class CppRValueRefStates(CodeStateMachine):
-    # pylint: disable=R0903
-
-    def _state_global(self, token):
-        if token == "&&":
-            self.next(self._r_value_ref)
-        elif token == "typedef":
-            self.next(self._typedef)
-
-    @CodeStateMachine.read_until_then('=;{})')
-    def _r_value_ref(self, token, _):
-        if token == "=":
-            self.context.add_condition(-1)
-        self.next(self._state_global)
-
-    @CodeStateMachine.read_until_then(';')
-    def _typedef(self, _, tokens):
-        self.context.add_condition(-tokens.count("&&"))
-        self.next(self._state_global)
 
 
 # pylint: disable=R0903
@@ -112,10 +144,19 @@ class CLikeNestingStackStates(CodeStateMachine):
 
     __namespace_separators = ['<', ":", "final", "[", "extends", 'implements']
     _TYPE_KEYWORDS = ("struct", "class", "namespace", "union")
+    _reads_cpp_templates = True
+
+    @classmethod
+    def _global_state_tokens(cls):
+        """Return the tokens that can change nesting or leave _state_global."""
+        tokens = {*cls._TYPE_KEYWORDS, ".", "{", "}"}
+        if cls._reads_cpp_templates:
+            tokens.add("template")
+        return tokens
 
     def _state_global(self, token):
         """Dual-purpose state for global and structure bodies."""
-        if token == "template":
+        if token == "template" and self._reads_cpp_templates:
             self._state = self._template_declaration
         elif token == ".":
             self._state = self._dot
@@ -154,3 +195,34 @@ class CLikeNestingStackStates(CodeStateMachine):
     def _read_attribute(self, _):
         """Ignores C++11 attributes inside [[ ]]."""
         pass
+
+
+class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
+    """Nesting for languages where `template` is an ordinary identifier."""
+
+    _reads_cpp_templates = False
+
+
+def _conditional_branch(directive, state):
+    """Keep the entry depth of each open conditional for its alternatives."""
+    if directive in ('if', 'ifdef', 'ifndef'):
+        state.branches.append(state.save_depth())
+    elif state.branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
+        state.alternate_branch(state.branches[-1])
+    elif state.branches and directive == 'endif':
+        state.end_branch()
+
+
+class _BranchDepth:
+    """Restore a split condition as soon as the next alternative starts."""
+
+    def __init__(self, save_depth):
+        self.save_depth = save_depth
+        self.branches = []
+
+    @staticmethod
+    def alternate_branch(restore):
+        restore()
+
+    def end_branch(self):
+        self.branches.pop()

@@ -67,7 +67,8 @@ unfinished changes under the [ownership rules](oversized-slice.md). Honor
 and [human-judgment stops](#stop-for-human-judgment).
 When authorized, [split at a safe delivered boundary](../../dough-resplit-story/SKILL.md#split-at-a-delivered-slice-boundary)
 and close the retained outcome through ordinary proof, delivery, CI, review and
-wrap-up. The remainder awaits its own authorized start.
+wrap-up. The remainder awaits its own authorized start; once `ready`, the
+closing report may name it as the [next story](../../dough-land/references/completion-attention.md#name-the-next-story).
 
 If the split is blocked, keep the Taken entry and delivered history. Record the
 resume condition, close observation as in [finish or stop](finish-or-stop.md) and [report an unfinished stop](other-completion-paths.md).
