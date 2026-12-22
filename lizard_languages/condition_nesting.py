@@ -13,8 +13,8 @@ _RUST_BLOCK_PREFIX = _STARTS | frozenset((
     'unsafe', 'const', 'async', 'loop'))
 _SWIFT_OPERATORS = _EXPRESSION_CONTINUATIONS | {'&', '|', '^', '~', '===', '!==', ':', 'as', 'as?', 'as!', 'is'}
 _SWIFT_TAIL_PREFIX = _SWIFT_OPERATORS | {'while', 'try', 'try!', 'try?', 'await'}
-# An infix operator at the start of a line continues the expression.
-_SWIFT_INFIX = _SWIFT_OPERATORS - {'(', '[', '{', '!'}
+# At the start of a line, an infix operator or a trailing closure continues the expression.
+_SWIFT_INFIX = _SWIFT_OPERATORS - {'(', '[', '!'}
 _SWIFT_STATEMENT_STARTS = frozenset((
     'if', 'while', 'repeat', 'let', 'var', 'guard', 'switch', 'return', 'throw',
     'for', 'do', 'defer', 'break', 'continue'))
