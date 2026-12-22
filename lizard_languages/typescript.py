@@ -10,8 +10,8 @@ from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import (
-    TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
-    packed_type_arguments)
+    TypeAliasContext, TypeAliasName, TypeArguments, TypeScriptTypeAnnotationStates,
+    followed_by_new_statement, packed_type_arguments)
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     is_generator_method,
@@ -153,14 +153,6 @@ def _read_type_arguments(arguments, token, state):
     if token == '<':
         return (TypeArguments() if state.type_argument_context() else None), False, False
     return None, packed_type_arguments(token) and state.type_argument_context(), True
-
-
-def _read_type_alias(alias, token):
-    if token.startswith(_COMMENT_STARTS):
-        if '\n' not in token:
-            return alias
-        token = '\n'
-    return None if alias(token) else alias
 
 
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
@@ -370,7 +362,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
                     # when the runtime reader has left a multiline alias.
-                    type_alias = _read_type_alias(type_alias, token)
+                    if type_alias.read(token):
+                        type_alias = None
+                    elif type_alias.in_name and not token.startswith(_COMMENT_STARTS):
+                        token = TypeAliasName(token)
                 if not token.isspace():
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
