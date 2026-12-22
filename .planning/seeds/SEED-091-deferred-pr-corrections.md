@@ -352,3 +352,42 @@ quiet host.
       return false
   }
   ```
+
+<a id="go-nesting-depth-remainders"></a>
+
+### Give Go `for` headers, `case` clauses and index literals their own nesting depth
+
+**Identity:** SEED-091#go-nesting-depth-remainders
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** What SEED-091#pr-820-go-if-initializers left unpromised when it
+landed [PR #820](https://github.com/terryyin/lizard/pull/820) on December
+23, 2026, and what its review found. That story's section and plan are in
+the history of this file and of `slice-plans/080-go-if-header-nesting/`.
+
+**Goal** — Go users who run `-END` get a nesting depth that follows the
+blocks of the function in the cases below as well. Today each of them
+reports a level too few or too many.
+
+**Scope** — Not refined. Each case was observed with #820's design on Go
+1.23.4's standard library or on a short example:
+
+- A `for` header. `for i := 0; i < n; i++ { if y {…} }` and
+  `for _, x := range []int{1, 2} { if y {…} }` report 1. In that library
+  6,227 functions have a `for` header with two semicolons, which makes
+  this the largest remainder.
+- Successive `case` clauses stack a level each. A nested `if` in an
+  `else if` body reports 1.
+- A brace inside brackets after a name in an `if` header takes the level:
+  `if m[key{1, 2}] {` and `if x := f[struct{}](); x {` report 1 for a
+  nested `if`. One function of that library, `RecordedSum`, has this form.
+- An identifier named `def` or `try` opens a level. `def := g()` with two
+  later uses gives 3. This is on master before #820 too.
+
+Keep the bound that SEED-091#pr-820-go-if-initializers met: Go `api` with
+and without `nd` stays below a 3% slowdown by the
+[paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md).
+A reader hook that yields per token through `nesting_depth_tokens` cost
+3.19% with `nd` for Go by itself, so that route needs another design.
