@@ -151,6 +151,12 @@ class TestCallTypeArgumentCommas(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([2], cogc(filename, source))
 
+    def test_comparison_with_import_meta_keeps_the_array_separator(self):
+        source = "function order(preferCurrent: boolean, url: string) { return [preferCurrent ? false : url < import.meta.url, import.meta.url > (url) ? 1 : 0]; }"
+        for filename in ("order.ts", "order.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
     def test_comparison_with_string_member_keeps_the_array_separator(self):
         source = """
             class Limits {

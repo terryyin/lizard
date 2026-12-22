@@ -3,6 +3,17 @@
 from .javascript_expression import active_js_state, ends_expression
 
 
+def completed_field_value(token, previous, postfix_operand=False):
+    """Whether a class field value may already have ended with this token."""
+    token = token or ''
+    # Regex literals can start with whitespace. Preserve other token types.
+    if token[:1].isspace():
+        token = token.lstrip()
+    return (ends_expression(token)
+            or token == '!' and postfix_operand
+            or previous == '.' and token.isidentifier())
+
+
 # The tokens before the name of a method in an object literal; it reads
 # the first member with no token before it.
 _MEMBER_STARTS = frozenset((None, ',', '*', 'async', 'get', 'set'))
@@ -40,7 +51,9 @@ class JavaScriptClassMembersMixin:
         # the class boundary names the method before counters see it.
         if (state.as_class and state.holds_members and state._in_prop_value
                 and state._state == state._state_global
-                and ends_expression(state.last_token or '')):
+                and completed_field_value(
+                    state.last_token, state._prev_token,
+                    getattr(state, '_postfix_operand', False))):
             return True
         return (state.holds_members and state._state == state._state_global
                 and not state._in_prop_value and not state._default_value
@@ -56,13 +69,9 @@ class JavaScriptClassMembersMixin:
     def _ends_field_value(self):
         if not self.context.newline:
             return False
-        token = self.last_token
-        # Regex literals can start with whitespace. Preserve other token types.
-        if token[:1].isspace():
-            token = token.lstrip()
-        return (ends_expression(token)
-                or token == '!' and getattr(self, '_postfix_operand', False)
-                or self._prev_token == '.' and token.isidentifier())
+        return completed_field_value(
+            self.last_token, self._prev_token,
+            getattr(self, '_postfix_operand', False))
 
     def _optional_class_member(self):
         if not self._typed_class_member():

@@ -75,7 +75,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
               and not getattr(token, 'is_member_name', False)):
             self._condition_kind = token
             self.next(self._expecting_condition_and_statement_block)
-        elif token in ('else', 'do', 'try', 'final'):
+        elif (token in ('else', 'do', 'try', 'final')
+              and not getattr(token, 'is_member_name', False)):
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
             # A return annotation changes last_token, but the parameter

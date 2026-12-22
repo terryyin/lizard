@@ -302,6 +302,12 @@ is not sent for review.
   `slice4-unfinished.patch` and is not proof. The story stays one
   correction: the user asked to finish the original outcome. Slices 5–7
   replace the overrun slice. Each has one proof loop.
+- After `.` or `?.`, the reader stores `_prev_token` as `.`. A completed
+  member name or regex literal therefore ends a semicolonless field for
+  the next keyword method. `do`, `try` and `else` keep that method only
+  when statement dispatch ignores `is_member_name`, as `catch` already
+  does. Call confirmation rejects `import.meta` unless `typeof` owns it,
+  so the comparison array stays at cognitive 2.
 
 ## Plan review
 

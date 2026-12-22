@@ -74,9 +74,15 @@ def generic_arrow_markup(tokens, state):
 def call_type_argument_list(tokens, state):
     """Whether tokens after an accepted '<' are type arguments and then '('."""
     arguments = TypeArguments(qualify_query_operand=True)
+    previous = before = None
     for token in tokens:
         if token.isspace():
             continue
+        # `import.meta` is a value, not a type, unless a `typeof` query owns it.
+        if (not token.startswith(_COMMENT_STARTS)
+                and previous == 'import' and token == '.'
+                and before != 'typeof'):
+            return False
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.
@@ -89,6 +95,8 @@ def call_type_argument_list(tokens, state):
             return False
         if arguments is None:
             return False
+        if not token.startswith(_COMMENT_STARTS):
+            before, previous = previous, token
     return False
 
 
