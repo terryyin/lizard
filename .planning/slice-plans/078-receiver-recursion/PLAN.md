@@ -180,7 +180,7 @@ kotlinx.coroutines `c4b492a7` (1,060) and Nextflow `01ff763d` (1,705).
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and current master, when Lizard runs with
 `cognitive` through the API or the CLI, the paired 95% upper slowdown bound
@@ -201,6 +201,18 @@ Condition: a quiet host on AC power with nothing else running, for 24
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because several sibling stories need this host for timing.
 On a busy host, defer this slice.
+
+Observed December 22, candidate `3c7b5337` against master `3098af7b`, 12
+launches each, limit 3%: `api` 0.62% with 95% interval [-0.32%, 1.58%] and
+`cli` -0.15% with [-1.10%, 0.82%]. Both pass. The corpus is a fixed sample of
+the slice 3 files (468 files, 91,000 lines), plus Lizard's packages for
+`cli`, so that a launch takes about two minutes. By a rule fixed before the
+first launch, launches start below load 4 and are repeated when the load
+passes 6. 9 `api` and 4 `cli` launches were repeated for that. A first
+`cli` set stopped at setup on two PNG files in the corpus and measured nothing.
+
+`make` passes on the same code: 5,035 tests passed, 6 skipped, and pycodestyle
+is clean.
 
 ### 5. Give users the result and the contributor a decision
 
