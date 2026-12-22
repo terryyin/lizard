@@ -52,6 +52,7 @@ class JavaScriptBindings:
     """Recognize defaults in binding patterns, excluding initializer expressions."""
 
     _possible_shadow = False
+    owner = None    # the function whose name a local pattern can hide
     shadowed = False
     BRACKETS = {'(': ')', '[': ']', '{': '}', '${': '}'}
 
@@ -191,6 +192,7 @@ class JavaScriptBindingsMixin:
 
     recursive_local_shadows = None
     _recursive_declaration_kind = None
+    _recursive_declaration_owner = None
 
     def __init__(self, context):
         super().__init__(context)
@@ -209,10 +211,11 @@ class JavaScriptBindingsMixin:
         """Read only the first token of each declarator in a tracked function."""
         self._state = self._state_global
         self._state_global(token)
-        self._record_recursive_local(token, self._recursive_declaration_kind)
+        # An arrow in an earlier initializer can still be the current function.
+        self._record_recursive_local(
+            token, self._recursive_declaration_kind, self._recursive_declaration_owner)
 
-    def _record_recursive_local(self, token, kind):
-        function = self.context.current_function
+    def _record_recursive_local(self, token, kind, function):
         if token not in ('{', '[') and token not in function.name:
             return
         if function not in self.context.bare_recursive_functions:
@@ -221,13 +224,14 @@ class JavaScriptBindingsMixin:
         if token == name:
             self._shadow_recursive_function(function, kind)
         elif token in ('{', '[') and isinstance(self._state, self.__class__):
-            self._state.track_recursive_name(name)
+            self._state.track_recursive_name(name, function)
 
-    def track_recursive_name(self, name):
+    def track_recursive_name(self, name, owner=None):
         """Use the existing binding candidate for a local pattern or catch."""
         binding = self._binding_candidate
         if binding:
             binding.recursive_name = name
+            binding.owner = owner
         return binding
 
     def _shadow_recursive_function(self, function, kind):
@@ -261,7 +265,7 @@ class JavaScriptBindingsMixin:
 
         def complete():
             if binding.shadowed and closing != ')':
-                self._shadow_recursive_function(function, self._recursive_declaration_kind)
+                self._shadow_recursive_function(binding.owner, self._recursive_declaration_kind)
             summary = BindingSummary(
                 binding.defaults,
                 function.cyclomatic_complexity - complexity if track_complexity else 0,

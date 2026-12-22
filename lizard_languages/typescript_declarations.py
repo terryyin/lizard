@@ -26,6 +26,7 @@ class TypeScriptDeclarationsMixin:
             self._declaration_binding = True
             if getattr(self.context, 'bare_recursive_functions', None):
                 self._recursive_declaration_kind = token
+                self._recursive_declaration_owner = self.context.current_function
                 self.next(self._read_declarator)
             self.last_tokens = self._prev_token = token
             return True

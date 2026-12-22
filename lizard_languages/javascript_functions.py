@@ -276,7 +276,7 @@ class JavaScriptFunctionsMixin:
         if token != '(':
             if self._local_function_declaration:
                 self._local_function_declaration = False
-                self._record_recursive_local(token, 'function')
+                self._record_recursive_local(token, 'function', self.context.current_function)
             # Only set function_name for valid identifiers
             if token and (token[0].isalpha() or token[0] in ('_', '$', '#')):
                 self.function_name = token
