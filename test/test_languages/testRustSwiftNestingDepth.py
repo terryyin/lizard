@@ -1,4 +1,4 @@
-from lizard import FileAnalyzer, get_extensions
+from lizard import FileAnalyzer, get_extensions, line_counter
 
 
 def nesting_depth(filename, source):
@@ -307,3 +307,38 @@ func poll(_ done: Bool, _ ready: Bool, _ retry: Bool) {
 func next(_ ready: Bool) { if ready { print("next") } }
 """
     assert nesting_depth('Poll.swift', source) == [('poll', 2), ('next', 1)]
+
+
+def test_swift_repeat_can_start_a_file():
+    source = """\
+repeat { print("Again?") } while readLine().map { $0 == "y" } ?? false
+if CommandLine.arguments.count > 1 { print("Done") }
+"""
+    extensions = get_extensions(['nd', 'outside'])
+    functions = FileAnalyzer(extensions).analyze_source_code('main.swift', source).function_list
+    assert [(function.name, function.max_nesting_depth) for function in functions] == [('*global*', 1)]
+
+
+def test_conditions_continue_across_newline_tokens():
+    sources = {
+        'jobs.rs': """\
+fn run() {
+    if true &&
+        { true } { if true {} }
+}
+""",
+        'Jobs.swift': """\
+func run(_ done: Bool) {
+    repeat
+    { print("run") } while readLine().map { $0 == "y" } ?? false
+    if done { print("done") }
+}
+""",
+    }
+    extensions = get_extensions(['nd'])
+    # Lines are normally counted, and their newline tokens dropped, before the nesting depth.
+    extensions.insert(extensions.index(line_counter), extensions.pop())
+    result = {
+        filename: FileAnalyzer(extensions).analyze_source_code(filename, source).function_list[0].max_nesting_depth
+        for filename, source in sources.items()}
+    assert result == {'jobs.rs': 2, 'Jobs.swift': 1}
