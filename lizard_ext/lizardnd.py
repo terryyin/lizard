@@ -61,10 +61,15 @@ class LizardExtension(object):  # pylint: disable=R0903
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
         track_lines = False
+        conditions = None
         if hasattr(reader, 'nesting_depth_tokens'):
             # The reader tracks groups and statement boundaries together.
             tokens = reader.nesting_depth_tokens(tokens)
             depth_tokens = depth_tokens.difference(('(', ')'))
+        elif hasattr(reader, 'condition_nesting'):
+            # The reader tracks the groups in a condition.
+            depth_tokens = depth_tokens.difference(('(', ')'))
+            conditions = reader.condition_nesting(depth_tokens)
         else:
             track_lines = hasattr(reader, 'ends_branch')
         chain = None
@@ -78,11 +83,14 @@ class LizardExtension(object):  # pylint: disable=R0903
         previous = None
         # Nothing else in this loop reads the tokens of such a language.
         skips_tokens = not track_lines and implied_semicolons is None and branch_prefixes is None
+        read_tokens = depth_tokens
         for token in tokens:
-            if skips_tokens and token not in depth_tokens:
+            if skips_tokens and token not in read_tokens:
                 previous = token
                 yield token
                 continue
+            if conditions:
+                read_tokens = conditions.before_token(token, previous)
             if chain is not None:
                 chain = chain.before_token(token, reader)
             if implied_semicolons and implied_semicolons.before_token:
@@ -163,6 +171,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.reset_nd_complexity()
             previous = token
             yield token
+            if conditions and conditions.closing:
+                read_tokens = conditions.after_closing()
 
 
 class _ElseIfChain:

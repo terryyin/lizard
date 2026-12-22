@@ -56,8 +56,8 @@ class RustReader(CodeReader, CCppCommentsMixin):
         super().__init__(context)
         self.parallel_states = [RustStates(context)]
 
-    def nesting_depth_tokens(self, tokens):
-        return RustConditionNesting(self.context).read(tokens)
+    def condition_nesting(self, depth_tokens):
+        return RustConditionNesting(self.context, depth_tokens)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

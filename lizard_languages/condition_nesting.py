@@ -48,6 +48,15 @@ _REPEAT_BODY = _Group('{', suspends=False, repeats=True)
 _BLOCK = _Group('{', suspends=False)
 
 
+class _EveryToken:  # pylint: disable=too-few-public-methods
+
+    def __contains__(self, token):
+        return True
+
+
+_EVERY_TOKEN = _EveryToken()
+
+
 class RustConditionNesting:
     """A brace after an operator, in a pattern or after a match value is part of the condition."""
 
@@ -58,36 +67,32 @@ class RustConditionNesting:
     # Whether _read_pending needs the next token, whatever it is.
     _pending = False
 
-    def __init__(self, context):
+    def __init__(self, context, depth_tokens):
         self.context = context
+        self._outside = depth_tokens | self._reads
+        self._inside = depth_tokens | self._condition_reads
         self._open = []
+        # The group that the current token closes.
+        self.closing = None
 
-    def read(self, tokens):
-        previous = None
-        reads = self._reads
-        condition_reads = self._condition_reads
-        opened = self._open
-        for token in tokens:
-            if not opened and token not in reads:
-                yield token
-                continue
-            if token not in condition_reads and not self._pending:
-                if token != '\n':
-                    previous = token
-                yield token
-                continue
-            if token == '\n':
-                yield token
-                continue
-            if self._pending and self._read_pending(token, previous):
-                closed = None
-            else:
-                closed = self._read(token, previous)
-            previous = token
-            yield token
-            if closed is not None:
-                # The shared depth code has released the levels inside the group.
-                self._close(closed)
+    def before_token(self, token, previous):
+        """Read the token before the shared depth code. Return the tokens to read next."""
+        if self._open or token in self._reads:
+            if token in self._condition_reads or self._pending:
+                if not (self._pending and self._read_pending(token, previous)):
+                    self.closing = self._read(token, previous)
+        return self._next_tokens()
+
+    def after_closing(self):
+        """Close the group after the shared depth code has released the levels inside it."""
+        group, self.closing = self.closing, None
+        self._close(group)
+        return self._next_tokens()
+
+    def _next_tokens(self):
+        if not self._open:
+            return self._outside
+        return _EVERY_TOKEN if self._pending else self._inside
 
     def _read_pending(self, token, previous):
         """Return whether the token has no other meaning."""
@@ -98,13 +103,14 @@ class RustConditionNesting:
             if token == '}':
                 self.context.end_statement()
             return self._pop_group(_CLOSERS[token])
+        if token in ('(', '['):
+            self._open_group(token)
+            return None
         header = self._header()
         if token in _STARTS and not getattr(token, 'is_member_name', False):
             if header:
                 self.context.open_expression(None)
             self._open.append(_Header(nested=header is not None))
-        elif token in ('(', '['):
-            self._open_group(token)
         elif token == '{':
             self._open_brace(header, previous)
         else:
