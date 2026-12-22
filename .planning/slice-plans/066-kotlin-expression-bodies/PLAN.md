@@ -112,7 +112,7 @@ The test lives in its own module so `testKotlin.py` stays 271 lines.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Adapt the revised PR's reader loop and expression state as one
 change. Replace the old expression enders. Share open bodies across clones,
@@ -156,6 +156,15 @@ var Call.visibleLimit: Int
     get() { return limit }
     set(value) { limit = value }
 ```
+
+Accepted: `KotlinReader.preprocess` offers each significant token to the
+innermost open `KotlinExpressionBody` before the counters charge it.
+The Call fixture reports receive 2–2 CCN 1 NLOC 1 tokens 15, tryReceive
+6–10 CCN 2 NLOC 5 tokens 28, and get/set on lines 13 and 14. The score
+example keeps cognitive 0 on score and 1 on outer. Focused Kotlin pytest
+passed 137 tests after the reader change and again after refactor. Language
+and extension suites passed 4152 tests and skipped 4. PR #770 stays open
+at `7e84e582`.
 
 ### 4. Follow annotated expressions and labelled trailing lambdas
 
@@ -218,6 +227,20 @@ Check the contributed test inventory against the pinned diff. Review
 module sizes and the single continuation path, refactor and commit with
 each slice. Before completion run `nix develop -c python -m pytest` and
 `nix develop -c make` per [AGENTS.md](../../../AGENTS.md).
+
+## Learnings
+
+- Continuation lives in `KotlinExpressionBody`. The reader offers each
+  significant token; the body decides whether it ends. Signature parsing
+  stays in `kotlin_function_signature.py`.
+- Adapting the revised PR continuation made some slice 4 annotation and
+  label cases and slice 5 emptyMap callback cases already pass. Those
+  slices still own their ported tests. Nesting still carries over between
+  expression functions: three expression `if/else` functions report nested
+  structures 1, 3, 5. Slice 6 still owns `implied_semicolons`.
+- Setter parameter names on the Call fixture remain empty, as on the
+  pre-slice reader. The seed asked that accessors stay separate on lines
+  13 and 14.
 
 ## Plan review
 

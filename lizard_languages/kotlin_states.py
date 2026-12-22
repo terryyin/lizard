@@ -1,7 +1,8 @@
 """Body and global dispatch for a Kotlin function.
 
 FunctionSignature, a GoLikeStates reader, reads the formal parameter
-list, the receiver and an open type. Expression-body ending stays here.
+list, the receiver and an open type. Expression-body continuation lives
+in KotlinExpressionBody.
 """
 
 from .code_reader import CodeStateMachine
@@ -13,21 +14,25 @@ class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
     FUNC_KEYWORD = 'fun'
     TYPE_KEYWORD = None
     _BEFORE_ACCESSOR_IDENTIFIER = {'.', '::', '@', ':', '=', 'typealias', '(', '[', '?:'}
-    _EXPRESSION_BODY_ENDERS = {
+    _LOCAL_CLASS_HEADER_ENDERS = {
         'fun', 'class', 'interface', 'val', 'var',
     }
     _TYPE_PUNCTUATION = {'.', '?', '<', '>', ',', '(', ')', '->', '*'}
 
-    def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None):
+    def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None,
+                 expression_bodies=None):
         super().__init__(context)
         self._in_when_cases = in_when_cases
-        self._expr_nesting = 0
         self._accessor_name = None
         self._accessor_declaration_scope = (
             accessor_declaration_scope or context.global_pseudo_function
         )
+        self._expression_bodies = [] if expression_bodies is None else expression_bodies
         self._when_return_state = self._state_global
         self._start_header()
+
+    def statemachine_clone(self):
+        return KotlinStates(self.context, expression_bodies=self._expression_bodies)
 
     def _state_global(self, token):
         if (token in self._ACCESSORS and self.last_token not in self._BEFORE_ACCESSOR_IDENTIFIER
@@ -70,8 +75,9 @@ class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
             self.next(self._state_global)
             self.sub_state(KotlinStates(
                 self.context, accessor_declaration_scope=self.context.current_function,
+                expression_bodies=self._expression_bodies,
             ))
-        elif token in self._EXPRESSION_BODY_ENDERS or token in ('}', ';'):
+        elif token in self._LOCAL_CLASS_HEADER_ENDERS or token in ('}', ';'):
             self.next(self._state_global, token)
 
     @CodeStateMachine.read_inside_brackets_then("()", "_local_class_header")
@@ -125,13 +131,16 @@ class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
 
     def _expect_function_impl(self, token):
         if token == '=':
-            self._expr_nesting = 0
-            self._state = self._expression_body
+            from .kotlin_expression_body import KotlinExpressionBody
+            self.next(KotlinExpressionBody(self))
         elif token == '{':
             self.next(self._function_impl, token)
         elif self._ends_declaration(token):
             # `abstract fun f(): Int` or `private set` has no body.
             self._abandon_bodyless_declaration(token)
+
+    def resume_after_expression(self):
+        self.next(self._state_global)
 
     def _discard_pending_declaration(self, token):
         # The first line and token already count in the enclosing scope.
@@ -144,50 +153,13 @@ class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
         self._when_return_state = return_state
         self._state = self._when_cases
 
-    def _expression_body(self, token):
-        if token == 'when':
-            self._start_when(self._expression_body)
-            return
-        if token in '{([':
-            self._expr_nesting += 1
-            return
-        if token in ')]}':
-            if self._expr_nesting > 0:
-                self._expr_nesting -= 1
-                return
-            if token == '}':
-                self._end_expression_body(token)
-            return
-        if self._expr_nesting == 0 and self._is_expression_body_ender(token):
-            self._end_expression_body(token)
-
-    def _is_expression_body_ender(self, token):
-        if token in self._ACCESSORS:
-            return self._starts_sibling_accessor(token)
-        if token == 'class' and self.last_token == '::':
-            return False
-        return token in self._EXPRESSION_BODY_ENDERS
-
-    def _starts_sibling_accessor(self, token):
-        if self._accessor_name is None or token == self._accessor_name:
-            return False
-        if self.last_token in ('=', '.', '::'):
-            return False
-        return (self.context.newline or self.last_token == ';'
-                or self.last_token in self._ACCESSOR_MODIFIERS)
-
-    def _end_expression_body(self, token):
-        self.context.end_of_function()
-        self.next(self._state_global, token)
-
-    def statemachine_before_return(self):
-        if self._state == self._expression_body:
-            self.context.end_of_function()
-
     def _when_cases(self, token):
         def callback():
             self.context.add_condition(inc=-1)
             self.next(self._when_return_state)
         if token != '{':
             return
-        self.sub_state(KotlinStates(self.context, in_when_cases=True), callback)
+        self.sub_state(KotlinStates(
+            self.context, in_when_cases=True,
+            expression_bodies=self._expression_bodies,
+        ), callback)

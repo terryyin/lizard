@@ -1,9 +1,9 @@
 """Read a Kotlin function signature.
 
 Formal parameters, the receiver and an open type are read here. Body
-dispatch, expression bodies, when, local classes and an accessor's body
-choice stay on KotlinStates. A formal parameter comma is not an
-expression boundary.
+dispatch, when, local classes and an accessor's body choice stay on
+KotlinStates. Expression-body continuation lives in KotlinExpressionBody.
+A formal parameter comma is not an expression boundary.
 """
 
 from .code_reader import CodeStateMachine

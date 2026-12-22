@@ -70,7 +70,28 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
-        self.parallel_states = [KotlinStates(context)]
+        self._expression_bodies = []
+        self.parallel_states = [KotlinStates(
+            context, expression_bodies=self._expression_bodies)]
+
+    def preprocess(self, tokens):
+        """Offer each significant token to the innermost open expression
+        before the counters charge it. The body decides whether it ends."""
+        bodies = self._expression_bodies
+        line_start = False
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
+        for index, token in enumerate(tokens):
+            if token == '\n':
+                line_start = True
+            elif not token.startswith(('//', '/*')):
+                if bodies:
+                    while bodies and bodies[-1].end_body_before(
+                            tokens, index, line_start):
+                        pass
+                line_start = False
+            yield token
+        while bodies:
+            bodies[-1].end()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
