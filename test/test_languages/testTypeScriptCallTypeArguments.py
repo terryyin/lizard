@@ -147,6 +147,22 @@ def test_comparison_before_a_spread_keeps_the_spread_expression(suffix):
             for f in result.function_list] == [('limits', 3, 4)]
 
 
+@pytest.mark.parametrize('suffix', ['ts', 'tsx', 'vue'])
+@pytest.mark.parametrize('key_type', ['string', 'number extends string ? never : number', '{ focus: () => void }'])
+def test_member_named_default_takes_call_types(suffix, key_type):
+    source = f"""function make(ready: boolean) {{
+  return {{ text: api.default<{key_type}, string>("id", () => ready ? "1" : "0") }};
+}}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line, f.cyclomatic_complexity, f.cognitive_complexity)
+            for f in result.function_list] == [
+        ('(anonymous)', 2, 2, 1), ('make', 1, 1, 0), ('after', 4, 2, 1)]
+
+
 def createTestContext(source, suffix, order=('nd', 'ns', 'cognitive')):
     if suffix == 'vue':
         source = '<script lang="ts">' + source + '</script>'
