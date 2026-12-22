@@ -3,6 +3,8 @@
 RubylikeStateMachine adds the global dispatch, the blocks and the loops.
 """
 
+import re
+
 from .code_reader import CodeStateMachine
 
 
@@ -11,6 +13,7 @@ from .code_reader import CodeStateMachine
 _EXPRESSION_KEYWORDS = frozenset((
     'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
     'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
+_PARAMETER_PARTS = re.compile(r'//|\w+:?|[^\w\s]')
 
 
 def _ends_value(token):
@@ -179,6 +182,9 @@ class RubylikeFunctionStates(CodeStateMachine):
         if self.context.current_function.name == '(anonymous)':
             self._plain_parameters(token)
             return
+        if token.startswith('//') and token != '//':
+            self._after_empty_regexp(token)
+            return
         if self.br_count:
             self._read_grouped_parameter(token)
             return
@@ -201,6 +207,16 @@ class RubylikeFunctionStates(CodeStateMachine):
                 self.br_count = 1
                 self.parameter_has_group = True
         self._plain_parameters(token)
+
+    def _after_empty_regexp(self, line):
+        """The lexer can read `//` and the rest of its line as one token:
+        `def check(pattern=//)`.  The header ends at its own bracket."""
+        for token in _PARAMETER_PARTS.findall(line.partition(' #')[0]):
+            closes_header = token == ')' and not self.br_count
+            self._state(token)
+            if closes_header:
+                break
+            self.last_token = token
 
     def _read_grouped_parameter(self, token):
         if token in ('(', '[', '{', '${'):
