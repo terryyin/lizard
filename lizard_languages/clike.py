@@ -9,7 +9,9 @@ from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates
 from .clike_brackets import COLON_PUNCTUATION
-from .clike_rvalue_ref import CppRValueRefStates
+from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
+
+_MACRO_PATTERN = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
@@ -48,7 +50,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     has_do_while = True
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
-    macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
 
     def __init__(self, context):
@@ -79,7 +81,25 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
             source_code, addition + _C_LINE_COMMENT + COLON_PUNCTUATION,
             token_class)
 
+    @property
+    def has_expression_blocks(self):
+        return 'cpp' in self.language_names
+
+    def _read_macro_directive(self, directive, definition):
+        for state in self.parallel_states:
+            if isinstance(state, CppRValueRefStates):
+                state.read_macro_directive(directive, definition)
+                break
+
     def preprocess(self, tokens):
+        branches = None
+        if self.has_expression_blocks and hasattr(self.context, 'save_branch_depth'):
+            branches = _BranchDepth(self.context.save_branch_depth)
+        return self._preprocess(tokens, branches)
+
+    def _preprocess(self, tokens, branches):
+        pattern = self.macro_pattern
+        custom = pattern is not _MACRO_PATTERN
         tilde = False
         for token in tokens:
             if token == '~':
@@ -88,15 +108,20 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 tilde = False
                 yield "~" + token
             elif not token.isspace() or token == '\n':
-                macro = self.macro_pattern.match(token)
+                macro = pattern.match(token) if custom or token[:1] == '#' else None
                 if macro:
-                    if macro.group(1) in ('if', 'ifdef', 'elif'):
+                    directive = macro.group(1)
+                    if branches is not None:
+                        _conditional_branch(directive, branches)
+                    if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
-                    elif macro.group(1) == 'include':
+                    elif directive == 'include':
                         yield "#include"
                         yield macro.group(2) or "\"\""
                     for _ in macro.group(2).split('\n')[1:]:
                         yield '\n'
+                    if directive in MacroPrefixDefinitions.DIRECTIVES:
+                        self._read_macro_directive(directive, macro.group(2))
                 else:
                     yield token
 
@@ -176,3 +201,28 @@ class TemplateIdentifierNestingStackStates(CLikeNestingStackStates):
     """Nesting for languages where `template` is an ordinary identifier."""
 
     _reads_cpp_templates = False
+
+
+def _conditional_branch(directive, state):
+    """Keep the entry depth of each open conditional for its alternatives."""
+    if directive in ('if', 'ifdef', 'ifndef'):
+        state.branches.append(state.save_depth())
+    elif state.branches and directive in ('else', 'elif', 'elifdef', 'elifndef'):
+        state.alternate_branch(state.branches[-1])
+    elif state.branches and directive == 'endif':
+        state.end_branch()
+
+
+class _BranchDepth:
+    """Restore a split condition as soon as the next alternative starts."""
+
+    def __init__(self, save_depth):
+        self.save_depth = save_depth
+        self.branches = []
+
+    @staticmethod
+    def alternate_branch(restore):
+        restore()
+
+    def end_branch(self):
+        self.branches.pop()

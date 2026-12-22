@@ -33,6 +33,10 @@ class OptionalCallBinding(str):
         reference.scopes = scopes
         return reference
 
+    def calls(self, function):
+        """All of the bindings in these scopes are now known."""
+        return not any(function in scope for scope in self.scopes)
+
 
 def recursive_var_scope(context):
     """Share hoisted var shadows across blocks without retaining discarded functions."""

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-822-condition-block-nesting",
+  "title": "Keep nesting depth through condition blocks with one branch-directive owner",
+  "completedAt": "2026-12-21T12:59:54.692Z",
+  "developer": "Terry Yin",
+  "agent": "Tsubomi-chan",
+  "host": "claude"
+}

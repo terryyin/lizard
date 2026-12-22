@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "5e694496-a2db-477f-9546-7c80ee1640b5",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-22T10:45:54.131Z",
+  "story": "SEED-097#ruby-inline-modifier-before-end",
+  "ranges": [
+    {
+      "base": "102e0feaa9eb438486b4a9638a35efada1be5a4b",
+      "candidate": "d255622d76bd90cdb30b316fe135ea352cb7ec45"
+    },
+    {
+      "base": "d255622d76bd90cdb30b316fe135ea352cb7ec45",
+      "candidate": "a56641a27d23f9bc805740e791e36fc654e8a93b"
+    },
+    {
+      "base": "a56641a27d23f9bc805740e791e36fc654e8a93b",
+      "candidate": "aa16c30e770e5214a8e086e0bb9a336e554df78b"
+    }
+  ]
+}
