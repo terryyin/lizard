@@ -7,6 +7,7 @@ from .swift_conditions import _brace_is_body
 
 _STARTS = frozenset(('if', 'while'))
 _CLOSERS = {')': '(', ']': '[', '}': '{'}
+_BRACKETS = frozenset('()[]{}')
 _RUST_BLOCK_PREFIX = _STARTS | frozenset((
     'else', '&&', '||', '!', '=', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '|', '&', '^', ':',
@@ -38,6 +39,10 @@ class RustConditionNesting:
 
     # The tokens to read outside a condition. A "}" ends the level of a match guard.
     _reads = _STARTS | {'}'}
+    # The tokens to read inside a condition or a group.
+    _condition_reads = _STARTS | _BRACKETS | {'let', '=', 'match', ';', '=>'}
+    # Whether the next token decides something, whatever it is.
+    _pending = False
 
     def __init__(self, context):
         self.context = context
@@ -46,13 +51,18 @@ class RustConditionNesting:
     def read(self, tokens):
         previous = None
         reads = self._reads
+        condition_reads = self._condition_reads
+        opened = self._open
         for token in tokens:
-            if token == '\n' or not self._open and token not in reads:
-                closed = None
-            else:
-                closed = self._read(token, previous)
-            if token != '\n':
+            if not (opened or token in reads) or token == '\n':
+                yield token
+                continue
+            if token not in condition_reads and not self._pending:
                 previous = token
+                yield token
+                continue
+            closed = self._read(token, previous)
+            previous = token
             yield token
             if closed is not None:
                 # The shared depth code has released the levels inside the group.
@@ -128,9 +138,11 @@ class SwiftConditionNesting(RustConditionNesting):
     """
 
     _reads = _STARTS | {'repeat'}
+    _condition_reads = _STARTS | _BRACKETS | {'repeat', ';'}
     _repeated = False
 
     def _read(self, token, previous):
+        self._pending = False
         header = self._header()
         if header and header.closing_line is not None:
             if header.closing_line != self.context.current_line or _brace_is_body('if', token):
@@ -146,6 +158,7 @@ class SwiftConditionNesting(RustConditionNesting):
         if token == 'repeat':
             if not getattr(token, 'is_member_name', False):
                 self._open.append(_Group('repeat', suspends=False))
+                self._pending = True
             return None
         if repeated and token == 'while':
             return None
@@ -156,10 +169,11 @@ class SwiftConditionNesting(RustConditionNesting):
 
     def _close(self, group):
         super()._close(group)
-        self._repeated = group.repeats
+        self._repeated = self._pending = group.repeats
         header = self._header()
         if header and group.opener == '{':
             header.closing_line = self.context.current_line
+            self._pending = True
 
     def _read_condition(self, header, token):
         if token == ';':
