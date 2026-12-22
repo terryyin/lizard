@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "sessionId": "653d7298-7e2f-4125-81e3-ab21144a6b7c",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-18T18:28:58.525Z",
+  "story": "SEED-091#merged-batch-performance",
+  "ranges": [
+    {
+      "base": "479a9f3902a08fe27f723b0a88962dc8175f198d",
+      "candidate": "ed04576847f25a682670ad0f233f994b230a1090"
+    },
+    {
+      "base": "ed04576847f25a682670ad0f233f994b230a1090",
+      "candidate": "d7e2f26efd103667bd9fff3c6db92c6605be3f08"
+    },
+    {
+      "base": "d7e2f26efd103667bd9fff3c6db92c6605be3f08",
+      "candidate": "0744e59bb12774d045c029bf995c927f3da1dc1a"
+    },
+    {
+      "base": "0744e59bb12774d045c029bf995c927f3da1dc1a",
+      "candidate": "d4b6d206f7f188c669084e4406478dcac939b705"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "65287865-4f62-4bbb-af4c-0c5c060cc070",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T01:41:57.082Z",
+  "story": "SEED-091#scala-pr-qualification",
+  "ranges": [
+    {
+      "base": "a8743a6b82ae309decfdec447147c056d0851645",
+      "candidate": "bf205a55b23c99c85934873aac21b28e0ecae853"
+    }
+  ]
+}

@@ -6,9 +6,11 @@ import { isDirectCliEntry } from "../../dough-execute-plan/scripts/ci-direct-ent
 import { show } from "../../dough-execute-plan/scripts/execution-source.mjs";
 import { queuedOwnershipGuard } from "../../dough-execute-plan/scripts/one-shot-ownership.mjs";
 import {
+  fetchRemoteWith,
   git,
   originTrackingRef,
   revParse,
+  targetBranchName,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
 import { backlogPath } from "../../dough-execute-plan/scripts/workspace-publication-ownership.mjs";
 import {
@@ -23,7 +25,7 @@ async function entriesAt(checkout, revision) {
 
 export async function checkQueuedClosures({ checkout, remote, targetRef }) {
   const tracking = originTrackingRef(targetRef, remote);
-  await git(checkout, "fetch", remote);
+  await fetchRemoteWith(checkout, remote, targetBranchName(targetRef));
   const candidate = await revParse(checkout, "HEAD");
   const remoteTip = await revParse(checkout, tracking);
   const base = (

@@ -1,7 +1,7 @@
 from lizard import FileAnalyzer, get_extensions
 
 
-def test_repeat_while_owns_its_body_and_one_logical_level():
+def test_repeat_while_owns_its_body():
     source = """\
 func plain(_ retry: () -> Bool, _ online: Bool, _ enabled: Bool, _ pending: Bool) {
     repeat { if retry() { break } } while online && enabled && pending
@@ -34,11 +34,24 @@ func withTrailingCallback(_ run: () -> Void, _ online: Bool, _ entries: [Bool]) 
     repeat { run() } while entries.contains { $0 && online } && online
     if online { if online { run() } }
 }
+
+func siblings(_ poll: () -> Void, _ online: Bool, _ enabled: Bool) {
+    repeat { poll() } while online
+    if enabled { poll() }
+    repeat { poll() }
+    while online
+    while enabled { poll() }
+}
+
+func memberCall(_ job: Job, _ online: Bool) {
+    job.repeat { online }
+    while online { break }
+}
 """
     functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
     assert [(function.name, function.max_nesting_depth) for function in functions] == [
         ('plain', 2), ('grouped', 2), ('repeatBody', 3), ('whileBody', 3), ('afterRepeat', 2),
-        ('afterTypeTest', 2), ('withTrailingCallback', 2),
+        ('afterTypeTest', 2), ('withTrailingCallback', 2), ('siblings', 1), ('memberCall', 1),
     ]
 
 
@@ -101,7 +114,7 @@ func multilineType(_ poll: () -> Void, _ value: Any, _ connected: Bool,
 """
     functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
     assert [(function.name, function.max_nesting_depth) for function in functions] == [
-        ('typeAndFlags', 2), ('groupedTypeAndFlags', 2), ('closureAndFlags', 2),
+        ('typeAndFlags', 1), ('groupedTypeAndFlags', 1), ('closureAndFlags', 1),
         ('trailingOperator', 2), ('siblingOnLine', 2), ('nestedRepeat', 4),
-        ('tailAfterClosure', 2), ('groupedTailAfterClosure', 2), ('multilineType', 2),
+        ('tailAfterClosure', 1), ('groupedTailAfterClosure', 1), ('multilineType', 2),
     ]
