@@ -16,46 +16,6 @@ contributor, who needs a merged or closed outcome for the PR. Each outcome
 can be evaluated through `analyze_file` or the CLI. The correction may land
 on the contributor's branch or as a replacement.
 
-<a id="pr-800-ts-call-type-arguments"></a>
-
-### Count TypeScript call type arguments without losing keyword-named methods
-
-**Identity:** SEED-091#pr-800-ts-call-type-arguments
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/061-typescript-call-type-arguments/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"5b79168752f05cee8821ddf7d42310a07e01c60d0511459332e5c301487d0b96","plan":"05bcd3884dc2558acda88b57f634d2784a90643b58337c73c9640d89a39aaeed"}}
-```
-
-**Source:** [PR #800](https://github.com/terryyin/lizard/pull/800) at
-`9aaffa7a`.
-
-**Goal** — TypeScript users get the same cognitive complexity when a call
-spells out its type arguments as when it infers them. They can still see
-the next class method and its CCN, even when its name is a keyword.
-
-**Scope** — First recognize the next method after a complete class field
-without a semicolon. Then keep the surrounding conditional and property
-value open across commas in TS and TSX call type arguments. Preserve real
-expression separators, comparisons and generic async arrow signatures.
-Cover the PR's nested references, type queries and calls named `async`,
-including parameter defaults. General type parsing and unrelated automatic
-semicolon insertion cases are outside this correction.
-
-Use the reader's selective lookahead and resume the buffered iterator.
-Wrapping every JS/TS token in `tee` charges ordinary files for rare syntax.
-Qualify the replacement against master on a quiet host with paired JS/TS
-`api`, `api-parameters` and cognitive API measurements before resolving #800.
-
-**Key examples**
-
-- Analyze `class K { n = 1\n catch(e) { if (e) {} } }` with a line break
-  before `catch`. Report `catch` once with CCN 2. Replacing `1` with
-  `new Map<string, number>()` must give the same result.
-- With `-Ecognitive`, returning
-  `primary ? make<string, number>(a) : fallback ? 1 : 2` scores 3. The
-  fallback conditional is nested, just as it is with `make(a)`.
-- Returning `[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
-  The comma separates array elements, so the conditionals are siblings.
-
 <a id="pr-845-modified-ccn"></a>
 
 ### Keep type-only syntax in call type arguments out of TypeScript metrics
@@ -65,7 +25,7 @@ Qualify the replacement against master on a quiet host with paired JS/TS
 {"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c3503d038d24a9187c929fc73eaa67b9c472cf4218823b6ed50de08bb3f212e2","plan":"c43c741ec9ddebd5d1d7cd856a503ce175d13c8b64fd47adfa70fae17edd98a6"}}
 ```
 ```json dough-story-dependencies
-{"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"waiting"}]}
+{"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"satisfied","resolution":{"revision":"40f0eb6b922d2ba0a408cb3836e5abd459d70a94","path":".planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments","summary":"Directly satisfied. Master at dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb contains the #800 replacement recovered from 40f0eb6b922d2ba0a408cb3836e5abd459d70a94. On that tip, FileAnalyzer analysis of TS and TSX confirmed call type lists: make<string, number>(a) and lookup<KEY, string>(...) marked the type-argument comma as _TypeArgumentComma, while parameter commas, array separators, and a comparison stayed unmarked. Seed examples still held: catch after a semicolonless field or Map kept CCN 2; the generic call scored cognitive 3 like the inferred call; the array comparison scored 2.\nCondition satisfied: Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.\nAccepted integration: dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb on origin/refs/heads/master."}}]}
 ```
 
 **Source:** [PR #845](https://github.com/terryyin/lizard/pull/845) at
@@ -78,7 +38,7 @@ type arguments is not runtime code. It adds no decision, nesting or function
 and ends no expression. The contributor gets #845 resolved.
 
 **Scope** — Deliver after
-[the #800 story](#pr-800-ts-call-type-arguments), on the call type list its
+the #800 story at `40f0eb6b922d2ba0a408cb3836e5abd459d70a94:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments`, on the call type list its
 reader confirms. The maintainer decided this order on December 21. #845 and #800
 recognize the same lists in the same reader code, and one reader must own
 them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
