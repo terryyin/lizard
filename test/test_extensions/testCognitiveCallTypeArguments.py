@@ -176,3 +176,11 @@ class TestTypeofImportInCallsAndComparisons(unittest.TestCase):
         for filename in ("order.ts", "order.tsx"):
             with self.subTest(filename=filename):
                 self.assertEqual([2], cogc(filename, source))
+
+    def test_type_arguments_after_a_member_named_default_match_inferred_forms(self):
+        for call in ('new api.default{}()', 'api.default{}("total")', 'api?.default{}("total")'):
+            source = "function select(p, q) { return { text: p ? " + call + " : q ? 1 : 2 }; }"
+            for filename in ("report.ts", "report.tsx"):
+                with self.subTest(filename=filename, call=call):
+                    self.assertEqual([3], cogc(filename, source.replace("{}", "", 1)))
+                    self.assertEqual([3], cogc(filename, source.replace("{}", "<string, number>", 1)))

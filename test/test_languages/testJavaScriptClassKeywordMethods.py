@@ -161,3 +161,17 @@ class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
                 self.assertEqual(
                     [("next", 4, ["e"], 2)],
                     [metrics[:4] for metrics in _class_member_metrics('handler.' + suffix, source)])
+
+    def test_method_named_like_a_modifier_after_an_arrow_field_without_semicolon(self):
+        for name in ('static', 'async'):
+            for value in ('ready ? new Map<string, number>() : null', 'null'):
+                source = f"""class Registry {{
+  create = (ready: boolean) => {value}
+  {name}() {{}}
+  next() {{ return 1 }}
+}}"""
+                for suffix in ('ts', 'tsx'):
+                    with self.subTest(suffix=suffix, name=name, value=value):
+                        self.assertEqual(
+                            [("create", 2), (name, 3), ("next", 4)],
+                            [metrics[:2] for metrics in _class_member_metrics('registry.' + suffix, source)])
