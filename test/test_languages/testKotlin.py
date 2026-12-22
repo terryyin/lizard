@@ -134,6 +134,30 @@ fun describe(ok: Boolean, n: Int): String {
         function, = result.function_list
         self.assertEqual(1, function.max_nesting_depth)
 
+    def test_template_keeps_the_surrounding_loop_open(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun joinIds(ids: List<Int>): String {
+    var label = ""
+    for (id in ids) label += "${id}" + if (id > 9) "," else ";"
+    return label
+}
+""")
+        function, = result.function_list
+        self.assertEqual(2, function.max_nesting_depth)
+
+    def test_template_in_a_braceless_arm_ends_with_that_arm(self):
+        analyzer = FileAnalyzer(get_extensions(["nd"]))
+        result = analyzer.analyze_source_code("labels.kt", """\
+fun describe(ok: Boolean, n: Int): String {
+    val first = if (ok) "value: ${n}" else "none"
+    val second = if (n > 0) "next: ${n + 1}" else "last"
+    return first + second
+}
+""")
+        function, = result.function_list
+        self.assertEqual(1, function.max_nesting_depth)
+
     def test_else_in_a_when_arm_does_not_hide_an_if_in_a_template(self):
         analyzer = FileAnalyzer(get_extensions(["nd"]))
         result = analyzer.analyze_source_code("labels.kt", """\
