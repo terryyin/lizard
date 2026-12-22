@@ -213,3 +213,24 @@ def test_returned_generic_arrow_keeps_the_array_separator(extension):
         }
     """
     assert cogc("report." + extension, source) == [2, 0]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_generic_call_after_less_than_keeps_the_conditional_open(extension):
+    source = """
+        function select(primary: boolean, fallback: boolean, low: number) {
+            return primary ? low < read<string, number>("key") : fallback ? 1 : 2;
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_generic_call_after_a_type_alias_without_a_semicolon(extension):
+    source = """
+        function show(primary: boolean, fallback: boolean) {
+            type Score = number
+            [primary ? read<string, Score>("score") : fallback ? 1 : 2].forEach(log);
+        }
+    """
+    assert cogc("report." + extension, source) == [3]
