@@ -434,6 +434,31 @@ Observed December 23: the PR head is still `c0dfe77f` and master
 merged with that master, tree `57dd27b6`, gives 5,394 passed and 6 skipped,
 `make` exits 0, and every key example of the seed has its value there.
 
+## Execution complete
+
+Product advice: no correction is planned. The landed design is the PR's,
+and the review found no difference from master outside nesting depth. For
+the backlog, each supported by this execution's evidence:
+
+- A Go identifier named `def` or `try` opens a nesting level, on master
+  too. `def := g()` with two later uses gives 3. This is a defect with no
+  story.
+- `for` headers are the largest remainder for Go nesting depth: 6,227
+  functions of the Go 1.23.4 standard library have a header with two
+  semicolons. Successive `case` clauses still stack a level each.
+- A brace inside brackets after a name in an `if` header still takes the
+  level (G1 and `m[key{1, 2}]`). The replacement hook handled it and
+  cost 3.19% with `nd`.
+- The `nesting_depth_tokens` hook costs one generator step per token. For
+  Go that alone exceeded 3% with `nd`. Kotlin uses the same hook.
+- Go now has two reader hooks into the nesting depth extension's world,
+  and holds the open `if` header in four places. A consolidation needs its
+  own timing.
+- A custom `token_class` for the Go tokenizer must now give strings. A
+  subclass of `str` works as before.
+
+The process review is deferred into wrap-up.
+
 ## Story obligations
 
 ### G1. A brace inside brackets after a name still takes the level
