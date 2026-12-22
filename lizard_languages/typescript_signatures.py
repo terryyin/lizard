@@ -204,24 +204,23 @@ def can_start_call_type_arguments(previous):
                          previous[0].isalpha() or previous[0] in '_$#')
 
 
-def call_type_argument_span(tokens):
-    """Return the span of comma-delimited reference types before a call."""
+def call_type_argument_commas(tokens):
+    """Count the commas between reference types before a call."""
     depth = 1
     expects_type = True
     reference_name = False
     previous = '<'
-    comma = False
-    code = (token for token in tokens if not token.isspace())
-    for offset, token in enumerate(code, 1):
-        if token.startswith(('//', '/*')):
-            continue
+    commas = 0
+    code = (token for token in tokens
+            if not token.isspace() and not token.startswith(('//', '/*')))
+    for token in code:
         if previous == '[':
             if token != ']':
                 return 0
         elif token == '>' and (not expects_type or previous == ','):
             depth -= 1
             if not depth:
-                return offset if comma and _next_code_token(code) == '(' else 0
+                return commas if next(code, None) == '(' else 0
             expects_type = False
             reference_name = False
         elif expects_type:
@@ -241,7 +240,7 @@ def call_type_argument_span(tokens):
             expects_type = token in ('.', '<')
             reference_name = False
         elif token in (',', '|', '&'):
-            comma |= token == ','
+            commas += token == ','
             expects_type = True
         elif token == '[':
             reference_name = False
@@ -256,8 +255,3 @@ def _packed_type_reference(token):
     return token[0] == '<' and token.endswith('>') and (
         token[1:-1].replace('.', '_').isidentifier()
         and not getattr(token, 'is_jsx_markup', False))
-
-
-def _next_code_token(tokens):
-    return next((token for token in tokens
-                 if not token.startswith(('//', '/*'))), None)
