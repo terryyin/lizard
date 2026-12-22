@@ -92,7 +92,7 @@ _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 # space, `puts <<~HELP`, it does if a label line follows. After any other value,
 # `@pages <<-delta`, it appends or shifts.
 HEREDOC_OPENER = (r"<<[-~]?(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`"
-                   r"|[^\W\d]\w*\b(?![?!]))")
+                  r"|[^\W\d]\w*\b(?![?!]))")
 _OPENER_PARTS = re.compile(r"[<~-]|[^<~-]+")
 _SPACE = r"(?:[ \t]|\\\r?\n)"
 _EXPRESSION_START = re.compile(
