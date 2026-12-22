@@ -51,6 +51,7 @@ Coordinator base/candidate probes found gaps that green parser tests missed. Kee
 - `SEED-082#forgive-bodyless-declarations` (2026-12-01+08:00, Claude Code Opus 5.5, 0.3.117; plan 054, first implementation commit `e309575b`): all key-example rows were green, but a retrospective probe of goal-level shapes still found the directive leaking past C++ `int read() override;`, a TypeScript interface method, TypeScript `declare function read(): number;` and Scala `def size: Int`, all pre-existing at base `4d49f0aa`. The plan's design premise was checked against the key-example rows only, although the Goal names "interface method". Correction story `SEED-082#forgive-remaining-bodyless-shapes`, plan 055.
 - `SEED-029#ocaml-support` (2026-11-04, time unknown, same tool/release as F#): depth-zero `then`/`else`/`->` and literal one-line module examples corrected proof at `e8ecf8a`/`59ddc71` without product edits. The original depth-nested test also satisfied the bracket rule.
 - `SEED-091#rust-pr-qualification` (2026-12-18T02:14:39.029000+00:00, Codex GPT-6, Open Dough release unknown, guidance at `d0b4863f`): both focused suites passed. Changing only whitespace in a Rust tuple access lost a token warning on #858 (`3993ad62`). Moving a local function into a loop added a false NS warning on #861 (`6145cf97`). Compiler-checked controls against master caught both before timing.
+- `SEED-091#pr-729-receiver-recursion` (2026-12-22+08:00, time unknown, Claude Code claude-opus-5-6, 0.3.125; plan 078, first implementation commit `08baa3a7`): the plan's premise that the receiver token alone decides had been checked on the seed's examples and the existing tests only. Comparing master with the PR head on 167 Neovim files, before slice 2 was written, showed three Lua closures whose `self` belongs to the enclosing method. The plan was corrected first and no code was redone (`42a39f74`, `test_lua_self_in_a_closure_belongs_to_the_enclosing_method`).
 
 ## DD-012 — Absolute CLI corpus paths bind historical output hashes
 
@@ -315,6 +316,15 @@ Former local code: DD-500.
 
 [Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-141.md#evidence-2026-12-07-lizard-dd-500).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
+
+- Execution: SEED-091#pr-781-ruby-nesting-depth at `f3c117c4`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 079, slices 1 to 4, commits `f3c117c4`, `9f3467f4`, `65e871e3` and `9bac8bb2`. Event date 2026-12-22.
+  - Observed effect: The passes for slices 1 and 2, two verbatim moves already compared line by line, made no edits and used about 63,000 and 54,000 tokens. The passes for slices 3 and 4, which changed behavior, each made small useful edits.
+  - Inference: A verbatim move with an accepted text comparison could be a stated reason to skip the pass.
 
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 

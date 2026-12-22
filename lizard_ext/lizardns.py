@@ -10,9 +10,9 @@ originally written by Mehrdad Meh and Terry Yin.
 """
 
 from lizard import FunctionInfo
-from lizard_ext.lizardnd import patch_append_method
 from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
+from .nesting_depth_context import patch_append_method
 from .structure_scopes import StructureScopes
 
 
