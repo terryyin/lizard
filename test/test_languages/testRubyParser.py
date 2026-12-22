@@ -106,6 +106,33 @@ end
         self.assertIn(('fallback', 14, 16),
                       [(fn.name, fn.start_line, fn.end_line) for fn in functions])
 
+    def test_each_slot_keeps_its_own_name_whatever_its_default_is(self):
+        source = '''
+def write_node(name: :"", value: default_node(source, node))
+end
+
+def connect(adapter: nil, **)
+end
+
+def label(text: "", **)
+end
+
+def retry_job(job, limit = 3, *rest, queue:, wait: 5, **options, &block)
+end
+
+def (registry).fetch(key)
+end
+
+def next_id(id) (id + step) end
+'''
+
+        functions = get_ruby_function_list(source)
+
+        self.assertEqual(
+            [(2, ['name', 'value']), (2, ['adapter']), (2, ['text']),
+             (7, ['job', 'limit', 'rest', 'queue', 'wait', 'options', 'block']), (1, ['key']), (1, ['id'])],
+            [(fn.parameter_count, fn.parameters) for fn in functions])
+
     def test_an_empty_regexp_default_keeps_the_header_and_later_methods(self):
         source = '''
 def expect_warning(expected=//)
