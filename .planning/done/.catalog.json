@@ -2,6 +2,66 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-098_ad-hoc-work.json",
+      "identity": "SEED-098#ad-hoc-work",
+      "completedAt": "2026-12-22T14:47:14.412Z",
+      "blob": "9e37ce2e1dad4088fbe003f7d4f928440a011097"
+    },
+    {
+      "fileName": "SEED-097_ruby-inline-modifier-before-end.json",
+      "identity": "SEED-097#ruby-inline-modifier-before-end",
+      "completedAt": "2026-12-22T10:40:22.415Z",
+      "blob": "191168f3544ae286d8a49661b18938cc052abaff"
+    },
+    {
+      "fileName": "SEED-091_pr-781-ruby-nesting-depth.json",
+      "identity": "SEED-091#pr-781-ruby-nesting-depth",
+      "completedAt": "2026-12-22T08:04:08.168Z",
+      "blob": "2fb8d6ce9c705d32ed9f6f0cb227c9e2ebb0967c"
+    },
+    {
+      "fileName": "SEED-091_pr-729-receiver-recursion.json",
+      "identity": "SEED-091#pr-729-receiver-recursion",
+      "completedAt": "2026-12-22T06:09:54.742Z",
+      "blob": "fba8241ca00d4c78ad942f2dedf0af69df0d39a5"
+    },
+    {
+      "fileName": "SEED-091_pr-770-kotlin-expression-bodies.json",
+      "identity": "SEED-091#pr-770-kotlin-expression-bodies",
+      "completedAt": "2026-12-22T05:52:58.693Z",
+      "blob": "d9b0937072309187359b9b3d1c40d98177ef16cf"
+    },
+    {
+      "fileName": "SEED-091_pr-838-escaped-generic.json",
+      "identity": "SEED-091#pr-838-escaped-generic",
+      "completedAt": "2026-12-21T22:16:55.167Z",
+      "blob": "e16b94b3902b28181db2f8bcb1cbc629d050b675"
+    },
+    {
+      "fileName": "SEED-091_pr-811-escaped-members.json",
+      "identity": "SEED-091#pr-811-escaped-members",
+      "completedAt": "2026-12-21T18:09:10.770Z",
+      "blob": "b145a9bcc23fc858e3df0dac4fc093aad312f5b7"
+    },
+    {
+      "fileName": "SEED-091_pr-752-php-word-operators.json",
+      "identity": "SEED-091#pr-752-php-word-operators",
+      "completedAt": "2026-12-21T17:13:34.800Z",
+      "blob": "9d6a9d49b5fd3e1e9a883747cff7b0f9fa8fa7e7"
+    },
+    {
+      "fileName": "SEED-091_pr-861-rust-local-functions.json",
+      "identity": "SEED-091#pr-861-rust-local-functions",
+      "completedAt": "2026-12-21T15:44:33.628Z",
+      "blob": "abaeb8c5a669ac799b873adc8ac60b12b1902681"
+    },
+    {
+      "fileName": "SEED-091_pr-745-template-owner.json",
+      "identity": "SEED-091#pr-745-template-owner",
+      "completedAt": "2026-12-21T14:33:57.184Z",
+      "blob": "845f3c8870e43b36d037b21164f0aea6957ea32c"
+    },
+    {
       "fileName": "SEED-091_pr-822-condition-block-nesting.json",
       "identity": "SEED-091#pr-822-condition-block-nesting",
       "completedAt": "2026-12-21T12:59:54.692Z",
