@@ -25,6 +25,36 @@ end
         self.assertEqual((7, 2), (function.end_line, function.cyclomatic_complexity))
         self.assertIn('//', list(RubyReader.generate_tokens(source)))
 
+    def test_heredoc_apostrophe_does_not_hide_an_appended_regexp(self):
+        source = '''def fallback(jobs, enabled)
+  notice = <<~TEXT
+    Here's the fallback notice.
+  TEXT
+  jobs << // if enabled
+  return // if jobs.empty?
+  notice
+end
+'''
+
+        function, = get_ruby_function_list(source)
+
+        self.assertEqual((8, 3), (function.end_line, function.cyclomatic_complexity))
+        self.assertEqual(2, list(RubyReader.generate_tokens(source)).count('//'))
+
+    def test_heredoc_opener_line_keeps_its_regexp(self):
+        source = '''def fallback(name, enabled)
+  raise Error, <<~TEXT if name =~ /can't|unless/
+    Here's the fallback notice.
+  TEXT
+  return // if enabled
+end
+'''
+
+        function, = get_ruby_function_list(source)
+
+        self.assertEqual((6, 3), (function.end_line, function.cyclomatic_complexity))
+        self.assertIn("/can't|unless/", list(RubyReader.generate_tokens(source)))
+
     def test_empty_regex_keeps_later_conditions(self):
         source = '''
 def fallback(queue, enabled)
