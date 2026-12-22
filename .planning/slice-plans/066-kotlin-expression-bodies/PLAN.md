@@ -224,7 +224,7 @@ was unchanged, so the language and extension suites were not rerun.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Pass the body's statement-end decision to ns and nd through
 implied_semicolons. Closing a callback inside an index must leave its
@@ -235,6 +235,16 @@ functions with their braced equivalents. For both bracket placements the
 anonymous function contributes (0, 0) and the outer measurements equal
 the indexed-value control. Rerun the complete PR set, including cognitive
 complexity, and the repository checks below.
+
+Accepted: consecutive expression and block functions each report nested
+structures and nesting depth (1, 1). Index callback anonymous (0, 0) and
+`f` (3, 2) match the indexed-value control. Next-line bracket callback
+anonymous (0, 0) and `select` (4, 2) match that control. Consecutive
+expression functions with cognitive complexity each report (1, 1, 2).
+The score example keeps cognitive 0 on `score` and 1 on `outer`. The three
+tests live in `testKotlinExpressionNesting.py`. Focused Kotlin pytest
+passed 153 tests after the coordinator recheck of the refactored reader.
+Language and extension suites passed 4168 tests with 4 skipped.
 
 ## Verification
 
@@ -257,10 +267,12 @@ each slice. Before completion run `nix develop -c python -m pytest` and
   product work was those seven tests in
   `testKotlinExpressionAnnotations.py`. Slice 5 emptyMap callback cases
   already passed; the product work was the six tests in
-  `testKotlinExpressionCallbacks.py`. Nesting still carries
-  over between expression functions: three expression `if/else` functions
-  report nested structures 1, 3, 5. Slice 6 still owns
-  `implied_semicolons`.
+  `testKotlinExpressionCallbacks.py`. Slice 6 notifies ns and nd through
+  `implied_semicolons` when an expression body ends at a new statement.
+  A bracket or comma still ends the callback and leaves the enclosing
+  statement open. The body records that statement-end decision on the
+  original closing token, because annotation lookahead can replace the
+  local token.
 - Setter parameter names on the Call fixture remain empty, as on the
   pre-slice reader. The seed asked that accessors stay separate on lines
   13 and 14.

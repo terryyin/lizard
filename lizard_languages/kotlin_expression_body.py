@@ -33,6 +33,7 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
         self._condition = self._needs_operand = self._cast = False
         self._previous = '='
         self._type_start = self._type_end = self._prefix_end = -1
+        self.statement_ended = False
         self._expression_bodies.append(self)
 
     def _state_global(self, token):
@@ -87,6 +88,7 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
         if self._depth or self._state not in (self._state_global,) or index <= self._prefix_end:
             return False
         token = tokens[index]
+        origin = token
         if token == 'else':
             if self._ifs:
                 return False
@@ -102,6 +104,9 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
                 index = self._prefix_end
             if not line_start or self._continues_on(token, tokens, index):
                 return False
+        # A bracket or comma ends the callback, but the enclosing statement
+        # continues. A new statement ends both.
+        self.statement_ended = origin not in self.ENDERS
         self.end()
         return True
 
