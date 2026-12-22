@@ -607,7 +607,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         while isinstance(state, TypeScriptStates):
             scopes.append(state.recursive_local_scope())
             if state.recursive_statement_scope:
-                scopes.append(state.recursive_statement_scope)
+                scopes.append(state.recursive_statement_scope.functions)
             state = state._state
         return OptionalCallBinding(token, function, scopes)
 
