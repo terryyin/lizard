@@ -138,20 +138,39 @@ func next(_ ready: Bool) { if ready { print("next") } }
     assert [(function.name, function.max_nesting_depth) for function in functions] == [('poll', 2), ('next', 1)]
 
 
-@pytest.mark.parametrize('operator, depth', [
-    ('&', 2), ('|', 2), ('^', 2), ('<<', 2), ('===', 2), ('!==', 2), ('&&', 2), ('??', 2),
-    ('as? Int ??', 2), ('? 0 :', 3)])
+@pytest.mark.parametrize('kind, operator, start, comparison, depth', [
+    ('Int', '&', '0', ' != 0', 2), ('Int', '|', '0', ' != 0', 2), ('Int', '^', '0', ' != 0', 2),
+    ('Int', '<<', '0', ' != 0', 2), ('Queue', '===', 'flags', '', 2), ('Queue', '!==', 'flags', '', 2),
+    ('Bool', '&&', 'true', '', 2), ('Int?', '??', '0', ' != 0', 2), ('Any', 'as? Int ??', '0', ' != 0', 2),
+    ('Bool', '? true :', 'false', '', 3)])
 @pytest.mark.parametrize('line_break', ['\n        {} ', ' {}\n        '])
-def test_repeat_condition_continues_on_either_side_of_an_operator(operator, depth, line_break):
+def test_repeat_condition_continues_on_either_side_of_an_operator(
+        kind, operator, start, comparison, depth, line_break):
     source = """\
-func poll(_ jobs: [Int], _ flags: Int) {
-    repeat { print("poll") } while flags%sjobs.reduce(0) { total, job in
+class Queue {}
+func poll(_ jobs: [Int], _ flags: %s) {
+    repeat { print("poll") } while flags%sjobs.reduce(%s) { total, job in
         if job < 0 { return total }
-        return total | job
-    } != 0
-    if flags != 0 { print("done") }
+        return total
+    }%s
+    if jobs.isEmpty { print("done") }
 }
 func next(_ ready: Bool) { if ready { print("next") } }
-""" % line_break.format(operator)
+""" % (kind, line_break.format(operator), start, comparison)
     functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
     assert [(function.name, function.max_nesting_depth) for function in functions] == [('poll', depth), ('next', 1)]
+
+
+def test_repeat_condition_continues_after_a_forced_try():
+    source = """\
+func retry(_ jobs: [Bool], _ check: (Bool) throws -> Bool) {
+    repeat { print("poll") } while try!
+        jobs.contains { job in
+            if !job { return false }
+            return try check(job)
+        }
+}
+func next(_ ready: Bool) { if ready { print("next") } }
+"""
+    functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
+    assert [(function.name, function.max_nesting_depth) for function in functions] == [('retry', 2), ('next', 1)]
