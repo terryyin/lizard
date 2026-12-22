@@ -71,9 +71,12 @@ def test_transient_5xx_waits_then_observes_real_healthy_homepage(built):
 
 
 def test_persistent_5xx_stops_at_readiness_deadline():
-    with homepage_server(failures=None) as (url, _):
+    with homepage_server(failures=None) as (url, requests):
+        # Reach the deadline between attempts so a last-moment socket
+        # timeout cannot obscure the server's 500 response.
         with pytest.raises(TimeoutError, match="readiness deadline exceeded.*HTTP Error 500"):
-            smoke.wait_until_ready(url, timeout=0.08, interval=0.02)
+            smoke.wait_until_ready(url, timeout=1, interval=1)
+    assert requests == ["/"]
 
 
 def test_non_5xx_error_is_not_hidden_by_startup_wait():

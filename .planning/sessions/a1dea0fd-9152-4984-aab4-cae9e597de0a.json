@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "a1dea0fd-9152-4984-aab4-cae9e597de0a",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-20T04:46:38.104Z",
+  "story": "SEED-091#pr-861-rust-local-functions",
+  "ranges": [
+    {
+      "base": "e30b21823b0bc3ecd06a85f8ae4f661db8f446bb",
+      "candidate": "eef131b10a3f3650cef8349e848bd411da842b6c"
+    }
+  ]
+}
