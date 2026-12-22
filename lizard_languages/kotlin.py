@@ -264,8 +264,9 @@ class _TemplateStates:
             self.states.append(state.statemachine_clone())
         elif token is INTERPOLATION_CLOSE:
             owner, scope = self.owners.pop()
-            while scope in self.expression_bodies:
+            while self.expression_bodies[-1] is not scope:
                 self.expression_bodies[-1].end()
+            self.expression_bodies.pop()
             self.states.pop().statemachine_before_return()
             context = state.context
             if owner in context.stacked_functions:
