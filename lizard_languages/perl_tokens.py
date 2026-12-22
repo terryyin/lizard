@@ -25,11 +25,12 @@ _HEREDOC = re.compile(
 _GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
 _SIGILS = frozenset(('$', '@', '%', '&', '$#'))
 NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
-_CARP_FUNCTIONS = frozenset(('croak', 'confess', 'carp', 'cluck'))
-_TERM_PREFIX = _CARP_FUNCTIONS | frozenset((
+# Remembered instead of '::' so that Carp::croak still takes a term. $Carp::croak does not.
+_CARP_PREFIX = 'Carp::'
+_TERM_PREFIX = frozenset((
     'if', 'elsif', 'unless', 'while', 'until', 'for', 'foreach', 'when', 'given',
     'and', 'or', 'xor', 'not', 'return', 'split', 'grep', 'map', 'print', 'say',
-    'die', 'warn', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
+    'die', 'warn', 'croak', 'confess', 'carp', 'cluck', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
 ))
 _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
@@ -88,6 +89,8 @@ def _tokens_in_span(source, pattern, token_class, start, stop):
                     break
             yield token_class(match) if token_class else token
             if not (token.isspace() or token and token[0] == '#'):
+                if token == '::' and previous == 'Carp' and before_previous not in NAME_PREFIXES:
+                    token = _CARP_PREFIX
                 before_previous, previous = previous, token if literal_end is None else None
         else:
             return
@@ -150,8 +153,7 @@ def _expects_term_after(token, previous):
     if not token:
         return True
     if token[0].isalnum() or token[0] == '_':
-        return token in _TERM_PREFIX and (
-            previous not in NAME_PREFIXES or previous == '::' and token in _CARP_FUNCTIONS)
+        return token in _TERM_PREFIX and previous not in NAME_PREFIXES
     return token not in _TERM_END and token[0] not in "\"'`" and not (
         token.startswith('$') and token not in _SIGILS)
 
