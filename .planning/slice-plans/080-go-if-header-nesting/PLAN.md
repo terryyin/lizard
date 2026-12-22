@@ -243,6 +243,63 @@ remaining route is the PR's branch, which keeps its own design.
 Proof: `combine_launches.py` reports `passes` for both comparisons under the
 [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
 
+Written down December 22 before the first launch: two comparisons, `api`
+and `api --extension nd`, 12 launches each, 24 in rotation, none added
+afterwards. Baseline is master's production files at `f740f34d`, which
+`ee3f835a` leaves unchanged. Candidate is `d8671160`. The corpus is every
+40th file of the slice 4 corpus in sorted order: 170 files, 2.5 MB, in
+`~/.cache/lizard-pr-820/corpus-go-every40`. The whole corpus cannot serve:
+a batch is at least one pass over it, which takes a minute or more with
+`nd`, so one launch of 20 pairs would take most of an hour. Launches start
+only when no other Lizard benchmark runs and the one-minute load is below
+5.
+
+First result, December 22, candidate `d8671160`, load 1.4 to 4.1: `api`
+passes with [-0.35%, 0.51%]. `api --extension nd` is a confirmed slowdown,
+4.46% with [3.92%, 4.99%].
+
+The hook then got the one set lookup: a token that bounds nothing is
+passed on after one lookup, and so is a header token outside a literal
+type. Written down before the second set of launches: the same two
+comparisons, corpus and baseline, 12 launches each in rotation, none added
+afterwards, on the working tree copied to
+`~/.cache/lizard-pr-820/candidate3`.
+
+The second set ran from 17:41 to 18:22 on December 22. From 17:49 another
+session's test and corpus runs loaded the host, up to a load of 21.8, and
+six launches came back `inconclusive-short-batches`. Written down before
+any replacement: a launch is replaced when its own report records a
+one-minute load of 5 or more before or after it, or is invalid. That keeps
+`api` 01 to 03 and `nd` 01 and 02, whatever their results, and replaces
+`api` 04 to 12 and `nd` 03 to 12 by one fresh launch each. A replacement
+waits until no other benchmark runs and the load is below 5, and is itself
+replaced once under the same rule.
+
+Second result, December 22, 17:41 to 21:22, with all 19 replacements kept
+at their first launch and loads of 1.4 to 3.4: `api --extension nd` is
+still a confirmed slowdown, 3.19% with [2.44%, 3.95%]. `api` is
+`inconclusive` with [-0.90%, 3.04%]: eleven launches lie between -1.04% and
+1.87%, and the first, kept under the rule, gave 11.07% at a load of 1.8.
+Without `nd` the hook is never called.
+
+**The bound is not met, so slice 6 does not start.** The set lookup took
+the cost from 4.46% to 3.19%. What remains is one more generator between
+the tokens and the extension for every Go token, which this hook cannot
+avoid. The optimized hook gives the same results as `d8671160` for all
+85,833 functions of the slice 4 corpus, passes the full suite (5,111
+passed, 6 skipped) and `make`, and is kept on the story branch.
+
+Screening only, two launches at loads of 1.9 and 2.8: the merged PR head
+with `nd` against master gave [-3.52%, -1.78%] and [-2.59%, -1.45%]. That
+is the PR's own design, the remaining route this slice names. It needs a
+human decision, because it reverses this plan's first Current decision.
+
+Not tried: binding `_HEADER_MARKERS` to a local in `_if_header`, as
+`_statements` does with its set. It touches header tokens only.
+
+Timing reports are in the execution checkout's
+`.planning/evidence/pr-820/timing/`.
+
 Condition: a quiet host on AC power with nothing else running, for 24
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because several sibling stories need this host for timing.

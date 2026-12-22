@@ -11,6 +11,8 @@ from .token_pattern import compiled_token_pattern
 
 _LITERAL_TYPE_STARTS = ('map', 'struct', 'func')
 _TYPE_PUNCTUATION = frozenset(('[', ']', '.', '*', ')'))
+_STATEMENT_BOUNDARIES = frozenset(('(', ')', '{', '}', 'if'))
+_HEADER_MARKERS = frozenset(('(', ')', '[', ']', '{', '}') + _LITERAL_TYPE_STARTS)
 
 
 def _can_index(previous):
@@ -62,24 +64,31 @@ class GoReader(CodeReader, CCppCommentsMixin):
     def _statements(self, tokens, braces):
         """Read ordinary statements, up to the brace that closes them."""
         context = self.context
+        boundaries = _STATEMENT_BOUNDARIES
         for token in tokens:
-            if token == '(':
-                context.open_condition()
-            elif token == ')':
-                context.close_condition()
-            elif token == '{':
+            if token not in boundaries:
+                # Most tokens bound nothing: one lookup skips them.
+                yield token
+            elif token == 'if':
+                yield token
+                yield from self._if_header(tokens)
                 braces += 1
             elif token == '}':
                 braces -= 1
                 if not context.get_condition_depth():
                     # The last case clause ends with its switch.
                     context.end_statement()
-            yield token
-            if token == 'if':
-                yield from self._if_header(tokens)
-                braces += 1
-            elif not braces:
-                return
+                yield token
+                if not braces:
+                    return
+            else:
+                if token == '(':
+                    context.open_condition()
+                elif token == ')':
+                    context.close_condition()
+                else:  # "{"
+                    braces += 1
+                yield token
 
     def _if_header(self, tokens):
         """Read up to the body brace: the first one outside every group
@@ -91,6 +100,12 @@ class GoReader(CodeReader, CCppCommentsMixin):
         function_type = function_literal = False
         previous = 'if'
         for token in tokens:
+            if type_groups is None and token not in _HEADER_MARKERS:
+                # Outside a literal type, only a group or the start of a
+                # literal type changes the reading.
+                previous = token
+                yield token
+                continue
             if token == '{':
                 if not groups and type_groups is None:
                     context.close_condition()
