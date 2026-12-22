@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-096_ad-hoc-work.json",
+      "identity": "SEED-096#ad-hoc-work",
+      "completedAt": "2026-12-22T16:24:04.201Z",
+      "blob": "6c4c8f7b2a14421af26c92fdc1d588f689129d5c"
+    },
+    {
       "fileName": "SEED-091_pr-800-ts-call-type-arguments.json",
       "identity": "SEED-091#pr-800-ts-call-type-arguments",
       "completedAt": "2026-12-22T16:12:13.774Z",
