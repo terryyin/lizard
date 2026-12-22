@@ -15,7 +15,7 @@ def flatten_nested_comments(source):
     into the code. Break the inner `*/`s so the comment is read whole.
     Strings, raw strings, char literals and line comments are skipped, so a
     `/*` inside them does not open a comment."""
-    if '/*' not in source:
+    if not _may_nest_comments(source):
         return source
     out = []
     i, n = 0, len(source)
@@ -62,3 +62,18 @@ def flatten_nested_comments(source):
         out.append(source[i:end])
         i = end
     return ''.join(out)
+
+
+def _may_nest_comments(source):
+    """Only scan literals and depth if two openers can precede a closer."""
+    start = source.find('/*')
+    while start >= 0:
+        end = source.find('*/', start + 2)
+        if end < 0:
+            return False
+        # The slash of a possible closer can also start a real comment
+        # if the earlier opener was inside a string.
+        start = source.find('/*', start + 2)
+        if 0 <= start < end:
+            return True
+    return False

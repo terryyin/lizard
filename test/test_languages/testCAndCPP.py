@@ -5,6 +5,15 @@ from ..testHelpers import get_cpp_fileinfo, get_cpp_function_list, get_cpp_funct
 
 class Test_C_Token_extension(unittest.TestCase):
 
+    def test_custom_directive_prefix(self):
+        import re
+        reader = CLikeReader(None)
+        reader.macro_pattern = re.compile(r"%\s*(\w+)\s*(.*)")
+
+        tokens = list(reader.preprocess(["%include <value>", "x", "#include <other>"]))
+
+        self.assertEqual(["#include", "<value>", "x", "#include <other>"], tokens)
+
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
         #tbd
@@ -200,6 +209,151 @@ bool ready(bool active, bool ready) {
 """)
 
         self.assertEqual([("ready", 8)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_logical_prefix_passed_to_a_macro(self):
+        source = """#define JOIN_CONDITION(prefix, suffix) (prefix suffix)
+struct Job {};
+bool accepts(Job&&);
+template<class, class> struct Enabled { static constexpr bool value = true; };
+
+bool can_run(bool active, bool ready) {
+    return JOIN_CONDITION(active &&, ready);
+}
+
+bool can_dispatch(bool active, bool ready) {
+    return JOIN_CONDITION((active || ready) &&, ready) && Enabled<Job&&, int>::value;
+}
+
+bool can_move(Job& job) {
+    return accepts(JOIN_CONDITION(Job&&,) job);
+}
+"""
+        result = get_cpp_function_list(source)
+
+        self.assertEqual(
+            [("can_run", 2), ("can_dispatch", 4), ("can_move", 1)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result],
+        )
+
+    def test_split_macro_prefix_accepts_line_splices_and_trailing_comments(self):
+        for body in ("\\\n    (left right)", "(left right) /* join */"):
+            with self.subTest(body=body):
+                source = f"""#define JOIN(left, right) {body}
+bool allowed(bool ready, bool cached) {{ return JOIN(ready &&, cached); }}
+bool after() {{ return true; }}
+"""
+
+                functions = get_cpp_function_list(source)
+
+                self.assertEqual([("allowed", 2), ("after", 1)],
+                                 [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_conditional_definition_does_not_override_a_possible_header_type(self):
+        source = """#include "check.h"
+struct Job {};
+#ifdef USE_EXPR
+#define CHECK(left, right) (left right)
+#endif
+bool same() { return CHECK(Job&&, Job); }
+bool after() { return true; }
+"""
+
+        functions = get_cpp_function_list(source)
+
+        self.assertEqual([("same", 1), ("after", 1)],
+                         [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_changed_guard_does_not_turn_a_type_macro_into_an_expression(self):
+        source = """struct Job {};
+#define TYPES
+#ifdef TYPES
+#define JOIN(left, right) __is_same(left, right)
+#else
+#define JOIN(left, right) (left right)
+#endif
+#undef TYPES
+#ifndef TYPES
+bool same() { return JOIN(Job&&, Job); }
+#endif
+"""
+
+        functions = get_cpp_function_list(source)
+
+        self.assertEqual([("same", 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_split_macro_prefix_follows_the_conditional_definition(self):
+        source = """template<class Left, class Right>
+constexpr bool same_type = false;
+template<class Type>
+constexpr bool same_type<Type, Type> = true;
+struct Job {};
+CHECK_GUARD
+#define CHECK(left, right) same_type<left, right>
+#else
+#define CHECK(left, right) (left right)
+#endif
+
+USE_GUARD
+bool accepts_move() {
+    return CHECK(Job&&, Job&&);
+}
+bool compares_reference() {
+    return CHECK(Job&&, Job);
+}
+#else
+bool accepts_work(bool active, bool ready) {
+    return CHECK(active &&, ready);
+}
+#endif
+"""
+        for declaration, use in (
+            ("#if CHECK_TYPES", "#if CHECK_TYPES"),
+            ("#if defined(CHECK_TYPES)", "#if defined(CHECK_TYPES)"),
+            ("#ifdef CHECK_TYPES", "#if defined ( CHECK_TYPES )"),
+        ):
+            with self.subTest(declaration=declaration, use=use):
+                result = get_cpp_function_list(source.replace("CHECK_GUARD", declaration).replace("USE_GUARD", use))
+
+                self.assertEqual(
+                    [("accepts_move", 1), ("compares_reference", 1), ("accepts_work", 2)],
+                    [(fn.name, fn.cyclomatic_complexity) for fn in result],
+                )
+
+    def test_split_macro_prefix_survives_agreeing_conditional_definitions(self):
+        source = """DEFINITIONS
+
+bool accepts_work(bool active, bool ready) {
+    return CHECK(active &&, ready);
+}
+"""
+        cases = (
+            """#if SELECT_FIRST
+#define CHECK(left, right) (left right)
+#else
+#define CHECK(prefix, suffix) (prefix suffix)
+#endif""",
+            """#if SELECT_FIRST
+#define CHECK(left, right) (left right)
+#elif SELECT_SECOND
+#define CHECK(prefix, suffix) (prefix suffix)
+#else
+#if SELECT_THIRD
+#define CHECK(prefix, suffix) (prefix suffix)
+#else
+#define CHECK(left, right) (left right)
+#endif
+#endif""",
+            """#define CHECK(left, right) (left right)
+#if SELECT_FIRST
+#undef CHECK
+#define CHECK(prefix, suffix) (prefix suffix)
+#endif""",
+        )
+        for definitions in cases:
+            with self.subTest(definitions=definitions):
+                result = get_cpp_function_list(source.replace("DEFINITIONS", definitions))
+
+                self.assertEqual([("accepts_work", 2)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
     def test_unnamed_array_rvalue_reference(self):
         result = get_cpp_function_list("""#include <type_traits>
@@ -552,6 +706,72 @@ bool read_if_ready(bool ready, int input) {
 """)
 
         self.assertEqual([("read_if_ready", 2)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_logical_and_with_indexed_member_assignment(self):
+        result = get_cpp_function_list("""struct Slot { int value; };
+bool save(bool ready, Slot* slots, int index, int input) {
+    return ready && (slots[index].value = input);
+}
+""")
+
+        self.assertEqual([("save", 2)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_logical_and_with_negated_assignment(self):
+        result = get_cpp_function_list("""int find_index();
+bool missing(bool normal) {
+    int index;
+    return normal && !((index = find_index()) >= 0 && (index & 1));
+}
+""")
+
+        self.assertEqual([("missing", 3)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_logical_and_before_call_with_assignment_in_later_argument(self):
+        result = get_cpp_function_list("""struct Node { Node* lower; };
+bool ranked(int key, Node* node);
+Node* previous(Node* node, int height, int key) {
+    Node* lower = nullptr;
+    for (; height > 0 && ranked(key, lower = node->lower); --height) {
+        node = lower;
+    }
+    return node;
+}
+
+bool ready_for_top(bool ready, Node* node) {
+    Node* lower = nullptr;
+    return ready && ranked(0, lower = node->lower);
+}
+
+bool ready_for_level(bool ready, Node* node) {
+    Node* lower = nullptr;
+    return ready && (ranked(1, lower = node->lower));
+}
+""")
+
+        self.assertEqual(
+            [("previous", 3), ("ready_for_top", 2), ("ready_for_level", 2)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_logical_and_before_call_assignment_in_condition(self):
+        result = get_cpp_function_list("""int read(int value);
+int next_value(const int* cursor, bool active) {
+    int value = 0;
+    if (active && read(value = *cursor)) {
+        return value;
+    }
+    return 0;
+}
+
+struct Value {};
+Value fallback();
+void declare_reader() {
+    Value&& read(Value = fallback());
+}
+""")
+
+        self.assertEqual(
+            [("next_value", 3), ("declare_reader", 1)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
     def test_operator_and_call_with_assignment_argument(self):
         result = get_cpp_function_list("""struct Flag { bool operator&&(int) const; };
