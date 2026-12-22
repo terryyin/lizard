@@ -2,12 +2,17 @@
 // and record locally per session so a close can resume at either step.
 import { defaultBacklogPath } from "../../dough-product-backlog/scripts/product-backlog-store.mjs";
 import { publishExecutionIncrement } from "./execution-increment-publication.mjs";
+import {
+  executionPublicationTimedOut,
+  initialExecutionPublication,
+} from "./execution-increment-publication-support.mjs";
 import { closeNativeSession } from "./execution-session-evidence.mjs";
 import {
   readGitPathJson,
   removeGitPathJson,
   replaceGitPathJson,
 } from "./git-path-json-store.mjs";
+import { revParse } from "./publication-git.mjs";
 import { resumeInterruptedPublication } from "./publication-resume.mjs";
 import {
   publishSealedRecord,
@@ -28,6 +33,40 @@ function saveCloseState(workspace, sessionId, facts) {
     ...readGitPathJson(workspace, path),
     ...facts,
   });
+}
+
+function fetchedTargetGuard(target, onFetchedTarget) {
+  if (!target.nativeGuard) return onFetchedTarget;
+  return async (facts) =>
+    (await target.nativeGuard(facts)) ?? onFetchedTarget?.(facts);
+}
+
+// An early native-evidence fetch has the same stop contract as the
+// publisher's first fetch. Resuming a close still throws on a timeout.
+async function resolveWorkClose(request) {
+  try {
+    return await closeTarget(request);
+  } catch (error) {
+    if (error.code !== "transport-timeout") throw error;
+    const {
+      workspace,
+      branch,
+      previouslyPublishedBase,
+      targetRef,
+      remote = "origin",
+    } = request;
+    const candidate = await revParse(workspace, branch);
+    return {
+      refused: {
+        work: executionPublicationTimedOut(
+          initialExecutionPublication(candidate, previouslyPublishedBase),
+          error,
+          { remote, targetRef },
+        ),
+        record: { status: "not-published" },
+      },
+    };
+  }
 }
 
 function sealClose(target, close, accepted, publication) {
@@ -67,7 +106,7 @@ export async function publishSessionClose({
   backlogPath = defaultBacklogPath,
   ...request
 }) {
-  const target = await closeTarget({
+  const target = await resolveWorkClose({
     session,
     backlogPath,
     ...request,
@@ -77,6 +116,7 @@ export async function publishSessionClose({
   const publication = { ...request, backlogPath, landingContext };
   const work = await publishExecutionIncrement({
     ...publication,
+    onFetchedTarget: fetchedTargetGuard(target, request.onFetchedTarget),
     beforePush: async (comparison) => {
       const { candidate, suffixBase } = comparison;
       saveCloseState(request.workspace, target.sessionId, {
@@ -148,6 +188,7 @@ export async function resumeSessionClose({
     branch: request.branch,
     landingContext,
     backlogPath,
+    onFetchedTarget: fetchedTargetGuard(target, request.onFetchedTarget),
   });
   if (work.held) return { work, record: { status: "not-published" } };
   return {

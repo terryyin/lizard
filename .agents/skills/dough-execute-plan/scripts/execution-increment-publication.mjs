@@ -2,7 +2,11 @@
 import { fetchedTargetStop, stopped } from "./applicable-candidate-proof.mjs";
 import { reconcileAndRequireProof } from "./execution-increment-reconciliation.mjs";
 import { retainLandingComparison } from "./dashboard-landing.mjs";
-import { acceptPublishedExecutionIncrement } from "./execution-increment-publication-support.mjs";
+import {
+  acceptPublishedExecutionIncrement,
+  executionPublicationTimedOut,
+  initialExecutionPublication,
+} from "./execution-increment-publication-support.mjs";
 import { resolvePublicationLandingContext } from "./resolve-publication-landing-context.mjs";
 import { defaultBacklogPath } from "../../dough-product-backlog/scripts/product-backlog-store.mjs";
 import { resolveCommitId, remoteHolds, revParse } from "./publication-git.mjs";
@@ -22,6 +26,7 @@ export async function publishExecutionIncrement({
   backlogPath = defaultBacklogPath,
   beforePush,
   landingContext: suppliedLandingContext,
+  landingAcceptedAt = /** @type {string | undefined} */ (undefined),
   onFetchedTarget,
 }) {
   const landingContext = await resolvePublicationLandingContext({
@@ -32,14 +37,8 @@ export async function publishExecutionIncrement({
     targetRef,
   });
   const preRebaseSha = await revParse(workspace, branch);
-  const attempt = {
-    candidate: preRebaseSha,
-    // The supplied base until the fetch settles, then its full commit ID.
-    previouslyPublishedBase: suppliedBase,
-    suffixBase: suppliedBase,
-    reconciliations: 0,
-  };
-  const facts = (remoteTip) => ({ ...attempt, preRebaseSha, remoteTip });
+  const attempt = initialExecutionPublication(preRebaseSha, suppliedBase);
+  const facts = (remoteTip) => ({ ...attempt, remoteTip });
   // Reconciles, advancing this attempt's state, or returns the stop.
   const reconcileOnto = async (onto, upstream, retry = false) => {
     const rewritten = await reconcileAndRequireProof({
@@ -164,23 +163,19 @@ export async function publishExecutionIncrement({
           await retainLandingComparison(landingContext, comparison, {
             remote,
             targetRef,
+            acceptedAt: landingAcceptedAt,
           });
         await beforePush?.({ attempt: attemptNumber, ...comparison });
         return comparison;
       },
     });
   if (stop) return stop;
-  if (timeout) {
-    const { stage, remoteTip, pushIssued, error } = timeout;
-    return stopped("transport-timeout", {
-      ...facts(remoteTip),
-      stage,
-      pushIssued,
-      boundMs: error.boundMs,
-      remote,
-      target: targetRef,
-    });
-  }
+  if (timeout)
+    return executionPublicationTimedOut(
+      attempt,
+      { ...timeout, boundMs: timeout.error.boundMs },
+      { remote, targetRef },
+    );
   if (contentionTip !== undefined) {
     return stopped("persistent-contention", facts(contentionTip));
   }
@@ -192,7 +187,6 @@ export async function publishExecutionIncrement({
     targetRef,
     landingContext,
     defaultCheckout,
-    preRebaseSha,
     acceptedTip,
     classification: pushCount === 0 ? "already-published" : undefined,
   });
