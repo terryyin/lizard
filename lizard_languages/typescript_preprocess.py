@@ -169,6 +169,12 @@ class TypeScriptPreprocessMixin:
                             before_dot = token == '.' and state.last_token
                     elif (token == '<' and self.context.class_field_annotations
                           and active_js_state(state)._prev_token == 'new'):
+                        if call_type_open and state.property_value_context():
+                            tokens, _, marked = confirmed_call_type_list(tokens, state)
+                            if marked is not None:
+                                type_arguments = None
+                                yield from marked
+                                break
                         tokens, lookahead = tee(tokens)
                         if constructor_has_function_type(lookahead):
                             token = _ConstructorTypeOpen(token)
@@ -193,7 +199,11 @@ class TypeScriptPreprocessMixin:
                             yield token
                         break
                     elif call_type_open and not member_access:
-                        tokens, confirmed = confirmed_call_type_list(tokens, state)
+                        tokens, confirmed, marked = confirmed_call_type_list(tokens, state)
+                        if marked is not None:
+                            type_arguments = None
+                            yield from marked
+                            break
                         if confirmed:
                             type_arguments = TypeArguments(
                                 qualify_query_operand=True)

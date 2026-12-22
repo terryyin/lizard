@@ -86,6 +86,12 @@ class ImpliedSemicolons:
             line = context.current_line
             tracked = token in TRACKED
             if tracked or busy or line != last_line:
+                if type(token) is not str and getattr(token, 'is_type_argument', False):
+                    # Lines and braces of a type end no statement.
+                    self.before_token = False
+                    last_line = line
+                    yield token
+                    continue
                 if token == '}':
                     last_closed_operand = context.last_closed_function_operand
                 if busy or line != last_line or token == '}':

@@ -5,7 +5,7 @@ from itertools import islice, tee
 from .javascript_expression import active_js_state
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
-from .typescript_tokens import _COMMENT_STARTS
+from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
 from .typescript_type_annotation import (
     TypeArguments, packed_type_arguments)
 
@@ -64,21 +64,40 @@ def generic_arrow_markup(tokens, state):
 
 
 def confirmed_call_type_list(tokens, state):
-    """Look ahead after '<' and report whether a call type list follows."""
+    """Look ahead after '<' for a call type list.
+
+    Return the iterator to resume, whether a list of plain references
+    follows, and the marked tokens of any other list."""
     if not state.type_argument_context():
-        return tokens, False
+        return tokens, False, None
     tokens, lookahead = tee(tokens)
-    confirmed = call_type_argument_list(lookahead, state)
+    # A comma cannot continue a comparison in a property value.
+    property_value = state.property_value_context()
+    length, simple = call_type_argument_list(lookahead, state, property_value)
     del lookahead
-    return tokens, confirmed
+    if not length or simple:
+        return tokens, bool(length), None
+    return tokens, False, _marked_call_types(tokens, length)
 
 
-def call_type_argument_list(tokens, state):
-    """Whether tokens after an accepted '<' are type arguments and then '('."""
+def _marked_call_types(tokens, length):
+    yield CallTypeArgument('<')
+    for token in islice(tokens, length):
+        if token == '\n' or token.startswith(_COMMENT_STARTS):
+            yield token
+        elif not token.isspace():
+            yield CallTypeArgument(token)
+
+
+def call_type_argument_list(tokens, state, property_value=False):
+    """The length of the type arguments after an accepted '<' and before '(',
+    or 0, and whether they are plain references. Only a property value
+    accepts other types."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
     import_specifier_depth = 0
-    for token in tokens:
+    tokens = enumerate(tokens, 1)
+    for length, token in tokens:
         if token.isspace():
             continue
         if import_specifier_depth:
@@ -90,25 +109,26 @@ def call_type_argument_list(tokens, state):
         if not token.startswith(_COMMENT_STARTS):
             # `typeof import.meta` is a value; `typeof import("./m")` is a type.
             if previous == 'import' and token == '.':
-                return False
+                return 0, False
             if before == 'typeof' and previous == 'import' and token == '(':
                 import_specifier_depth = 1
                 continue
+        several = arguments.several
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.
-            if not simple:
-                return False
-            for follower in tokens:
+            if not simple and not (property_value and several):
+                break
+            for _, follower in tokens:
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
-                return follower == '('
-            return False
+                return (length if follower == '(' else 0), simple
+            break
         if arguments is None:
-            return False
+            break
         if not token.startswith(_COMMENT_STARTS):
             before, previous = previous, token
-    return False
+    return 0, False
 
 
 def _closes_with_call(tokens):
@@ -187,7 +207,7 @@ def _read_async_angle(tokens, state, arrow_state, member_access):
     confirmed = False
     if not member_access:
         tokens, lookahead = tee(tokens)
-        confirmed = call_type_argument_list(lookahead, state)
+        confirmed = bool(call_type_argument_list(lookahead, state)[0])
         del lookahead
     return tokens, [], confirmed
 

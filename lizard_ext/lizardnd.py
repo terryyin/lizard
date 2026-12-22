@@ -84,7 +84,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens:
+            if token in depth_tokens and (
+                    type(token) is str or not getattr(token, 'is_type_argument', False)):
                 if track_lines and token == 'if':
                     function = context.current_function
                     if function.prev_was_else is not False and not function.levels_awaiting_body:

@@ -96,7 +96,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
             name = self.last_tokens
             if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
                 self.function_name = name
-        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)):
+        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)
+                               or getattr(token, 'is_type_argument', False)):
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (
