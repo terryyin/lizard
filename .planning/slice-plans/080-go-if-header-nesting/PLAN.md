@@ -411,7 +411,7 @@ Timing reports are in the execution checkout's
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Lizard on master gives the seed's key examples, and PR #820 is
 merged, or stays open with a reproducible reason.
@@ -428,6 +428,11 @@ merged, or stays open with a reproducible reason.
 
 Proof: the full checks on the final candidate here. The examples on the
 landed revision and its hosted checks belong to Story Wrap Up.
+
+Observed December 23: the PR head is still `c0dfe77f` and master
+`ab65043f`, with no new discussion on #820. The story branch at `0fbff729`
+merged with that master, tree `57dd27b6`, gives 5,394 passed and 6 skipped,
+`make` exits 0, and every key example of the seed has its value there.
 
 ## Story obligations
 
