@@ -167,7 +167,7 @@ gone: it added a call to every state change of Ruby and Lua without `nd`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given one Ruby statement with several ternaries or modifiers in
 separate arguments or brackets, when Lizard analyzes it with `nd`, they are
@@ -192,6 +192,13 @@ named under Decisive premises.
 Proof: the table as tests through `FileAnalyzer` with `nd`, the tests of
 slice 3 unchanged, and no function on the frozen Ruby files further from the
 syntax tree than on master.
+
+Result: `RubyNesting` in `ruby_nesting.py`, 116 lines, holds a statement's
+conditions in groups, and `ruby.py` has 177. The 26 cases are in
+`testRubyNestingDepthSiblings.py`; 18 failed before the change. The full
+suite passed, 5,137 with 6 skipped. On the frozen Ruby files 16,098 of 16,127
+functions equal the syntax tree, no function is further from it than on
+master, and none moved further than after slice 3.
 
 ### 5. Show that only depth moves on real Ruby and Lua code
 
@@ -266,6 +273,18 @@ corrections stated, or stays open with a reproducible reason.
 
 Proof: those examples on the landed revision, and passing hosted checks on
 it.
+
+## Story obligations
+
+### G1. A ternary on a command call with a `do` block
+Reported: slice 4 — "`log a ? 1 : 2, m.each do |p| x end ? 1 : 2` now gives 1, where HEAD and the tree give 2."
+Story clause: "warns about real nesting and not about sequential conditions"
+Disposition: no user cost "warns about real nesting and not about sequential conditions": the shape is a ternary on a whole command call without parentheses, whose arguments hold another ternary and which takes a `do` block. Generated code found it. None of the 16,127 functions compared in Rails and Jekyll has it.
+
+### G2. Siblings around an `unless` modifier
+Reported: slice 4 — "`f(a ? 1 : 2) unless b ? 3 : 4` gives 2 where the tree gives 1, because nothing ends the earlier conditions at `unless`."
+Story clause: "A level ends with its block, statement, parameter default or header."
+Disposition: no user cost "A level ends with its block, statement, parameter default or header.": the level ends with its statement, as the story promises, and master also gives 2. None of the 16,127 functions compared has it.
 
 ## Verification
 

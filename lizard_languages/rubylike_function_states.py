@@ -12,10 +12,6 @@ _EXPRESSION_KEYWORDS = frozenset((
     'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
     'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
 
-_STATEMENT_BOUNDARIES = frozenset((';', 'then', 'else', 'elsif', 'when', 'in', 'ensure'))
-_INLINE_DECISIONS = frozenset(('if', 'while', '?'))
-_NESTING_TOKENS = _STATEMENT_BOUNDARIES | _INLINE_DECISIONS
-
 
 def _ends_value(token):
     if getattr(token, 'is_member_name', False):
@@ -98,7 +94,7 @@ class RubylikeFunctionStates(CodeStateMachine):
         if not self.br_count and token in (',', ')'):
             self.nesting = self.nesting.end_default()
         elif not getattr(token, 'is_member_name', False):
-            if self.context.newline or token in _NESTING_TOKENS:
+            if self.context.newline or token in self.nesting.tokens:
                 self.nesting.read(self, token)
             if token == 'end':
                 self.nesting = self.nesting.finish()
@@ -128,7 +124,7 @@ class RubylikeFunctionStates(CodeStateMachine):
     def _endless(self, token):
         """The body of `def f(x) = x + 1` is one expression.  It ends with
         its line, unless a bracket, a block or an operator goes on."""
-        if self.nesting and (self.context.newline or token in _NESTING_TOKENS):
+        if self.nesting and (self.context.newline or token in self.nesting.tokens):
             self.nesting.read(self, token)
         if token in ("(", "["):
             self.br_count += 1

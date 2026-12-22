@@ -1,11 +1,6 @@
 import lizard
 
-from .ruby_helpers import createTestContext
-
-
-def nesting_depth(source):
-    function, = createTestContext().analyze_source_code('jobs.rb', source).function_list
-    return function.max_nesting_depth
+from .ruby_helpers import nesting_depth
 
 
 def test_sequential_modifiers_are_siblings():
