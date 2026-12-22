@@ -193,7 +193,7 @@ was unchanged, so the language and extension suites were not rerun.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: A callback owns both type arguments of emptyMap. Its caller owns
 the next argument, also when the callback ends with a comparison. Adapt the
@@ -208,6 +208,17 @@ trial bypassing the check gave 7 or 11 callback tokens and ended the split
 case at 2. Require that discrimination and keep the negative controls
 for LIMIT followed by a call, index or conditional. Check that the
 conditional remains in classify. Run the focused suite.
+
+Accepted: the reader already kept complete generic calls inside callbacks
+on HEAD `04b0998a`. Named observations match: both handlers fixtures give
+anonymous 2–2 CCN 1 tokens 16 and handlers 1–4 CCN 2 tokens 21; the split
+after the inner comma gives 2–3 and 1–5; classify stays CCN 2; LIMIT
+followed by a call or index keeps the next argument in the caller.
+Bypassing `_in_type_arguments` gave callback tokens 7 or 11 and ended the
+split case at 2. The six tests live in
+`testKotlinExpressionCallbacks.py`. Focused Kotlin pytest passed 150
+tests after the port and again after the coordinator recheck. The reader
+was unchanged, so the language and extension suites were not rerun.
 
 ### 6. Reset nesting at a real statement boundary
 
@@ -245,7 +256,8 @@ each slice. Before completion run `nix develop -c python -m pytest` and
   label observations pass before their tests were ported. Slice 4's
   product work was those seven tests in
   `testKotlinExpressionAnnotations.py`. Slice 5 emptyMap callback cases
-  already pass and still own their ported tests. Nesting still carries
+  already passed; the product work was the six tests in
+  `testKotlinExpressionCallbacks.py`. Nesting still carries
   over between expression functions: three expression `if/else` functions
   report nested structures 1, 3, 5. Slice 6 still owns
   `implied_semicolons`.
