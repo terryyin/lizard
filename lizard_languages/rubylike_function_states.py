@@ -11,6 +11,9 @@ from .code_reader import CodeStateMachine
 _EXPRESSION_KEYWORDS = frozenset((
     'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
     'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
+# A default with one of these can hold statements on lines of their own.
+_STATEMENT_OPENERS = frozenset((
+    '{', 'begin', 'do', 'case', 'if', 'unless', 'while', 'until', 'for', 'def', 'class', 'module'))
 
 
 def _ends_value(token):
@@ -93,7 +96,7 @@ class RubylikeFunctionStates(CodeStateMachine):
     def _parameters_with_nesting(self, token):
         # A default can contain a whole block. Keep its depth local to
         # the expression while the parameter parser reads every token.
-        if not self.br_count and token in (',', ')'):
+        if not self.br_count and token in (',', ')') or self._starts_body(token):
             self.nesting = self.nesting.end_default()
         elif not getattr(token, 'is_member_name', False):
             if self.context.newline or token in self.nesting.tokens:
@@ -178,6 +181,11 @@ class RubylikeFunctionStates(CodeStateMachine):
         if self.context.current_function.name == '(anonymous)':
             self._plain_parameters(token)
             return
+        if self._starts_body(token):
+            self.br_count = 0
+            self._finish_parameter()
+            self.next(self._def_body, token)
+            return
         if self.br_count:
             self.br_count += (token in ('(', '[', '{', '${')) - (token in (')', ']', '}'))
         elif token in (',', ')'):
@@ -194,6 +202,13 @@ class RubylikeFunctionStates(CodeStateMachine):
         self.parameter_slot.append(token)
         if not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
             self.br_count = 1
+
+    def _starts_body(self, token):
+        """In a header, only a comma, a bracket or a call can follow a value
+        on the next line.  Any other token there shows that the lexer hid the
+        closing bracket, `x ||  ?()`, so the body has begun."""
+        return self.context.newline and self.parameter_slot and _ends_value(self.last_token) and (
+            token not in (',', '.', '&', ')', ']', '}')) and _STATEMENT_OPENERS.isdisjoint(self.parameter_slot)
 
     def _slot_takes_an_expression(self):
         """Only a destructured slot or a default can hold brackets."""
