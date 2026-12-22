@@ -45,6 +45,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             return
         if token == '?' and getattr(token, 'is_optional', False):
             return
+        # A plain comma is a str. Asking the instance for the mark on every
+        # comma missed the paired bound. Other subclasses can spell ','.
+        if (token == ',' and type(token) is not str
+                and getattr(type(token), 'is_type_argument_comma', False)):
+            return
         state = self.state
         line = self.line
         if line != state.line:
