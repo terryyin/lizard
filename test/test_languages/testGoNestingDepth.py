@@ -196,3 +196,37 @@ class TestGoIfHeaderNestingDepth(unittest.TestCase):
                 }
                 """ % separator
                 self.assertEqual({'publish': 2}, nesting_depths(code))
+
+
+class TestGoFunctionLiteralInIfHeader(unittest.TestCase):
+
+    def test_sibling_ifs_in_the_literal_stay_siblings(self):
+        code = """
+        func work(y, online bool) {
+            if err := do(func() {
+                if y { println(1) }
+                if online { println(2) }
+            }); err != nil {
+                println(3)
+            }
+        }
+        """
+        self.assertEqual({'work': 1, 'anonymous__0': 1}, nesting_depths(code))
+
+    def test_literal_has_the_depth_it_has_outside_a_header(self):
+        literal = 'func(n int) { for i := 0; i < n; i++ { if i > 1 { println(i) } } }'
+        outside = nesting_depths('func work() { err := do(%s); println(err) }' % literal)
+        inside = nesting_depths('func work() { if err := do(%s); err != nil { println(err) } }' % literal)
+        self.assertEqual({'work': 0, 'anonymous__0': 1}, outside)
+        self.assertEqual(outside['anonymous__0'], inside['anonymous__0'])
+        self.assertEqual(1, inside['work'])
+
+    def test_literal_in_the_initializer_keeps_the_nested_if_at_two(self):
+        code = """
+        func work(y, online bool) {
+            if g := func() bool { return y }; g() {
+                if online { println(1) }
+            }
+        }
+        """
+        self.assertEqual({'work': 2, 'anonymous__0': 0}, nesting_depths(code))

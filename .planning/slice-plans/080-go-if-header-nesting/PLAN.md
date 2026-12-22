@@ -124,7 +124,7 @@ The scratch patch's `}` rule for `case` clauses was left to slice 3, so
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a function literal inside an `if` header, when Lizard
 analyzes it with `nd`, the literal's own nesting depth is what the same
@@ -135,6 +135,13 @@ Proof: tests in the same file. A literal in a call argument with two
 sibling `if`s gives 1, where the slice 1 candidate gives 2. A literal with
 a `for` clause and a nested `if` gives the same depth as outside a header.
 `if g := func() bool { return y }; g() {` gives the enclosing function 2.
+
+Observed December 22: `TestGoFunctionLiteralInIfHeader` has 3 tests. The
+sibling `if` test failed before the change with the literal at 2. The two
+Go test files give 38 passed, the full suite 5,105 passed and 6 skipped,
+and `make` exits 0. Literals with `struct`, `interface` or `[]func()`
+result types, nested literals and two literals in one call were probed
+once by hand and have no committed test; slice 4's corpus covers them.
 
 ### 3. End a `case` clause at the closing brace of its `switch`
 

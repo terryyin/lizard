@@ -57,16 +57,26 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
     def nesting_depth_tokens(self, tokens):
         """Keep the header of an if inside the level the if opened."""
+        return self._statements(iter(tokens), float('inf'))
+
+    def _statements(self, tokens, braces):
+        """Read ordinary statements, up to the brace that closes them."""
         context = self.context
-        tokens = iter(tokens)
         for token in tokens:
             if token == '(':
                 context.open_condition()
             elif token == ')':
                 context.close_condition()
+            elif token == '{':
+                braces += 1
+            elif token == '}':
+                braces -= 1
             yield token
             if token == 'if':
                 yield from self._if_header(tokens)
+                braces += 1
+            elif not braces:
+                return
 
     def _if_header(self, tokens):
         """Read up to the body brace: the first one outside every group
@@ -75,7 +85,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
         context.open_condition()
         groups = 0
         type_groups = None  # the group depth where a literal type started
-        function_type = False
+        function_type = function_literal = False
         previous = 'if'
         for token in tokens:
             if token == '{':
@@ -83,10 +93,16 @@ class GoReader(CodeReader, CCppCommentsMixin):
                     context.close_condition()
                     yield token
                     return
-                # A brace in the header does not take the level.
-                context.open_expression(None)
                 if type_groups == groups and previous not in ('struct', 'interface'):
                     type_groups = None
+                    if function_literal:
+                        # Its body holds ordinary statements.
+                        yield token
+                        yield from self._statements(tokens, 1)
+                        previous = '}'
+                        continue
+                # A brace in the header does not take the level.
+                context.open_expression(None)
                 groups += 1
                 yield token
             elif token == '}':
@@ -101,6 +117,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
                     if type_groups is None:
                         type_groups = groups
                         function_type = False
+                        function_literal = token == 'func'
                     function_type = function_type or token == 'func'
                 elif type_groups is not None and (groups < type_groups or (
                         groups == type_groups
