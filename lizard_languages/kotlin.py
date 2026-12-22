@@ -231,9 +231,12 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        template = '${' in source_code
-        if template or '"""' in source_code or '$$"' in source_code:
-            pattern = compiled_token_pattern(_KOTLIN_TOKENS + addition)
+        # Most files have no `$`, and one character is much cheaper to find.
+        dollar = '$' in source_code
+        template = dollar and '${' in source_code
+        if template or '"""' in source_code or dollar and '$$"' in source_code:
+            pattern = compiled_token_pattern(
+                _KOTLIN_TOKENS + addition if addition else _COMMON_TOKENS + _KOTLIN_TOKENS)
             tokens = string_tokens(source_code, pattern)
             return TemplateTokens(tokens) if template else tokens
         source = _flatten_nested_comments(source_code)
@@ -252,22 +255,24 @@ class _TemplateStates:
     """Read each interpolation in its own state. Pass the whole string to its owner."""
 
     def __init__(self, state, expression_bodies):
-        self.states = [state]
-        self.owners = []
+        self.state = state
+        self.enclosing = []
         self.expression_bodies = expression_bodies
 
     def __call__(self, token):
-        state = self.states[-1]
-        if token is INTERPOLATION_OPEN:
+        state = self.state
+        if type(token) is str:  # Most tokens. A template marks its own parts.
+            state(token)
+        elif token is INTERPOLATION_OPEN:
             scope = _InterpolationScope(self.expression_bodies)
-            self.owners.append((state.context.current_function, scope))
-            self.states.append(state.statemachine_clone())
+            self.enclosing.append((state, state.context.current_function, scope))
+            self.state = state.statemachine_clone()
         elif token is INTERPOLATION_CLOSE:
-            owner, scope = self.owners.pop()
+            self.state, owner, scope = self.enclosing.pop()
             while self.expression_bodies[-1] is not scope:
                 self.expression_bodies[-1].end()
             self.expression_bodies.pop()
-            self.states.pop().statemachine_before_return()
+            state.statemachine_before_return()
             context = state.context
             if owner in context.stacked_functions:
                 while context.current_function is not owner:
@@ -279,7 +284,8 @@ class _TemplateStates:
             state(token)
 
     def statemachine_before_return(self):
-        for state in reversed(self.states):
+        self.state.statemachine_before_return()
+        for state, _, _ in reversed(self.enclosing):
             state.statemachine_before_return()
 
 
