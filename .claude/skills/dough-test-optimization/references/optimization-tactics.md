@@ -34,8 +34,10 @@ reveals a different cost.
 5. **Keep fewer checks with equivalent proof.** Combine related observations
    into one short scenario or remove a narrow check once a surviving check
    catches the same failure. Use representative cases and meaningful edges.
-   Count executions when parameterizing. Use a targeted deliberate fault when
-   replacement coverage is uncertain.
+   Count executions when parameterizing. For each case proposed as covered
+   elsewhere, name its survivor and the setup and expected outcome that
+   distinguish the case. Before removing it,
+   [prove it on that path](../../dough-story-refinement/references/executable-proof.md#prove-a-removal-on-the-removed-cases-path).
 6. **Use a few full journeys for critical wiring.** After simplifying the
    expensive path, aim for one or two real end-to-end checks that cover its
    critical wiring. Use [the test boundary rule](../../dough-post-change-refactor/references/refactor-checks.md#choose-the-test-boundary)

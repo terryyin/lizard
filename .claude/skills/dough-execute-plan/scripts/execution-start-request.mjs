@@ -136,6 +136,12 @@ export function startRequest(requestInput) {
     return stopped("invalid-request", {
       error: "--retry-admission requires a retained owned draft in Trunk Mode",
     });
+  // `--mode plan` asks a queued start to select its plan's decided mode.
+  if (request.mode === "plan" && (oneShot || request.admit === true))
+    return stopped("invalid-request", {
+      error:
+        "--mode plan selects a queued plan's mode; choose trunk or story-branch",
+    });
   const reportError = agentReportError(request);
   if (reportError) return stopped("invalid-request", { error: reportError });
   // Permission to work is separate from permission to publish: only a start
@@ -143,7 +149,7 @@ export function startRequest(requestInput) {
   // automatically, needs trunk publication authority.
   const publishes = needsPublicationAuthority(policy);
   if (
-    !agentModes.includes(request.mode) ||
+    ![...agentModes, "plan"].includes(request.mode) ||
     request.workspaceAuthorized !== true ||
     (publishes && request.pushAuthorized !== true)
   ) {
