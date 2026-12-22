@@ -313,7 +313,7 @@ merged with the same master, tree `47570265`:
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 5 candidate and current master, when Lizard
 analyzes Go through the API, with and without `nd`, the paired 95% upper
@@ -341,6 +341,11 @@ it in the PR's three files only. Both are exported under
 runs and the one-minute load is below 5. It is replaced once, by a fresh
 launch under the same wait, when its own report records a load of 5 or
 more before or after it, or is invalid, and never for its result.
+
+Result, December 23, 07:21 to 07:49, loads of 1.4 to 3.6, no launch
+replaced: both comparisons pass. `api` gives -6.52% with [-6.97%, -6.07%],
+and `api --extension nd` gives -2.59% with [-2.99%, -2.17%]. The PR's
+design is faster than master on both.
 
 History of this slice on the replacement, which it measured as slice 5
 before the route changed:
