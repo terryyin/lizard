@@ -1895,10 +1895,14 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
                   notify?.(2);
                 }
             }
+            function send(targets) {
+              for (const send of targets)
+                try { send?.(1); } catch (error) { send?.(2); }
+            }
         """
         for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
             with self.subTest(filename=filename):
-                self.assertEqual([3, 4, 4], cogc(filename, source))
+                self.assertEqual([3, 4, 4, 3], cogc(filename, source))
 
     def test_loop_binding_ends_with_its_braceless_body(self):
         source = """
@@ -1914,10 +1918,16 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
                 run?.()
               if (again) run?.([], false)
             }
+            function load(sources, fallback) {
+              for (const load of sources)
+                load?.()
+              const loaded = load?.(fallback)
+              return loaded
+            }
         """
         for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
             with self.subTest(filename=filename):
-                self.assertEqual([5, 5, 3], cogc(filename, source))
+                self.assertEqual([5, 5, 3, 2], cogc(filename, source))
 
     def test_using_can_name_a_recursive_function(self):
         source = """
