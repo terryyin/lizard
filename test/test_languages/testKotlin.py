@@ -2,6 +2,7 @@ import unittest
 
 from lizard import FileAnalyzer, get_extensions
 from lizard_languages import KotlinReader
+from lizard_languages.code_reader import CodeStateMachine
 from .kotlin_helpers import get_kotlin_function_list
 
 
@@ -334,6 +335,28 @@ fun afterRender() = "next"
             [("render", 1, 6), ("afterRender", 7, 7)],
             [(f.name, f.start_line, f.end_line) for f in functions],
         )
+
+    def test_template_keeps_the_states_that_an_extension_adds(self):
+        finished = []
+
+        class Requirements(CodeStateMachine):
+            def _state_global(self, token):
+                if token == 'require':
+                    self.context.add_condition()
+
+            def statemachine_before_return(self):
+                finished.extend(f.name for f in self.context.fileinfo.function_list)
+
+        def count_requirements(tokens, reader):
+            reader.parallel_states.append(Requirements(reader.context))
+            return tokens
+
+        analyzer = FileAnalyzer(get_extensions([count_requirements]))
+        function, = analyzer.analyze_source_code(
+            'a.kt', 'fun show(n: Int) { require(n > 0); print("${n}") }').function_list
+
+        self.assertEqual(2, function.cyclomatic_complexity)
+        self.assertEqual(['show'], finished)
 
     def test_quotes_in_backtick_template_names_stay_inside_the_string(self):
         for identifier, string in (
