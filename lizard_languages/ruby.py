@@ -275,19 +275,19 @@ class RubyReader(RubylikeReader):
                         continue
                     yield token
                     source = source[end:start] if text is None else source[end:]
-                    text, after_text = (text or '') + lines[start:text_end], lines[text_end:]
-                    quote = token[-1]
+                    added, after_text = lines[start:text_end], lines[text_end:]
+                    text = (text or '') + ('\n' * added.count('\n') if token[-1] == "'" else added)
                     break
                 yield token
             else:
                 if text is not None:
-                    yield from _heredoc_text_tokens(text, quote)
+                    yield from _heredoc_text_tokens(text)
                 source, text, after_text = after_text, None, None
 
 
-def _heredoc_text_tokens(text, quote):
+def _heredoc_text_tokens(text):
     fragments = []
-    if '#{' in text and quote != "'" and any(
+    if '#{' in text and any(
             marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
             for marker in _INTERPOLATION_MARKERS.finditer(text)):
         fragments = _interpolation_tokens(text)
