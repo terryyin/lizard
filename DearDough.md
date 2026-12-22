@@ -51,6 +51,7 @@ Coordinator base/candidate probes found gaps that green parser tests missed. Kee
 - `SEED-082#forgive-bodyless-declarations` (2026-12-01+08:00, Claude Code Opus 5.5, 0.3.117; plan 054, first implementation commit `e309575b`): all key-example rows were green, but a retrospective probe of goal-level shapes still found the directive leaking past C++ `int read() override;`, a TypeScript interface method, TypeScript `declare function read(): number;` and Scala `def size: Int`, all pre-existing at base `4d49f0aa`. The plan's design premise was checked against the key-example rows only, although the Goal names "interface method". Correction story `SEED-082#forgive-remaining-bodyless-shapes`, plan 055.
 - `SEED-029#ocaml-support` (2026-11-04, time unknown, same tool/release as F#): depth-zero `then`/`else`/`->` and literal one-line module examples corrected proof at `e8ecf8a`/`59ddc71` without product edits. The original depth-nested test also satisfied the bracket rule.
 - `SEED-091#rust-pr-qualification` (2026-12-18T02:14:39.029000+00:00, Codex GPT-6, Open Dough release unknown, guidance at `d0b4863f`): both focused suites passed. Changing only whitespace in a Rust tuple access lost a token warning on #858 (`3993ad62`). Moving a local function into a loop added a false NS warning on #861 (`6145cf97`). Compiler-checked controls against master caught both before timing.
+- `SEED-091#pr-729-receiver-recursion` (2026-12-22+08:00, time unknown, Claude Code claude-opus-5-6, 0.3.125; plan 078, first implementation commit `08baa3a7`): the plan's premise that the receiver token alone decides had been checked on the seed's examples and the existing tests only. Comparing master with the PR head on 167 Neovim files, before slice 2 was written, showed three Lua closures whose `self` belongs to the enclosing method. The plan was corrected first and no code was redone (`42a39f74`, `test_lua_self_in_a_closure_belongs_to_the_enclosing_method`).
 
 ## DD-012 — Absolute CLI corpus paths bind historical output hashes
 
@@ -129,6 +130,13 @@ When slice planning names an already-oversized suite as the only proof home and 
 - Execution: SEED-075#ruby-percent-literal-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-075#perl-word-operator-context. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-075#kotlin-adjacent-nested-comments at `09437ff0`. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-490). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+- Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 081 at `102e0fea` put a test in `testLua.py` (505 lines, unmentioned) and all Ruby tests in `testRubyBlockEnds.py` (210 lines before about 70 more); session `75a95a41-6b74-4e90-acc2-e9c94b28b495`, refactor stop on 2026-12-22 between 18:33 and 18:39 +08:00; new files `testRubyModifierEnds.py` and `testLuaModifierEnds.py` at `d255622d`
+  - Observed effect: The refactor pass split the Ruby file and stopped on `testLua.py`. The coordinator moved the new test to its own file, reran `make` and resumed the reviewer. No human decision was needed.
 
 ## DD-491 — Black assumed as selective formatter, then `git checkout` wiped the slice
 
@@ -154,6 +162,15 @@ Former local code: DD-492.
 
 [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-550.md#evidence-2026-11-30-lizard-dd-492).
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
+
+- Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`
+  - Timestamp: 2026-12-22T18:29:43+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: session `75a95a41-6b74-4e90-acc2-e9c94b28b495`; run records `red.log` and `green.log`; delegation guidance allows local work "only for a single interactive slice"
+  - Observed effect: The coordinator implemented the plan's one slice itself, in 2.9 active minutes, in a background session where no developer took part. A separate agent did the refactor pass.
+  - Inference: Whether a one-slice plan in a background session counts as interactive is unclear in the guidance.
 
 ## DD-493 — Absolute one-second Svelte timing assertions fail `make` under host load
 
@@ -217,6 +234,27 @@ Former local code: DD-497.
 Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 
 - Executions: SEED-091#scala-pr-qualification, SEED-090#c-family-brace-counter, SEED-094#and-before-assignment, SEED-091#merged-batch-performance, SEED-091#pr-batch-performance-qualification, SEED-094#qualify-parser-prs, SEED-091#pr-858-rust-tuple-fields. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-557.md#evidence-2026-12-21-lizard-odf-557). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+
+- Execution: SEED-091#pr-811-escaped-members at `d3c5435b`
+  - Timestamp: 2026-12-22T01:03:07+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 074 at this log's revision, slice 2 result; PR #811, merged as `18e672c4`.
+  - Observed effect: The series was queued by about 21:00 and started at 01:03, after the series of #745 and #752. It then gave its 24 valid launches in about an hour, with one replaced for host load.
+  - Observed effect: While it waited, four sibling PRs merged. One of them changed the JavaScript and TypeScript reader, so the full suite, `make` and the examples had to run again on a new merge. The timing was kept, because the measured edits were unchanged.
+  - Observed effect: Two sessions held different views of the queue order, and messages had to correct them.
+  - Inference: A long queue also ages the baseline, not only the verdict.
+
+- Execution: SEED-091#pr-838-escaped-generic at `0f2c3a06`
+  - Timestamp: 2026-12-22T02:04:55+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-5
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 076 at `4a2f5b97`, both slice results; PR #838, merged as `ad8e3b02`.
+  - Observed effect: The series waited more than three hours behind four others. All four PRs merged meanwhile. The 24 launches passed, but on the new merge one of the PR's own tests failed, because PR #811 had changed a shared rule. The correction needed a second series of 24 launches.
+  - Observed effect: The hosted checks still showed the PR as clean, because they had run against the older master.
+  - Inference: Running the focused tests on a fresh merge just before the first launch would have saved the first series.
 
 - Execution: SEED-091#pr-703-rust-braced-return-types at `7708c1c7`
   - Timestamp: 2026-12-20T10:36:00+08:00
@@ -295,6 +333,15 @@ Former local code: DD-500.
 [Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-141.md#evidence-2026-12-07-lizard-dd-500).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
+- Execution: SEED-091#pr-781-ruby-nesting-depth at `f3c117c4`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 079, slices 1 to 4, commits `f3c117c4`, `9f3467f4`, `65e871e3` and `9bac8bb2`. Event date 2026-12-22.
+  - Observed effect: The passes for slices 1 and 2, two verbatim moves already compared line by line, made no edits and used about 63,000 and 54,000 tokens. The passes for slices 3 and 4, which changed behavior, each made small useful edits.
+  - Inference: A verbatim move with an accepted text comparison could be a stated reason to skip the pass.
+
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
 <a id="dd-501"></a>
@@ -325,9 +372,35 @@ Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
   - Observed effect: Messages between the sessions settled the order. Each session still wrote its own driver, load check and replacement rule.
   - Inference: This supports the earlier note that a shared runner with one lock per host would avoid most of this.
 
+## DD-503 — Focused Kotlin test split omitted two contributed PR tests
+
+Concrete defect. The story scope required keeping the PR's tests. After the 641-line PR suite was split into focused modules, completion inventory against PR #770 at `7e84e582` found `test_cast_to_parenthesized_type_does_not_take_next_lambda` and `test_anonymous_function_body_with_a_comparison_ends_at_a_comma` missing. Direct observation on `8044d922` already matched the PR assertions. Slice 7 restored the tests at `92e6e3f4`. Intent coverage on `11fa0e74` later Caught the relocated following-`if` promise.
+
+### Occurrences
+- Execution: SEED-091#pr-770-kotlin-expression-bodies
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 066 slice 7; conversation inventory on `8044d922` listed both names missing; restored tests in `testKotlinExpressionContinuation.py` and `testKotlinExpressionCallbacks.py`. Event date 2026-12-22.
+  - Observed effect: The focused suite passed while two contributed tests were absent. Completion inventory caught the gap before wrap-up. Slice 7 restored both tests; the reader was unchanged.
+
+## DD-504 — Direct Python observations failed until PYTHONPATH was set inside Nix
+
+Other. This repository's analyzer is imported from the checkout. Direct `python` probes need `nix develop -c env PYTHONPATH=. python ...`. Setting `PYTHONPATH` outside Nix, or omitting it, raised `ModuleNotFoundError: lizard`. The same failure recurred after session compaction when the working form had to be reconstructed.
+
+### Occurrences
+- Execution: SEED-091#pr-770-kotlin-expression-bodies
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Completion observation retries for `/tmp/kotlin-completion-observe.py`; later successful command `nix develop -c env PYTHONPATH=. python /tmp/kotlin-completion-observe.py`. Event date 2026-12-22.
+  - Observed effect: Seed-example and inventory observations failed until the import path was set inside Nix. Passing pytest runs were unaffected.
+
 ## Retention
 
-- Highest allocated local number: 502
+- Highest allocated local number: 504
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
