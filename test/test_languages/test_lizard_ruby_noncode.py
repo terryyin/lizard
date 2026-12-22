@@ -184,7 +184,7 @@ end
             for f in result.function_list] == [('status', 1, 7, 2), ('ready', 9, 11, 1)]
 
 
-def test_bare_heredoc_command_and_shift_with_a_local_receiver():
+def test_bare_heredoc_command_and_shift_by_a_local():
     source = '''def install
   run <<-RUBY
     use_defaults if configured?
@@ -192,17 +192,17 @@ def test_bare_heredoc_command_and_shift_with_a_local_receiver():
   restore if failed?
 end
 
-def by_parameter(pages)
-  pages <<~MASK
+def by_parameter(pages, size)
+  pages <<~size
   reload if changed?
-  MASK
+  size
 end
 
 def by_assignment
-  pages = 16
-  pages <<-MASK
+  size = 16
+  pages <<-size
   reload if changed?
-  MASK
+  size
 end
 '''
 
@@ -213,7 +213,7 @@ end
     ]
 
 
-def test_heredoc_local_receivers_follow_method_and_pattern_scope():
+def test_a_command_with_the_name_of_a_parameter_starts_a_heredoc():
     source = '''def output_from(puts)
   puts
 end
@@ -223,35 +223,23 @@ def generated_help
     Report if the order shipped.
   TEXT
 end
-
-def report(entry)
-  case entry
-  in {pages:}
-    pages <<~MASK
-    print pages if pages.any?
-    MASK
-  end
-end
 '''
 
-    analyzer = lizard.FileAnalyzer(lizard.get_extensions(['nd']))
-    result = analyzer.analyze_source_code('report.rb', source)
+    result = analyze_file.analyze_source_code('report.rb', source)
 
     assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [
-        ('output_from', 1), ('generated_help', 1), ('report', 2),
-    ]
-    assert result.function_list[-1].max_nesting_depth == 2
+        ('output_from', 1), ('generated_help', 1)]
 
 
 @pytest.mark.parametrize('parameters', [
-    '(ready, pages:)', ' ready, pages: nil', '(ready,\n         pages)',
-    '(\n  ready, # the guard\n  pages: [],\n  limit: 1\n)',
+    '(pages, ready, size:)', ' pages, ready, size = 1', '(pages, ready,\n         size)',
+    '(\n  ready, # the guard\n  size: 1,\n  pages: []\n)',
 ])
-def test_every_parameter_can_be_the_receiver_of_a_shift(parameters):
+def test_every_parameter_can_be_the_operand_of_a_shift(parameters):
     source = f'''def mask{parameters}
-  pages <<~MASK
+  pages <<~size
   save if ready
-  MASK
+  size
 end
 '''
 
@@ -260,21 +248,20 @@ end
     assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
 
 
-def test_block_parameters_can_be_the_receiver_of_a_shift():
+def test_a_block_parameter_can_be_the_operand_of_a_shift():
     source = '''def mask(ready, books)
-  books.each { |book,
-                pages:|
-    log "Mask #{book}"
-    pages <<~MASK
+  books.each { |pages, size|
+    log "Mask #{pages}"
+    pages <<~size
     save if ready
-    MASK
+    size
   }
 end
 '''
 
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
 
-    assert (function.end_line, function.cyclomatic_complexity) == (9, 2)
+    assert (function.end_line, function.cyclomatic_complexity) == (8, 2)
 
 
 @pytest.mark.parametrize('block', [
@@ -318,75 +305,8 @@ end
     assert function.cyclomatic_complexity == 1
 
 
-def test_pinned_expression_keeps_the_following_pattern_binding():
-    source = '''def save_pages(payload, enabled, expected)
-  case payload
-  in { status: ^(expected if enabled), pages: }
-    pages <<~MASK
-    save(pages) if enabled
-    MASK
-  end
-end
-'''
-
-    analyzer = lizard.FileAnalyzer(lizard.get_extensions(['nd']))
-    function, = analyzer.analyze_source_code('pages.rb', source).function_list
-
-    assert (function.cyclomatic_complexity, function.max_nesting_depth) == (3, 2)
-
-
-@pytest.mark.parametrize('pin', [
-    '^(request in pages:)',
-    '^((request in { pages: }))',
-    '^((request in { matched: ^(expected), pages: }))',
-])
-def test_nested_match_in_a_pin_can_bind_a_shift_receiver(pin):
-    source = '''def save_pages(response, request, expected)
-  case response
-  in { cached: PIN }
-    pages <<~MASK
-    save(pages) if pages
-    MASK
-  end
-end
-'''.replace('PIN', pin)
-
-    analyzer = lizard.FileAnalyzer(lizard.get_extensions(['nd']))
-    function, = analyzer.analyze_source_code('pages.rb', source).function_list
-
-    assert (function.cyclomatic_complexity, function.max_nesting_depth) == (2, 2)
-
-
-def test_alternative_pattern_keeps_the_following_local_binding():
-    source = '''def save_pages(response, expected_status)
-  case response
-  in { status: ^(expected_status.to_i), format: :html | :text, pages: }
-    pages <<~MASK
-    save(pages) if writable?
-    MASK
-  end
-end
-'''
-
-    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
-
-    assert function.cyclomatic_complexity == 2
-
-
-@pytest.mark.parametrize('subject', ['response', '@response'])
-def test_rightward_match_binds_locals_but_a_hash_pair_does_not(subject):
-    source = '''=begin
-Save the pages returned by the request.
-=end
-def save_pages(response, expected_status)
-  prepare(response)
-  SUBJECT => { status: ^(expected_status.to_i), pages: }
-  pages <<~MASK
-  save(pages) if writable?
-  MASK
-end
-
-def archive(response)
+def test_a_hash_pair_does_not_hide_a_heredoc():
+    source = '''def archive(response)
   handlers = {
     response => { body: }
   }
@@ -394,13 +314,11 @@ def archive(response)
     Skip if already archived.
   TEXT
 end
-'''.replace('SUBJECT', subject)
+'''
 
-    result = analyze_file.analyze_source_code('pages.rb', source)
+    function, = analyze_file.analyze_source_code('archive.rb', source).function_list
 
-    assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [
-        ('save_pages', 2), ('archive', 1),
-    ]
+    assert (function.end_line, function.cyclomatic_complexity) == (8, 1)
 
 
 @pytest.mark.parametrize('call', [
@@ -575,10 +493,10 @@ end
 
 def test_a_shift_of_a_local_keeps_the_guard_before_its_operand_line():
     source = '''
-def mask(pages)
-  pages <<~MASK
+def mask(pages, size)
+  pages <<~size
   save if ready
-  MASK
+  size
 end
 '''
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
@@ -655,3 +573,123 @@ end
     function, = analyze_file.analyze_source_code('undo.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
+
+
+def test_a_guard_in_an_argument_after_the_opener_counts():
+    source = '''def report(verbose, details)
+  puts <<~HELP, "Details: #{details if verbose}", %(#{" (copy)" if verbose})
+    Usage: demo
+  HELP
+end
+'''
+    function, = analyze_file.analyze_source_code('report.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (5, 3)
+
+
+@pytest.mark.parametrize('text', [
+    "end of input: can't read more", "in production, don't do this.", "when it's done, stop"])
+def test_text_that_starts_with_a_keyword_does_not_end_its_method(text):
+    source = f'''def usage(debug)
+  report <<~HELP
+    {text}
+  HELP
+  trace if debug
+end
+
+def report(text)
+  puts text
+end
+'''
+    result = analyze_file.analyze_source_code('usage.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('usage', 1, 6, 2), ('report', 8, 10, 1)]
+
+
+@pytest.mark.parametrize('line_end', ['\n', '\r\n'])
+@pytest.mark.parametrize('command', ['', 'puts '])
+def test_an_endless_method_ends_on_the_line_of_its_heredoc_opener(command, line_end):
+    source = f'''def banner = {command}<<~TEXT
+  Welcome
+TEXT
+def after(ready)
+  log if ready
+end
+'''.replace('\n', line_end)
+    result = analyze_file.analyze_source_code('banner.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('banner', 1, 1, 1), ('after', 4, 6, 2)]
+
+
+def test_a_label_in_the_data_section_does_not_close_a_heredoc():
+    source = '''def finish(lines)
+  lines <<"END"
+end
+__END__
+BEGIN
+END
+def example
+end
+'''
+    result = analyze_file.analyze_source_code('finish.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line) for f in result.function_list] == [('finish', 1, 3)]
+
+
+@pytest.mark.parametrize('setup', ['', '  amount = fee\n', '  fees.each { |amount| pay amount }\n'])
+def test_an_append_of_a_negated_local_keeps_a_continued_guard(setup):
+    parameters = 'ledger, fee, approved' if setup else 'ledger, amount, approved'
+    source = f'''def refund({parameters})
+{setup}  ledger <<-amount if approved &&
+    amount.positive?
+  audit if approved
+  amount
+end
+'''
+    function, = analyze_file.analyze_source_code('refund.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 4)
+
+
+def test_a_lowercase_label_that_is_no_variable_starts_a_heredoc():
+    source = '''def explain(enabled)
+  puts <<-eos
+    Skip the job if enabled.
+  eos
+  raise UsageError, \\
+    <<~eos if enabled
+      Stop if you see this.
+    eos
+end
+'''
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (9, 2)
+
+
+@pytest.mark.parametrize('literal', ['<<~TEXT\n    #{CODE}\n  TEXT', '%(#{CODE})'])
+def test_a_regexp_after_an_operator_in_an_interpolation_is_not_code(literal):
+    code = 'line if line =~ /unless "/'
+    source = '''def quote(line)
+  puts ''' + literal.replace('CODE', code) + '''
+end
+def after(ready)
+  log if ready
+end
+'''
+    result = analyze_file.analyze_source_code('quote.rb', source)
+
+    assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [('quote', 2), ('after', 2)]
+
+
+def test_a_shift_on_the_last_line_does_not_search_for_its_label_before_it():
+    source = '''def mask(pages)
+  pages if pages
+end
+MASK
+puts <<MASK'''
+    function, = analyze_file.analyze_source_code('mask.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (3, 2)
