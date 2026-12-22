@@ -12,6 +12,45 @@ def get_scala_function_list(source_code):
 
 
 class TestScala(unittest.TestCase):
+    def test_source_written_dollar_method_name(self):
+        source = '''object SnapshotMetadata {
+  // From Apache Pekko's SnapshotProtocol.scala.
+  def apply$default$3(): Long = 0L
+  def `<init>$default$3`: Long = 0L
+  def label(snapshot: String): String = s"${snapshot}"
+}
+'''
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual(
+            [('apply$default$3', 3, 3, 0, []),
+             ('label', 5, 5, 1, ['snapshot'])],
+            [(f.name, f.start_line, f.end_line, f.parameter_count, f.parameters)
+             for f in functions])
+
+    def test_dollar_name_after_comment_keeps_the_token_count(self):
+        source = "def /* bridge */\n  $read() = obj.value$1"
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([('$read', 1, 2, 11)],
+                         [(f.name, f.start_line, f.end_line, f.token_count)
+                          for f in functions])
+
+    def test_keywords_in_dollar_names_do_not_count_as_branches(self):
+        for name in ('a$if', '$if', 'test$while', 'def$$if'):
+            with self.subTest(name=name):
+                source = f"object X {{ def {name}() = 0; def next() = 1 }}"
+                analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
+
+                functions = analyzer.analyze_source_code('a.scala', source).function_list
+
+                self.assertEqual(
+                    [(name, 1, 0, 0, 0), ('next', 1, 0, 0, 0)],
+                    [(f.name, f.cyclomatic_complexity, f.cognitive_complexity,
+                      f.max_nesting_depth, f.max_nested_structures) for f in functions])
+
     def test_empty(self):
         functions = get_scala_function_list("")
         self.assertEqual(0, len(functions))
@@ -49,6 +88,29 @@ class TestScala(unittest.TestCase):
         self.assertEqual(1, len(result))
         self.assertEqual("foo", result[0].name)
         self.assertEqual(2, result[0].parameter_count)
+
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def readNotice(locale: String, notice: String = """Service is unavailable.
+Try again later."""): String = locale + notice
+}
+''')
+        self.assertEqual(["locale", "notice"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
+    def test_annotation_arguments_do_not_name_the_parameter(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def read(@deprecated(message = """Use the new
+API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
+    def after(): Int = 0
+}
+''')
+        self.assertEqual(
+            [("read", ["id", "locale"], 3), ("after", [], 0)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
 
     def test_function_with_complexity(self):
         result = get_scala_function_list('''
@@ -187,6 +249,50 @@ class TestScala(unittest.TestCase):
         self.assertEqual(1, result[0].parameter_count)
         self.assertEqual(2, result[0].cyclomatic_complexity)
         self.assertEqual(1, result[0].parameter_count)
+
+    def test_unclosed_nested_comment_keeps_following_methods(self):
+        source = '''object Files {
+  /** Reads dir/*.scala files. */
+  def read() = 1
+  def limit(n: Int) = if (n > 0) n else 0
+}'''
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([('read', 3, 1), ('limit', 4, 2)],
+                         [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_custom_pattern_keeps_the_same_comment_boundaries_as_a_callback(self):
+        source = '/* outer /* inner */ rest */ @@'
+        addition = r'|@@'
+
+        tokens = ScalaReader.generate_tokens(source, addition)
+        matches = ScalaReader.generate_tokens(source, addition, lambda match: match[0])
+
+        self.assertEqual(list(matches), list(tokens))
+
+    def test_join_hint_doc_keeps_following_methods(self):
+        source = '''object ResolveHints {
+  /**
+   * Query examples adapted from Apache Spark's ResolveHints.scala.
+   * In a query `SELECT /*+ BROADCAST(t) */ * FROM db1.t JOIN t`,
+   * In a query `SELECT /*+ BROADCAST(default.t) */ * FROM default.t JOIN t`,
+   * def exampleOnly(): Int = 0
+   */
+  def matchedIdentifier(identInHint: String, identInQuery: String): Boolean = {
+    identInQuery.endsWith(identInHint)
+  }
+  def commentText(): String = "/*"
+}
+'''
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual(
+            [('matchedIdentifier', 8, 10, 2, ['identInHint', 'identInQuery']),
+             ('commentText', 11, 11, 0, [])],
+            [(f.name, f.start_line, f.end_line, f.parameter_count, f.parameters)
+             for f in functions])
 
     def test_field(self):
         result = get_scala_function_list('''
