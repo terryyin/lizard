@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import analyze_file
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -94,7 +96,12 @@ class Test_TypeScript_members(unittest.TestCase):
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
 
-    @unittest.skip("Known limitation: methods after first return-type-annotated method in abstract class are not detected")
+    def test_structural_parameter_does_not_report_a_runtime_method(self):
+        code = """const dispatch = (worker: { run(input: string): void }) => worker.run('job');"""
+        functions = get_ts_function_list(code)
+        self.assertEqual([('dispatch', ['worker'])],
+                         [(f.name, f.parameters) for f in functions])
+
     def test_abstract_class_methods(self):
         code = '''
              export abstract class BaseType {
@@ -134,6 +141,156 @@ class Test_TypeScript_members(unittest.TestCase):
         )
         for f in functions:
             self.assertEqual(1, f.cyclomatic_complexity)
+
+    def test_escaped_return_type_accepts_generic_arguments(self):
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                code = r"""type Value<T> = T;
+function test(x: number): Valu\u{65}<number> {
+  if (x) return x;
+  return 0;
+}
+function after(q: number) { return q; }"""
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([('test', 2, 5, 2), ('after', 6, 6, 1)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_braced_escape_in_return_type_keeps_the_method_body(self):
+        code = r"""type Score = number;
+class Rating {
+  score(value: number): Scor\u{65} {
+    if (value < 0) return 0;
+    return value;
+  }
+  next() { return 1; }
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('score', 3, 6, 2), ('next', 7, 7, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
+    def test_escaped_type_name_after_a_dot_continues_the_return_type(self):
+        code = r"""namespace Types { export type Count = number }
+function clamp(n: number): Types.
+  \u{43}ount {
+  if (n < 0) return 0;
+  return n;
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('clamp', 2, 6, 2)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+
+    def test_member_type_name_continues_after_a_line_ending_dot(self):
+        code = """class Chart {
+  scale(n: number): Types.
+    %s { if (n < 0) return 0; return n; }
+  format: Types.
+    %s = (value) => value || 1
+  next() { return 1; }
+}
+"""
+        for name in ('Count', r'\u0043ount', r'\u{43}ount'):
+            for suffix in ('ts', 'tsx'):
+                with self.subTest(name=name, suffix=suffix):
+                    functions = analyze_file.analyze_source_code(
+                        'chart.' + suffix, code % (name, name)).function_list
+
+                    self.assertEqual(
+                        [('scale', 2, 3, 2), ('format', 5, 5, 2), ('next', 6, 6, 1)],
+                        [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                         for f in functions])
+
+    def test_escaped_method_after_property_without_semicolon(self):
+        code = r"""class Counter {
+  count: number
+  \u{61}dd(n: number) { if (n > 0) this.count += n; }
+  constructor() { this.count = 0; }
+}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([(3, 3, 2), (4, 4, 1)], [
+            (f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions])
+        self.assertEqual('constructor', functions[1].name)
+
+    def test_braced_escape_in_assertion_subject_keeps_the_method_body(self):
+        code = """class Validator {
+  check(value: unknown): asserts %s
+    is string {
+      if (typeof value !== "string") throw new TypeError();
+    }
+  next() { return 1; }
+}
+"""
+        for name in ('value', r'\u0076alue', r'\u{76}alue', r'v\u{61}lue',
+                     r'\u{76}\u{61}lue', r'valu\u{65}'):
+            for suffix in ('ts', 'tsx'):
+                with self.subTest(name=name, suffix=suffix):
+                    functions = analyze_file.analyze_source_code(
+                        'validator.' + suffix, code % name).function_list
+                    self.assertEqual([('check', 2, 5, 2), ('next', 6, 6, 1)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                        for f in functions])
+
+    def test_grouped_method_assertion_does_not_report_the_type_signature(self):
+        for extension in ('ts', 'tsx'):
+            for operator in (
+                    'as', 'satisfies', 'as const satisfies',
+                    'satisfies { run(ready: boolean): boolean } satisfies'):
+                with self.subTest(extension=extension, operator=operator):
+                    code = f"""const handler = ({{
+  run(ready: boolean): boolean {{
+    return ready ? true : false;
+  }},
+}} {operator} {{
+  run(ready: boolean): boolean;
+}});
+
+function next() {{
+  return handler.run(true);
+}}
+"""
+                    functions = analyze_file.analyze_source_code(
+                        'handler.' + extension, code).function_list
+
+                    self.assertEqual(
+                        [('run', 2, 4, ['ready'], 2), ('next', 9, 11, [], 1)],
+                        [(f.name, f.start_line, f.end_line, f.parameters,
+                          f.cyclomatic_complexity) for f in functions])
+
+    def test_grouped_assertions_keep_qualified_keywords_in_the_type(self):
+        for extension in ('ts', 'tsx'):
+            for member in ('as', 'in', 'readonly'):
+                with self.subTest(extension=extension, member=member):
+                    code = f"""declare const validators: {{
+  {member}: {{ run(ready: boolean): boolean; }}
+}};
+const handler = ({{
+  run(ready: boolean): boolean {{
+    return ready ? true : false;
+  }},
+}} satisfies typeof validators.{member} satisfies {{
+  run(ready: boolean): boolean;
+}});
+export function next(ready: boolean) {{
+  return handler.run(ready);
+}}
+"""
+                    functions = analyze_file.analyze_source_code(
+                        'handler.' + extension, code).function_list
+
+                    self.assertEqual(
+                        [('run', 5, 7, ['ready'], 2), ('next', 11, 13, ['ready'], 1)],
+                        [(f.name, f.start_line, f.end_line, f.parameters,
+                          f.cyclomatic_complexity) for f in functions])
 
 
 class Test_TypeScript_class_members(unittest.TestCase):

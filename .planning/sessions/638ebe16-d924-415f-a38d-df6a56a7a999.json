@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "638ebe16-d924-415f-a38d-df6a56a7a999",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T23:05:03.067Z",
+  "story": "SEED-091#pr-703-rust-braced-return-types",
+  "ranges": [
+    {
+      "base": "35d69fd8fe536e66791035e8d9c63696f0eb3086",
+      "candidate": "842d1552fbb304c9e11137a466fdb3728fe049e0"
+    }
+  ]
+}

@@ -3,14 +3,9 @@
 // replacing writes the file whole so an interruption leaves the previous
 // content intact; removing an absent file is a no-op.
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { withFileLock, writeWhole } from "./locked-file.mjs";
 
 function storePath(workspace, gitPath) {
   const found = execFileSync("git", ["rev-parse", "--git-path", gitPath], {
@@ -21,22 +16,40 @@ function storePath(workspace, gitPath) {
   return resolve(workspace, found.trim());
 }
 
-export function readGitPathJson(workspace, gitPath) {
+function readJson(file) {
   try {
-    return JSON.parse(readFileSync(storePath(workspace, gitPath), "utf8"));
+    return JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return undefined;
     throw error;
   }
 }
 
+export function readGitPathJson(workspace, gitPath) {
+  return readJson(storePath(workspace, gitPath));
+}
+
+function writeJson(file, value) {
+  writeWhole(file, `${JSON.stringify(value, null, 2)}\n`);
+  return value;
+}
+
 export function replaceGitPathJson(workspace, gitPath, value) {
   const file = storePath(workspace, gitPath);
   mkdirSync(dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(temporary, file);
-  return value;
+  return writeJson(file, value);
+}
+
+// Resolves the Git path before the hold and supplies synchronous operations
+// on that file for as long as the caller holds its writer lock.
+export function withGitPathJsonLock(workspace, gitPath, change) {
+  const file = storePath(workspace, gitPath);
+  return withFileLock(file, () =>
+    change({
+      read: () => readJson(file),
+      write: (value) => writeJson(file, value),
+    }),
+  );
 }
 
 export function removeGitPathJson(workspace, gitPath) {

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "d8dc6260-c72f-4486-8fbe-199c3c1aed81",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T07:37:55.240Z",
+  "story": "SEED-091#pr-770-kotlin-expression-bodies",
+  "ranges": [
+    {
+      "base": "c34630e7896994c9ca06552181a7359a86b0e5ff",
+      "candidate": "e2de16354ed8514122a7bba47ea4bfaa6aadb752"
+    }
+  ]
+}

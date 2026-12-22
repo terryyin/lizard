@@ -1,5 +1,36 @@
+import { stopped } from "./applicable-candidate-proof.mjs";
 import { captureAcceptedLanding } from "./dashboard-landing.mjs";
 import { inspectDefaultCheckoutMaintenance } from "./publication-git.mjs";
+
+export function initialExecutionPublication(
+  candidate,
+  previouslyPublishedBase,
+) {
+  return {
+    candidate,
+    preRebaseSha: candidate,
+    // The supplied base until the fetch settles, then its full commit ID.
+    previouslyPublishedBase,
+    suffixBase: previouslyPublishedBase,
+    reconciliations: 0,
+  };
+}
+
+export function executionPublicationTimedOut(
+  attempt,
+  { stage, remoteTip, pushIssued, boundMs },
+  { remote, targetRef },
+) {
+  return stopped("transport-timeout", {
+    ...attempt,
+    stage,
+    remoteTip,
+    pushIssued,
+    boundMs,
+    remote,
+    target: targetRef,
+  });
+}
 
 // Reports the accepted candidate and inspects the default checkout.
 export async function acceptPublishedExecutionIncrement({
