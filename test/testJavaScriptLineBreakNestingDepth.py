@@ -233,6 +233,20 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
 
                         self.assertEqual(1, depth)
 
+    def test_else_of_an_inner_if_keeps_the_enclosing_level(self):
+        for filename in ("a.js", "a.jsx", "a.ts", "a.tsx"):
+            for head in ("for (const job of jobs)", "if (jobs.length)", "while (jobs.length)"):
+                for value in ("function () {}", "() => {}"):
+                    with self.subTest(filename=filename, head=head, value=value):
+                        code = f"""
+                        function configure(jobs, job) {{
+                          {head}
+                            if (job.disabled) job.run = {value}
+                            else if (job.ready) while (job.pending) job.run()
+                        }}
+                        """
+                        self.assertEqual(3, get_js_nesting_depth(code, filename, -1))
+
     def test_trailing_while_after_a_callback_fallback(self):
         for filename in ("a.js", "a.ts"):
             for terminator in ('', ';'):
