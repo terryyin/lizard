@@ -125,184 +125,6 @@ function after(flag: boolean) { return flag ? 1 : 0; }
   gives its function CCN 1, also for a member named `switch`. A following
   `switch (n) { case 1: ...; case 2: ...; }` function keeps CCN 2.
 
-<a id="pr-729-receiver-recursion"></a>
-
-### Detect recursion through each language's receiver syntax via the existing owner
-
-**Identity:** SEED-091#pr-729-receiver-recursion
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/078-receiver-recursion/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"3db91da7f314cf3a38002df9a5f1a0851c70eab199aae4293d38395c9d37afc8","plan":"31b5ab6342e1225ac84c5fac0a7df5eb29ddc237f22edd0827b98d5e574da0ac"}}
-```
-
-**Source:** [PR #729](https://github.com/terryyin/lizard/pull/729) at
-`9c4504f5` (rechecked December 21). The earlier review read `8a9c8d90`.
-
-**Goal** — With `-Ecognitive`, users of PHP, Groovy, Kotlin and Lua get the
-recursion point when a method calls itself on its own receiver, and no point
-when it calls a same-named method on another object. The contributor gets
-#729 resolved. The counter keeps one place that decides whether a call
-reaches the current function.
-
-**Scope** — Decide each call from the token before the member operator, in
-the counter's existing receiver check. A call counts when that token names
-the current object, and does not count when it names anything else.
-
-- PHP: `$this` before `->` or `?->`.
-- Groovy: `this` before `.` or `?.`. A spread call `*.` runs on the elements
-  and never counts.
-- Kotlin: `this`, `this?` and `this!!` before `.`.
-- Lua: `self` before `:` or `.`, for `M.f = function(self)` and for
-  `function M.f(self)`. The second form is named `M.f`, and a call matches
-  its last part.
-- Cyclomatic complexity, names, line ranges and other languages' cognitive
-  results do not move.
-
-The revised PR at `9c4504f5` gives these results and also `M.d` 1. It does
-so with about 100 lines of grouped-receiver tracking in the shared counter,
-a `precedes_operand` hook on two readers and receiver state set by the Lua
-reader. On December 21 a five-line scratch change to the existing check gave
-every result under Key examples and passed the 4,970 tests. It was not kept.
-
-Not promised, because each needs the tracking this story leaves out:
-
-- A receiver in parentheses, such as `($this)->run()`. Master gives 0 and
-  that stays. The PR gives 1.
-- A Lua call through the table name, such as `M:g()` inside
-  `M.g = function(self)`. Master counts it only because it counts every
-  `x:g()` there, so it drops to 0. The contributor found no such call in
-  3,523 Lua files.
-- Lua `M.h(self)` inside `function M.h(self)`, PHP `self::f()` and
-  `static::f()`, and `function M:e()`, which the Lua reader names `M`.
-  Master gives 0 for each.
-
-Compare cognitive results with the PR on PHP, Groovy, Kotlin and Lua corpora
-and explain every difference by the list above. The `api` workload with
-`cognitive` and the `cli` workload each need a paired 95% upper slowdown
-bound strictly below 3% by the
-[paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
-from 12 fresh launches on a quiet host.
-
-Land as a replacement that credits the contributor. Closing #729 and
-commenting need authority when execution starts.
-
-**Key examples** — cognitive complexity per function.
-
-```php
-class RetryPlan {
-    public function refresh($fallback) { $fallback?->refresh(null); }
-    public function run(int $remaining): int {
-        if ($remaining > 0) return $this->run($remaining - 1);
-        return 0;
-    }
-}
-```
-
-- `refresh` has 0 and `run` has 2. Master gives 1 and 1.
-- `function opt() { $this?->opt(); }` has 1.
-  `function via($f) { getProvider($f)?->via(); }` has 0, where master gives 1.
-- Groovy `def g(o) { o?.g() }` and `def h(l) { l*.h() }` have 0, where
-  master gives 1 for each. `def k() { this?.k() }` keeps 1.
-- Kotlin `fun i() { this?.i() }` and `fun l() { this!!.l() }` have 1, where
-  master gives 0. `fun j(o: A?) { o?.j() }` keeps 0.
-- Lua `M.b = function(self) self:b() end` keeps 1, and
-  `function M.d(self) self:d() end` has 1, where master gives 0.
-- Lua `function M.find(path) path:find() end` keeps 0.
-  `M.f = function(self, o) o:f() end` has 0, where master gives 1.
-
-<a id="pr-781-ruby-nesting-depth"></a>
-
-### End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis
-
-**Identity:** SEED-091#pr-781-ruby-nesting-depth
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/079-ruby-nesting-depth/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"19ceee609f0803c5f943f0168985c4a4cc034db2313fced14b7c7b1859459e9f","plan":"06c38d37550ff3c97139ef81a7dd11fe36383b8fe5d05f731d8770515f18287c"}}
-```
-
-**Source:** [PR #781](https://github.com/terryyin/lizard/pull/781) at
-`063039c0` (rechecked December 22). The earlier review read `12c81fa4`.
-
-**Goal** — With `-END`, Ruby users get a nesting depth that ends where each
-statement and block ends, so `-N` warns about real nesting and not about
-sequential conditions. Ruby and Lua users who do not ask for nesting depth
-pay nothing for it. The contributor gets #781 resolved.
-
-**Scope** — The contributor revised the PR on December 18 to answer the
-review's cost finding: the Ruby parser now picks its depth-tracking handler
-when it changes state, and the default handler has no depth check. Qualify
-that revision and merge it, with corrections where the review finds them.
-
-- The Ruby reader measures depth from its own blocks. A level ends with its
-  block, statement, parameter default or header. A modifier covers the
-  expression before it.
-- Only nesting depth moves. Function lists, line ranges, NLOC, CCN, token
-  and parameter counts and nested structures stay identical, with and
-  without `-END`. Lua results stay identical.
-- The two commits after `12c81fa4` add 160 production lines and eight tests
-  that configure the parser directly, one through the private `_Nesting`.
-  They have had no review beyond the checks below. Review the whole change
-  under [process a pull request](../../.agents/skills/lizard-process-pr/SKILL.md)
-  before merging.
-- Three `api` comparisons against master each need a paired 95% upper
-  slowdown bound strictly below 3% by the
-  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
-  from 12 fresh launches on a quiet host: Ruby, Ruby with `nd`, and Lua,
-  which shares the parser.
-
-On December 22 the merge of `063039c0` into master `3098af7b` was clean and
-passed 5,037 tests. On the frozen 97 Ruby and 33 Lua files, 16 Ruby
-functions changed depth, each a correction, and nothing else changed in
-four extension settings. Most of those Ruby files are test fixtures, so
-compare again on real projects, such as the Rails and Jekyll files the
-contributor timed, and sample the changes. One timing launch per Ruby
-comparison on a busy host gave [-3.23%, 10.09%] and [-0.29%, 11.24%], which
-decides nothing. The contributor's own single launches gave upper bounds of
-1.33% or less.
-
-Not promised:
-
-- An `unless` or `until` block as a level. `unless ready … end` alone gives
-  0 on master and stays 0.
-- Lua nesting depth. Two sequential `if` blocks give 2 on master and stay 2.
-- Parameter lists that end early at a call in a default. #760 owns that.
-
-Land on the contributor's branch, which accepts maintainer pushes, or as a
-replacement that credits the contributor. Merging or closing #781 and
-commenting need authority when execution starts.
-
-**Key examples** — nesting depth per function with `-END`.
-
-```ruby
-def render(ready, cached)
-  if ready
-    show_current
-  end
-  if cached
-    show_saved
-  end
-end
-
-def delay(seconds = busy? ? 30 : 10) = paused? ? 0 : seconds
-
-def retry_limit(limit = if busy? then urgent? ? 1 : 2 else 3 end)
-  limit
-end
-```
-
-- `render` and `delay` have 1, where master gives 2. `retry_limit` keeps 2.
-  `lizard -END -N1` on `render` alone reports no warning, where master
-  reports one.
-- Three modifier lines `return if a`, `log if b`, `mail unless c` give 1,
-  where master gives 2.
-- `jobs.each do |job| if job.ready? … end end` followed by
-  `jobs.each { |job| job.skip if job.stale? }` gives 1, where master gives 2.
-- `begin`, `read if cached?`, `rescue IOError`, `retry_later if online?`,
-  `end`, then `report if verbose?` gives 1, where master gives 3.
-- An `if`/`elsif`/`elsif` chain followed by a ternary gives 1, where master
-  gives 2.
-- `if` around `while` around `if` keeps 3.
-- `(jobs.map do |job| job.render if job.active? end.compact) if ready` gives
-  2: the modifier covers the block before it.
-
 <a id="pr-820-go-if-initializers"></a>
 
 ### Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis
@@ -401,3 +223,132 @@ func send(queue []string, online bool) {
   `a := 1; b := 2` followed by `if y { if a > b {…} }` keeps 2.
 - `switch x { case 1: println(x) }` followed by `if y { println(x) }` gives
   1, where master gives 2.
+
+<a id="pr-750-scala-interpolation"></a>
+
+### Count Scala code inside string interpolation
+
+**Identity:** SEED-091#pr-750-scala-interpolation
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #750](https://github.com/terryyin/lizard/pull/750) at
+`0e56d690`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — Scala users get the decisions inside `${...}` counted in the
+method that holds the string. Today Lizard skips them. The contributor gets
+#750 merged or replaced.
+
+**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
+PR's 102 tests fail there. The PR conflicts with master in `lizardnd.py`, whose
+state moved to `nesting_depth_context.py`, and with other PRs of the same
+batch. Settle these before it lands:
+
+- #829, now merged, and #750 each add a scanner for nested Scala comments.
+  Keep the merged one.
+- [#733](#pr-733-statement-breaks) gives Scala a cognitive counter that ends
+  logical sequences at line breaks. #750 selects a different counter for Scala.
+  Whichever lands second must do both.
+- #754 changes how an `else if` reopens its level. #750 saves and restores the
+  same pending `else` around an interpolation.
+- Measure Scala with `cognitive`, `nd` and `ns` by the paired protocol.
+
+**Key example** — `label` has CCN 2 and `next` CCN 1. Today `label` has 1.
+
+```scala
+object Status {
+  def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
+  def next() = 1
+}
+```
+
+<a id="pr-774-optional-recursion"></a>
+
+### Tell optional recursion from a call to a parameter of the same name in JavaScript
+
+**Identity:** SEED-091#pr-774-optional-recursion
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #774](https://github.com/terryyin/lizard/pull/774) at
+`dbcb0430`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — JavaScript and TypeScript users get a cognitive recursion point
+for `name?.()` only when the call reaches the function itself. The contributor
+gets #774 merged or replaced.
+
+**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
+PR's tests fail there. Since the PR's base, master gained its own late decision
+about bare recursive calls: `possible_recursions` in `cognitive_counter.py`
+with `FunctionCallParen` from the reader. #774 adds a second late list,
+`optional_recursions`, with separate scope tracking. Give both kinds of call
+one owner for the question "is this name shadowed here?" before it lands.
+Measure JS and TS with and without `cognitive` by the paired protocol.
+
+**Key examples**
+
+- `function retry({retry: n}) { if (n) return retry?.({retry: n - 1}); }`
+  has cognitive complexity 2. The pattern binds `n`, so the call is recursive.
+  Today it has 1.
+- `function run({run, n}) { if (n) return run?.(n); }` keeps 1. The pattern
+  binds `run`.
+- In TypeScript, `using recover = lease; recover?.(id);` inside `recover`
+  adds nothing.
+
+<a id="pr-733-statement-breaks"></a>
+
+### End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala
+
+**Identity:** SEED-091#pr-733-statement-breaks
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733) at
+`d7562889`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — Kotlin, Swift and Scala users get one cognitive point for each
+separate logical sequence when two statements follow each other. Today Lizard
+joins them. The contributor gets #733 merged or replaced.
+
+**Scope** — The behavior is accepted. The defect is confirmed on master at
+`e7c1ae10`, and 7 of the PR's tests fail there. Only the cost holds it back.
+With `cognitive` through the API, 12 fresh launches against that master gave:
+
+| Corpus | Change | 95% interval |
+|---|---|---|
+| Scala | +2.70% | +1.84% to +3.58% |
+| Kotlin | +0.80% | +0.11% to +1.49% |
+| Swift | +0.35% | -0.71% to +1.42% |
+| Go | -0.43% | -0.92% to +0.07% |
+
+Bring the Scala upper bound below 3% and keep the other three there. The PR adds
+work to every line start in `scala.py` and to every logical operator in the
+infix counter of `cognitive_indent.py`. Measure against current master, on a
+quiet host.
+
+**Key examples**
+
+- This Scala method has cognitive complexity 2. Today it has 1.
+
+  ```scala
+  def visible(enabled: Boolean, verified: Boolean): Boolean = {
+    val ready = enabled && verified
+    log(ready)
+    ready && enabled
+  }
+  ```
+
+- This Swift function has 3: one `if` and two AND sequences. Today it has 2.
+
+  ```swift
+  func visible(_ enabled: Bool, _ verified: Bool) -> Bool {
+      let ready = enabled && verified
+      if ready && enabled {
+          return true
+      }
+      return false
+  }
+  ```
