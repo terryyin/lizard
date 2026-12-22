@@ -1,5 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { attemptState, preferredAttempt } from "./ci-attempt-state.mjs";
+import {
+  excludedRevisionObserver,
+  InheritedSourceReadFailed,
+} from "./ci-excluded-revision.mjs";
 import { publishJson } from "./ci-mailbox-json-file.mjs";
 import {
   candidateLookupUnavailable,
@@ -17,26 +22,6 @@ import {
 // A revision without an exact attempt stays undiscovered: no other revision's
 // run supplies its state.
 const terminalRevisionStates = ["success", "failure", "incomplete"];
-
-// The preferred attempt among one revision's exact matches: a current
-// success, then one still running, then the newest listed.
-function preferredAttempt(attempts) {
-  return (
-    attempts.find(
-      ({ status, conclusion }) =>
-        status === "completed" && conclusion === "success",
-    ) ??
-    attempts.find(({ status }) => status !== "completed") ??
-    attempts[0]
-  );
-}
-
-function attemptState(attempt) {
-  if (attempt.status !== "completed") return "pending";
-  if (attempt.conclusion === "success") return "success";
-  if (attempt.conclusion === "cancelled") return "incomplete";
-  return "failure";
-}
 
 function observedRevision(revision, attempt) {
   return {
@@ -62,7 +47,11 @@ export function discoveryAdvisoryEmitted(directory) {
 // `integrated`: its descendant-candidate judgement (ci-integrated-state.mjs)
 // from this poll's runs plus `discoverIntegratedCandidates`' bounded history,
 // with `readCurrentAttempt` under the observation's `signal`. It is replaced
-// every poll, never retained.
+// every poll, never retained. So is `inherited`, the source attempt behind a
+// revision the acquisition's `pushExclusionPolicy` proves excluded from CI
+// (ci-excluded-revision.mjs), read from the same listing. A failed read of
+// that source leaves the revisions behind it without inherited evidence and,
+// once every record of the poll is published, rejects with the failure.
 export async function observeRevisionCoverage(
   directory,
   runs,
@@ -74,6 +63,7 @@ export async function observeRevisionCoverage(
     discoverQueue,
     readCurrentAttempt,
     integratedPolicy,
+    pushExclusionPolicy,
     signal,
   } = {},
 ) {
@@ -87,7 +77,7 @@ export async function observeRevisionCoverage(
   });
   // One bounded history listing per poll, shared by every judged revision.
   let historyRuns;
-  const judgeIntegratedState = integratedStateJudge(integratedPolicy, {
+  const poll = {
     repo: request.repo,
     remote: request.remote,
     branch: request.branch,
@@ -98,7 +88,10 @@ export async function observeRevisionCoverage(
     },
     readCurrentAttempt,
     signal,
-  });
+  };
+  const judgeIntegratedState = integratedStateJudge(integratedPolicy, poll);
+  const observeExcluded = excludedRevisionObserver(pushExclusionPolicy, poll);
+  let sourceReadFailure;
 
   for (const revision of readRevisionCoverage(directory)) {
     const matches = runs.filter(
@@ -117,6 +110,12 @@ export async function observeRevisionCoverage(
     next = await judgeIntegratedState(next);
     if (next.integrated?.progress)
       next.integrated.progress.observedAt = observedAt;
+    delete next.inherited;
+    const inherited = await observeExcluded(next, observedAt).catch((error) => {
+      if (!(error instanceof InheritedSourceReadFailed)) throw error;
+      sourceReadFailure = error;
+    });
+    if (inherited) next.inherited = inherited;
     // Every successful poll replaces progress, including unsupported/empty
     // queue snapshots, and renews only actual attempts observed this poll.
     delete next.queue;
@@ -127,10 +126,14 @@ export async function observeRevisionCoverage(
     publishRevisionRecord(directory, next);
   }
 
+  // Before any missing-build advisory: an unread source explains nothing yet.
+  if (sourceReadFailure) throw sourceReadFailure;
   if (!discoveryAdvisoryEmitted(directory)) {
     const undiscovered = readRevisionCoverage(directory).filter(
       (revision) =>
         revision.state === "undiscovered" &&
+        // An established skip explains its missing run.
+        !revision.inherited &&
         !freshPendingRevision(revision, observedAt),
     );
     const overdue = undiscovered.some(
@@ -151,14 +154,16 @@ export async function observeRevisionCoverage(
   return events;
 }
 
-// A failed discovery withdraws pending progress and integrated-state evidence.
+// A failed discovery withdraws pending progress, integrated-state evidence
+// and inherited evidence.
 // Actual attempt states remain recorded, but cannot explain fresh progress
 // until a later successful poll observes them again.
-export function withdrawIntegratedState(directory, error) {
+export function withdrawPollEvidence(directory, error) {
   for (const revision of readRevisionCoverage(directory)) {
     const next = { ...revision };
     delete next.queue;
     delete next.observedAt;
+    delete next.inherited;
     if (revision.integrated)
       next.integrated = candidateLookupUnavailable(
         revision.integrated.policy,

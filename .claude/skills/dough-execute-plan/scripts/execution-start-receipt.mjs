@@ -14,6 +14,12 @@ export function reviewChangeReceipt(source) {
   return changedSinceReview === undefined ? {} : { changedSinceReview };
 }
 
+// A `--mode plan` start reports the mode it selected; an explicit mode is
+// invocation context and is not echoed back.
+export function selectedModeReceipt(request) {
+  return request.planSelected ? { mode: request.mode } : {};
+}
+
 // Call only after publication and ownership are confirmed. Fresh and resumed
 // starts finish the same draft reconciliation before reporting maintenance.
 export async function finishAcceptedStart(
@@ -30,6 +36,7 @@ export async function finishAcceptedStart(
   return {
     ok: true,
     status: publication.status,
+    ...selectedModeReceipt(request),
     publishedSha: publication.publishedSha,
     // Resume flags take both SHAs, even when they match.
     startingRevision: selected.startingRevision,

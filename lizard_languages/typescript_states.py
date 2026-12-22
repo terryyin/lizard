@@ -2,10 +2,10 @@
 
 from .code_reader import CodeStateMachine
 from .javascript_bindings import BindingSummary, JavaScriptBindingsMixin
-from .javascript_expression import JSXChildBrace, ends_expression
+from .javascript_expression import JSXChildBrace, ends_expression, starts_statement
 from .javascript_functions import JavaScriptFunctionsMixin
 from .javascript_objects import JavaScriptObjectsMixin
-from .typescript_signatures import ArrowParameterOpen, ReturnTypeColon
+from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter, ReturnTypeColon
 from .typescript_declarations import (
     DECLARATION_WORDS, TypeScriptDeclarationsMixin)
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates, can_take_type_arguments
@@ -96,15 +96,21 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             else:
                 self._pop_function_from_stack()
 
+    def _async_arrow_prefix(self):
+        return (self.last_token == 'async' and not self.context.newline
+                or isinstance(self.last_token, ArrowTypeParameter))
+
     def _state_global(self, token):
         if self._pending_bindings:
             self._resolve_pending_bindings(token)
-        if self._async_seen and token not in ('(', '=>') and not token.startswith('<'):
-            # Keep a same-line async prefix through a method's type parameters
-            # and its opening parenthesis, or through a bare parameter's arrow.
-            self._async_named_prefix = (
-                self.last_token == 'async' and not self.context.newline
-                and token.replace('$', '_').isidentifier())
+        if self._async_seen:
+            if isinstance(token, ArrowTypeParameter):
+                return
+            if token not in ('(', '=>') and not token.startswith('<'):
+                # Keep the prefix through a method name or a bare parameter.
+                self._async_named_prefix = (
+                    self.last_token == 'async' and not self.context.newline
+                    and token.replace('$', '_').isidentifier())
         if self._ts_declare or token in _SPECIAL_TOKENS:
             if ((self._ts_declare or token in DECLARATION_WORDS)
                     and self._handle_type_declaration(token)):
@@ -171,6 +177,13 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self.last_tokens = token
                     self._prev_token = previous
                     return
+        if token == '<':
+            self._generic_prefix = self._prev_token
+            if isinstance(token, ArrowTypeParameter):
+                # The formal list sees the closing angle and the original prefix.
+                self._prev_token = '>'
+                self._consume_generic_type_params()
+                return
         if self.as_object and self._handle_object_member(token):
             return
         if token in ('.', '?.'):
@@ -197,7 +210,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         elif token in ('else', 'do', 'try', 'final'):
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
-            if self.last_token != ')':
+            # A return annotation changes last_token, but the parameter
+            # list remains the last runtime token before the arrow.
+            if self._prev_token != '(':
                 self._async_signature = self._async_seen and self._async_named_prefix
             self._arrow_line = self.context.current_line
             if not self._pending_bindings:
@@ -216,8 +231,7 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (
-                self.last_token == 'async' and self._prev_token == 'async'
-                and not self.context.newline)
+                self._prev_token == 'async' and self._async_arrow_prefix())
             self._parenthesis_prefix = self._prev_token
             if isinstance(token, ArrowParameterOpen):
                 self._signature = self._arrow_only_signature = True
@@ -257,6 +271,10 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
             group._call_group = True
             self.sub_state(group)
         elif token == '{':
+            signature_paren = getattr(self, '_signature_paren', None)
+            if signature_paren is not None and self.started_function and not self._expression_body:
+                signature_paren.starts_function = True
+                self._signature_paren = None
             # Expression arrows read object operands; block bodies and typed
             # signatures awaiting a real body still open a nested function.
             if self.started_function and not self._expression_body:
@@ -292,8 +310,8 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                 # An object property value can continue across line breaks.
                 and (not self.as_object or self.as_class
                      or not self._in_prop_value or self.started_function)
-                # A ternary can continue a class field on the next line.
-                and (token != '?' or not (self.as_class and self._in_prop_value))
+                # A leading operator can continue a class field initializer.
+                and (not (self.as_class and self._in_prop_value) or starts_statement(token))
                 and (not self._expression_body or self.last_token == ',')):
             self._end_statement()
 
@@ -321,8 +339,6 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                     self._declaration_binding = True
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
-        if token == '<':
-            self._generic_prefix = self._prev_token
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':

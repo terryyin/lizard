@@ -47,6 +47,19 @@ export function readCiConfiguration(root = process.cwd()) {
     );
   const rebuild =
     adapter && rebuildCommand?.length ? rebuildCommand : undefined;
+  const pushExclusion = adapter ? configuration.ciPushExclusion : undefined;
+  if (
+    pushExclusion !== undefined &&
+    (!pushExclusion ||
+      typeof pushExclusion !== "object" ||
+      ["workflow", "check", "context"].some(
+        (field) =>
+          typeof pushExclusion[field] !== "string" || !pushExclusion[field],
+      ))
+  )
+    throw new Error(
+      `ciPushExclusion in ${path} must name a nonempty workflow, check and context`,
+    );
   const workflow = adapter ? undefined : configuration.ciWorkflow;
   if (
     workflow !== undefined &&
@@ -58,6 +71,12 @@ export function readCiConfiguration(root = process.cwd()) {
   return {
     adapter,
     rebuild,
+    // The adapter's declared push exclusion (ci-excluded-revision.mjs).
+    pushExclusion: pushExclusion && {
+      workflow: pushExclusion.workflow,
+      check: pushExclusion.check,
+      context: pushExclusion.context,
+    },
     workflow: process.env.DOUGH_CI_WORKFLOW ?? workflow ?? "ci.yml",
     integratedPolicy: integratedStatePolicy(configuration),
   };

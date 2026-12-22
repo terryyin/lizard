@@ -21,7 +21,7 @@ import { publishClosureRecord } from "./trunk-closure-session-record.mjs";
 const usage =
   "usage: story-branch-session-record.mjs record --workspace PATH [--inspection PATH] --published-tip SHA --integrated-sha SHA --branch NAME --target-ref refs/heads/<branch> [--remote NAME] [--backlog-path PATH] [--landing-context PATH]";
 
-export async function publishStoryBranchRecord({
+async function publishStoryBranchRecord({
   workspace,
   inspection = workspace,
   publishedTip,

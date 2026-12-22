@@ -206,6 +206,10 @@ class TypeScriptDeclarationsMixin:
                 and not self._expression_body and self.context.class_field_annotations):
             typeStates.discard_signature = self._discard_typed_signature
             typeStates.class_member = self.as_class
+        elif self._in_abstract_context and self.as_class:
+            # An abstract member has no function record to discard at the next member.
+            typeStates.class_member = True
+            self._in_abstract_context = False
 
         def callback():
             class_field = self._annotating_class_field
@@ -220,7 +224,6 @@ class TypeScriptDeclarationsMixin:
         # The keyword counter sees the next method before the field type ends.
         if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
             typeStates.class_member = True
-        typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
 
     def _discard_typed_signature(self, annotation):

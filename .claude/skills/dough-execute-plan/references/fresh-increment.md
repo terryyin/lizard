@@ -2,11 +2,9 @@
 
 ## Publish
 
-Use this after accepting semantic proof and completing the independent refactor,
-or recording its disposition, for a fresh increment or owned repair. Keep the recorded execution checkout,
-branch, ownership, and project hook contract. This operation performs mechanical
-preparation, commit, and authorized managed delivery in dependency order;
-successful commit does not establish semantic proof.
+For a fresh increment or owned repair, use this after accepting semantic proof
+and completing the independent refactor or recording its disposition. Keep the
+recorded execution checkout, branch, ownership, and project hook contract.
 
 Resolve the applicable requirements from this project's execution context. Put
 their inputs in a temporary JSON file outside the commit's owned paths, and put
@@ -24,25 +22,20 @@ node '<installed-execute-plan>/scripts/execution-increment-delivery.mjs' fresh \
   [--session-json '<json>'] [--coordinator '<value>' --observer-directory '<directory>']
 ```
 
-Use `trunk` or `current-branch` when that is the established mode. The command
-does not create a checkout or switch branches. It checks the recorded branch
-before preparation. Resolve publication authority and all applicable project
-requirements before invocation. A publish request requires the existing managed
-publication context before any preparation or commit: retained published base,
-authorized target, repository, checkout and branch. Story Branch Mode targets
-its execution branch; Trunk Mode targets its authorized trunk. Caller-selected
-current-branch and supported host-owned work retain their checkout and target.
+Use `trunk` or `current-branch` when that is the established mode. Invoke from
+the recorded branch. For `--authority publish`, supply the retained published
+base, authorized target, repository, checkout and branch. Use the execution
+branch in Story Branch Mode and the authorized trunk in Trunk Mode.
+Caller-selected current-branch and supported host-owned work retain their
+checkout and target.
 A one-shot landing declares its existing `--tracking one-shot` contract; the
 retained-result one-shot operation still owns that separate journey.
 
 Without publication authority, use `--authority local-only` and omit publication
-inputs. That path never fetches, pushes, starts an observer, or registers a
-revision. It reports the local commit pending publication. A current-branch
-base is its recorded checkout's HEAD before the operation's first commit; do
-not replace an unpublished-base refusal by choosing another base.
+inputs. For current-branch work, retain the recorded checkout's HEAD before its
+first commit as the base, including on an unpublished-base refusal.
 
-The preparation JSON supplies these fields; missing required context refuses
-the attempt before project commands or staging:
+Supply these fields in the preparation JSON:
 
 | Field | Required input |
 | --- | --- |
@@ -60,49 +53,24 @@ An operation is an object such as
 executable and each argument for the project. `timeoutMs` is an optional positive
 bound for that process. An inapplicable operation is
 `{"notRequired":"the concrete applicability reason"}`; it cannot also carry a
-command. File existence or an unconditional caller success flag cannot stand
-in for a required operation's execution.
+command. Supply the executable operation for each applicable requirement.
 
 Each command runs directly with its argument array in the selected checkout,
-without an implicit shell. If a compound project script is necessary, its own
-terminal result must represent all required work. Do not make an output filter
-the final status of a failed prerequisite. The maintained entry builds no such
-pipeline and inspects each terminal result before proceeding.
+without an implicit shell. If a compound project script is necessary, its
+terminal result must reflect every required prerequisite's failure.
 
-Resolve any ambiguous staged ownership with its owner before invoking the
-command. It refuses unrelated staged paths both before preparation and before
-its own staging; it never unstages another writer's work. For separable changes
-in a shared file, stage only your reviewed changes first and name that file in
-`stagedPaths`. Do not name it in `ownedPaths`, which stages its whole working
-content. Review the intended staged changes and project commands under the
-existing delivery contract; the path lists are ownership declarations, not
-semantic review or a sandbox for arbitrary scripts.
+Resolve ambiguous staged ownership with its owner before invocation and
+preserve their index entries. For separable changes in a shared file, stage
+only your reviewed changes first and name that file in
+`stagedPaths` only. Review the intended staged changes and project commands
+under the existing delivery contract.
 
-The command runs generation and formatting, checks planned obligations before
-the plan/status mutation, runs that mutation and the applicable summary, and
-checks the changed obligation record again. The mutation changes only the
-selected slice's real `Status:` line, leaving an already `done` slice as it is,
-so a repaired attempt repeats the same request. It refuses, naming the slice
-and changing nothing, when that slice is missing, duplicated or unreadable, or
-when another slice is `done` in the working plan but not at the checkout's
-`HEAD`. With `progress: true`, delivery skips the status mutation and checks
-obligations using the slice's existing status before and after summary.
-After the checks, it stages owned whole files, runs real
-`git diff --cached --check`, and commits through
-`agentCommit` or ordinary Git as resolved above.
-Project hooks remain enabled. Refused agent identity never falls back to
-ordinary Git.
+Use the same resolved commit contract for retries and keep project hooks
+enabled. Resolve a refused agent identity under [agent commits](agent-commits.md).
 
-After successful preparation and commit, publish authority passes the actual
-`commit.sha` to managed delivery as `validatedCandidate` before that delivery
-establishes or reuses observation. The publisher preserves candidate-mismatch,
-reconciliation, renewed proof, authorized suffix and host ownership rules in
-[trunk publication](trunk-publication.md). A later branch tip cannot replace
-the receipt. Supply the same observer owner inputs that reference describes:
-Codex uses its already-armed coordinator and exact stream directory; Cursor
-and Claude Code use their own host tool identity or explicit session JSON.
-Missing observation authority reports the existing coverage gap beside accepted
-publication; it does not fabricate coverage or authorize a different observer.
+For publication, follow the [candidate and proof rules](trunk-publication.md#publish-an-execution-increment-or-repair)
+and supply the [observer owner inputs for the current host](trunk-publication.md#bind-observation).
+Report any observation coverage gap alongside accepted publication.
 
 A published success has `publication: accepted`, the original `commit.sha`,
 and `receipt.sha`, the exact remote-accepted revision after any proof-governed
@@ -125,22 +93,12 @@ A thrown renewed-proof operation returns `validation-failed` with publication
 stopped and its retained rewritten candidate/base. Renew proof before
 existing-candidate delivery; that failure is not a push-only resume.
 
-A failure exits nonzero and names its `operation` or commit `status`, error,
-and available terminal exit/signal details. It withholds dependent work and
-leaves preparation edits and staged content for repair. Repair the named
-operation, renew only invalidated proof, then retry fresh preparation. Do not
-undo owned edits or another writer's bytes merely to clear it. An
-already-committed or accepted candidate uses
-[interrupted-publication recovery](trunk-publication.md#resume-an-interrupted-publication)
-instead of another fresh commit.
-
-For example, a nonzero formatter reports `operation: formatting`, preserves
-edits, and withholds commit and delivery. Repair and repeat with still-valid
-proof; a slice already marked `done` stays so. On success the commit receipt
-is the exact publication candidate registered on the authorized observer. A
-refused hook stops the same way; an already-accepted candidate resumes without
-another commit or push. A zero-exit output consumer cannot enable withheld
-effects.
+For a nonzero result, inspect its `operation` or commit `status`, error and
+terminal details. Follow its printed `recovery` when provided. If no commit was
+made, preserve the preparation edits and index, repair the named operation,
+renew only invalidated proof, and repeat `fresh` with the same selected slice.
+An already-committed or accepted candidate uses
+[interrupted-publication recovery](trunk-publication.md#resume-an-interrupted-publication).
 
 ## Publish an owned CI repair
 
@@ -181,14 +139,17 @@ watch or use `complete-revision` here.
 Failed, pending, unavailable, or mismatched evidence leaves the slice
 `planned`. Owned failures use the existing
 [repair path](ci-monitor.md#handle-a-notification); observe the accepted
-repair SHA the same way before retrying ordinary done. A green ancestor or
-newer tip cannot satisfy a promise that names this published revision; a
-revision with no exact run stays unresolved.
+repair SHA the same way before retrying ordinary done. A promise that names
+a test execution at this published revision needs the receipt's exact
+attempt. `effectiveEvidence.source: "inherited"` answers the revision's CI
+status from the run it names and shows, in `requested.state: "undiscovered"`,
+that nothing ran at this SHA, so that promise stays unfulfilled. A newer tip
+cannot satisfy it either.
 
-When the plan requires an Intent CI proof summary for that attempt, use this
-project's documented
-[Intent CI status read](../manuals/custom-ci-proof.md) for the same revision
-and attempt the mailbox names.
+When the plan requires an Intent CI proof summary for that attempt, read it
+with the
+[retained CI proof reader](../../dough-test-optimization/references/evidence-and-leads.md#read-the-retained-ci-proof)
+at the revision the mailbox names.
 
 For a later records-only done delivery, CI may run no workflow for its
 revision. Do not add an extra foreground watch solely for that done
