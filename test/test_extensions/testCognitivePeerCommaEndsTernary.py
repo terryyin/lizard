@@ -203,3 +203,13 @@ def test_async_member_call_in_nested_parameter_default(extension):
 def test_call_lookahead_preserves_a_comparison_and_its_conditional():
     source = "function f(x: number, y: number) { return x < y ? 1 : 0; }"
     assert cogc("report.ts", source) == [1]
+
+
+@pytest.mark.parametrize("extension", ["ts", "tsx"])
+def test_returned_generic_arrow_keeps_the_array_separator(extension):
+    source = """
+        function select(primary: boolean, fallback: boolean) {
+            return <Key, Value>() => [primary ? 1 : 2, fallback ? 3 : 4];
+        }
+    """
+    assert cogc("report." + extension, source) == [2, 0]
