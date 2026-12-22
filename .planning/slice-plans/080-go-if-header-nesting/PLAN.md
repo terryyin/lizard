@@ -274,7 +274,7 @@ without `nd` on 66 probe snippets. Only `GoReader` defines
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 5 candidate and current master, when both analyze
 the slice 4 corpus, function lists, NLOC, CCN, token counts, NS and CogC
@@ -290,6 +290,24 @@ story's list stops slice 8.
 
 Proof: the comparison summary and the list of differing functions, kept as
 local evidence.
+
+Observed December 23 on the slice 4 corpus, 6,784 files, with master at
+`ab65043f`, the candidate tree `16542abd` and the slice 4 replacement
+merged with the same master, tree `47570265`:
+
+- Each tree lists 68,939 functions. Slice 4 had 85,833: master moved in
+  between and no longer lists 16,894 of them, such as `String` in
+  `*_string.go`. All three trees share that master.
+- Candidate against master: the plain run is equal. With `nd`, `ns` and
+  `cognitive`, function lists, NLOC, CCN, token counts, NS and CogC are
+  equal. Nesting depth differs for 1,774 functions: 835 rise and 939 fall.
+- Candidate against the replacement: one function differs, `RecordedSum`
+  again, the named literal inside an index. The candidate gives 3, as
+  master does. The other 1,774 changes have the same value in both designs.
+- Of 15 more changes read from the source, 11 equal the depth read by hand
+  and 4 keep a remainder from `case` stacking or a `for` header.
+- Neither the split `map` result type nor G1's type argument occurs in the
+  corpus, so it shows nothing about them.
 
 ### 7. Show that Go analysis stays fast enough
 
@@ -312,6 +330,17 @@ If a bound is not met, slice 8 does not start: stop and report.
 
 Proof: `combine_launches.py` reports `passes` for both comparisons under the
 [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
+
+Written down December 23 before the first launch: two comparisons, `api`
+and `api --extension nd`, 12 launches each, 24 in rotation, none added
+afterwards. Baseline is master `ab65043f`. Candidate is the story branch
+at `8cc5458c` merged with that master, tree `16542abd`, which differs from
+it in the PR's three files only. Both are exported under
+`~/.cache/lizard-pr-820/` as `master2` and `candidate-pr`. The corpus is
+`corpus-go-every40`, as before. A launch waits until no other benchmark
+runs and the one-minute load is below 5. It is replaced once, by a fresh
+launch under the same wait, when its own report records a load of 5 or
+more before or after it, or is invalid, and never for its result.
 
 History of this slice on the replacement, which it measured as slice 5
 before the route changed:
