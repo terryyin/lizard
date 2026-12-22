@@ -99,8 +99,8 @@ class ImpliedSemicolons:
                     if arrow_at_semicolon is not None:
                         # The reader consumes the semicolon before it ends
                         # the arrow. Its enclosing statement still has to end.
-                        found = (token != ';' and arrow_at_semicolon
-                                 not in context.expression_arrows)
+                        found = (token != ';' and not (token == 'else' and nested_if)
+                                 and arrow_at_semicolon not in context.expression_arrows)
                         arrow_at_semicolon = None
                     elif loop_ended:
                         found = token != ';'
