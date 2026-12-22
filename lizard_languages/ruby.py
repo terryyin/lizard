@@ -3,6 +3,7 @@ Language parser for Ruby
 '''
 
 import re
+from functools import lru_cache
 
 from .rubylike import RubylikeReader, RubylikeStateMachine
 from .js_style_regex_expression import js_style_regex_expression
@@ -24,23 +25,18 @@ class MyToken(str):
 
 
 class _HeredocCall(MyToken):
-    def __init__(self, match):
+    def __init__(self, match, executable):
         super().__init__(match)
-        self.opener = MyToken(match['heredoc_opener'])
-        self.opener.begin = match.start('heredoc_opener')
-        start, end = match.span('heredoc_suffix')
-        self.suffix_start = start - self.begin
-        self.suffix_end = end - self.begin
+        self.body_start = match.start('heredoc_body') - self.begin - 1
+        self.executable = executable
+
+
+class _Append(MyToken):
+    """The code from `pages <<~MASK` to a later line that reads `MASK`."""
 
 
 class _HeredocLines(str):
     """Line breaks in a literal whose opener was already emitted."""
-
-
-def _heredoc_token(match):
-    if match['heredoc_suffix']:
-        return _HeredocCall(match)
-    return MyToken(match)
 
 
 class _MethodName(str):
@@ -99,26 +95,64 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
-# A heredoc can be one token when the opener ends the statement line
-# and its body contains only text or simple references. Keep a shift
-# such as pages <<~mask separate. An apostrophe inside a word is never
-# code, so any opener before such text, `puts <<~HELP`, starts a heredoc.
+# A `<<LABEL` after an operator, a comma or an open bracket starts a heredoc.
+# After a value, such as `@pages <<-delta` or `self <<-delta`, it appends or
+# shifts. After a name and a space, `puts <<~HELP`, it starts a heredoc
+# unless the name is a local variable. `_is_append` decides that.
+_HEREDOC_LABEL = r"(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`|[^\W\d]\w*)"
+_HEREDOC_OPENER = r"<<[-~]?" + _HEREDOC_LABEL
+_HEREDOC_RECEIVER = (
+    r"(?<![\w@$])(?<!(?<!:):)(?!(?:class|def|end|self|nil|true|false)\b)"
+    r"(?P<heredoc_receiver>[^\W\d]\w*[?!]?)[ \t]+(?=<<)")
 _HEREDOC_END = r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
-_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*"
+_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*\n"
 _SIMPLE_HEREDOC = (
-    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|(?P<heredoc_prose>))"
-    r"(?P<heredoc_opener><<(?P<heredoc_indent>[-~])?"
-    r"(?P<heredoc_quoted>')?(?P<heredoc_label>[A-Za-z_]\w*)(?(heredoc_quoted)'))"
-    r"(?P<heredoc_suffix>(?(heredoc_call)"
-    r"(?:[ \t]*,[ \t]*(?:\w+:[ \t]+)?[:@]?\w+)*[ \t]*[)\]]+|(?(heredoc_prose)(?:(?!<<)[^\r\n])*)))[ \t]*\r?\n"
+    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<=[=(,\[{|:+<>&;])[ \t]*|" + _HEREDOC_RECEIVER + r")"
+    r"<<(?P<heredoc_indent>[-~])?(?P<heredoc_quote>['\"`])?"
+    r"(?P<heredoc_label>[^\W\d]\w*)(?(heredoc_quote)(?P=heredoc_quote))"
+    r"(?P<heredoc_suffix>(?:(?!" + _HEREDOC_OPENER + r")[^\n])*)\n"
     # The limit keeps a file with many shifts from being searched again and again.
-    r"(?(heredoc_prose)(?=(?:" + _HEREDOC_LINE + r"\n){0,99}?" + _HEREDOC_LINE + r"\w'\w)"
-    r"(?=(?:" + _HEREDOC_LINE + r"\n){1,100}" + _HEREDOC_END + r"))"
-    r"(?:(?!" + _HEREDOC_END + r")"
-    r"(?(heredoc_quoted)[^\n]*|(?:[^#\n]|#(?!\{)"
-    r"|#\{(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\})*)\n)*"
-    + _HEREDOC_END
+    r"(?(heredoc_receiver)(?=(?:" + _HEREDOC_LINE + r"){0,200}" + _HEREDOC_END + r"))"
+    r"(?P<heredoc_body>(?:" + _HEREDOC_LINE + r")*)" + _HEREDOC_END
 )
+_HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\}")
+_FIRST_TEXT = re.compile(
+    r"(?:[ \t]*\r?\n)*([ \t]*)((?:end|else|elsif|when|in|rescue|ensure)\b|[)\]}])?")
+# A name before one of these signs, or in a `def` line, can be a variable.
+_VARIABLES = re.compile(
+    r"\b[^\W\d]\w*(?=\s*(?:[,)|}\]:>]|(?:[-+*/%|&^]{0,2}|<<|>>)=(?![=~>])|in\b))"
+    r"|(?:=>|\bin\b)\s*\w+|\bdef\b[^\n]*")
+
+
+def _heredoc_token(match, file):
+    if match['heredoc_label'] is None:
+        return MyToken(match)
+    if match['heredoc_receiver'] and _is_append(match, file):
+        return _Append(match)
+    body = match['heredoc_body']
+    executable = '#{' in body and match['heredoc_quote'] != "'" and any(
+        marker[0] == '#{' and not _HEREDOC_REFERENCE.match(body, marker.end())
+        for marker in _INTERPOLATION_MARKERS.finditer(body))
+    if match['heredoc_receiver'] or executable or match['heredoc_suffix'].strip():
+        return _HeredocCall(match, executable)
+    return MyToken(match)
+
+
+def _is_append(match, file):
+    """The text of a heredoc is seldom indented like its opener. The statement
+    after `pages <<~MASK` is, unless it closes the block around it."""
+    source, start = match.string, match.start('heredoc_receiver')
+    if source[start-1:start] == '.':
+        return False
+    line = _FIRST_TEXT.match(source, source.rfind('\n', 0, start) + 1)
+    following = _FIRST_TEXT.match(source, match.start('heredoc_body'))
+    return (following[1] == line[1] or following[2] is not None) and (
+        match['heredoc_receiver'] in _variables_in(file))
+
+
+@lru_cache(maxsize=1)
+def _variables_in(source):
+    return frozenset(re.findall(r"\w+", " ".join(_VARIABLES.findall(source))))
 
 
 _INTERPOLATION_MARKERS = re.compile(r"\\.|#\{", re.S)
@@ -205,10 +239,13 @@ class RubyReader(RubylikeReader):
                     # Keep the colon in ?:, ?\: and $: separate from multiplication.
                     r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
                     r"|" + _PERCENT_LITERAL + addition)
+        plain_tokens = addition
         read_token = MyToken
         if "<<" in source_code:
-            addition += "|" + _SIMPLE_HEREDOC
-            read_token = _heredoc_token
+            addition = "|" + _SIMPLE_HEREDOC + addition
+
+            def read_token(match):
+                return _heredoc_token(match, source_code)
         percent_strings = '%(' in source_code or '%Q(' in source_code
         bracket_stack = []
         source = source_code
@@ -216,6 +253,8 @@ class RubyReader(RubylikeReader):
             tokens = tokens_ignoring_documentation(
                 source, addition, read_token, pattern_for_fragment(source, source is source_code),
                 may_have_documentation(source))
+            if read_token is not MyToken:
+                tokens = _read_appends(tokens, source, plain_tokens)
             for token in tokens:
                 if token == "{":
                     bracket_stack.append("{")
@@ -237,17 +276,27 @@ class RubyReader(RubylikeReader):
                         source = source[token.begin + marker + 2:]
                         break
                 if type(token) is _HeredocCall:
-                    yield token.opener
                     yield from tokens_in_span(
-                        compiled_token_pattern(r'|\#[^\n]*' + addition), token,
-                        token.suffix_start, token.suffix_end, MyToken)
-                    yield _HeredocLines('\n' * token.count('\n'))
+                        compiled_token_pattern(r"|\#[^\n]*|" + _HEREDOC_OPENER + plain_tokens),
+                        token, 0, token.body_start, MyToken)
+                    body = token.executable and _interpolation_tokens(
+                        token, token.body_start, len(token), plain_tokens)
+                    yield from body or (_HeredocLines("\n" * token.count("\n")),)
                 else:
                     if percent_strings and token.startswith(('%(', '%Q(')) and '#{' in token:
                         token.percent_interpolation = addition
                     yield token
             else:
                 source = None
+
+
+def _read_appends(tokens, source, addition):
+    for token in tokens:
+        if type(token) is _Append:
+            yield from tokens_in_span(compiled_token_pattern(r'|\#[^\n]*' + addition), source,
+                                      token.begin, token.begin + len(token), MyToken)
+        else:
+            yield token
 
 
 def _expand_percent_interpolation(tokens):
@@ -309,15 +358,19 @@ def _has_regexp_expression(text):
 
 
 def _plain_heredoc_at(source, opener):
-    start = opener
-    while start > 0 and source[start-1] in ' \t':
-        start -= 1
+    space = opener
+    while space > 0 and source[space-1] in ' \t':
+        space -= 1
+    word = space
+    while word > 0 and (source[word-1].isalnum() or source[word-1] in '_?!'):
+        word -= 1
     pattern = re.compile(_SIMPLE_HEREDOC, re.M)
-    match = pattern.match(source, start) or pattern.match(source, opener)
-    if match is not None:
-        parts = match.groupdict()
-        if parts.get('heredoc_quote') == "'" or not _has_regexp_expression(parts.get('heredoc_body', '')):
-            return match
+    match = pattern.match(source, word) or pattern.match(source, space) or pattern.match(source, opener)
+    if match is None or match['heredoc_receiver'] and _is_append(match, source):
+        return None
+    if match['heredoc_quote'] == "'" or not _has_regexp_expression(match['heredoc_body']):
+        return match
+    return None
 
 
 def _expand_regexp_interpolation(tokens):

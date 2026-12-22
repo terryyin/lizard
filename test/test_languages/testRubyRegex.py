@@ -11,8 +11,10 @@ def get_ruby_function_list(source_code):
 class Test_Ruby_regex_literal_context(unittest.TestCase):
 
     def test_heredoc_apostrophe_does_not_hide_later_regexp(self):
-        source = '''def fallback(enabled)
-  notice = <<~TEXT
+        for opener in ("notice = <<~TEXT", "log <<~TEXT"):
+            with self.subTest(opener):
+                source = f'''def fallback(enabled)
+  {opener}
     Here's the fallback notice.
   TEXT
   return // if enabled
@@ -20,9 +22,22 @@ class Test_Ruby_regex_literal_context(unittest.TestCase):
 end
 '''
 
+                function, = get_ruby_function_list(source)
+
+                self.assertEqual((7, 2), (function.end_line, function.cyclomatic_complexity))
+                self.assertIn('//', list(RubyReader.generate_tokens(source)))
+
+    def test_label_after_an_append_does_not_hide_a_regexp(self):
+        source = '''def enqueue(jobs, job, enabled)
+  jobs <<job
+  return // if enabled
+  job
+end
+'''
+
         function, = get_ruby_function_list(source)
 
-        self.assertEqual((7, 2), (function.end_line, function.cyclomatic_complexity))
+        self.assertEqual((5, 2), (function.end_line, function.cyclomatic_complexity))
         self.assertIn('//', list(RubyReader.generate_tokens(source)))
 
     def test_heredoc_apostrophe_does_not_hide_an_appended_regexp(self):

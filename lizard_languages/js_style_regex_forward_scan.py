@@ -341,17 +341,19 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         from .ruby import _PERCENT_LITERAL, _plain_heredoc_at
         percent_literal = re.compile(_PERCENT_LITERAL, re.S)
         heredoc_start = heredoc_end = 0
+        text_start = text_end = 0
         while i < n:
+            if text_end and i >= text_start:
+                i, text_end = text_end, 0
+                continue
             char = source[i]
             if ruby_heredocs and i >= heredoc_end and source.startswith('<<', i):
                 heredoc = _plain_heredoc_at(source, i)
                 if heredoc:
                     after_operand()
                     # The rest of the opener's line is code.
-                    i, line_end = heredoc.span('heredoc_suffix')
-                    while i < line_end:
-                        advance()
-                    i = heredoc.end()
+                    i, text_start = heredoc.span('heredoc_suffix')
+                    text_end = heredoc.end()
                     continue
             if ruby_documentation and source[i] in '=%_':
                 span = match_opaque_span(source, i, percent_literal)
