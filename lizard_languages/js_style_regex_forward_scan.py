@@ -29,8 +29,6 @@ _WORD = re.compile(r'[\w$]+')
 
 
 _RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
-_RUBY_HEREDOC = re.compile(
-    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
 
 
 def _ruby_append_literal(source, start):
@@ -338,24 +336,25 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     ruby_heredocs = not js_family and '<<' in source
     ruby_documentation = not js_family and (ruby_append or may_have_documentation(source))
     if ruby_heredocs or ruby_documentation:
-        from .ruby import _PERCENT_LITERAL, _plain_heredoc_at
+        from .ruby import HEREDOC_OPENER, Heredocs, _PERCENT_LITERAL
         percent_literal = re.compile(_PERCENT_LITERAL, re.S)
-        heredoc_start = heredoc_end = 0
+        match_opener = re.compile(HEREDOC_OPENER).match
+        heredocs = Heredocs(source)
         text_start = text_end = 0
         while i < n:
             if text_end and i >= text_start:
                 i, text_end = text_end, 0
                 continue
             char = source[i]
-            if ruby_heredocs and i >= heredoc_end and source.startswith('<<', i):
-                heredoc = _plain_heredoc_at(source, i)
-                if heredoc:
+            if char == '<' and (opener := match_opener(source, i)):
+                line_end = source.find('\n', i)
+                closing = heredocs.end_of_text(opener[0], source[max(0, i - 100):i], source, text_end or line_end)
+                if closing is not None:
                     after_operand()
                     # The rest of the opener's line is code.
-                    i, text_start = heredoc.span('heredoc_suffix')
-                    text_end = heredoc.end()
+                    i, text_start, text_end = opener.end(), line_end, closing
                     continue
-            if ruby_documentation and source[i] in '=%_':
+            if ruby_documentation and char in '=%_':
                 span = match_opaque_span(source, i, percent_literal)
                 if span:
                     if char == '%':
@@ -370,17 +369,8 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             elif char == '\\' and ruby_append and expect_property and source.startswith(('\n', '\r\n'), i + 1):
                 i += 1
                 continue
-            elif char == '<' and ruby_append and not expect_property and not heredoc_start <= i < heredoc_end:
-                # Keep keyword marks in generated code, but leave append
-                # examples in a possible heredoc body as text.
-                if heredoc := _RUBY_HEREDOC.match(source, i):
-                    # Bodies start on the next line, in opening order.
-                    body = source.find('\n', heredoc.end()) + 1
-                    indent = r'[ \t]*' if heredoc['indent'] else ''
-                    terminator = re.compile('^' + indent + heredoc['label'] + r'\r?$', re.M)
-                    if body and (end := terminator.search(source, max(body, heredoc_end))):
-                        heredoc_start, heredoc_end = body, end.end()
-                elif matched := _ruby_append_literal(source, i):
+            elif char == '<' and ruby_append and not expect_property:
+                if matched := _ruby_append_literal(source, i):
                     marks.append(matched.start())
                     i = matched.end()
                     after_operand()
