@@ -6,8 +6,9 @@ import re
 from itertools import chain, repeat
 
 from .rubylike import RubylikeReader, RubylikeStateMachine
-from .js_style_regex_context import REGEX_TOKEN_PUNCT
-from .js_style_regex_expression import js_style_regex_expression
+from .js_style_regex_context import REGEX_TOKEN
+from .js_style_regex_expression import _yield_unmarked, js_style_regex_expression
+from .js_style_regex_forward_scan import mark_forward
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
 from .ruby_nesting import NESTING_METRICS, CombinedNesting
 from .source_documentation import tokens_ignoring_documentation
@@ -182,7 +183,7 @@ class RubyReader(RubylikeReader):
             if token[0] == '%' and '#{' in token and token.startswith(('%(', '%Q(')):
                 parts = _interpolation_tokens(token, token.index('(') + 1, len(token) - 1)
                 if parts:
-                    yield from self._code(parts)
+                    yield from self._code(_yield_unmarked(parts))
                     continue
             yield token
 
@@ -295,7 +296,10 @@ def _heredoc_text_tokens(text, quote):
 
 def _interpolation_tokens(token, start, end):
     fragments = []
-    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN_PUNCT)
+    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN)
+    if '/' in token:
+        # Each part after the first starts with an expression.
+        token = '#{'.join(mark_forward(part, js_family=False) for part in token.split('#{'))
 
     while start < end:
         marker = next((match for match in _INTERPOLATION_MARKERS.finditer(token, start, end)
