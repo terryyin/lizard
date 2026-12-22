@@ -279,6 +279,7 @@ end
 
 @pytest.mark.parametrize('block', [
     '{ |puts| log puts }', '{ |puts| log "Job #{puts}" }', '{ |puts| puts.each { |job| log job } }',
+    'do |puts| log puts end', 'do |puts|\n    log puts\n  end',
 ])
 def test_a_block_parameter_does_not_outlive_its_block(block):
     source = f'''def explain(jobs)
@@ -291,7 +292,7 @@ end
 
     function, = analyze_file.analyze_source_code('explain.rb', source).function_list
 
-    assert (function.end_line, function.cyclomatic_complexity) == (6, 1)
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 1)
 
 
 @pytest.mark.parametrize('pattern', [
