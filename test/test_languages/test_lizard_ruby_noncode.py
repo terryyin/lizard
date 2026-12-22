@@ -414,3 +414,17 @@ puts <<MASK'''
     function, = analyze_file.analyze_source_code('mask.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (3, 2)
+
+
+def test_an_apostrophe_beside_an_interpolation_does_not_hide_a_later_regexp():
+    source = '''def fallback(name, enabled)
+  puts <<~TEXT
+    Here's the notice for #{name if enabled}.
+  TEXT
+  return // if enabled
+  log
+end
+'''
+    function, = analyze_file.analyze_source_code('fallback.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (7, 3)
