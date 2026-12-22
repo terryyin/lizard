@@ -56,100 +56,6 @@ Qualify the replacement against master on a quiet host with paired JS/TS
 - Returning `[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
   The comma separates array elements, so the conditionals are siblings.
 
-<a id="pr-770-kotlin-expression-bodies"></a>
-
-### End Kotlin expression bodies through the existing continuation pattern
-
-**Identity:** SEED-091#pr-770-kotlin-expression-bodies
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/066-kotlin-expression-bodies/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"46a16a8b278afbc747c8d3882c113db123f1a675bef61d5caa17cf8e2baf955b","plan":"acd752ef9aea1e379c04cb6e748cd821bcb86f75992c2aad594cf8441d35fb1e"}}
-```
-
-**Source:** [PR #770](https://github.com/terryyin/lizard/pull/770), originally
-reviewed at `f0d65df4` and revised at `7e84e582`.
-
-**Goal** — Kotlin users can trust the range and complexity of a function
-with an expression body. Its metrics include the entire expression and
-leave the next statement or argument to its owner.
-
-**Scope** — End functions, accessors and anonymous callbacks before the
-next statement or enclosing delimiter reaches the counters. Keep nested
-functions separate and preserve multiline control flow, operators, infix
-calls, annotations and trailing lambdas. Treat `type` as a Kotlin name.
-Keep the PR's tests, including nesting and cognitive complexity checks.
-
-Use one Kotlin continuation decision following Scala's preprocessing
-pattern. The revised PR already does this and drops the private Swift call.
-Adapt it to the current parameter reader and keep the change small. General
-Kotlin grammar, changes to other languages and new metric rules are out of
-scope.
-
-**Key examples**
-
-- Analyze the PR's `Call` example. Report `receive` on line 2 and
-  `tryReceive` on lines 6–10 with CCN 1 and 2 respectively. Keep `get`
-  and `set` on lines 13 and 14.
-- In a block, follow `fun score() = 1` with `if (ok) return` on the next
-  line. Only the enclosing function gains a decision. In contrast, a new
-  line starting with `.map` or `?:`, or following `0 until`, continues
-  the expression.
-- In `Pair(fun() = emptyMap<String, (Int) -> Int>(), if (flag) 1 else 0)`,
-  the callback owns the complete map call. The second argument raises
-  the caller's CCN to 2. The same decision stays with the caller after
-  `fun(n: Int) = n < LIMIT`.
-
-<a id="pr-838-escaped-generic"></a>
-
-### Keep functions with escaped generic return types in the TypeScript report
-
-**Identity:** SEED-091#pr-838-escaped-generic
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/076-escaped-generic-return-types/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"e0c187b8b188606974e00070cd43a27ceae1c86713c538e72576e3b3267c8a2d","plan":"e83b2f2b7279b01e31dff303f2786c721183be16630d06fc3069a58ed6a3a5ab"}}
-```
-
-**Source:** [PR #838](https://github.com/terryyin/lizard/pull/838), originally
-reviewed at `215d4283` and revised at `1a2e0cb9`.
-
-**Goal** — TypeScript users see the whole function, and the function after
-it, when a type name in its signature contains a braced Unicode escape such
-as `Valu\u{65}`.
-
-**Scope** — Read a braced escape as part of the name it sits in, so its
-braces neither open a function body nor a TSX tag. Type arguments after the
-name work as they do after `Value`. This holds in TS and TSX for return
-types, assertion subjects, parameter types and type parameters. The
-contributor's revision already does this, so the work is to qualify the
-revised head against current master and decide the PR. Confirm that paired
-plain API and mixed CLI slowdown stays below 3%. The tokenizer is shared with
-JavaScript and JSX, so there too a braced escape now counts as two tokens
-instead of five. The reported name of an escaped function or parameter stays
-as master gives it, such as `st` for `t\u{65}st`.
-
-**Key examples**
-
-- Analyze this as `.ts` and `.tsx`. Report `test(x)` on lines 2–5 with CCN 2
-  and `after(q)` on line 6 with CCN 1, as for a literal `Value<number>`.
-  TypeScript 6.0.3 accepts the source. Master ends `test` on line 2 with
-  CCN 1, and in TSX it also loses `after`. The first revision lost `test` in
-  TS and spanned the next function in TSX.
-
-  ```ts
-  type Value<T> = T;
-  function test(x: number): Valu\u{65}<number> {
-    if (x) return x;
-    return 0;
-  }
-  function after(q: number) { return q; }
-  ```
-
-- In the PR's `Validator` class, `check(value: unknown): asserts \u{76}alue`
-  continues with `is string {` on the next line. Report `check` on lines 2–5
-  with CCN 2 and the next method on line 6. Master ends `check` on line 2
-  with CCN 1.
-- A class property `count: number` without a semicolon is followed by
-  `\u{61}dd(n: number) { if (n > 0) this.count += n; }`. Report that method
-  on line 3 with CCN 2 and the constructor on line 4, as master does.
-
 <a id="pr-845-modified-ccn"></a>
 
 ### Keep type-only syntax in call type arguments out of TypeScript metrics
@@ -308,43 +214,190 @@ class RetryPlan {
 ### End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis
 
 **Identity:** SEED-091#pr-781-ruby-nesting-depth
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/079-ruby-nesting-depth/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"19ceee609f0803c5f943f0168985c4a4cc034db2313fced14b7c7b1859459e9f","plan":"06c38d37550ff3c97139ef81a7dd11fe36383b8fe5d05f731d8770515f18287c"}}
+```
 
 **Source:** [PR #781](https://github.com/terryyin/lizard/pull/781) at
-`12c81fa4`.
+`063039c0` (rechecked December 22). The earlier review read `12c81fa4`.
 
-**Outcome:** with `-END`, `render` and `delay` in the PR example have
-nesting depth 1, and `retry_limit` keeps 2. Sequential `if`s, modifiers,
-blocks containing `if`, and `begin`/`rescue` no longer stack, while nested
-`if`/`while`/`if` still reports 3. Paired API measurements on Ruby, with and
-without `-END`, have a 95% upper slowdown bound below 3%.
+**Goal** — With `-END`, Ruby users get a nesting depth that ends where each
+statement and block ends, so `-N` warns about real nesting and not about
+sequential conditions. Ruby and Lua users who do not ask for nesting depth
+pay nothing for it. The contributor gets #781 resolved.
 
-**Remaining work:** the behavior is correct across the reviewed controls. The
-PR's 4-second paired runs against master showed Ruby API slowdowns of
-[1.37%, 3.35%] by default and [3.79%, 5.07%] with `-END`. The cost comes from
-a `self.nesting` check on every token in `_state_global` for Ruby and Lua,
-even without `-END`, plus the reader-owned `_Nesting` counter. Make the
-counter cost nothing when nesting depth is off, then measure again.
+**Scope** — The contributor revised the PR on December 18 to answer the
+review's cost finding: the Ruby parser now picks its depth-tracking handler
+when it changes state, and the default handler has no depth check. Qualify
+that revision and merge it, with corrections where the review finds them.
+
+- The Ruby reader measures depth from its own blocks. A level ends with its
+  block, statement, parameter default or header. A modifier covers the
+  expression before it.
+- Only nesting depth moves. Function lists, line ranges, NLOC, CCN, token
+  and parameter counts and nested structures stay identical, with and
+  without `-END`. Lua results stay identical.
+- The two commits after `12c81fa4` add 160 production lines and eight tests
+  that configure the parser directly, one through the private `_Nesting`.
+  They have had no review beyond the checks below. Review the whole change
+  under [process a pull request](../../.agents/skills/lizard-process-pr/SKILL.md)
+  before merging.
+- Three `api` comparisons against master each need a paired 95% upper
+  slowdown bound strictly below 3% by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  from 12 fresh launches on a quiet host: Ruby, Ruby with `nd`, and Lua,
+  which shares the parser.
+
+On December 22 the merge of `063039c0` into master `3098af7b` was clean and
+passed 5,037 tests. On the frozen 97 Ruby and 33 Lua files, 16 Ruby
+functions changed depth, each a correction, and nothing else changed in
+four extension settings. Most of those Ruby files are test fixtures, so
+compare again on real projects, such as the Rails and Jekyll files the
+contributor timed, and sample the changes. One timing launch per Ruby
+comparison on a busy host gave [-3.23%, 10.09%] and [-0.29%, 11.24%], which
+decides nothing. The contributor's own single launches gave upper bounds of
+1.33% or less.
+
+Not promised:
+
+- An `unless` or `until` block as a level. `unless ready … end` alone gives
+  0 on master and stays 0.
+- Lua nesting depth. Two sequential `if` blocks give 2 on master and stay 2.
+- Parameter lists that end early at a call in a default. #760 owns that.
+
+Land on the contributor's branch, which accepts maintainer pushes, or as a
+replacement that credits the contributor. Merging or closing #781 and
+commenting need authority when execution starts.
+
+**Key examples** — nesting depth per function with `-END`.
+
+```ruby
+def render(ready, cached)
+  if ready
+    show_current
+  end
+  if cached
+    show_saved
+  end
+end
+
+def delay(seconds = busy? ? 30 : 10) = paused? ? 0 : seconds
+
+def retry_limit(limit = if busy? then urgent? ? 1 : 2 else 3 end)
+  limit
+end
+```
+
+- `render` and `delay` have 1, where master gives 2. `retry_limit` keeps 2.
+  `lizard -END -N1` on `render` alone reports no warning, where master
+  reports one.
+- Three modifier lines `return if a`, `log if b`, `mail unless c` give 1,
+  where master gives 2.
+- `jobs.each do |job| if job.ready? … end end` followed by
+  `jobs.each { |job| job.skip if job.stale? }` gives 1, where master gives 2.
+- `begin`, `read if cached?`, `rescue IOError`, `retry_later if online?`,
+  `end`, then `report if verbose?` gives 1, where master gives 3.
+- An `if`/`elsif`/`elsif` chain followed by a ternary gives 1, where master
+  gives 2.
+- `if` around `while` around `if` keeps 3.
+- `(jobs.map do |job| job.render if job.active? end.compact) if ready` gives
+  2: the modifier covers the block before it.
 
 <a id="pr-820-go-if-initializers"></a>
 
 ### Keep Go `if` initializers at the enclosing nesting level without slowing Go analysis
 
 **Identity:** SEED-091#pr-820-go-if-initializers
+```json dough-story-state
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/080-go-if-header-nesting/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c4973479e746301a5c02f3b690ef2d6f1a451dd1e555e87230582e78bb292caa","plan":"44fe18199e63e411857aaabfc7d0ed688a118e111e5c96fcda4687d4817a7279"}}
+```
 
-**Source:** [PR #820](https://github.com/terryyin/lizard/pull/820) at
-`8ba1042a`.
+**Source:** [PR #820](https://github.com/terryyin/lizard/pull/820), reviewed
+at `8ba1042a` on December 15. The contributor revised it on December 18 to
+`dc7e6542` to answer the review's performance finding.
 
-**Outcome:** with `-END`, `if n := len(q); n > 0 { if … }` has nesting depth
-2 (master gives 1), and so do `if v, ok := m[k]; ok`, slice literals and
-struct literals in the initializer. Function lists, NLOC, CCN, tokens, NS and
-CogC stay identical on the Go standard library corpus. Paired Go API
-measurements, with and without `-END`, have a 95% upper slowdown bound below
-3%.
+**Goal** — Go users who run `-END` get a nesting depth that keeps an `if`
+body one level inside its `if`, whatever the header holds before the body
+brace. Go users who do not ask for nesting depth pay nothing for it. The
+contributor gets #820 resolved.
 
-**Remaining work:** the review sampled 276 ND changes in the Go standard
-library, and all were corrections. #820 is the only accepted change that
-affects Go. The combined 4-second paired runs against master gave
-[0.75%, 4.93%] for the API and [3.13%, 7.72%] with `-END`. The PR adds
-whitespace and comment checks, `_LOOKAHEAD_TOKENS` membership, a
-literal-brace lookup and `last_token` tracking to every Go token. Move that
-work out of the per-token path, then measure again.
+**Scope** — The header of an `if` runs from the keyword to its body brace.
+Nothing inside it closes the level the `if` opened or becomes its body:
+
+- the semicolon after an initializer, as in `if n := len(q); n > 0`;
+- the braces of a literal with an explicit type (`[]T{…}`, `[N]T{…}`,
+  `map[K]V{…}`, `struct{…}{…}`), in the initializer or in the condition;
+- braces inside parentheses or brackets, such as a literal passed to a call.
+  A function literal there stays its own function with its own depth.
+
+The level still ends with the body, so a following `if` is a sibling. A
+`case` or `default` clause also ends at the closing brace of its `switch` or
+`select`. On master the next statement inherits that clause's level. The
+review accepted both corrections in #820.
+
+#820 at `dc7e6542` is the reference for results. It merges cleanly into
+master at `3098af7b`, and its 29 Go tests pass there. The correction may land
+on that branch or as a replacement that credits the contributor. Slice
+planning chooses, after reading the revision's design:
+
+- The first version put the literal checks on every Go token. The revision
+  moves them into `if` headers by letting the tokenizer read how far the
+  reader has consumed, with a fallback for processors that read ahead.
+- It adds a second reader hook to the nesting depth extension. Master
+  already has `nesting_depth_tokens` for a reader that tracks its own
+  statement boundaries.
+- It changes the Go token pattern, which every Go analysis uses.
+
+Qualify the result before resolving #820:
+
+- On the Go standard library corpus, function lists, NLOC, CCN, token
+  counts, NS and CogC are identical to master. Every nesting depth difference
+  from #820 at `dc7e6542` is explained by the list below.
+- By the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  the Go `api` workload and `api` with `nd` each have a 95% upper slowdown
+  bound strictly below 3% against master, from 12 fresh launches on a quiet
+  host. The review measured [0.75%, 4.93%] and [3.13%, 7.72%] at `8ba1042a`.
+  For the revision the contributor reports −10.20% and [−7.96%, +0.48%] from
+  one launch on 59 files. That is a screening result. It was not repeated
+  during refinement, because the host load was 7.75.
+
+Not promised. Master and #820 agree on each unless noted, and that result
+may stay:
+
+- A `for` header. `for i := 0; i < n; i++ { if y {…} }` and
+  `for _, x := range []int{1, 2} { if y {…} }` report 1 for the same reason
+  as the `if` initializer. #820 does not cover them. This is a separate
+  correction that no story holds yet.
+- A named literal inside an index in the condition, such as
+  `if m[key{1, 2}] {`, which reports 1.
+- Successive `case` clauses, which stack a level each, and a nested `if` in
+  an `else if` body, which reports 1.
+- A function literal whose `map` result type breaks the line before `[`.
+  Master folds it into the enclosing function and #820 reports it
+  separately. Keeping #820's result here changes the function list, so it
+  must then be shown apart from the corpus comparison.
+- #820's handling of custom tokenizers and of processors that read ahead.
+  It serves that design and is needed only if the design is kept.
+
+Closing #820 and commenting need authority when execution starts.
+
+**Key examples** — nesting depth with `-END`.
+
+```go
+func send(queue []string, online bool) {
+    if n := len(queue); n > 0 {
+        if online { println(queue[0]) }
+    }
+}
+```
+
+- `send` has 2, where master gives 1. So does a function whose outer header
+  is `if v, ok := m[k]; ok {`, `if cfg := []bool{a}; cfg[0] {`,
+  `if []bool{a}[0] {` or `if err := run(Opts{A: 1}); err != nil {`.
+- With `if err := do(func() { if y { println(1) } }); err != nil {` as the
+  outer header, the enclosing function has 2 and `anonymous__0` keeps 1.
+- Two `if v, ok := m[k]; ok { println(v) }` statements in a row give 1.
+  `a := 1; b := 2` followed by `if y { if a > b {…} }` keeps 2.
+- `switch x { case 1: println(x) }` followed by `if y { println(x) }` gives
+  1, where master gives 2.

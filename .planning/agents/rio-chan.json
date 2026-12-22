@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Rio-chan",
+  "email": "rio-chan@example.org",
+  "identity": "SEED-091#pr-729-receiver-recursion",
+  "mode": "story-branch",
+  "branch": "claude/detect-recursion-through-each-language-s-receive",
+  "host": "claude"
+}
