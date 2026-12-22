@@ -403,3 +403,14 @@ end
     result = analyze_file.analyze_source_code('quote.rb', source)
 
     assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [('quote', 2), ('after', 2)]
+
+
+def test_a_shift_on_the_last_line_does_not_search_for_its_label_before_it():
+    source = '''def mask(pages)
+  pages if pages
+end
+MASK
+puts <<MASK'''
+    function, = analyze_file.analyze_source_code('mask.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (3, 2)
