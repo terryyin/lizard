@@ -118,3 +118,19 @@ func multilineType(_ poll: () -> Void, _ value: Any, _ connected: Bool,
         ('trailingOperator', 2), ('siblingOnLine', 2), ('nestedRepeat', 4),
         ('tailAfterClosure', 1), ('groupedTailAfterClosure', 1), ('multilineType', 2),
     ]
+
+
+def test_repeat_condition_continues_at_a_leading_operator():
+    source = """\
+func poll(_ jobs: [Bool], _ enabled: Bool) {
+    repeat { print("poll") } while enabled
+        && jobs.contains { job in
+            if !job { return false }
+            return enabled
+        }
+    if enabled { print("done") }
+}
+func next(_ ready: Bool) { if ready { print("next") } }
+"""
+    functions = FileAnalyzer(get_extensions(['nd'])).analyze_source_code('Retry.swift', source).function_list
+    assert [(function.name, function.max_nesting_depth) for function in functions] == [('poll', 2), ('next', 1)]
