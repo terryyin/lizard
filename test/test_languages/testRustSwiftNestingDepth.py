@@ -279,3 +279,31 @@ pub fn sibling(ready: bool, retry: bool) -> bool {
         ('bare_block_operand', 2), ('let_condition_block', 2), ('label_condition', 2),
         ('nested_operand', 2), ('sibling', 1),
     ]
+
+
+def test_rust_guard_level_ends_with_its_match():
+    source = """\
+pub fn report(online: bool, cached: bool, job: Option<bool>) {
+    if online {
+        match job {
+            Some(ready) if ready => println!("ready"),
+            _ => (),
+        }
+    }
+    if cached { if online { println!("cached"); } }
+}
+pub fn next(online: bool) { if online { println!("online"); } }
+"""
+    assert nesting_depth('jobs.rs', source) == [('report', 2), ('next', 1)]
+
+
+def test_swift_repeat_condition_is_not_a_loop_header():
+    source = """\
+func poll(_ done: Bool, _ ready: Bool, _ retry: Bool) {
+    repeat { print("poll") } while !done
+    if ready { print("ready") }
+    while retry { if done { break } }
+}
+func next(_ ready: Bool) { if ready { print("next") } }
+"""
+    assert nesting_depth('Poll.swift', source) == [('poll', 2), ('next', 1)]
