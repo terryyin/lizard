@@ -55,6 +55,56 @@ class TestCallTypeArgumentsAfterOpenAngles(unittest.TestCase):
                 self.assertEqual([2, 0], cogc(filename, source))
 
 
+class TestConstructorAndOptionalCallTypeArguments(unittest.TestCase):
+    """`new Map<K, V>(x)` and `read?.<K, V>(x)` match their inferred forms."""
+
+    def test_constructor_keeps_the_outer_conditional_open(self):
+        source = """
+            function select(primary: boolean, fallback: boolean, entries: any) {
+                return primary ? CALL(entries) : fallback ? 1 : 2;
+            }
+        """
+        self._assert_same_score(
+            3, source, "new Map", "new Map<string, number>",
+            "new Map<string, ReadonlyArray<number>>", "new cache.Map<string, number>")
+
+    def test_optional_call_keeps_the_outer_conditional_open(self):
+        source = """
+            function select(primary: boolean, fallback: boolean, read: any) {
+                return primary ? CALL("total") : fallback ? 1 : 2;
+            }
+        """
+        self._assert_same_score(
+            3, source, "read?.", "read?.<string, number>",
+            "store.read?.<string, number>")
+
+    def test_property_value_keeps_its_logical_sequences_apart(self):
+        source = """
+            function build(entries: any, fallback: any, read: any) {
+                return { cache: entries || CALL(fallback || []) };
+            }
+        """
+        self._assert_same_score(
+            2, source, "new Map", "new Map<string, number>",
+            "read?.", "read?.<string, number>")
+
+    def test_constructor_comparison_keeps_the_array_separator(self):
+        source = """
+            function select(primary: boolean, low: number, high: number) {
+                return [primary ? 1 : new Date < low + 1, high > (low) ? 2 : 3];
+            }
+        """
+        for filename in ("report.ts", "report.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
+    def _assert_same_score(self, expected, source, *calls):
+        for filename in ("report.ts", "report.tsx"):
+            for call in calls:
+                with self.subTest(filename=filename, call=call):
+                    self.assertEqual([expected], cogc(filename, source.replace("CALL", call)))
+
+
 class TestTypeofImportInCallsAndComparisons(unittest.TestCase):
     """typeof import.meta is a value; typeof import(\"./m\") is a type query."""
 
