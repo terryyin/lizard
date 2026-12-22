@@ -428,6 +428,32 @@ def reader_factory():
                           ('alternative', 2), ('pair', 1), ('following', 1)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_nesting_depth_separates_fields_of_a_nested_fstring(self):
+        code = '''
+        def permissions(read, write):
+            return f"Access: {f'{"r" if read else "-"}{"w" if write else "-"}':>4}"
+
+        def commented(active, ready):
+            return f\"\"\"{'on' if active else 'off'}{# show readiness
+                'ready' if ready else 'waiting'}\"\"\"
+
+        def guarded(read, write, known):
+            return f"{'none' if not known else f'{"r" if read else "-"}{"w" if write else "-"}'}"
+
+        def after_nested(read, known):
+            return f"{f'{"r" if read else "-"}' if known else 'none'}"
+
+        def widths(value, wide, deep):
+            return f"{value:{8 if wide else 4}}{f'{value:{8 if deep else 4}}'}"
+
+        def following(active):
+            return 'on' if active else 'off'
+        '''
+        functions = get_python_function_list(code)
+        self.assertEqual([('permissions', 1), ('commented', 1), ('guarded', 2), ('after_nested', 2),
+                          ('widths', 1), ('following', 1)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_nesting_depth_counts_defaults_with_the_enclosing_function(self):
         code = """
         def create(ready, value):
