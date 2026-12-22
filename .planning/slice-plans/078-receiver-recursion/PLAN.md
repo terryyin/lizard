@@ -140,7 +140,7 @@ one token before the operator. The PR gives 0. No corpus file shows it.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 2 candidate and the PR head, when both analyze
 the same PHP, Groovy, Kotlin and Lua files with `cognitive`, every function
