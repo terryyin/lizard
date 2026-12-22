@@ -22,25 +22,26 @@ import {
   unitNoun,
   zeroCounts,
 } from "./ci-proof-contract.mjs";
-import {
-  addedFigures,
-  breakdownOf,
-  emptyFigures,
-} from "./ci-proof-figures.mjs";
+import { addFiguresAt, breakdownOf } from "./ci-proof-figures.mjs";
+import { addPublishedCases, withCases } from "./ci-proof-cases.mjs";
 
 // An evidence's file breakdown summed over its broken-down present
-// FRAGMENTS, or nothing when none was broken down.
+// FRAGMENTS, or nothing when none was broken down. A file keeps `cases` only
+// when every such fragment naming it broke it down by case.
 function evidenceBreakdown(fragments) {
   const brokenDown = fragments.filter((value) => value.files !== undefined);
   if (brokenDown.length === 0) return {};
   const byPath = new Map();
-  const add = (path, figures) =>
-    byPath.set(path, addedFigures(byPath.get(path) ?? emptyFigures(), figures));
+  const cases = new Map();
   for (const value of brokenDown) {
-    for (const { path, ...figures } of value.files) add(path, figures);
-    if (value.unassigned !== undefined) add(undefined, value.unassigned);
+    for (const { path, ...figures } of value.files)
+      addFiguresAt(byPath, path, figures);
+    if (value.unassigned !== undefined) {
+      addFiguresAt(byPath, undefined, value.unassigned);
+    }
+    addPublishedCases(cases, value.files);
   }
-  return breakdownOf(byPath);
+  return withCases(breakdownOf(byPath), cases);
 }
 
 // The evidence of one declaration from the fragments found for its parts.
@@ -111,6 +112,7 @@ function declarationsOf(expect) {
 export function summarize({ fragments, expect, run }) {
   const notes = [];
   const declarations = declarationsOf(expect);
+  const sourceRoots = new Map();
   const declarationOf = (value) =>
     declarations.find(
       (declaration) =>
@@ -138,7 +140,13 @@ export function summarize({ fragments, expect, run }) {
       exclude(
         `of ${value.of}, but ${value.entry} declares ${declaration.parts} parts for ${unitNoun(declaration.unit, 2)}`,
       );
+    } else if (
+      sourceRoots.has(value.entry) &&
+      sourceRoots.get(value.entry) !== value.sourceRoot
+    ) {
+      exclude(`source root differs from other fragments for ${value.entry}`);
     } else {
+      sourceRoots.set(value.entry, value.sourceRoot);
       const { found } = declaration;
       found.set(value.part, [...(found.get(value.part) ?? []), value]);
     }
@@ -148,7 +156,12 @@ export function summarize({ fragments, expect, run }) {
     const evidence = evidenceOf(declaration);
     const entry = entries.find(({ path }) => path === declaration.entry);
     if (entry === undefined) {
-      entries.push({ path: declaration.entry, evidence: [evidence] });
+      const sourceRoot = sourceRoots.get(declaration.entry);
+      entries.push({
+        path: declaration.entry,
+        ...(sourceRoot === undefined ? {} : { sourceRoot }),
+        evidence: [evidence],
+      });
     } else {
       entry.evidence.push(evidence);
     }

@@ -4,9 +4,12 @@
 // operation they asked for.
 
 export class BacklogError extends Error {
-  constructor(message) {
+  // `disputed` holds the identities of the work two versions of a backlog
+  // disagree about, for a caller that tells its reader in its own words.
+  constructor(message, { disputed = [] } = {}) {
     super(message);
     this.name = "BacklogError";
+    this.disputed = disputed;
   }
 
   // Every refusal carries the same promise: the file was left as it was.

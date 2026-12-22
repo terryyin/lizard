@@ -159,55 +159,35 @@ step still does not Take the item, move the queue, or start execution.
 
 ## Execution and resume
 
-Authorized execution and resume consume a recorded assessment as evidence of
-preparation review. They do not treat it as current authorization, substitute
-it for the triggering instruction, add a mandatory readiness gate on Take, or
-auto-start work from a ready badge. Membership in **Taken** or **Backlog list**
-never implies or renews ready.
+Require execution authority from the triggering instruction. Use the recorded
+assessment as preparation evidence and apply the existing startup checks for
+Not ready, absent or invalid preparation. Apply the existing Take guards
+without requiring a Ready assessment on every path.
 
-A digest mismatch retains the recorded Ready or Not ready judgment and reasons.
-The shared reader derives `changedSinceReview`; the dashboard and established
-start show "Changed since readiness review". This indication informs execution
-and does not independently block an authorized start with recorded Ready.
-Genuine Not ready, absent or invalid preparation and startup safeguards keep
-their existing handling.
-
-[dough-execute-plan](../../dough-execute-plan/SKILL.md) and
-[dough-story-wrap-up](../../dough-story-wrap-up/SKILL.md) follow this section.
-Do not invent a second readiness rule, status grammar, or parallel state file
-in those callers.
+On a digest mismatch, `read-state` retains the recorded judgment and reasons
+and reports `changedSinceReview: true`. An authorized start with recorded Ready
+may proceed when the mismatch is the only concern.
 
 ### Take and resume write nothing about readiness
 
-Take and resume change only the backlog claim under
-[take queued work](../SKILL.md#take-queued-work-for-execution). They must not
-run `record-state`, hand-edit a story-state block, write `--assessment ready`,
-or infer ready from queue membership, a plan link, or resume alone. Reading a
-story never triggers a write.
+Follow [take queued work](../SKILL.md#take-queued-work-for-execution) for claim
+changes. Preserve the story-state block on Take or resume. Read the recorded
+assessment to check readiness, including for items with a queue entry or plan link.
 
 ### Plan evidence during delivery
 
-When delivery updates an active plan — slice `Status: done`, accepted proof,
-learnings, or revised remaining slices — publish that plan evidence through the
-existing delivery path. Do not call `record-state` with `--assessment ready` (or
-otherwise renew readiness) merely because a slice finished. The shared reader's
-digest basis treats a changed plan as mismatched: `read-state` retains the
-judgment and reports `changedSinceReview: true` until an agent actually reviews
-the current content and records a new assessment through
-[assess readiness at preparation completion](#assess-readiness-at-preparation-completion).
-
-Preserve recorded done status and accepted proof in the plan. They are
-completion evidence, not a readiness renewal.
+When delivery updates an active plan, publish it through the existing delivery
+path. Retain completed slices and accepted proof in the plan. Keep the prior
+assessment until an agent
+[reviews the current content and records a new assessment](#assess-readiness-at-preparation-completion).
 
 ### Scope-changing execution writes
 
-When authorized execution or replanning changes story or plan scope (including
-in-place plan refinement of remaining work), leave the prior ready assessment
-visible alongside its change indication until a real new assessment is recorded.
-The scope author still owns story/plan alignment and readiness review; existing
-replanning paths own the prose rewrite. After reviewing changed content, record
-ready or not-ready with the current digests — never by copying the old basis or
-auto-renewing on the write that caused the mismatch.
+Use the applicable replanning path for authorized changes to story or plan scope,
+including in-place refinement of remaining work. The scope author owns story and
+plan alignment and readiness review. Retain the prior assessment and change
+indication until the author reviews the revised content and records ready or
+not-ready with the current digests.
 
 ### Accepted work and context-only quick execution
 

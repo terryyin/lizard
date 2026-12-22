@@ -1,47 +1,38 @@
-"""JavaScript object and class members, including computed method names."""
+"""JavaScript object entry, computed names, and object dispatch."""
 
-from .javascript_expression import active_js_state, ends_expression
+from .javascript_class_members import JavaScriptClassMembersMixin
+from .javascript_expression import active_js_state
 from .javascript_statements import opens_object
-
-# The tokens before the name of a method in an object literal; it reads
-# the first member with no token before it.
-_MEMBER_STARTS = frozenset((None, ',', '*', 'async', 'get', 'set'))
+from .typescript_signatures import ArrowParameterOpen
 
 
-class JavaScriptObjectsMixin:
+_CLASS_EXPRESSION_PREFIXES = frozenset((
+    '=', '&&=', '||=', '??=', '?', ':', '&&', '||', '??', ','))
+
+
+class JavaScriptObjectsMixin(JavaScriptClassMembersMixin):
     # A class body or an object literal: braces that hold members.  The
     # reader also reads blocks such as `catch {` or `case 1: {` as objects.
     holds_members = False
+    _possible_regex_line = None
+    _slash_can_close_literal = False
     # In an object: a default value is open, `{ a = async function () {} }`.
     _default_value = False
 
-    def _typed_class_member(self):
-        return (self.as_class and not self._in_prop_value
-                and self.context.class_field_annotations)
-
-    def optional_member_context(self):
+    def pending_property_arrow(self):
+        """Find the property reader waiting for an arrow or grouped value."""
         state = active_js_state(self)
-        return state._state == state._state_global and state._typed_class_member()
-
-    def member_name_context(self):
-        """Whether a word before '(' here names a method, `catch(e) {}`."""
-        state = active_js_state(self)
-        return (state.holds_members and state._state == state._state_global
-                and not state._in_prop_value and not state._default_value
-                and (state.as_class or state.last_token in _MEMBER_STARTS))
-
-    def _end_field_before_modifier(self):
-        """A modifier at a line start begins the next class member, so a
-        field value written without ';' ends before it, as before a name."""
-        if (self.as_class and self._in_prop_value and self.context.newline
-                and ends_expression(self.last_token)):
-            self._end_statement()
-
-    def _optional_class_member(self):
-        if not self._typed_class_member():
-            return False
-        self.context.add_condition(-1)
-        return True
+        if (not state.as_object or not state._in_prop_value
+                or state._state != state._state_global):
+            return None
+        at_property_start = state.function_name and state.last_tokens == state.function_name
+        if self.last_token == 'async':
+            if (not state.as_class and state._prev_token == 'async'
+                    and (at_property_start or state._open_groups)):
+                return state
+        elif at_property_start:
+            return state
+        return None
 
     def _handle_object_member(self, token):
         """Called for tokens in an object literal or class body (as_object)."""
@@ -56,6 +47,9 @@ class JavaScriptObjectsMixin:
                 self._in_prop_value = True
             else:
                 self._default_value = True
+        if token == '*' and self.as_class:
+            self._class_generator_modifier = (
+                not self._in_prop_value and self.last_token in (None, ';', '}'))
         if (self.as_class and token.endswith('?')
                 and self._typed_class_member()):
             self.last_tokens = token[:-1]
@@ -90,12 +84,15 @@ class JavaScriptObjectsMixin:
             return True
         if token == ':' and self.as_class and self._typed_class_member():
             self.function_name = self.last_tokens
+            self._annotating_class_field = True
             self._consume_type_annotation()
+            self._state.class_field = True
             return True
         if token == ':':
-            # Only set function_name for valid identifiers
             name = self.last_tokens
-            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
+            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')
+                         or name == self.last_token and name[0] in ('"', "'")
+                         and name[-1] == name[0]):
                 self.function_name = name
             self._in_prop_value = True
             return True
@@ -107,24 +104,32 @@ class JavaScriptObjectsMixin:
                 self._consume_generic_type_params()
             return True
         elif token == '(':
-            # Check if this is a method call (previous token was . or new)
-            if self._prev_token == '.' or self._prev_token == 'new':
-                # Method call inside object — use its group reader so
-                # the matching ')' doesn't escape the object reader.
+            if self._prev_token in ('.', 'new') or self.last_token == ')':
+                # Calls, including calls through a grouped value, own
+                # their arguments and closing parenthesis.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # In property value (after ':'), identifier( is a function call
-            # unless it's the prop name itself: prop: (...) => {} is arrow fn
-            if self._in_prop_value and self.last_tokens != '=' and (
-                    not self.function_name
-                    or self.last_tokens != self.function_name):
+            # unless it can still open the parameters of an arrow.
+            confirmed_arrow = isinstance(token, ArrowParameterOpen)
+            if (self._in_prop_value and not confirmed_arrow and self.last_tokens != '='
+                    and (self.as_class and self.last_token != ':'
+                         or not self.function_name
+                         or self.last_tokens != self.function_name)):
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # Only "field = (" and "key: (" can open a group; a "(" after
             # a member name opens parameters.
+            self._async_signature = (
+                self._prev_token == 'async' and (
+                    self._async_named_prefix or self._in_prop_value and self._async_arrow_prefix()))
+            self._prev_token = token
             self._signature = self.last_token not in ('=', ':')
+            self._arrow_only_signature = confirmed_arrow or not self._signature or (
+                self.last_token == 'async' and self.last_tokens == '='
+                and not self.holds_members)
             if not self.started_function:
                 # When last_tokens is '=' we're in a field assignment
                 # pattern (field = () => {}), so use function_name which
@@ -155,26 +160,56 @@ class JavaScriptObjectsMixin:
                 return True
         return False
 
+    _class_expression_roles = None
+
+    def _remember_class_role(self):
+        if not hasattr(self.context, 'closed_class_expression'):
+            return
+        if self._class_expression_roles is None:
+            self._class_expression_roles = []
+        previous = self._prev_token
+        self._class_expression_roles.append(
+            self._expression_body or previous in _CLASS_EXPRESSION_PREFIXES
+            or previous in ('return', 'throw', 'yield') and not self.context.newline)
+
     def read_object(self):
+        roles = self._class_expression_roles
+        class_expression = False
+        if roles:
+            if self._class_body_pending:
+                # A base class expression can leave the derived header open.
+                class_expression = roles.pop() and not roles
+            else:
+                roles.clear()
+
         def callback(summary):
+            if class_expression:
+                self.context.closed_class_expression = True
             self._pending_bindings = summary
             self.next(self._state_global)
 
         object_reader = self._read_binding_candidate(
             '}', callback, as_object=True, track_complexity=False)
-        object_reader.as_class = self._class_body_pending
+        object_reader.as_class = bool(self._class_body_pending)
         object_reader.holds_members = self._opens_members()
-        self._class_body_pending = False
+        if object_reader.as_class:
+            self._class_body_pending -= 1
         object_reader._static_seen = self._static_seen
         object_reader._async_seen = self._async_seen
         self._static_seen = False
         self._async_seen = False
+        if object_reader.as_class and self.as_namespace:
+            object_reader.as_namespace_class = True
+        return object_reader
 
     def _opens_members(self):
         """Whether the '{' just read holds members, `x = {` or a class
         body, and not statements, `finally {`."""
         previous = self.last_token
         if self._class_body_pending:
+            return True
+        if (previous == 'await' and self._prev_token == 'await'
+                and getattr(self.context.current_function, 'javascript_async_body', False)):
             return True
         if previous is None:
             # A group's first token, `f({`, but in a block, `finally { {`.
@@ -183,9 +218,9 @@ class JavaScriptObjectsMixin:
             # A value, `{ a: {`, but in a block, `finally { label: {`.
             return self.holds_members
         if previous == '/':
-            # The end of a regular expression can be a token of its own,
-            # `"" + /a/` + line break + `{`.  Nothing divides by an object.
-            return False
+            # Division takes an object across a line break unless the
+            # slash can close a split regex literal on its own line.
+            return not (self.context.newline and self._slash_can_close_literal)
         if self.context.newline and (
                 previous == '!' or previous[0].isalpha() or previous[0] in '_$'):
             # A "{" that starts a line after a word or a '!' is almost always
@@ -216,6 +251,9 @@ class JavaScriptObjectsMixin:
             tokens.append(token)
             return False
         self.next(collect)
+
+    as_namespace = False
+    as_namespace_class = False
 
     def _to_camel_case(self, s):
         # Simple camelCase conversion for test case

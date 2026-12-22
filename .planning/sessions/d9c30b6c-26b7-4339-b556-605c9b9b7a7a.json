@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "d9c30b6c-26b7-4339-b556-605c9b9b7a7a",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-22T03:45:41.062Z",
+  "story": "SEED-091#pr-781-ruby-nesting-depth",
+  "ranges": [
+    {
+      "base": "3098af7ba2b546de1d38afb5bfa33ca49c3a1a56",
+      "candidate": "628b19e2fc067e621f8b031c684116d4ba1a64b9"
+    }
+  ]
+}
