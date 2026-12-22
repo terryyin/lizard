@@ -237,6 +237,23 @@ end
         self.assertEqual((3, 1, 2), (split.end_line, split.cyclomatic_complexity, split.parameter_count))
         self.assertEqual((6, 2), (valid.end_line, valid.cyclomatic_complexity))
 
+    def test_a_comma_in_a_block_of_a_default_does_not_end_its_slot(self):
+        for opener in ('Hash.new do |hash, name|', 'lambda do |hash, name|', 'build do'):
+            with self.subTest(opener):
+                functions = get_ruby_function_list(f'''def fetch(key, cache = {opener}
+  store hash, name
+end, limit: 1)
+  cache[key] if key
+end
+def valid(text)
+  log if text
+end
+''')
+
+                self.assertEqual(
+                    [('fetch', 5, 2, ['key', 'cache', 'limit']), ('valid', 8, 2, ['text'])],
+                    [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in functions])
+
     def test_a_header_with_an_unread_literal_ends_before_the_body(self):
         for default in ('fallback ||  ?(', 'fallback ||  ?(.ord', 'fallback == ?[', 'ready && // =~ text'):
             for metrics in ([], ['nd'], ['ns']):
