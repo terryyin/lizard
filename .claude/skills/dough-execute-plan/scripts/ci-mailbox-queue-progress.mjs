@@ -2,10 +2,7 @@ import {
   ancestryBasis,
   candidateAncestry,
 } from "./ci-integrated-state-ancestry.mjs";
-import {
-  effectiveRevisionState,
-  revisionVerdicts,
-} from "./ci-mailbox-revision-records.mjs";
+import { revisionVerdicts } from "./ci-mailbox-revision-records.mjs";
 
 // This poll's queue may explain pending work, never a completion verdict.
 export function queueProgressReader(
@@ -21,7 +18,7 @@ export function queueProgressReader(
           entry.context === integratedPolicy.context)),
   );
   return async (revision) => {
-    if (revisionVerdicts.has(effectiveRevisionState(revision))) return;
+    if (revisionVerdicts.has(revision.state)) return;
     const exact = eligible.find((entry) => entry.sha === revision.sha);
     if (exact) return { ...exact, observedAt };
     if (!integratedPolicy || !repoDir) return;

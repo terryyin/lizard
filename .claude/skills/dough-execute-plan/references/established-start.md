@@ -31,6 +31,9 @@ When the block is present:
   for scope alignment and readiness review; Take, resume and delivery do not
   renew the reviewed basis.
 - Work in the named workspace and branch, not the directory you were opened in.
+- Keep the established `mode`. If the selected plan's Current decisions
+  decide the other mode, report the disagreement before the first slice and
+  leave the remedy to the human.
 - Continue at the checkout-bound setup and project command under
   [execution location](execution-location.md), then the first slice.
 

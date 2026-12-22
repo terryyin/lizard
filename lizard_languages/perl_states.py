@@ -1,31 +1,41 @@
 """Function and scope states for the Perl reader."""
 
 from .code_reader import CodeStateMachine
+from .perl_tokens import NAME_PREFIXES
 
 
 class PerlStates(CodeStateMachine):
     def __init__(self, context):
         super(PerlStates, self).__init__(context)
         self.function_name = ''
+        self.declaration_line = 0
         self.package_name = ''
         self.variable_name = ''
         self.brace_count = 0
+        self.enclosing_brace_count = 0
+        self.callback_paren_count = 0
         self.paren_count = 0
         self.in_attribute = False
         self.anonymous_count = 0
         self._state = self._state_global
 
-    def _start_function(self, name):
+    def _start_function(self, name, nested=False):
         if self.package_name:
             name = f"{self.package_name}::{name}"
-        self.context.try_new_function(name)
-        self.context.confirm_new_function()
+        if nested:
+            self.context.push_new_function(name)
+        else:
+            self.context.restart_new_function(name)
+
+    def _is_sub_keyword(self, token):
+        return token == 'sub' and self.last_token not in NAME_PREFIXES
 
     def _state_global(self, token):
         if token == 'package':
             self.next(self._state_package_dec)
-        elif token == 'sub':
+        elif self._is_sub_keyword(token):
             self.function_name = ''
+            self.declaration_line = self.context.current_line
             self.next(self._state_function_dec)
         elif token == '{':
             self.brace_count += 1
@@ -56,14 +66,14 @@ class PerlStates(CodeStateMachine):
             self.variable_name = token
 
     def _state_assignment(self, token):
-        if token == 'sub':
+        if self._is_sub_keyword(token):
             self.next(self._state_anon_sub)
         elif token == ';':
             self.variable_name = ''
             self.next(self._state_global)
 
     def _state_function_call(self, token):
-        if token == 'sub':
+        if self._is_sub_keyword(token):
             # Inline anonymous subroutine as argument
             self.anonymous_count += 1
             self._start_function('<anonymous>')
@@ -85,8 +95,8 @@ class PerlStates(CodeStateMachine):
     def _state_function_dec(self, token):
         if token == '{':
             self.brace_count = 1
-            if self.function_name:
-                self._start_function(self.function_name)
+            self._start_function(self.function_name or '<anonymous>')
+            self.context.current_function.start_line = self.declaration_line
             self.next(self._state_function_body)
             self._apply_explicit_name()
         elif token == ':':
@@ -95,6 +105,7 @@ class PerlStates(CodeStateMachine):
             # Forward declaration like "sub func_name;"
             if self.function_name:
                 self._start_function(self.function_name)
+                self.context.current_function.start_line = self.declaration_line
                 # Empty function body
                 self._apply_explicit_name()
                 self.context.end_of_function()
@@ -104,7 +115,7 @@ class PerlStates(CodeStateMachine):
             # Save the current function name and look for closing paren
             self.paren_count = 1
             self.next(self._state_function_prototype)
-        elif token == 'sub':
+        elif self._is_sub_keyword(token):
             # Handle anonymous subroutine like 'callback(sub { ... })'
             self.anonymous_count += 1
             self._start_function('<anonymous>')
@@ -138,6 +149,8 @@ class PerlStates(CodeStateMachine):
 
     def _state_anon_brace_search(self, token):
         if token == '{':
+            # The surrounding call's parentheses are outside the callback body.
+            self.paren_count = 0
             self.brace_count = 1
             self.next(self._state_function_body)
         elif token == '(':
@@ -161,7 +174,7 @@ class PerlStates(CodeStateMachine):
         elif token == ':':
             # Colon part of ternary operator also increases complexity
             self.context.add_condition()
-        elif token == 'sub':
+        elif self._is_sub_keyword(token):
             # Check if it's a nested named subroutine or anonymous
             self.next(self._state_nested_sub_dec)
         elif token == '(':
@@ -209,10 +222,11 @@ class PerlStates(CodeStateMachine):
                 self.next(self._state_function_body)
 
     def _state_nested_call(self, token):
-        if token == 'sub':
+        if self._is_sub_keyword(token):
             # Inline anonymous subroutine as argument
             self.anonymous_count += 1
-            self._start_function('<anonymous>')
+            self._start_function('<anonymous>', nested=True)
+            self.callback_paren_count = self.paren_count
             self.next(self._state_nested_anon_search)
         elif token == ')':
             self.paren_count -= 1
@@ -223,13 +237,15 @@ class PerlStates(CodeStateMachine):
 
     def _state_nested_anon_search(self, token):
         if token == '{':
-            self.brace_count += 1
+            self.enclosing_brace_count = self.brace_count
+            self.brace_count = 1
             self.next(self._state_nested_anon_body)
         elif token == '(':
             self.paren_count += 1
         elif token == ')':
             self.paren_count -= 1
             if self.paren_count == 0:
+                self.fold_into_enclosing_function()
                 self.next(self._state_function_body)
 
     def _state_nested_anon_body(self, token):
@@ -237,6 +253,8 @@ class PerlStates(CodeStateMachine):
             self.brace_count += 1
         elif token == '}':
             self.brace_count -= 1
-            if self.brace_count == 1:  # Back to outer function level
+            if self.brace_count == 0:
                 self.context.end_of_function()
-                self.next(self._state_function_body)
+                self.brace_count = self.enclosing_brace_count
+                self.paren_count = self.callback_paren_count
+                self.next(self._state_nested_call)

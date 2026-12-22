@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "784d48a7-fee5-4802-98de-7ac30a7b4d4f",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-20T16:26:49.788Z",
+  "story": "SEED-091#pr-703-rust-braced-return-types",
+  "ranges": [
+    {
+      "base": "1f1bdd8b13260f0fffaaeeb9020a8dc601629bac",
+      "candidate": "6a294ffb8d41d35d83d0e639fe7c3baa1399243f"
+    },
+    {
+      "base": "6a294ffb8d41d35d83d0e639fe7c3baa1399243f",
+      "candidate": "af54a09079bb9e2161d11530d7686b56546239c0"
+    },
+    {
+      "base": "af54a09079bb9e2161d11530d7686b56546239c0",
+      "candidate": "bd8038e02d3983cfdf4afdb375535c50b08db789"
+    }
+  ]
+}
