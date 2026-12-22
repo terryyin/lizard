@@ -973,6 +973,64 @@ class TestJavaScriptNestedFunctions(unittest.TestCase):
             }"""))
 
 
+class TestJavaScriptObjectExpressions(unittest.TestCase):
+
+    def test_property_commas_keep_the_enclosing_ternary_open(self):
+        code = """
+            function settings(hasDraft, canEdit) {
+              return hasDraft ? {
+                label: 'Draft',
+                editable: true
+              } : canEdit ? { editable: true } : { editable: false };
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, code))
+
+    def test_logical_sequence_continues_after_an_object_literal(self):
+        code = """
+            function visible(enabled, defaults, overrides, allowed) {
+              return enabled && { ...defaults, ...overrides }.visible && allowed;
+            }
+
+            function publish(enabled, defaults, active, allowed) {
+              return enabled && {
+                ...defaults, visible: active && defaults.visible
+              }.visible && allowed;
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            with self.subTest(filename=filename):
+                self.assertEqual([1, 2], cogc(filename, code))
+
+
+class TestJavaScriptLogicalSequences(unittest.TestCase):
+
+    def test_new_statement_starts_a_new_sequence_after_an_operand(self):
+        code = """
+            function audit(enabled, ready, send) {
+              const options = enabled %s %s
+              ready %s send(options)
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            for operator in ("&&", "||"):
+                for operand in ("debug", "{ debug: true }", "settings.new", "settings.count++", "`debug`"):
+                    with self.subTest(filename=filename, operator=operator, operand=operand):
+                        self.assertEqual([2], cogc(filename, code % (operator, operand, operator)))
+
+    def test_line_break_inside_a_sequence_keeps_the_operator(self):
+        code = """
+            function visible(enabled, settings, ready) {
+              return enabled %s %s %s ready
+            }"""
+        for filename in ("settings.js", "settings.ts"):
+            for operator in ("&&", "||"):
+                for operand in ("{ debug: true }.debug\n", "settings\n.debug", "settings\n[key]",
+                                "settings\n()", "settings\n`debug`", "settings\ninstanceof Config",
+                                "typeof\nsettings", "key in\nsettings", "!\nsettings", "\nsettings"):
+                    with self.subTest(filename=filename, operator=operator, operand=operand):
+                        self.assertEqual([1], cogc(filename, code % (operator, operand, operator)))
+
+
 class TestJavaScriptTemplateLiterals(unittest.TestCase):
     """The ``}`` of an interpolation ends no block."""
 

@@ -123,6 +123,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         if not self.profile.newline_ends_statement or state.pdepth or \
                 state.prev == ',':
             return
+        if (state.logical and self.profile.nested_functions
+                and self.reader.starts_statement_after_operand(token, state.prev, state.prev2)):
+            state.logical.pop(0, None)
         if state.frames and not state.frames[-1].closing:
             top = state.frames[-1]
             if top.phase == BODY and not top.braced:
