@@ -35,8 +35,12 @@ export function startOwnerProcess(directory, backoffBaseMs) {
 }
 
 // How long a greeting may take, for the owner awaiting it and for the
-// consumer awaiting its welcome, before either ends the connection.
-export const greetingLimitMs = 5_000;
+// consumer awaiting its welcome, before either ends the connection: five
+// seconds unless DOUGH_GITHUB_REQUEST_OWNER_GREETING_MS names a positive limit.
+export function greetingLimitMs() {
+  const configured = Number(process.env.DOUGH_GITHUB_REQUEST_OWNER_GREETING_MS);
+  return configured > 0 ? configured : 5_000;
+}
 
 // How a read names the API host and login whose endpoint `directory` is.
 /** @param {string} directory */
@@ -93,7 +97,7 @@ export function greeted(
       socket.destroy();
       if (unansweredIsAbsent || knownOwner(pid, path)) resolve(undefined);
       else reject(new OwnerUnavailable("unknown"));
-    }, greetingLimitMs);
+    }, greetingLimitMs());
     let welcomed = false;
     socket.on("error", (error) => {
       socket.off("close", gone);

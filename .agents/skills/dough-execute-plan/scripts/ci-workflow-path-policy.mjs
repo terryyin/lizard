@@ -17,7 +17,7 @@ const mappingKeyPattern = /^([A-Za-z0-9_-]+):\s*$/;
 const sequenceItemPattern = /^-\s+(.+)$/;
 const disallowedIndicatorPattern = /^[&*!|>%@`]/;
 const disallowedBlockPattern = /[#[\]{}]|\$\{\{|<<:/;
-export const supportedIgnoreGlobPattern = /^[^*]+\/\*\*$/;
+const supportedIgnoreGlobPattern = /^[^*]+\/\*\*$/;
 
 // True when a repository-relative path lies under one of a supported policy's
 // `<prefix>/**` patterns (or names the prefix itself).

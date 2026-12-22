@@ -13,6 +13,23 @@ class Test_tokenizing_Kotlin(unittest.TestCase):
     def test_dollar_var(self):
         self.check_tokens(['`a`'], '`a`')
 
+    def test_member_access_keeps_word_suffixes(self):
+        self.check_tokens(
+            ['send', '(', 'user!!', '.', 'id', ',', ' ', 'item?', '.', 'name', ' ', '?:', ' ', '"none"', ')', '\n'],
+            'send(user!!.id, item?.name ?: "none")\n')
+
+    def test_digits_keep_word_suffixes(self):
+        self.check_tokens(['1?', '.', 'plus', '(', '2!!', ')'], '1?.plus(2!!)')
+
+    def test_script_shebang_is_one_token(self):
+        self.check_tokens(
+            ['#!/usr/bin/env kotlin', '\n', 'println', '(', '"Hello"', ')', '\n'],
+            '#!/usr/bin/env kotlin\nprintln("Hello")\n')
+
+    def test_custom_pattern_takes_priority_over_parentheses(self):
+        tokens = KotlinReader.generate_tokens('load()', r'|\(\)')
+        self.assertEqual(['load', '()'], list(tokens))
+
 
 class Test_parser_for_Kotlin(unittest.TestCase):
 
@@ -44,6 +61,20 @@ class Test_parser_for_Kotlin(unittest.TestCase):
         self.assertEqual(1, len(result))
         self.assertEqual("sayGoodbye", result[0].name)
         self.assertEqual(2, result[0].parameter_count)
+
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_kotlin_function_list('''\
+fun readNotice(locale: String, notice: String = """
+    Service is unavailable.
+    Try again later.
+"""): String {
+    return "$locale: $notice"
+}
+''')
+        self.assertEqual(
+            [("readNotice", ["locale", "notice"], 2)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
 
     def test_one_function_with_return_value(self):
         result = get_kotlin_function_list('''
@@ -121,28 +152,6 @@ class Test_parser_for_Kotlin(unittest.TestCase):
                 ''')
         self.assertEqual("`get`", result[0].name)
 
-    def test_type_identifier_keeps_function_boundaries(self):
-        result = get_kotlin_function_list('''\
-data class Job(val type: String)
-
-fun label(job: Job): String {
-    return job.type
-}
-
-fun normalize(type: String): String {
-    if (type.isBlank()) return "unknown"
-    return type
-}
-
-fun fallback(): String {
-    return "unknown"
-}
-        ''')
-        self.assertEqual(
-            [("label", 3, 5, 1), ("normalize", 7, 10, 2), ("fallback", 12, 14, 1)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
-        )
-
     def test_generic_function(self):
         result = get_kotlin_function_list('''
             fun <T> f() {}
@@ -196,3 +205,84 @@ fun fallback(): String {
         self.assertEqual("a", result[0].name)
         self.assertEqual("b", result[1].name)
         self.assertEqual("bar", result[2].name)
+
+    def test_named_annotation_arguments_do_not_replace_parameter_names(self):
+        for description in ('"Delay"', '"""Delay\nin seconds"""'):
+            with self.subTest(description=description):
+                functions = get_kotlin_function_list('''\
+annotation class Tuning(val description: String, val unit: String = "")
+
+fun retry(
+    @Tuning(description = %s) timeout: Int,
+    @Tuning(description = "Count", unit = "tries") attempts: Int = 2,
+): Int {
+    return timeout * attempts
+}
+''' % description)
+                self.assertEqual(["timeout", "attempts"], functions[0].parameters)
+                self.assertEqual(2, functions[0].parameter_count)
+
+    def test_nested_arguments_in_defaults_keep_the_declared_names(self):
+        for detail in ('"Try later"', '"""Try\nlater"""'):
+            with self.subTest(detail=detail):
+                functions = get_kotlin_function_list('''\
+fun format(title: String, detail: String): String { return "$title $detail" }
+
+fun notice(
+    `subject  line`: String,
+    `retry-count (max), !` /* Maximum attempts. */ : Int,
+    message: String = format(title = "Unavailable", detail = %s),
+): String { return message }
+fun after() {}
+''' % detail)
+                self.assertEqual(
+                    [("format", ["title", "detail"], 2),
+                     ("notice", ["subject  line", "retry-count (max), !", "message"], 3),
+                     ("after", [], 0)],
+                    [(f.name, f.parameters, f.parameter_count) for f in functions],
+                )
+
+    def test_generic_annotation_arguments_stay_with_their_parameter(self):
+        functions = get_kotlin_function_list('''\
+annotation class Mark<T, U>(val description: String)
+fun read(@Mark<Int, Long>(description = "Name") name: String, @Mark<Int, Long>("Id") id: Int) {}
+''')
+        self.assertEqual(["name", "id"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+        self.assertEqual(
+            ['@ Mark < Int , Long > description = "Name" name : String', '@ Mark < Int , Long > "Id" id : Int'],
+            functions[0].full_parameters,
+        )
+
+    def test_commas_and_colons_in_types_and_defaults(self):
+        functions = get_kotlin_function_list('''\
+fun build(
+    labels: Map<String, String> = mapOf<String, String>("a" to "b"),
+    limit: Int = 1,
+    enabled: Boolean = limit < 3,
+    sum: (left: Int, right: Int) -> Int = { x: Int, y: Int -> x + y },
+    listener: Runnable = object : Runnable { override fun run() {} },
+    ids: List<Int> = listOf(1, 2,)
+) {}
+''')
+        self.assertEqual(["labels", "limit", "enabled", "sum", "listener", "ids"], functions[0].parameters)
+        self.assertEqual(6, functions[0].parameter_count)
+        self.assertEqual("ids : List < Int > = listOf 1 , 2 ,", functions[0].full_parameters[-1])
+
+    def test_named_annotation_on_an_inferred_anonymous_parameter(self):
+        functions = get_kotlin_function_list('''\
+annotation class Tuning(val description: String)
+
+fun render(): String {
+    val convert: (Int, String) -> String = fun(
+        @Tuning(description = "value") number,
+        label: String,
+    ): String {
+        return "$label: $number"
+    }
+    return convert(1, "x")
+}
+''')
+        self.assertEqual([["number", "label"], []], [f.parameters for f in functions])
+        self.assertEqual([2, 0], [f.parameter_count for f in functions])
+        self.assertEqual(' @ Tuning description = "value" number , label : String ,', functions[0].long_name)

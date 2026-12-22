@@ -112,6 +112,7 @@ function declarationsOf(expect) {
 export function summarize({ fragments, expect, run }) {
   const notes = [];
   const declarations = declarationsOf(expect);
+  const sourceRoots = new Map();
   const declarationOf = (value) =>
     declarations.find(
       (declaration) =>
@@ -139,7 +140,13 @@ export function summarize({ fragments, expect, run }) {
       exclude(
         `of ${value.of}, but ${value.entry} declares ${declaration.parts} parts for ${unitNoun(declaration.unit, 2)}`,
       );
+    } else if (
+      sourceRoots.has(value.entry) &&
+      sourceRoots.get(value.entry) !== value.sourceRoot
+    ) {
+      exclude(`source root differs from other fragments for ${value.entry}`);
     } else {
+      sourceRoots.set(value.entry, value.sourceRoot);
       const { found } = declaration;
       found.set(value.part, [...(found.get(value.part) ?? []), value]);
     }
@@ -149,7 +156,12 @@ export function summarize({ fragments, expect, run }) {
     const evidence = evidenceOf(declaration);
     const entry = entries.find(({ path }) => path === declaration.entry);
     if (entry === undefined) {
-      entries.push({ path: declaration.entry, evidence: [evidence] });
+      const sourceRoot = sourceRoots.get(declaration.entry);
+      entries.push({
+        path: declaration.entry,
+        ...(sourceRoot === undefined ? {} : { sourceRoot }),
+        evidence: [evidence],
+      });
     } else {
       entry.evidence.push(evidence);
     }

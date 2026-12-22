@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-838-escaped-generic",
+  "title": "Keep functions with escaped generic return types in the TypeScript report",
+  "completedAt": "2026-12-21T22:16:55.167Z",
+  "developer": "Terry Yin",
+  "agent": "Aino-chan",
+  "host": "claude"
+}

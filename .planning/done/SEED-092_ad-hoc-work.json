@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-092#ad-hoc-work",
+  "title": "Use the Lizard process PR and process is…",
+  "completedAt": "2026-12-17T23:22:51.710Z",
+  "developer": "Terry Yin",
+  "agent": "Yumi-chan",
+  "host": "codex",
+  "intentCoverage": {
+    "report": "Wrap-up disposition — Checked 65799d44de1fbbffb642a19871048a9175544dc1. Caught. No follow-up.\n\nDough Intent Coverage for SEED-092#ad-hoc-work at 65799d44de1fbbffb642a19871048a9175544dc1\n\nVerdict — Caught. For #863, the moved tests detect a missed Fortran ELSE IF decision.\n\nIn an isolated archive, I restricted add_condition() in lizard_languages/fortran_states.py, FortranStates._state_global, to the joined ELSEIF spelling. I left fixtures and tests unchanged.\n\nIn Nix, python -m pytest -q -p no:cacheprovider test/test_languages/testFortranConditions.py passed 13 tests before and after restoration. With the fault, 11 passed and two CCN assertions failed. test_if_else at line 37 expected 4 and got 3. test_complexity at line 61 expected 11 and got 10.\n\nAn independent analyze_file.analyze_source_code check compared two .f90 subroutines using an IF chain in the first. The fault lowered its CCN from 3 to 2 only for spaced ELSE IF. ELSEIF stayed at 3 and the second procedure stayed at 1. Both procedures retained end lines 7 and 9. Restoring the file returned both spellings to 3. All 1,389 scratch file hashes matched the baseline after restoration and rerun.\n\nNext proof action — None for this path. The check confirms the existing #863 repair.\n\nTest runtime — Measured by pytest, 0.15 s baseline, 0.19 s faulted and 0.16 s restored.\nHuman effort — Unavailable because no human time was tracked.\nAgent effort — Unavailable because there was no independent effort meter.\n\n\n- **Invocation-to-report elapsed.** 26421 ms (measured), from 1797548648000 to 1797548674421 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n"
+  }
+}
