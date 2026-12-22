@@ -1,5 +1,5 @@
 """Nesting depth for Python suites and expressions."""
-from lizard_languages.python_token_syntax import FStringExpressionToken, FStringFieldStart
+from lizard_languages.python_token_syntax import FStringFieldStart
 
 
 _PYTHON_SUITES = frozenset(('if', 'elif', 'else', 'for', 'while', 'try',
@@ -24,12 +24,13 @@ class _PythonDepth:  # pylint: disable=R0903
         self.in_header = False
         self.declaring_function = None
         self.expressions = [_PythonExpression()]
-        self.field_groups = 0  # the open groups around the current f-string field
+        self.field_groups = []  # the open groups around each open f-string field
 
     def read(self, token):
         line = self.context.current_line
-        interpolation = isinstance(token, FStringExpressionToken)
-        if self.field_groups and (not interpolation or isinstance(token, FStringFieldStart)):
+        interpolation = getattr(token, 'fields', 0)
+        starts_field = isinstance(token, FStringFieldStart)
+        while len(self.field_groups) > interpolation - starts_field:
             self._end_field()
         if (line != self.last_line and len(self.expressions) == 1 and not interpolation and
                 line - token.count('\n') != self.last_line):
@@ -38,8 +39,8 @@ class _PythonDepth:  # pylint: disable=R0903
         if token == '\\\n' or (self.statement_start and token == 'async'):
             return
         function = self.declaring_function or self.context.current_function
-        if isinstance(token, FStringFieldStart):
-            self.field_groups = len(self.expressions)
+        if starts_field:
+            self.field_groups.append(len(self.expressions))
             self.expressions.append(_PythonExpression())
         if self.statement_start and token == 'def':
             # The declaration and its defaults execute in the enclosing scope.
@@ -57,9 +58,9 @@ class _PythonDepth:  # pylint: disable=R0903
 
     def _end_field(self):
         function = self.declaring_function or self.context.current_function
-        while len(self.expressions) > self.field_groups:
+        groups = self.field_groups.pop()
+        while len(self.expressions) > groups:
             self._close_group(function)
-        self.field_groups = 0
 
     def _close_group(self, function):
         group = self.expressions.pop()
@@ -102,7 +103,7 @@ class _PythonDepth:  # pylint: disable=R0903
         suites = function.block_levels
         function.nesting_depth = suites[-1][1] if suites else 0
         self.expressions = [_PythonExpression()]
-        self.field_groups = 0
+        self.field_groups = []
         self.in_header = False
 
 
