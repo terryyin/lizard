@@ -45,6 +45,45 @@ class Test_parser_for_Swift(unittest.TestCase):
         self.assertEqual("sayGoodbye", result[0].name)
         self.assertEqual(2, result[0].parameter_count)
 
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_swift_function_list('''\
+func readNotice(locale: String, notice: String = """
+    Service is unavailable.
+    Try again later.
+    """) -> String {
+    return locale + notice
+}
+''')
+        self.assertEqual(["locale", "notice"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
+    def test_wrapper_arguments_do_not_name_or_split_the_parameter(self):
+        functions = get_swift_function_list('''\
+func read(@Clamp(low: """
+    first
+    """, high: 100) _ id: Int, locale: String) {}
+func after() {}
+''')
+        self.assertEqual(
+            [("read", ["id", "locale"], 2), ("after", [], 0)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
+
+    def test_commas_in_types_and_defaults_stay_with_the_parameter(self):
+        functions = get_swift_function_list('''\
+func read(_ headers: Dictionary<String, String>, keys: [String] = ["id", "name"],
+          apply: (String, String) -> Void) {}
+''')
+        self.assertEqual(["headers", "keys", "apply"], functions[0].parameters)
+        self.assertEqual(3, functions[0].parameter_count)
+
+    def test_generic_default_and_comparison_keep_the_next_name(self):
+        functions = get_swift_function_list('''\
+func read(enabled: Bool = 1 < 2, headers: [String: Int] = Dictionary<String, Int>()) {}
+''')
+        self.assertEqual(["enabled", "headers"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
     def test_one_function_with_return_value(self):
         result = get_swift_function_list('''
             func sayGoodbye() -> String { }
