@@ -317,6 +317,15 @@ Former local code: DD-500.
 [Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-141.md#evidence-2026-12-07-lizard-dd-500).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
+- Execution: SEED-091#pr-781-ruby-nesting-depth at `f3c117c4`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 079, slices 1 to 4, commits `f3c117c4`, `9f3467f4`, `65e871e3` and `9bac8bb2`. Event date 2026-12-22.
+  - Observed effect: The passes for slices 1 and 2, two verbatim moves already compared line by line, made no edits and used about 63,000 and 54,000 tokens. The passes for slices 3 and 4, which changed behavior, each made small useful edits.
+  - Inference: A verbatim move with an accepted text comparison could be a stated reason to skip the pass.
+
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
 <a id="dd-501"></a>
