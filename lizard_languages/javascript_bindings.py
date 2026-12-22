@@ -207,6 +207,21 @@ class JavaScriptBindingsMixin:
             shadows = self.recursive_local_shadows = set()
         return shadows
 
+    def optional_call_binding(self, token):
+        """Mark `?.` after the bare name of a function that can call itself."""
+        functions = self.context.bare_recursive_functions
+        function = self.context.current_function
+        if getattr(function, 'optimistic', False) and function not in functions:
+            function = self.context.stacked_functions[-1]
+        if self.last_token != function.unqualified_name or function not in functions:
+            return token
+        scopes = [recursive_var_scope(self.context)]
+        state = self
+        while isinstance(state, JavaScriptBindingsMixin):
+            scopes.append(state.recursive_local_scope())
+            state = state._state
+        return OptionalCallBinding(token, function, scopes)
+
     def _read_declarator(self, token):
         """Read only the first token of each declarator in a tracked function."""
         self._state = self._state_global

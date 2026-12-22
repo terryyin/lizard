@@ -298,6 +298,15 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: This session's single screening run overlapped the first launch of #822's series, which was dropped and restarted.
   - Inference: A message does not hold a slot once its session is idle. A queued process or a lock per host does.
 
+- Execution: SEED-091#pr-800-ts-call-type-arguments
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Plan 061 remeasure learning; qualification note for master `b8ce0c6a` and candidate `6f6e6e33`; archived stale comparisons `stale-6324bcab-226b23a4/`, `stale-3c01feae-7e117450/` and invalid `inconclusive-short-batches` launches. Event dates 2026-12-22 to 2026-12-23.
+  - Observed effect: Slice 7 intervals became stale after later reader repairs and later trunk production changes. Several 12-launch comparisons were archived and restarted. Host load produced invalid short-batch launches and competing-load replacements. The final quiet series settled `api` inside 3% and left `api-parameters` and cognitive as confirmed slowdowns. Qualification was not claimed. PR #800 stayed open.
+  - Inference: A shared host still cannot keep a 12-launch paired series quiet while trunk production keeps moving. Each session still writes its own driver, load check and replacement rule.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -398,9 +407,30 @@ Other. This repository's analyzer is imported from the checkout. Direct `python`
   - Evidence: Completion observation retries for `/tmp/kotlin-completion-observe.py`; later successful command `nix develop -c env PYTHONPATH=. python /tmp/kotlin-completion-observe.py`. Event date 2026-12-22.
   - Observed effect: Seed-example and inventory observations failed until the import path was set inside Nix. Passing pytest runs were unaffected.
 
+- Execution: SEED-091#pr-800-ts-call-type-arguments
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: Completion observation retries for `/tmp/ts-completion-observe.py` and `/tmp/ts-pr800-gap-observe.py`; later successful command `nix develop -c env PYTHONPATH=. python ...`. Event date 2026-12-22.
+  - Observed effect: Direct seed-example observations failed until the import path was set inside Nix. Passing pytest runs were unaffected.
+
+## DD-505 — Remeasure driver aborted valid bound-not-met launches and stopped combining after the first miss
+
+Concrete defect. The paired protocol keeps every valid launch, including bound-not-met, and combines each workload. The first TypeScript remeasure driver used `set -e`, so `paired_benchmark.py` exit 1 on bound-not-met aborted the series. After a later complete series, `combine_launches.py` exit 1 on the `api` confirmed slowdown stopped the driver before it wrote `api-parameters-combined.json` or `cognitive-combined.json`. The coordinator combined those two separately. The driver was later rewritten to keep valid bound-not-met launches and to continue combining after a non-pass.
+
+### Occurrences
+- Execution: SEED-091#pr-800-ts-call-type-arguments
+  - Timestamp: unknown
+  - Tool: Cursor
+  - Model: grok-4.7
+  - Open Dough release: 0.3.125
+  - Evidence: `.git/worktrees/typescript-call-type-arguments-279d/open-dough/evidence/pr800-remeasure/run-remeasure.sh`; first driver used `set -euo pipefail`; later rewrite kept bound-not-met launches and continued after non-pass combine. Event date 2026-12-22.
+  - Observed effect: A valid bound-not-met launch stopped the series. A later complete series left two combined files unwritten until they were combined by hand.
+
 ## Retention
 
-- Highest allocated local number: 504
+- Highest allocated local number: 505
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
