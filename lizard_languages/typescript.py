@@ -359,6 +359,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         type_alias = None
         type_arguments = None
         special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
+        if not self.context.class_field_annotations:
+            special_tokens |= {';'}     # It can end a class field.
         while True:
             for token in tokens:
                 if type_alias is not None:
