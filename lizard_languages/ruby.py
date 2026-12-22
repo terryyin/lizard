@@ -3,9 +3,9 @@ Language parser for Ruby
 '''
 
 import re
-from bisect import bisect_left
+from functools import lru_cache
 
-from .rubylike import RubylikeReader, RubylikeStateMachine, _ends_value
+from .rubylike import RubylikeReader, RubylikeStateMachine
 from .js_style_regex_expression import js_style_regex_expression
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
 from .ruby_nesting import NESTING_METRICS, CombinedNesting
@@ -26,35 +26,16 @@ class MyToken(str):
 class _HeredocCall(MyToken):
     def __init__(self, match, executable):
         super().__init__(match)
-        self.opener = MyToken(match['heredoc_opener'])
-        self.opener.begin = match.start('heredoc_opener')
-        start, end = match.span('heredoc_suffix')
-        self.suffix_start = start - self.begin
-        self.suffix_end = end - self.begin
-        self.body_start = match.start('heredoc_body') - self.begin - 1 if executable else None
+        self.body_start = match.start('heredoc_body') - self.begin - 1
+        self.executable = executable
+
+
+class _Append(MyToken):
+    """The code from `pages <<~MASK` to a later line that reads `MASK`."""
 
 
 class _HeredocLines(str):
     """Line breaks in a literal whose opener was already emitted."""
-
-
-class _HeredocQueue(MyToken):
-    def __init__(self, match):
-        super().__init__(match)
-        self.openers = match['heredoc_queue']
-        self.command = match['heredoc_queue_command']
-
-
-def _heredoc_token(match):
-    if match['heredoc_queue']:
-        return _HeredocQueue(match)
-    body = match['heredoc_body']
-    executable = body and '#{' in body and match['heredoc_quote'] != "'" and any(
-        marker[0] == '#{' and not _HEREDOC_REFERENCE.match(body, marker.end())
-        for marker in _INTERPOLATION_MARKERS.finditer(body))
-    if match['heredoc_suffix'] or executable:
-        return _HeredocCall(match, executable)
-    return MyToken(match)
 
 
 class _MethodName(str):
@@ -112,42 +93,68 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
-# The opener can stand alone, follow an assignment, or appear in a call.
-# Keep a shift such as pages <<~mask separate. An apostrophe inside a word
-# is never code, so any opener before such text starts a heredoc.
-_HEREDOC_MEMBER = r"\.[A-Za-z_]\w*[!?]?(?:\([ \t]*(?:'[^'\r\n]*'|:\w+|\w+)?[ \t]*\))?"
-_HEREDOC_COMMAND_NAME = r"[a-z_]\w*[!?]?"
-_HEREDOC_COMMAND_PREFIX = r"^[ \t]*(?P<heredoc_queue_command>" + _HEREDOC_COMMAND_NAME + r")[ \t]+"
-_MAYBE_HEREDOC_COMMAND = re.compile(_HEREDOC_COMMAND_PREFIX + r"<<", re.M)
+# A `<<LABEL` after an operator, a comma or an open bracket starts a heredoc.
+# After a value, such as `@pages <<-delta` or `self <<-delta`, it appends or
+# shifts. After a name and a space, `puts <<~HELP`, it starts a heredoc
+# unless the name is a local variable. `_is_append` decides that.
+_HEREDOC_LABEL = r"(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`|[^\W\d]\w*)"
+_HEREDOC_OPENER = r"<<[-~]?" + _HEREDOC_LABEL
+_HEREDOC_RECEIVER = (
+    r"(?<![\w@$])(?<!(?<!:):)(?!(?:class|def|end|self|nil|true|false)\b)"
+    r"(?P<heredoc_receiver>[^\W\d]\w*[?!]?)[ \t]+(?=<<)")
 _HEREDOC_END = r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
-_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*"
+_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*\n"
 _SIMPLE_HEREDOC = (
-    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|(?P<heredoc_prose>))"
-    r"(?P<heredoc_opener><<(?P<heredoc_indent>[-~])?"
-    r"(?P<heredoc_quote>['\"`])?(?P<heredoc_label>[A-Za-z_]\w*)"
-    r"(?(heredoc_quote)(?P=heredoc_quote)))"
-    r"(?P<heredoc_suffix>(?(heredoc_prose)(?:(?!<<)[^\r\n])*|(?:" + _HEREDOC_MEMBER + r")*"
-    r"(?(heredoc_call)(?:[ \t]*,[ \t]*(?:\w+:[ \t]+)?[:@]?\w+)*[ \t]*[)\]]*)"
-    r"(?:[ \t]*\#[^\r\n]*)?))[ \t]*\r?\n"
+    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<=[=(,\[{|:+<>&;])[ \t]*|" + _HEREDOC_RECEIVER + r")"
+    r"<<(?P<heredoc_indent>[-~])?(?P<heredoc_quote>['\"`])?"
+    r"(?P<heredoc_label>[^\W\d]\w*)(?(heredoc_quote)(?P=heredoc_quote))"
+    r"(?P<heredoc_suffix>[^\n]*)\n"
     # The limit keeps a file with many shifts from being searched again and again.
-    r"(?(heredoc_prose)(?=(?:" + _HEREDOC_LINE + r"\n){0,99}?" + _HEREDOC_LINE + r"\w'\w)"
-    r"(?=(?:" + _HEREDOC_LINE + r"\n){1,100}" + _HEREDOC_END + r"))"
-    r"(?P<heredoc_body>(?:" + _HEREDOC_LINE + r"\n)*)" + _HEREDOC_END
+    r"(?(heredoc_receiver)(?=(?:" + _HEREDOC_LINE + r"){0,200}" + _HEREDOC_END + r"))"
+    r"(?P<heredoc_body>(?:" + _HEREDOC_LINE + r")*)" + _HEREDOC_END
 )
-_QUEUE_LABEL = r"""(?:'[A-Za-z_]\w*'|"[A-Za-z_]\w*"|`[A-Za-z_]\w*`|[A-Za-z_]\w*)"""
-_QUEUE_OPENER = r"<<[-~]?" + _QUEUE_LABEL
-_QUEUE_ARGUMENT = r"(?:\w+:[ \t]+)?" + _QUEUE_OPENER + r"(?:" + _HEREDOC_MEMBER + r")*"
-_QUEUE_NEXT = r"(?:[ \t]*,[ \t]*" + _QUEUE_ARGUMENT + r")"
-# The text of a command's heredocs is found after its receiver is known, so
-# a file with many shifts is not searched again for each of them.
-_QUEUE_LINE = (
-    r"(?:(?<=[(\[,])[ \t]*|" + _HEREDOC_COMMAND_PREFIX + r")(?P<heredoc_queue>" + _QUEUE_ARGUMENT
-    + r"(?(heredoc_queue_command)" + _QUEUE_NEXT + r"*|" + _QUEUE_NEXT + r"+))"
-    r"[ \t]*[)\]]*(?:[ \t]+(?:if|unless)\b[^#\r\n]+)?[ \t]*(?:\#[^\r\n]*)?\r?\n"
-)
-_QUEUE_OPENER_RE = re.compile(r"<<([-~]?)(" + _QUEUE_LABEL + ")")
-_LABEL_LINE = re.compile(r"^([ \t]*)([A-Za-z_]\w*)\r?$", re.M)
-_HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)\}")
+_NEXT_HEREDOC = re.compile(r"[=(,\[{:][ \t]*<<([-~]?)(" + _HEREDOC_LABEL + ")")
+_HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\}")
+_FIRST_TEXT = re.compile(
+    r"(?:[ \t]*\r?\n)*([ \t]*)((?:end|else|elsif|when|in|rescue|ensure)\b|[)\]}])?")
+# A name before one of these signs, or in a `def` line, can be a variable.
+_VARIABLES = re.compile(
+    r"\b[^\W\d]\w*(?=\s*(?:[,)|}\]:>]|(?:[-+*/%|&^]{0,2}|<<|>>)=(?![=~>])|in\b))"
+    r"|(?:=>|\bin\b)\s*\w+|\bdef\b[^\n]*")
+
+
+def _heredoc_token(match, file):
+    if match['heredoc_label'] is None:
+        return MyToken(match)
+    if match['heredoc_receiver'] and _is_append(match, file):
+        return _Append(match)
+    executable = _has_code(match['heredoc_body'], match['heredoc_quote'])
+    if match['heredoc_receiver'] or executable or match['heredoc_suffix'].strip():
+        return _HeredocCall(match, executable)
+    return MyToken(match)
+
+
+def _has_code(text, quote):
+    return "#{" in text and quote != "'" and any(
+        marker[0] == "#{" and not _HEREDOC_REFERENCE.match(text, marker.end())
+        for marker in _INTERPOLATION_MARKERS.finditer(text))
+
+
+def _is_append(match, file):
+    """The text of a heredoc is seldom indented like its opener. The statement
+    after `pages <<~MASK` is, unless it closes the block around it."""
+    source, start = match.string, match.start('heredoc_receiver')
+    if source[start-1:start] == '.':
+        return False
+    line = _FIRST_TEXT.match(source, source.rfind('\n', 0, start) + 1)
+    following = _FIRST_TEXT.match(source, match.start('heredoc_body'))
+    return (following[1] == line[1] or following[2] is not None) and (
+        match['heredoc_receiver'] in _variables_in(file))
+
+
+@lru_cache(maxsize=1)
+def _variables_in(source):
+    return frozenset(re.findall(r"\w+", " ".join(_VARIABLES.findall(source))))
 
 
 _INTERPOLATION_MARKERS = re.compile(r"\\.|#\{", re.S)
@@ -237,48 +244,25 @@ class RubyReader(RubylikeReader):
         plain_tokens = addition
         read_token = MyToken
         if "<<" in source_code:
-            addition += "|" + _QUEUE_LINE + "|" + _SIMPLE_HEREDOC
-            read_token = _heredoc_token
+            addition = "|" + _SIMPLE_HEREDOC + addition
+
+            def read_token(match):
+                return _heredoc_token(match, source_code)
         percent_strings = '%(' in source_code or '%Q(' in source_code
-        has_documentation = may_have_documentation(source_code)
-        has_heredoc_commands = _MAYBE_HEREDOC_COMMAND.search(source_code) is not None
         bracket_stack = []
         source = source_code
-        position = 0
-        known_locals = set()
-        label_lines = None
         while source is not None:
             tokens = tokens_ignoring_documentation(
                 source, addition, read_token, pattern_for_fragment(source, source is source_code),
-                has_documentation, start=position)
-            position = 0
-            if has_heredoc_commands:
-                tokens = _keep_local_shifts(tokens, source, plain_tokens, known_locals, bracket_stack)
+                may_have_documentation(source))
+            if read_token is not MyToken:
+                tokens = _read_appends(tokens, source, plain_tokens)
             for token in tokens:
-                if type(token) is _HeredocQueue:
-                    if label_lines is None:
-                        label_lines = _find_label_lines(source)
-                    bodies = _queued_heredoc_bodies(token, source, label_lines)
-                    header = compiled_token_pattern(
-                        r'|\#[^\n]*' + plain_tokens + ('|' + _QUEUE_OPENER if bodies else ''))
-                    end_of_opener = token.begin + len(token)
-                    yield from tokens_in_span(header, source, token.begin,
-                                              end_of_opener - bool(bodies), MyToken)
-                    if bodies:
-                        for start, position, quoted in bodies:
-                            body = ([] if quoted else
-                                    _interpolation_tokens(source, start, position, plain_tokens))
-                            yield from body or (_HeredocLines('\n' * source.count('\n', start, position)),)
-                        break
-                    continue
                 if token == "{":
                     bracket_stack.append("{")
                 elif token == "}":
                     if bracket_stack:
-                        opening = bracket_stack.pop()
-                        if isinstance(opening, set):
-                            known_locals &= opening
-                        elif opening == '#{':
+                        if bracket_stack.pop() == '#{':
                             source = '"'+source[token.begin + 1:]
                             yield token
                             break
@@ -294,13 +278,16 @@ class RubyReader(RubylikeReader):
                         source = source[token.begin + marker + 2:]
                         break
                 if type(token) is _HeredocCall:
-                    yield token.opener
                     yield from tokens_in_span(
-                        compiled_token_pattern(r'|\#[^\n]*' + addition), token,
-                        token.suffix_start, token.suffix_end, MyToken)
-                    body = (_interpolation_tokens(token, token.body_start, len(token), addition)
-                            if token.body_start is not None else [])
-                    yield from body or (_HeredocLines('\n' * token.count('\n')),)
+                        compiled_token_pattern(r"|\#[^\n]*|" + _HEREDOC_OPENER + plain_tokens),
+                        token, 0, token.body_start, MyToken)
+                    texts = _heredoc_texts(token, source)
+                    for start, end, executable in texts:
+                        text = executable and _interpolation_tokens(source, start, end, plain_tokens)
+                        yield from text or (_HeredocLines("\n" * source.count("\n", start, end)),)
+                    if len(texts) > 1:
+                        source = source[end:]
+                        break
                 else:
                     if percent_strings and token.startswith(('%(', '%Q(')) and '#{' in token:
                         token.percent_interpolation = addition
@@ -309,129 +296,27 @@ class RubyReader(RubylikeReader):
                 source = None
 
 
-def _find_label_lines(source):
-    """The lines that hold one word, by word and by whether an indented
-    line counts. Each place is counted from the end of the source, which
-    stays the same when the lexer drops what it has read."""
-    lines = {}
-    size = len(source)
-    for line in _LABEL_LINE.finditer(source):
-        place = (line.start() - size, line.end() - size)
-        lines.setdefault((line[2], True), []).append(place)
-        if not line[1]:
-            lines.setdefault((line[2], False), []).append(place)
-    return lines
+def _heredoc_texts(token, source):
+    """The start and end of each text that begins after the line of `token`,
+    in order, and whether it holds code in `#{...}`."""
+    start = token.begin + token.body_start
+    end = token.begin + len(token)
+    texts = [(start, end, token.executable)]
+    for indent, label in _NEXT_HEREDOC.findall(source, token.begin, start):
+        label_line = ("^[ \t]*" if indent else "^") + label.strip("'\"`") + r"\r?$"
+        closing = re.compile(label_line, re.M).search(source, end)
+        if closing:
+            start, end = end, closing.end()
+            texts.append((start, end, _has_code(source[start:end], label[0])))
+    return texts
 
 
-def _queued_heredoc_bodies(token, source, label_lines):
-    bodies = []
-    start = token.begin + len(token) - 1
-    for indentation, label in _QUEUE_OPENER_RE.findall(token.openers):
-        places = label_lines.get((label.strip("'\"`"), bool(indentation)), ())
-        closing = bisect_left(places, (start + 1 - len(source),))
-        if closing == len(places):
-            return []
-        end = len(source) + places[closing][1]
-        bodies.append((start, end, label.startswith("'")))
-        start = end
-    return bodies
-
-
-def _keep_local_shifts(tokens, source, addition, known_locals, bracket_stack):
-    """A receiver already declared as a local uses << as an operator.
-    The bracket of a `{ |job| ... }` block keeps the locals around it."""
-    line_names = set()
-    header = None
-    previous = None
-    pattern_depth = 0
-    pattern_key = None
-    expression_depth = 0
-    statement_tokens = 0
-    pin_depth = 0
-    pin_scopes = []
-    pattern = compiled_token_pattern(r'|\#[^\n]*' + addition)
-    for candidate in tokens:
-        if type(candidate) is _HeredocQueue and candidate.command in known_locals:
-            parts = tokens_in_span(pattern, source, candidate.begin,
-                                   candidate.begin + len(candidate), MyToken)
+def _read_appends(tokens, source, addition):
+    for token in tokens:
+        if type(token) is _Append:
+            yield from tokens_in_span(compiled_token_pattern(r'|\#[^\n]*' + addition), source,
+                                      token.begin, token.begin + len(token), MyToken)
         else:
-            parts = (candidate,)
-        for token in parts:
-            opens_pin = header == 'pattern' and token == '(' and previous == '^'
-            if header == 'pattern' and not opens_pin and not token.startswith('#'):
-                ends_key = token in (',', '}', ']', ')', 'if', 'unless', 'then', ';') or (
-                    token == '\n' and not pattern_depth)
-                if ends_key and pattern_key is not None:
-                    known_locals.add(pattern_key)
-                if ends_key or not token.isspace():
-                    pattern_key = None
-                if token in ('{', '[', '('):
-                    pattern_depth += 1
-                elif token in ('}', ']', ')') and pattern_depth:
-                    pattern_depth -= 1
-                elif pin_depth and token == ')':
-                    header = None
-                elif token in ('if', 'unless', 'then'):
-                    header = None
-            if opens_pin:
-                # Treat the pin as an expression that can contain its own pattern.
-                pin_scopes.append((pin_depth, pattern_depth))
-                pin_depth = 1
-                pattern_depth = 0
-                header = None
-            elif pin_depth == 1 and token == ')':
-                pin_depth, pattern_depth = pin_scopes.pop()
-                header = 'pattern'
-            elif pin_depth and token == '(':
-                pin_depth += 1
-            elif pin_depth and token == ')':
-                pin_depth -= 1
-            if token in ('\n', ';'):
-                if not (header == 'block' or header == 'parameters' and expression_depth
-                        or header == 'pattern' and pattern_depth):
-                    header = None
-                line_names.clear()
-                if token == ';' or (previous is not None and (
-                        _ends_value(previous) or previous in ('begin', 'do', 'else', 'ensure', 'then'))):
-                    statement_tokens = 0
-            elif token in ('=', '+=', '-=', '*=', '/=', '%=', '<<='):
-                known_locals.update(line_names)
-            elif token == 'def' and previous != '.':
-                known_locals.clear()
-                header = token
-                expression_depth = 0
-            elif token == 'for':
-                header = token
-            elif token == 'in' and previous != '.':
-                header = None if header == 'for' else 'pattern'
-                pattern_depth = 0
-            elif (token == '=>' and header is None and not expression_depth and
-                  statement_tokens == 1 and previous.lstrip('@$').rstrip('?!').isidentifier()):
-                header = 'pattern'
-                pattern_depth = 0
-            elif token == '|' and header != 'pattern':
-                header = 'block' if previous in ('do', '{') else None
-                if previous == '{':
-                    bracket_stack[-1] = known_locals.copy()
-            elif token.isidentifier():
-                line_names.add(token)
-                if header == 'def':
-                    header = 'parameters'
-                elif header:
-                    known_locals.add(token)
-            elif header and token.endswith(':') and token[:-1].isidentifier():
-                if header == 'pattern':
-                    pattern_key = token[:-1]
-                else:
-                    known_locals.add(token[:-1])
-            if token in ('{', '[', '('):
-                expression_depth += 1
-            elif token in ('}', ']', ')') and expression_depth:
-                expression_depth -= 1
-            if not token.isspace() and not token.startswith('#'):
-                previous = token
-                if token != ';':
-                    statement_tokens += 1
             yield token
 
 
