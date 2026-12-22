@@ -17,12 +17,16 @@ table name, static PHP calls and `function M:e()` are out, as the story lists.
 ## Current decisions
 
 - The existing owner is `_arm_word`, in `lizard_ext/cognitive_lookahead.py`
-  since slice 1. It
-  already reads the token before a member operator and compares it with
+  since slice 1. It already reads the token before a member operator and compares it with
   `_SELF_REFERENCES`. Extend that check and add no second one. Add no state
   to the counter, the shared context or the readers.
 - The tokens are already there. PHP gives `$this` and `?->` as single tokens,
-  Groovy gives `?.` and `*.`, and Kotlin gives `this?` and `this!!`.
+  Groovy gives `?.` and `*.`, and Kotlin gives `this?` and `this!!`. Each is
+  declared on its own language's profile. JavaScript has `$this` as an
+  ordinary variable, and Swift, Dart and Ruby also tokenize `this?`.
+- Groovy's `?.` is a member operator on its profile. The planned
+  `optional_chaining` exempts receivers that end in `)`, so
+  `getProvider(f)?.via()` would keep its false point.
 - Lua's `:` is a member operator only for Lua. Declare it on Lua's profile.
   Do not test the language name in the counter, and do not add `:` to the
   shared `_MEMBER_ACCESS`, where it would catch ternaries and labels.
@@ -105,7 +109,7 @@ skipped) pass with no test changed. The files have 228 and 58 lines.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a PHP, Groovy, Kotlin or Lua method that calls its own name
 through a member operator, when Lizard analyzes it with `cognitive`, the
@@ -114,7 +118,7 @@ object and nothing otherwise.
 
 One rule serves the four languages: the receiver token decides. The
 languages differ only in data, which are the receiver tokens, the member
-operators, Groovy's `optional_chaining` and Lua's declared `self`.
+operators and Lua's declared `self`.
 
 Proof: the seed's key examples as tests in
 `testCognitiveReceiverRecursion.py`, through `analyze_file` with the
@@ -124,6 +128,13 @@ value, so the rule is not simply inverted, and the Lua closure without a
 `self` parameter, which has 0: `$this?->opt()` 1, Groovy
 `this?.k()` 1, Kotlin `o?.j()` 0 and Lua `path:find()` 0. Then the full
 suite.
+
+Observed December 22: the new tests failed 10 of 18 on slice 1's code, in all
+four languages, and pass now. The full suite gives 5,035 passed, 6 skipped.
+The last part of a dotted name matches only in Lua and only after a member
+operator, so a bare `find()` in `M.find` and Ruby's `self.run` keep 0.
+`conn.self:r()` in `function M.r(self, conn)` gives 1, because the check sees
+one token before the operator. The PR gives 0. No corpus file shows it.
 
 ### 3. Explain every difference from the PR on real code
 
@@ -149,6 +160,21 @@ from master that is not a receiver call.
 
 Proof: the list of differing functions with the kind of each, kept as
 [local evidence](../../../.agents/skills/lizard-process-pr/SKILL.md#keep-evidence-local).
+
+Observed December 22 on 3,203 files and 29,441 functions: PHP-Parser
+`de4244d3` `lib/` (271 files), Neovim `b3098850` `runtime/lua/` (167),
+kotlinx.coroutines `c4b492a7` (1,060) and Nextflow `01ff763d` (1,705).
+
+- Candidate against the PR head: no function differs because of a receiver.
+  `ConstExprEvaluator::evaluateBinaryOp` differs by 2 in CCN and in cognitive
+  complexity, because the PR's base lacks master's PHP word operators. None of
+  the three excluded kinds shows up in these files.
+- Candidate against master: 43 functions differ, each in a call to its own
+  name through a receiver. 29 Groovy and 8 Lua functions lose a point for a
+  call on another object, and 6 PHP functions gain one for `$this->`. Names,
+  lines and CCN are equal. No Kotlin result changes.
+- 3,848 files in C, Go, Java, JavaScript, Python, Ruby, shell and TypeScript,
+  with 44,675 functions, are identical to master.
 
 ### 4. Show that cognitive analysis stays fast enough
 

@@ -1,6 +1,5 @@
 """Judgments that wait for the next token: recursive calls and labels."""
 
-from .cognitive_profile import _MEMBER_ACCESS, _SELF_REFERENCES
 from lizard_languages.javascript_expression import FunctionCallParen
 
 
@@ -12,23 +11,31 @@ class _NextTokenJudgments(object):
         a call to the function itself and a ``break``/``continue`` label."""
         state = self.state
         function = self.function
+        profile = self.profile
         # The reader may still be appending to the name (``A`` -> ``A::f``),
         # so it is compared on every candidate token.
-        if token in function.name and token == function.unqualified_name:
+        if token in function.name and (
+                token == function.unqualified_name
+                or (profile.self_is_parameter
+                    and state.prev in profile.member_access
+                    and function.name.endswith('.' + token))):
             previous = state.prev
             # A grouped or type-asserted optional receiver could be `this`.
-            if previous in _MEMBER_ACCESS or (
-                    previous == '?.' and self.profile.optional_chaining
+            if previous in profile.member_access or (
+                    previous == '?.' and profile.optional_chaining
                     and state.prev2 not in (')', '!')):
-                calls = previous != '::' and state.prev2 in _SELF_REFERENCES
+                calls = (previous != '::'
+                         and state.prev2 in profile.self_references
+                         and (not profile.self_is_parameter
+                              or function.parameters[:1] == [state.prev2]))
             else:
                 calls = getattr(token, 'is_member_name', False) or not (
-                    self.profile.reserved_structures
+                    profile.reserved_structures
                     and self._is_structure(token))
             if calls:
                 state.pending_call = True
                 state.pending += 1
-        if token in self.profile.jumps and \
+        if token in profile.jumps and \
                 not getattr(token, 'is_member_name', False):
             state.pending_jump_line = self.line
             state.pending += 1
