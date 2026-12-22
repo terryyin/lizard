@@ -106,6 +106,34 @@ end
         self.assertIn(('fallback', 14, 16),
                       [(fn.name, fn.start_line, fn.end_line) for fn in functions])
 
+    def test_an_empty_regexp_default_keeps_the_header_and_later_methods(self):
+        source = '''
+def expect_warning(expected=//)
+  log(expected)
+end
+
+def scan(line, patterns = [//], fallback: match(//)) # do not log
+  log(line)
+end
+
+def match_all(first = //, # (the default
+              last = 1)
+  log(first)
+end
+
+def after(line)
+  log(line) if line
+end
+'''
+
+        functions = get_ruby_function_list(source)
+
+        self.assertEqual(
+            [('expect_warning', 2, 4, 1, 1), ('scan', 6, 8, 1, 3),
+             ('match_all', 10, 13, 1, 2), ('after', 15, 17, 2, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count)
+             for fn in functions])
+
     def test_one_function_loc(self):
         result = get_ruby_function_list('''
             def f
