@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "sessionId": "8f1375cd-7632-4617-af0f-0f7631554606",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-21T15:50:00.720Z",
+  "story": "SEED-091#pr-861-rust-local-functions",
+  "ranges": [
+    {
+      "base": "93bf0510ae7b64711037c0f2e6a6aa067fe496ab",
+      "candidate": "7248b8bd6ee7a9c106f028c5fb3f46e3eac7a4db"
+    },
+    {
+      "base": "7248b8bd6ee7a9c106f028c5fb3f46e3eac7a4db",
+      "candidate": "bc8b9b0774e6101ea654f65734dd54918fa79d3a"
+    },
+    {
+      "base": "bc8b9b0774e6101ea654f65734dd54918fa79d3a",
+      "candidate": "87a58f41618ed172fcfb5970d7ad2c3551d7e19a"
+    },
+    {
+      "base": "87a58f41618ed172fcfb5970d7ad2c3551d7e19a",
+      "candidate": "4633ef38a870d7899230b565703e4d26ebd33b50"
+    },
+    {
+      "base": "4633ef38a870d7899230b565703e4d26ebd33b50",
+      "candidate": "02d8e74b2bfcef69830cb80b95afb39f7f4a6ad9"
+    },
+    {
+      "base": "02d8e74b2bfcef69830cb80b95afb39f7f4a6ad9",
+      "candidate": "d4cb256de5bc1b36f4624e8f3f9c70c8e8e4829b"
+    },
+    {
+      "base": "d4cb256de5bc1b36f4624e8f3f9c70c8e8e4829b",
+      "candidate": "65c419c6f9c623f8e7a5255429041ed615512cdd"
+    }
+  ]
+}
