@@ -76,7 +76,13 @@ class LizardExtension(object):  # pylint: disable=R0903
         if grouped_owner:
             depth_tokens = depth_tokens.union(('${',))
         previous = None
+        # Nothing else in this loop reads the tokens of such a language.
+        skips_tokens = not track_lines and implied_semicolons is None and branch_prefixes is None
         for token in tokens:
+            if skips_tokens and token not in depth_tokens:
+                previous = token
+                yield token
+                continue
             if chain is not None:
                 chain = chain.before_token(token, reader)
             if implied_semicolons and implied_semicolons.before_token:
