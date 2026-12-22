@@ -312,7 +312,8 @@ def _plain_heredoc_at(source, opener):
     start = opener
     while start > 0 and source[start-1] in ' \t':
         start -= 1
-    match = re.compile(_SIMPLE_HEREDOC, re.M).match(source, start)
+    pattern = re.compile(_SIMPLE_HEREDOC, re.M)
+    match = pattern.match(source, start) or pattern.match(source, opener)
     if match is not None:
         parts = match.groupdict()
         if parts.get('heredoc_quote') == "'" or not _has_regexp_expression(parts.get('heredoc_body', '')):

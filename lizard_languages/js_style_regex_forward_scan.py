@@ -343,10 +343,14 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
         heredoc_start = heredoc_end = 0
         while i < n:
             char = source[i]
-            if ruby_heredocs and not ruby_append and source.startswith('<<', i):
+            if ruby_heredocs and i >= heredoc_end and source.startswith('<<', i):
                 heredoc = _plain_heredoc_at(source, i)
                 if heredoc:
                     after_operand()
+                    # The rest of the opener's line is code.
+                    i, line_end = heredoc.span('heredoc_suffix')
+                    while i < line_end:
+                        advance()
                     i = heredoc.end()
                     continue
             if ruby_documentation and source[i] in '=%_':
