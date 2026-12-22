@@ -144,3 +144,7 @@ val convert: ((Int, String) -> Int)?.(Int) -> Int =
     fun ((Int, String) -> Int)?.(@Tuning(description = "value") number) = number
         ''')
         self.assertEqual([("", ["number"])], [(f.name, f.parameters) for f in result])
+
+    def test_trailing_comma_after_an_inferred_anonymous_parameter(self):
+        result = get_kotlin_function_list("val same: (Int) -> Int = fun(number,) = number")
+        self.assertEqual([("", ["number"])], [(f.name, f.parameters) for f in result])
