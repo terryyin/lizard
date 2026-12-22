@@ -27,13 +27,17 @@ class _Header:  # pylint: disable=too-few-public-methods
 
 class _Group:  # pylint: disable=too-few-public-methods
 
-    def __init__(self, opener, suspends):
+    def __init__(self, opener, suspends, repeats=False):
         self.opener = opener
         self.suspends = suspends
+        self.repeats = repeats
 
 
 class RustConditionNesting:
     """A brace after an operator, in a pattern or after a match value is part of the condition."""
+
+    # The tokens to read outside a condition. A "}" ends the level of a match guard.
+    _reads = _STARTS | {'}'}
 
     def __init__(self, context):
         self.context = context
@@ -41,8 +45,9 @@ class RustConditionNesting:
 
     def read(self, tokens):
         previous = None
+        reads = self._reads
         for token in tokens:
-            if token == '\n' or not self._open and token not in _STARTS:
+            if token == '\n' or not self._open and token not in reads:
                 closed = None
             else:
                 closed = self._read(token, previous)
@@ -56,6 +61,8 @@ class RustConditionNesting:
     def _read(self, token, previous):
         header = self._header()
         if token in _CLOSERS:
+            if token == '}':
+                self.context.end_statement()
             return self._pop_group(_CLOSERS[token])
         if token in _STARTS and not getattr(token, 'is_member_name', False):
             if header:
@@ -115,7 +122,13 @@ class RustConditionNesting:
 
 
 class SwiftConditionNesting(RustConditionNesting):
-    """The token after a closing brace tells a trailing closure from the body."""
+    """The token after a closing brace tells a trailing closure from the body.
+
+    The "while" after a "repeat" body has no body of its own.
+    """
+
+    _reads = _STARTS | {'repeat'}
+    _repeated = False
 
     def _read(self, token, previous):
         header = self._header()
@@ -124,6 +137,18 @@ class SwiftConditionNesting(RustConditionNesting):
                 self._open.pop()
                 self.context.end_statement()
             header.closing_line = None
+        repeated, self._repeated = self._repeated, False
+        if self._open and self._open[-1].opener == 'repeat':
+            self._open.pop()
+            if token == '{':
+                self._open.append(_Group('{', suspends=False, repeats=True))
+                return None
+        if token == 'repeat':
+            if not getattr(token, 'is_member_name', False):
+                self._open.append(_Group('repeat', suspends=False))
+            return None
+        if repeated and token == 'while':
+            return None
         return super()._read(token, previous)
 
     def _in_condition(self, header, previous):
@@ -131,6 +156,7 @@ class SwiftConditionNesting(RustConditionNesting):
 
     def _close(self, group):
         super()._close(group)
+        self._repeated = group.repeats
         header = self._header()
         if header and group.opener == '{':
             header.closing_line = self.context.current_line
