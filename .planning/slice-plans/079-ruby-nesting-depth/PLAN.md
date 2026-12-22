@@ -204,7 +204,7 @@ master, and none moved further than after slice 3.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given master and the slice 4 candidate, when both analyze the
 same real Ruby and Lua files with no extension, `nd`, `ns` and both, every
@@ -224,6 +224,18 @@ slice 4.
 
 Proof: the counts and the list of read changes with a verdict for each,
 kept as [local evidence](../../../.agents/skills/lizard-process-pr/SKILL.md#keep-evidence-local).
+
+Result, for `9bac8bb2` against master `f740f34d`: with `none`, `nd`, `ns` and
+`nd+ns`, only Ruby nesting depth moves, in 1,185 of 16,219 functions, the same
+ones with `nd` and `nd+ns`. All 4,064 Lua functions are equal. Every change is
+judged against the syntax tree and not only a sample: 1,144 are exact, 10 come
+closer and none is worse. The other 31 sit where master already misreads a
+heredoc or a regular expression, so no `def` has their lines. All 31 go down,
+and reading them showed each to be nearer the code. The corpus is 326 Ruby
+files of Action Pack and Active Model (rails `45d82717`) and Jekyll
+(`97c3bdc8`), 1,125 files of six other Rails libraries, and 167 Lua files of
+Neovim (`361fa347`), kept with the scripts in
+`~/.cache/lizard-SEED-091-ruby-nd`.
 
 ### 6. Show that Ruby and Lua analysis stays fast enough
 
