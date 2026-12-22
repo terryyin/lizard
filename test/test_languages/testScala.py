@@ -779,6 +779,7 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
             ('nested interpolation', 's"${s"${id}"}"'),
             ('code on several lines', 's"""user ${\nid\n}"""'),
             ('call argument', 'print(s"user ${id}")'),
+            ('XML splice', '<b>{id}\n</b>'),
         )
         for name, branch in cases:
             with self.subTest(name):
