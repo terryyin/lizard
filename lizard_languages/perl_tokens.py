@@ -22,7 +22,7 @@ _COMMENT_SPACE = re.compile(r'\s+(?:#[^\n]*\s*)*')
 _LITERAL = re.compile(r'.+', re.DOTALL)
 _HEREDOC = re.compile(
     r"""<<(?P<indent>~?)(?:(?P<bare>\\?\w+)|[ \t]*(?P<quote>['"`])(?P<quoted>[^\n]*?)(?P=quote))""")
-_READLINE = re.compile(r'<<>>|<(?:\$?[\w:]+)?>')
+_GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
 _SIGILS = frozenset(('$', '@', '%', '&', '$#'))
 NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
 _TERM_PREFIX = frozenset((
@@ -32,10 +32,11 @@ _TERM_PREFIX = frozenset((
 ))
 _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
+    r"|[^\S\n]+|[\n(){}\[\],;]"
     r"|\#[^\n]*"
     r"|\$\#(?=\$|\w|\{)|\$(?:\^[A-Z]|[!@?/'\"`\\<>|&+.,;:\-=~*%])"
     r"|`(?:\\.|[^`\\])*`"
-    r"|(?P<perl_quote><(?=<(?!=)|[>$\w])|//=?|/=?|(?:q[qwxr]?|tr|[msy])\b)"
+    r"|(?P<perl_quote>(?<!<)<(?!=|<=)|\*(?=\w)|//=?|/=?|(?:q[qwxr]?|tr|[msy])\b)"
 )
 
 
@@ -53,65 +54,68 @@ def perl_tokens(source, addition, token_class, documentation):
 
 def _tokens_in_span(source, pattern, token_class, start, stop):
     previous = before_previous = ''
-    matches = pattern.finditer(source, start, stop)
     heredocs = []
-    while (match := next(matches, None)) is not None:
-        if match.lastgroup == 'perl_documentation':
-            yield from repeat('\n', match[0].count('\n'))
-            continue
-
-        token = match[0]
-        if token == '\n' and heredocs:
-            end = match.end()
-            for label, indented in heredocs:
-                end = _skip_heredoc(source, end, stop, label, indented)
-            yield from repeat('\n', source.count('\n', match.start(), end))
-            matches = pattern.finditer(source, end, stop)
-            heredocs.clear()
-            continue
-
-        literal_end = None
-        if match.lastgroup == 'perl_quote':
-            literal_end = _quote_end(source, match, previous, before_previous, heredocs)
-            if isinstance(literal_end, _EvaluatedReplacement):
-                yield from _evaluated_tokens(source, pattern, token_class, match.start(), literal_end)
-                matches = pattern.finditer(source, literal_end.quote_end, stop)
-                before_previous, previous = previous, None
+    while True:
+        for match in pattern.finditer(source, start, stop):
+            group = match.lastgroup
+            token = match[0]
+            if group == 'perl_documentation':
+                yield from repeat('\n', token.count('\n'))
                 continue
-        if literal_end is not None and literal_end != match.end():
-            # The regular expression only matched the opener. Resume after the literal.
-            token = source[match.start():literal_end]
-            matches = pattern.finditer(source, literal_end, stop)
-            if token_class:
-                match = _LITERAL.match(source, match.start(), literal_end)
-        yield token_class(match) if token_class else token
-        if not (token.isspace() or token.startswith('#')):
-            before_previous, previous = previous, token if literal_end is None else None
+            if heredocs and token == '\n':
+                # Keep the body and terminator as a multiline literal for NLOC.
+                start = match.start()
+                for label, indented in heredocs:
+                    start = _heredoc_end(source, start + 1, stop, label, indented)
+                yield _literal_token(source, match.start(), start, token_class)
+                heredocs.clear()
+                break
+
+            literal_end = None
+            if group == 'perl_quote':
+                literal_end = _quote_end(source, match, previous, before_previous, heredocs)
+                if isinstance(literal_end, _EvaluatedReplacement):
+                    yield from _evaluated_tokens(source, pattern, token_class, match.start(), literal_end)
+                    before_previous, previous = previous, None
+                    start = literal_end.quote_end
+                    break
+                if literal_end is not None and literal_end != match.end():
+                    # The pattern matched only the opener. Resume after the literal.
+                    start = literal_end
+                    yield _literal_token(source, match.start(), start, token_class)
+                    before_previous, previous = previous, None
+                    break
+            yield token_class(match) if token_class else token
+            if not (token.isspace() or token and token[0] == '#'):
+                before_previous, previous = previous, token if literal_end is None else None
+        else:
+            return
 
 
 def _evaluated_tokens(source, pattern, token_class, start, replacement):
     # Emit one token for the substitution itself, then lex only the /e code.
-    if token_class:
-        yield token_class(_LITERAL.match(source, start, replacement.start))
-    else:
-        yield source[start:replacement.start]
+    yield _literal_token(source, start, replacement.start, token_class)
     yield from _tokens_in_span(source, pattern, token_class, replacement.start, replacement.stop)
+
+
+def _literal_token(source, start, end, token_class):
+    if token_class:
+        return token_class(_LITERAL.match(source, start, end))
+    return source[start:end]
 
 
 def _quote_end(source, match, previous, before_previous, heredocs):
     token = match[0]
-    if token == '<':
-        if _expects_term_after(previous, before_previous):
-            readline = _READLINE.match(source, match.start(), match.endpos)
-            if readline:
-                return readline.end()
-            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
+    if token[0].isalpha():
+        return _quote_operator_end(source, match, previous)
+    if not _expects_term_after(previous, before_previous):
         return None
     if token.startswith('/'):
-        if _expects_term_after(previous, before_previous):
-            return _delimited_quote_end(source, '/', match.start(), match.endpos)
-        return None
-    return _quote_operator_end(source, match, previous)
+        return _delimited_quote_end(source, '/', match.start(), match.endpos)
+    term = _GLOB_OR_READLINE.match(source, match.start(), match.endpos)
+    if term:
+        return term.end()
+    return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
 
 
 def _heredoc_opener_end(source, start, stop, heredocs):
@@ -194,12 +198,12 @@ def _skip_delimited(source, start, stop):
     return None
 
 
-def _skip_heredoc(source, start, stop, label, indented):
+def _heredoc_end(source, start, stop, label, indented):
     while start < stop:
         newline = source.find('\n', start, stop)
         end = stop if newline == -1 else newline
         line = source[start:end].rstrip('\r')
-        start = min(end + 1, stop)
         if (line.lstrip(' \t') if indented else line) == label:
-            break
-    return start
+            return end
+        start = end + 1
+    return stop
