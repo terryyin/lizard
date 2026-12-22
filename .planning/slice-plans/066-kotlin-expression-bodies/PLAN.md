@@ -170,7 +170,7 @@ at `7e84e582`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: When a prefix can introduce either a continuation or the next
 declaration, inspect the token following the annotation or label. Keep
@@ -180,6 +180,14 @@ Proof: Port the annotation and label tests and run the focused suite.
 Check accumulate 1–4 with CCN 2 and count 6–6 before the annotation on
 countLegacy 9–11. Cover grouped annotations before add@, multiline
 arguments, an annotation on the equals line and a completed annotated cast.
+
+Accepted: the continuation already inspects after `@` and after a label.
+Named ranges match: accumulate 1–4 CCN 2, count 6–6, countLegacy 9–11,
+grouped `add@` total 1–6 CCN 2, multiline `f` 2–4, equals-line `unchecked`
+2–3, annotated cast `natural` 2–2. The seven contributed tests live in
+`testKotlinExpressionAnnotations.py`. Focused Kotlin pytest passed 144
+tests after the port and again after the coordinator recheck. The reader
+was unchanged, so the language and extension suites were not rerun.
 
 ### 5. Keep complete generic calls inside callbacks
 
@@ -233,11 +241,14 @@ each slice. Before completion run `nix develop -c python -m pytest` and
 - Continuation lives in `KotlinExpressionBody`. The reader offers each
   significant token; the body decides whether it ends. Signature parsing
   stays in `kotlin_function_signature.py`.
-- Adapting the revised PR continuation made some slice 4 annotation and
-  label cases and slice 5 emptyMap callback cases already pass. Those
-  slices still own their ported tests. Nesting still carries over between
-  expression functions: three expression `if/else` functions report nested
-  structures 1, 3, 5. Slice 6 still owns `implied_semicolons`.
+- Adapting the revised PR continuation made the slice 4 annotation and
+  label observations pass before their tests were ported. Slice 4's
+  product work was those seven tests in
+  `testKotlinExpressionAnnotations.py`. Slice 5 emptyMap callback cases
+  already pass and still own their ported tests. Nesting still carries
+  over between expression functions: three expression `if/else` functions
+  report nested structures 1, 3, 5. Slice 6 still owns
+  `implied_semicolons`.
 - Setter parameter names on the Call fixture remain empty, as on the
   pre-slice reader. The seed asked that accessors stay separate on lines
   13 and 14.
