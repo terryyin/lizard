@@ -120,9 +120,10 @@ class _Heredocs:
 
     def end_of_text(self, opener, before, source, start):
         """The end of the label line of `opener`, which follows `before`, in
-        `source` from `start`. None if `<<` is an operator."""
+        `source` from `start`, or -1 if no line follows. None if `<<` is an
+        operator."""
         name = _COMMAND_NAME.search(before)
-        if opener in self.unclosed or name and self.variables.get(opener) or not (
+        if start < 0 or opener in self.unclosed or name and self.variables.get(opener) or not (
                 name or _EXPRESSION_START.search(before)):
             return None
         label = opener.lstrip('<-~')
