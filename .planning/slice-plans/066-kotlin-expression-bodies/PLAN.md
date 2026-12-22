@@ -308,6 +308,11 @@ each slice. Before completion run `nix develop -c python -m pytest` and
   snapshot 3–3 CCN 1 with handler 1–5 CCN 2, and anonymous 2–2 CCN 1
   with `f` 1–4 CCN 2. Slice 7 restores those tests.
 
+## Execution complete
+
+Product advice: no change. Keep current queue order. Remaining parser work,
+including SEED-094’s Kotlin nesting qualification, stays where it is.
+
 ## Plan review
 
 Slice-plan refinement was unnecessary. The six slices reuse the tested
