@@ -388,3 +388,18 @@ end
     function, = analyze_file.analyze_source_code('explain.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (9, 2)
+
+
+@pytest.mark.parametrize('literal', ['<<~TEXT\n    #{CODE}\n  TEXT', '%(#{CODE})'])
+def test_a_regexp_after_an_operator_in_an_interpolation_is_not_code(literal):
+    code = 'line if line =~ /unless "/'
+    source = '''def quote(line)
+  puts ''' + literal.replace('CODE', code) + '''
+end
+def after(ready)
+  log if ready
+end
+'''
+    result = analyze_file.analyze_source_code('quote.rb', source)
+
+    assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [('quote', 2), ('after', 2)]
