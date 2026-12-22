@@ -188,7 +188,7 @@ class RubylikeFunctionStates(CodeStateMachine):
             return
         if self.br_count:
             self.br_count += (token in ('(', '[', '{', '${')) - (token in (')', ']', '}'))
-        elif token in (',', ')'):
+        elif token in (',', ')') and not self._in_block_of_default():
             self._finish_parameter()
             if token == ')':
                 self._plain_parameters(token)
@@ -215,6 +215,9 @@ class RubylikeFunctionStates(CodeStateMachine):
         start, *rest = self.parameter_slot or ('',)
         return start == '(' or start[:-1].isidentifier() and start[-1] == ':' or (
             start.isidentifier() and rest[:1] == ['='])
+
+    def _in_block_of_default(self):
+        return 'do' in self.parameter_slot and 'end' not in self.parameter_slot
 
     def _finish_parameter(self):
         slot, self.parameter_slot = self.parameter_slot, []
