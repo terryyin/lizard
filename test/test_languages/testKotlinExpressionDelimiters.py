@@ -109,3 +109,12 @@ fun classify(candidate: () -> ({return_type}), value: Any): Boolean {{
 }}
 """)
                 self.assertEqual([("", 4, 4, 1), ("classify", 2, 7, 2)], function_range_and_ccn(result))
+
+    def test_annotated_function_type_arrow_stays_inside_an_anonymous_argument(self):
+        result = get_kotlin_function_list("""
+fun register(screens: List<Any>, ready: Boolean) {
+    screens.map(fun(screen: Any) = screen as? @Composable () -> Unit ?: Empty)
+    if (ready) screens.clear()
+}
+""")
+        self.assertEqual([("", 3, 3, 2), ("register", 2, 5, 2)], function_range_and_ccn(result))
