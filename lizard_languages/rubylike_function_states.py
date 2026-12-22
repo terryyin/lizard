@@ -31,14 +31,12 @@ class RubylikeFunctionStates(CodeStateMachine):
     # pylint: disable=R0903
     # disabled E1101 because RubylikeStateMachine has the shared members
     # pylint: disable=E1101
-    parameter_start = None
-    parameter_has_group = False
-    parameter_allows_group = False
 
     def __init__(self, context):
         super().__init__(context)
         self.name_on_def_line = True
         self.enclosing_nesting = None
+        self.parameter_slot = []
 
     def _start_function(self, name):
         self.context.push_new_function(name)
@@ -84,9 +82,10 @@ class RubylikeFunctionStates(CodeStateMachine):
         if token == ".":
             self.context.add_to_function_name(token)
             self.next(self._def_class_method)
-        elif token == "(" and not (
+        elif token == "(" and self.last_token != ")" and not (
                 self.PARAMETERS_ON_DEF_LINE and self.is_newline()):
-            # On the next line, `(a || b) if c` starts the body.
+            # On the next line, `(a || b) if c` starts the body.  So does a
+            # bracket after the parameters: `def next_id(id) (id + 1) end`.
             self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
@@ -186,27 +185,27 @@ class RubylikeFunctionStates(CodeStateMachine):
             self._after_empty_regexp(token)
             return
         if self.br_count:
-            self._read_grouped_parameter(token)
-            return
-        if token in (',', ')'):
+            self.br_count += (token in ('(', '[', '{', '${')) - (token in (')', ']', '}'))
+        elif token in (',', ')'):
             self._finish_parameter()
-        elif token == 'end' and not self.parameter_allows_group:
+            if token == ')':
+                self._plain_parameters(token)
+            return
+        elif token == 'end' and not self._slot_takes_an_expression():
             # An end outside a default can come from a generated method
             # whose header was cut short by a comment.
             self._finish_parameter()
             self.next(self._plain_parameters, token)
             return
-        else:
-            if self.parameter_start is None:
-                self.parameter_start = token
-                self.parameter_allows_group = (
-                    token == '(' or (token.endswith(':') and token[:-1].isidentifier()))
-            elif token == '=' and self.last_token is self.parameter_start:
-                self.parameter_allows_group = self.parameter_start.isidentifier()
-            if self.parameter_allows_group and token in ('(', '[', '{', '${'):
-                self.br_count = 1
-                self.parameter_has_group = True
-        self._plain_parameters(token)
+        self.parameter_slot.append(token)
+        if not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
+            self.br_count = 1
+
+    def _slot_takes_an_expression(self):
+        """Only a destructured slot or a default can hold brackets."""
+        start, *rest = self.parameter_slot or ('',)
+        return start == '(' or start[:-1].isidentifier() and start[-1] == ':' or (
+            start.isidentifier() and rest[:1] == ['='])
 
     def _after_empty_regexp(self, line):
         """The lexer can read `//` and the rest of its line as one token:
@@ -218,38 +217,16 @@ class RubylikeFunctionStates(CodeStateMachine):
                 break
             self.last_token = token
 
-    def _read_grouped_parameter(self, token):
-        if token in ('(', '[', '{', '${'):
-            self.br_count += 1
-        elif token in (')', ']', '}'):
-            self.br_count -= 1
-
-        if token == ',':
-            self.context.add_to_long_function_name(' ,')
-            self.context.current_function.full_parameters[-1] += ' ,'
-        else:
-            self.context.parameter(token)
-
     def _finish_parameter(self):
-        function = self.context.current_function
-        if self.parameter_start is not None:
-            parameter = function.full_parameters[-1].strip()
-            name = self.parameter_start.rstrip(':')
-            required_keyword = (self.parameter_start.endswith(':')
-                                and name.isidentifier()
-                                and parameter == self.parameter_start)
-            if self.parameter_has_group or required_keyword:
-                function.mark_last_formal_parameter(name if name.isidentifier() else None)
-            elif parameter in ('*', '**', '&', '...'):
-                function.mark_last_formal_parameter()
-        self.parameter_start = None
-        self.parameter_has_group = False
-        self.parameter_allows_group = False
+        slot, self.parameter_slot = self.parameter_slot, []
+        if slot:
+            names = () if slot[0] == '(' else (token.rstrip(':') for token in slot)
+            name = next(filter(str.isidentifier, names), '')
+            self.context.parameter(' '.join(slot), name=name)
 
     def _plain_parameters(self, token):
+        """The text of a receiver, `def (registry).fetch`, or of a header
+        that was cut short declares no slot."""
+        self.context.add_to_long_function_name(" " + token)
         if token == ')':
             self.next(self._def_continue)
-        else:
-            self.context.parameter(token)
-            return
-        self.context.add_to_long_function_name(" " + token)
