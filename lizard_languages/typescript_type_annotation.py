@@ -58,8 +58,6 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
 
-    abstract_member = False
-
     @property
     def in_type_literal(self):
         return '}' in self._brackets
@@ -149,10 +147,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         brackets = self._brackets
         if (token == 'new' and not brackets and self.last_token == 'abstract'
                 and self.abstract_constructor_prefix):
-            # For a bodyless declaration, use the same parameter handling
-            # as a bare new signature. A field initializer owns the arrow.
             self.abstract_constructor_prefix = False
-            self._expect_type = not self.abstract_member
+            self._expect_type = True
             return
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
@@ -242,7 +238,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 self._constructor_field = True
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
-                and (self._return_annotation or self.last_token != 'new'))
+                and (self.last_token != 'new' or self._return_annotation and not self.class_member))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
