@@ -83,13 +83,16 @@ class LizardExtension(object):  # pylint: disable=R0903
         previous = None
         # Nothing else in this loop reads the tokens of such a language.
         skips_tokens = not track_lines and implied_semicolons is None and branch_prefixes is None
-        read_tokens = depth_tokens
+        read_tokens = conditions.next_tokens() if conditions else depth_tokens
         for token in tokens:
             if skips_tokens and token not in read_tokens:
                 previous = token
                 yield token
                 continue
             if conditions:
+                if token == '\n':
+                    yield token
+                    continue
                 read_tokens = conditions.before_token(token, previous)
             if chain is not None:
                 chain = chain.before_token(token, reader)

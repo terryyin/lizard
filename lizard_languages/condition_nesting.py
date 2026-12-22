@@ -70,7 +70,7 @@ class RustConditionNesting:
     def __init__(self, context, depth_tokens):
         self.context = context
         self._outside = depth_tokens | self._reads
-        self._inside = depth_tokens | self._condition_reads
+        self._inside = depth_tokens | self._condition_reads | {'\n'}
         self._open = []
         # The group that the current token closes.
         self.closing = None
@@ -81,15 +81,16 @@ class RustConditionNesting:
             if token in self._condition_reads or self._pending:
                 if not (self._pending and self._read_pending(token, previous)):
                     self.closing = self._read(token, previous)
-        return self._next_tokens()
+        return self.next_tokens()
 
     def after_closing(self):
         """Close the group after the shared depth code has released the levels inside it."""
         group, self.closing = self.closing, None
         self._close(group)
-        return self._next_tokens()
+        return self.next_tokens()
 
-    def _next_tokens(self):
+    def next_tokens(self):
+        """Return the tokens that the shared depth code cannot skip."""
         if not self._open:
             return self._outside
         return _EVERY_TOKEN if self._pending else self._inside
