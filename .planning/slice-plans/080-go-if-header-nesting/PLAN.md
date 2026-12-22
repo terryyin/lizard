@@ -170,7 +170,7 @@ test; slice 4's corpus covers them.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 3 candidate, master and the merged PR head, when
 all three analyze the Go standard library, function lists, NLOC, CCN, token
@@ -192,6 +192,33 @@ changes slices 1 to 3.
 
 Proof: the list of differing functions with the kind of each, kept as
 [local evidence](../../../.agents/skills/lizard-process-pr/SKILL.md#keep-evidence-local).
+
+Observed December 22 on the `src` directory of Go 1.23.4 (source archive
+sha256 `ad345ac4…b263531`), 6,784 files and 85,833 functions, with the
+candidate at `d8671160`, master at `f740f34d` and the PR head merged into
+that master:
+
+- Candidate against master: the plain run is equal. With `nd`, `ns` and
+  `cognitive`, function lists, NLOC, CCN, token counts, NS and CogC are
+  equal. Nesting depth differs for 1,835 functions: 862 rise and 973 fall.
+- Candidate against the PR: one function differs,
+  `cmd/go/internal/modfetch/fetch.go` `RecordedSum`. Its line 591 is
+  `if !goSum.status[modSum{mod, h}].dirty {`, the named literal inside an
+  index that the story lists. The candidate gives 4, which is the value
+  read by hand. Master and the PR give 3. Nothing else differs.
+- Of 36 changes read from the source, none is a wrong turn. 19 equal the
+  depth read by hand, and 16 keep a remainder from `case` stacking or a
+  `for` header, which the story leaves out. One, a function of 492 lines,
+  was confirmed in direction only.
+- The `map` result type split across lines does not occur in this corpus.
+
+Found beside the story, equal in all three: a Go identifier named `def` or
+`try` opens a level, because the extension's loop words include them.
+`def := g()` with two later uses gives 3. 19 of the changed functions hold
+such a name. No story holds this yet.
+
+The corpus and the three source trees are in `~/.cache/lizard-pr-820/`, and
+the lists in the execution checkout's `.planning/evidence/pr-820/`.
 
 ### 5. Show that Go analysis stays fast enough
 
