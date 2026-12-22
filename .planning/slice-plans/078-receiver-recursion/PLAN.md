@@ -258,3 +258,9 @@ Slice-plan refinement was not needed: one structure move, one rule, two
 measurements and one PR decision, each with its own proof. Two concerns
 remain, the open corpus premise and the open cost premise. Slices 3 and 4
 bound them, and each stops slice 5 on failure.
+
+## Execution complete
+
+Product advice: no change. The four languages follow one receiver rule and #729
+is resolved. The known gap, Lua `conn.self:f()`, appeared in no corpus file and
+needs no story.
