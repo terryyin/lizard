@@ -399,6 +399,35 @@ def reader_factory():
         self.assertEqual([('pack', 1), ('choose', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_nesting_depth_separates_interpolated_fields_and_dictionary_values(self):
+        code = """
+        def spaced(active, ready):
+            return f"{'on' if active else 'off'} {'ready' if ready else 'waiting'}"
+
+        def adjacent(active, ready):
+            return f"{ 'on' if active else 'off' }{ 'ready' if ready else 'waiting' :>{8 if active else 4}}"
+
+        def guarded(active, ready):
+            if active:
+                return f"{('on' if active else 'off', 'ready' if ready else 'waiting')}"
+
+        def nested(active, ready):
+            return f"{('on' if ready else 'idle') if active else 'off'}"
+
+        def alternative(active, ready):
+            return 'off' if not active else f"{'ready' if ready else 'waiting'}"
+
+        def pair(active, ready):
+            return {'enabled' if active else 'disabled': 'ready' if ready else 'waiting'}
+
+        def following(active):
+            return 'on' if active else 'off'
+        """
+        functions = get_python_function_list(code)
+        self.assertEqual([('spaced', 1), ('adjacent', 1), ('guarded', 2), ('nested', 2),
+                          ('alternative', 2), ('pair', 1), ('following', 1)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_nesting_depth_counts_defaults_with_the_enclosing_function(self):
         code = """
         def create(ready, value):

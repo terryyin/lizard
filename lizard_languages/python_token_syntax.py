@@ -5,6 +5,21 @@ class FStringExpressionToken(str):
     '''An f-string token whose delimiters belong to the interpolation.'''
 
 
+class FStringFieldStart(FStringExpressionToken):
+    '''The first token of an interpolation. Its braces are not in the stream.'''
+
+
+def mark_field(tokens):
+    '''Give the tokens of one interpolation their type.'''
+    kind = FStringFieldStart
+    for token in tokens:
+        if kind is FStringFieldStart and not token.isspace():
+            yield kind(token)
+            kind = FStringExpressionToken
+        else:
+            yield FStringExpressionToken(token)
+
+
 class PrefixedStringToken(str):
     '''A string written directly after its prefix token (f, r, b, ...).'''
 
