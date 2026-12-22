@@ -5,15 +5,14 @@
 // separate step.
 import { dirname, join } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
-import {
-  agentIdentity,
-  renderAgentProfile,
-} from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
+import { renderAgentProfile } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
 import { applyToBacklog } from "../../dough-product-backlog/scripts/product-backlog-store.mjs";
 import {
   admitEntry,
   takeEntry,
 } from "../../dough-product-backlog/scripts/product-backlog-take.mjs";
+import { hostedLaunchLine } from "./hosted-start.mjs";
 import { git, revParse } from "./publication-git.mjs";
 import {
   claimCommitMessage,
@@ -86,6 +85,7 @@ export async function commitWorkspaceClaim(request) {
     publisherId,
     Boolean(admission),
   );
+  if (request.hosted) claimMessage += hostedLaunchLine(request.hosted.input);
   // An agent's Take credits the developer committing it, or changes nothing.
   if (agentProfile) {
     try {

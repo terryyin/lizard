@@ -1,7 +1,8 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
 from .javascript_bindings import UsingDeclaration
-from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import (
+    TypeAliasName, TypeScriptTypeAliasStates, TypeScriptTypeAnnotationStates)
 from .javascript_expression import OPERAND_WORDS, ends_expression
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
 
@@ -63,69 +64,39 @@ class TypeScriptDeclarationsMixin:
         # These contain arrow signatures that are not runtime functions.
         if token == 'type' and not self.as_object:
             self._pending_type_alias = self._expression_body
-            phase = [0]        # 0=expect name, 1=expect =, 2=after =
-            brace_count = [0]
-            generic_depth = [0]
-            name = ['']
+            name = []
 
             def handle_type_alias(t):
-                if phase[0] == 0:
-                    self._pending_type_alias = False
-                    if t and t[0].isalpha():
-                        name[0] = t
-                        phase[0] = 1
-                    else:
-                        self.last_tokens = 'type'
-                        runtime = t == '=>' or (
-                            t in ('(', '`') and 'type' in self.context.current_function.parameters)
-                        if runtime:
-                            self._prev_token = 'type'
-                        self.next(self._state_global)
-                        self._state_global(t)
-                        return not runtime
-                elif phase[0] == 1:
-                    if t == '<':
-                        generic_depth[0] = 1
-                        phase[0] = 3
-                    elif t == '=':
-                        phase[0] = 2
-                    elif t == ';':
-                        self.next(self._state_global)
-                        return True
-                    else:
-                        # `type` was a value, e.g. `f(type as string)`:
-                        # an alias name is followed only by '<' or '='.
-                        self.last_tokens = 'type'
-                        self.next(self._state_global)
-                        self._state_global(name[0])
-                        self._state_global(t)
-                        return True
-                elif phase[0] == 2:
-                    if t == '{':
-                        brace_count[0] = 1
-                        phase[0] = 4
-                    elif t == ';' or self.context.newline:
-                        self.next(self._state_global)
-                        if t != ';':
-                            self._state_global(t)
-                        return True
-                elif phase[0] == 3:
-                    if t == '<':
-                        generic_depth[0] += 1
-                    elif t == '>':
-                        generic_depth[0] -= 1
-                        if generic_depth[0] == 0:
-                            phase[0] = 1
-                elif phase[0] == 4:
-                    # A template literal type's '${' closes with '}' too.
-                    if t in ('{', '${'):
-                        brace_count[0] += 1
-                    elif t == '}':
-                        brace_count[0] -= 1
-                        if brace_count[0] == 0:
-                            self.context.abandon_declaration(begun=False)
-                            self.next(self._state_global)
-                            return True
+                self._pending_type_alias = False
+                if isinstance(t, TypeAliasName):
+                    name.append(t)
+                elif not name:
+                    self.last_tokens = 'type'
+                    runtime = t == '=>' or (
+                        t in ('(', '`') and 'type' in self.context.current_function.parameters)
+                    if runtime:
+                        self._prev_token = 'type'
+                    self.next(self._state_global)
+                    self._state_global(t)
+                    return not runtime
+                elif t == '<':
+                    self._consume_generic_type_params(handle_type_alias)
+                elif t.startswith('<') and t.endswith('>'):
+                    return False  # One packed type parameter list in TSX.
+                elif t == '=':
+                    self.next(self._state_global)
+                    self._consume_type_alias_body()
+                elif t == ';':
+                    self.next(self._state_global)
+                    return True
+                else:
+                    # `type` was a value, e.g. `f(type as string)`.
+                    self.last_tokens = 'type'
+                    self.next(self._state_global)
+                    for part in name:
+                        self._replay_token(part)
+                    self._state_global(t)
+                    return True
                 return False
 
             self.next(handle_type_alias)
@@ -173,6 +144,15 @@ class TypeScriptDeclarationsMixin:
         return ((self._prev_token == '.' or token not in _EXPRESSION_PREFIXES)
                 and (ends_expression(token) or token.isidentifier()))
 
+    def _consume_type_alias_body(self):
+        annotation = TypeScriptTypeAliasStates(self.context)
+
+        def resume():
+            if annotation.saved_token:
+                self._replay_token(annotation.saved_token)
+
+        self.sub_state(annotation, resume)
+
     def _consume_generic_type_params(self, resume=None):
         """Consume <...> generic type parameters (e.g., method<T>(...))
         so the method name in last_tokens is preserved; then continue in
@@ -210,6 +190,10 @@ class TypeScriptDeclarationsMixin:
                 and not self._expression_body and self.context.class_field_annotations):
             typeStates.discard_signature = self._discard_typed_signature
             typeStates.class_member = self.as_class
+        elif self._in_abstract_context and self.as_class:
+            # An abstract member has no function record to discard at the next member.
+            typeStates.class_member = True
+            self._in_abstract_context = False
 
         def callback():
             class_field = self._annotating_class_field
@@ -224,7 +208,6 @@ class TypeScriptDeclarationsMixin:
         # The keyword counter sees the next method before the field type ends.
         if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
             typeStates.class_member = True
-        typeStates.abstract_member = self._in_abstract_context
         self.sub_state(typeStates, callback)
 
     def _discard_typed_signature(self, annotation):

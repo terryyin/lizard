@@ -27,6 +27,58 @@ function correctedResolution(held, resolution) {
   };
 }
 
+// The agent's judgment as recorded: an agreement correction must be an
+// evidenced satisfied judgment, and every outcome names its supplier evidence.
+export function judgedDependency(payload, identity, correcting) {
+  const dependency = normalizeStoryDependency(payload, identity);
+  if (correcting && dependency.state !== "satisfied")
+    throw new BacklogError(
+      "Agreement correction requires an evidenced satisfied condition judgment. Retain the agreement until its revised condition is proved. Nothing was written.",
+    );
+  if (!dependency.resolution)
+    throw new BacklogError(
+      "resolve-dependency requires recoverable supplier outcome evidence, including for an unresolved consumer. " +
+        "Add resolution.revision (full before-cleanup SHA), resolution.path (repository-relative supplier home with its anchor if applicable), and resolution.summary (verification and outcome) to the JSON supplied with --dependency-file. " +
+        "Pass the accepted integration SHA with --accepted-revision. Nothing was written.",
+    );
+  return dependency;
+}
+
+// The consumer home after recording a judged dependency with its validated
+// supplier evidence: the agreement must be as read unless it is being
+// corrected, a correction never retargets the supplier home, and a repeat
+// visit preserves a satisfied record byte for byte.
+export function resolvedAgreement(source, request) {
+  const { link, dependency, resolution, correcting } = request;
+  const current = readStoryDependencies(source, link);
+  const held = current.dependencies.find(
+    (entry) => entry.supplier.identity === dependency.supplier.identity,
+  );
+  const changed = held && agreement(held) !== agreement(dependency);
+  if (
+    current.basis !== request.expectedBasis ||
+    !held ||
+    (!correcting && changed)
+  )
+    throw new BacklogError(
+      "Consumer agreement changed since it was read. Reread its condition before resolving. Nothing was written.",
+    );
+  if (held.supplier.href !== dependency.supplier.href)
+    throw new BacklogError(
+      "Agreement correction cannot retarget the existing supplier canonical home. Nothing was written.",
+    );
+  if (held.state === "satisfied" && !changed) return { source, state: current };
+  return updateStoryDependency(source, {
+    identity: request.identity,
+    href: link,
+    expectedBasis: current.basis,
+    dependency: {
+      ...dependency,
+      resolution: changed ? correctedResolution(held, resolution) : resolution,
+    },
+  });
+}
+
 export async function resolveDependency(file, values) {
   for (const field of [
     "identity",
@@ -48,64 +100,33 @@ export async function resolveDependency(file, values) {
       `Resolution input must be valid JSON: ${error.message}`,
     );
   }
-  const dependency = normalizeStoryDependency(payload, values.identity);
   const correcting = values["correct-agreement"] === true;
-  if (correcting && dependency.state !== "satisfied")
-    throw new BacklogError(
-      "Agreement correction requires an evidenced satisfied condition judgment. Retain the agreement until its revised condition is proved. Nothing was written.",
-    );
-  if (!dependency.resolution)
-    throw new BacklogError(
-      "resolve-dependency requires recoverable supplier outcome evidence, including for an unresolved consumer.",
-    );
+  const dependency = judgedDependency(payload, values.identity, correcting);
   const discovery = discoverConsumers(file, dependency.supplier.identity);
   const consumer = discovery.consumers.find(
     (entry) => entry.identity === values.identity && entry.href === values.link,
   );
   if (!consumer)
     throw new BacklogError(
-      "Selected consumer relationship is missing, unreadable, or ambiguous. Nothing was written.",
+      "Selected consumer relationship is missing, unreadable, or ambiguous. " +
+        "From the same checkout, run visit-consumers with the supplier identity in --supplier-identity. Reuse --accepted-revision, --remote, --target, and any supplied --file. Resolve any reported discovery problems. " +
+        "Once you find the existing agreement, use its consumer identity and href for --identity and --link. Reread it with read-dependencies using that --link and the same backlog file, then use its current basis for --expect-dependencies. Nothing was written.",
     );
   const resolution = await supplierCompletion(file, dependency, values);
   let outcome;
   await applyToFile(
     pathFor(file, values.link),
     (source) => {
-      const current = readStoryDependencies(source, values.link);
-      const held = current.dependencies.find(
-        (entry) => entry.supplier.identity === dependency.supplier.identity,
-      );
-      const changed = held && agreement(held) !== agreement(dependency);
-      if (
-        current.basis !== values["expect-dependencies"] ||
-        !held ||
-        (!correcting && changed)
-      )
-        throw new BacklogError(
-          "Consumer agreement changed since it was read. Reread its condition before resolving. Nothing was written.",
-        );
-      if (held.supplier.href !== dependency.supplier.href)
-        throw new BacklogError(
-          "Agreement correction cannot retarget the existing supplier canonical home. Nothing was written.",
-        );
-      // A repeat visit preserves the first resolution byte for byte.
-      if (held.state === "satisfied" && !changed) {
-        outcome = current;
-        return source;
-      }
-      const written = updateStoryDependency(source, {
+      const resolved = resolvedAgreement(source, {
         identity: values.identity,
-        href: values.link,
-        expectedBasis: current.basis,
-        dependency: {
-          ...dependency,
-          resolution: changed
-            ? correctedResolution(held, resolution)
-            : resolution,
-        },
+        link: values.link,
+        expectedBasis: values["expect-dependencies"],
+        dependency,
+        resolution,
+        correcting,
       });
-      outcome = written.state;
-      return written.source;
+      outcome = resolved.state;
+      return resolved.source;
     },
     "Consumer canonical home not found.",
   );
