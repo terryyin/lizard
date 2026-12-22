@@ -4,9 +4,10 @@ Language parser for Ruby
 
 import re
 
-from .rubylike import RubylikeReader
+from .rubylike import RubylikeReader, RubylikeStateMachine
 from .js_style_regex_expression import js_style_regex_expression
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
+from .ruby_nesting import RubyNesting
 from .source_documentation import tokens_ignoring_documentation
 
 
@@ -109,6 +110,11 @@ class RubyReader(RubylikeReader):
             yield token
         if context.at_line_end is not None:
             context.at_line_end()
+
+    def track_nesting_depth(self):
+        parser = self.parallel_states[0]
+        if isinstance(parser, RubylikeStateMachine):
+            parser.track_nesting_depth(RubyNesting(self.context.current_function))
 
     def _after_line_end(self, tokens):
         """Find the next token after blank and comment lines.  Unless it

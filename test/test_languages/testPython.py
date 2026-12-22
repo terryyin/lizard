@@ -58,6 +58,15 @@ class Test_parser_for_Python(unittest.TestCase):
         self.assertEqual("function_with_2_parameters_and_default_value( a , b = None )",
                          functions[0].long_name)
 
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_python_function_list('''\
+def read_notice(locale, notice="""Service is unavailable.
+Try again later."""):
+    return locale, notice
+''')
+        self.assertEqual(["locale", "notice"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
     def test_parameter_count_with_type_annotations(self):
         functions = get_python_function_list('''
             def function_with_3_parameters(a: str, b: int, c: float):

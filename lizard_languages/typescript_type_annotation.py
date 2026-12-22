@@ -58,8 +58,6 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
 
-    abstract_member = False
-
     @property
     def in_type_literal(self):
         return '}' in self._brackets
@@ -103,6 +101,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
 
+    @property
+    def owns_colon(self):
+        return bool(self._brackets or self._conditional_questions)
+
     def statemachine_before_return(self):
         if self.discard_signature and self.saved_token not in ('{', '=>'):
             self.discard_signature(self)
@@ -117,8 +119,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._assertion_predicate = True
             self._expect_type = False
             return True
-        if (newline and self.class_member and not self._expect_type
-                and not self._conditional_type and not self._conditional_questions
+        if (newline and self.class_member and self.has_complete_type()
                 and (token in ('[', 'as', 'extends', '\\')
                      or token == 'is' and not self._assertion_predicate
                      or not token[0].isascii())):
@@ -150,10 +151,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         brackets = self._brackets
         if (token == 'new' and not brackets and self.last_token == 'abstract'
                 and self.abstract_constructor_prefix):
-            # For a bodyless declaration, use the same parameter handling
-            # as a bare new signature. A field initializer owns the arrow.
             self.abstract_constructor_prefix = False
-            self._expect_type = not self.abstract_member
+            self._expect_type = True
             return
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
@@ -243,7 +242,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 self._constructor_field = True
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
-                and (self._return_annotation or self.last_token != 'new'))
+                and (self.last_token != 'new' or self._return_annotation and not self.class_member))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
@@ -267,12 +266,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         return not self._brackets and (self._expect_type or not self._closed_type)
 
     def ends_before_line(self, token):
-        if self._brackets or self._expect_type:
+        if self._brackets or self._expect_type or self._qualified_type:
             return False
         if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
             return self.can_end_class_field
-        if self.runtime_assertion and (
-                self._qualified_type or self.last_token == 'abstract' and token == 'new'):
+        if self.runtime_assertion and self.last_token == 'abstract' and token == 'new':
             return False
         return starts_statement(token)
 

@@ -25,7 +25,77 @@ class _PropertyHeader:  # pylint: disable=R0903
         self.tokens = context.current_function.token_count
 
 
-class SwiftStates(GoLikeStates):  # pylint: disable=R0903
+class SwiftParameterList:
+    """Read each formal declaration once, including its annotations and default."""
+
+    _GROUPS = {'[': 1, '{': 1, ']': -1, '}': -1}
+
+    def __init__(self, context):
+        self.context = context
+        self.tokens = []
+        self.name = None
+        self.comma = None
+        self.angles = []
+        self.depth = 0
+
+    def read(self, token, previous, outer):
+        self.depth += self._GROUPS.get(token, 0)
+        if outer and not self.depth:
+            self._read_outer(token, previous)
+        self.tokens.append(token)
+
+    def finish(self, trailing_comma):
+        self._add_parameter(self.tokens[:-1] if trailing_comma else self.tokens)
+        if trailing_comma:
+            self.context.add_to_long_function_name(' ,')
+
+    def _read_outer(self, token, previous):
+        # A matched <...> hides commas. A comparison in a default, like
+        # limit < 3, leaves the comma before the next name visible.
+        if token == '<':
+            self.angles.append(self.comma)
+        elif token == '>' and self.angles:
+            self.comma = self.angles.pop()
+        elif token == ',':
+            self.comma = len(self.tokens)
+        else:
+            self._read_name(token, previous)
+
+    def _read_name(self, token, previous):
+        # A ternary in a default also has a colon, but no parameter separator.
+        if token == ':' and (self.name is None or self.comma is not None):
+            self._start_parameter(previous)
+
+    def _start_parameter(self, name):
+        # The next name confirms which comma ends the previous declaration.
+        if self.comma is not None:
+            self._add_parameter(self.tokens[:self.comma])
+            self.tokens = self.tokens[self.comma + 1:]
+            self.comma = None
+        self.angles.clear()
+        self.name = name
+
+    def _add_parameter(self, tokens):
+        if tokens:
+            name = self.name or tokens[-1]
+            self.context.parameter(' '.join(tokens), name=name.strip('`'))
+
+
+class SwiftLikeStates(GoLikeStates):  # pylint: disable=R0903
+    parameter_list = SwiftParameterList
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_expect_function_impl")
+    def _function_dec(self, token):
+        if self.br_count == 0:
+            self._parameters.finish(self.last_token == ',')
+            self._parameters = None
+        elif token == '(' and self.br_count == 1:
+            self._parameters = self.parameter_list(self.context)
+        elif token not in ('(', ')'):
+            self._parameters.read(token, self.last_token, self.br_count == 1)
+
+
+class SwiftStates(SwiftLikeStates):  # pylint: disable=R0903
 
     TYPE_KEYWORD = None
 
