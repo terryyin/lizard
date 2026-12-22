@@ -19,6 +19,8 @@ class TypeScriptDeclarationMarkersMixin:
     def _read_declaration_or_marker(self, token):
         """Read a declaration or marker. Return whether dispatch is finished."""
         if self._ts_declare or token in _SPECIAL_TOKENS:
+            if self._in_prop_value:
+                self._end_field_before_member(token)
             if ((self._ts_declare or token in DECLARATION_WORDS)
                     and self._handle_type_declaration(token)):
                 return True

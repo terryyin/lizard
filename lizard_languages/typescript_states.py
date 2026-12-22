@@ -52,8 +52,11 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                 self._prev_token = '>'
                 self._consume_generic_type_params()
                 return
-        if self.as_object and self._handle_object_member(token):
-            return
+        if self.as_object:
+            if self._in_prop_value:
+                self._end_field_before_member(token)
+            if self._handle_object_member(token):
+                return
         if token in ('.', '?.'):
             self._state = self._field
             self.last_tokens += token
