@@ -139,3 +139,28 @@ fun fallback() = 0 /* #lizard forgives */
 fun ready() = true
         ''')
         self.assertEqual([("ready", 2, 2, 1)], function_range_and_ccn(result))
+
+    def test_leading_directive_ends_the_loop_around_an_expression_body(self):
+        result = FileAnalyzer(get_extensions(["ns"])).analyze_source_code("a.kt", """
+fun outer(x: Int): Int {
+    var sink: (Int) -> Int = { it }
+    for (i in 0..x) sink = fun(y: Int) = y
+    // #lizard forgives
+    class Limits {
+        fun low() = 1
+        fun high(y: Int): Int { return if (y > 0) y else 1 }
+    }
+    return sink(x)
+}
+        """).function_list
+        self.assertEqual([1], [f.max_nested_structures for f in result if f.name == "high"])
+
+    def test_directive_before_a_statement_stays_with_the_expression_body(self):
+        result = get_kotlin_function_list('''\
+fun outer(): Int {
+    fun ready() = 1
+    // #lizard forgives
+    return ready()
+}
+        ''')
+        self.assertEqual([("outer", 1, 5, 1)], function_range_and_ccn(result))
