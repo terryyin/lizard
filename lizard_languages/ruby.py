@@ -101,17 +101,23 @@ _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 # A heredoc can be one token when the opener ends the statement line
 # and its body contains only text or simple references. Keep a shift
-# such as pages <<~mask separate.
+# such as pages <<~mask separate. An apostrophe inside a word is never
+# code, so any opener before such text, `puts <<~HELP`, starts a heredoc.
+_HEREDOC_END = r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
+_HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*"
 _SIMPLE_HEREDOC = (
-    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*))"
+    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|(?P<heredoc_prose>))"
     r"(?P<heredoc_opener><<(?P<heredoc_indent>[-~])?"
     r"(?P<heredoc_quoted>')?(?P<heredoc_label>[A-Za-z_]\w*)(?(heredoc_quoted)'))"
-    r"(?(heredoc_call)(?P<heredoc_suffix>"
-    r"(?:[ \t]*,[ \t]*(?:\w+:[ \t]+)?[:@]?\w+)*[ \t]*[)\]]+))[ \t]*\r?\n"
-    r"(?:(?!^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$)"
+    r"(?P<heredoc_suffix>(?(heredoc_call)"
+    r"(?:[ \t]*,[ \t]*(?:\w+:[ \t]+)?[:@]?\w+)*[ \t]*[)\]]+|(?(heredoc_prose)(?:(?!<<)[^\r\n])*)))[ \t]*\r?\n"
+    # The limit keeps a file with many shifts from being searched again and again.
+    r"(?(heredoc_prose)(?=(?:" + _HEREDOC_LINE + r"\n){0,99}?" + _HEREDOC_LINE + r"\w'\w)"
+    r"(?=(?:" + _HEREDOC_LINE + r"\n){1,100}" + _HEREDOC_END + r"))"
+    r"(?:(?!" + _HEREDOC_END + r")"
     r"(?(heredoc_quoted)[^\n]*|(?:[^#\n]|#(?!\{)"
-    r"|#\{(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)\})*)\n)*"
-    r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
+    r"|#\{(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\})*)\n)*"
+    + _HEREDOC_END
 )
 
 
@@ -233,7 +239,7 @@ class RubyReader(RubylikeReader):
                 if type(token) is _HeredocCall:
                     yield token.opener
                     yield from tokens_in_span(
-                        compiled_token_pattern(addition), token,
+                        compiled_token_pattern(r'|\#[^\n]*' + addition), token,
                         token.suffix_start, token.suffix_end, MyToken)
                     yield _HeredocLines('\n' * token.count('\n'))
                 else:
