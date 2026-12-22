@@ -161,6 +161,32 @@ end
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count)
              for fn in functions])
 
+    def test_strings_after_an_empty_regexp_default_stay_whole(self):
+        source = '''
+def format_tags(text, separator = //, prefix = "[")
+  parts = text.split(separator)
+  prefix + parts.join("][") + "]"
+end
+
+def check(pattern=//i, sep=",", open: "(#{sep},", trim: true)
+  log(pattern)
+end
+
+def valid(text)
+  return false if text.empty?
+  true
+end
+'''
+
+        functions = get_ruby_function_list(source)
+
+        self.assertEqual(
+            [('format_tags', 2, 5, 1, ['text', 'separator', 'prefix']),
+             ('check', 7, 9, 1, ['pattern', 'sep', 'open', 'trim']), ('valid', 11, 14, 2, ['text'])],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameters)
+             for fn in functions])
+        self.assertEqual([3, 4, 1], [fn.parameter_count for fn in functions])
+
     def test_one_function_loc(self):
         result = get_ruby_function_list('''
             def f
