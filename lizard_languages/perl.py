@@ -47,11 +47,6 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         super(PerlReader, self).__init__(context)
         self.parallel_states = [PerlStates(context)]
 
-    def process_token(self, token):
-        if token == '{' or token == '}' or type(token) is not str:
-            self.parallel_states[0].track_scope(token)
-        return False
-
     def preprocess(self, tokens):
         # The default tokenizer already keeps each comment together.
         tokens = list(tokens)
