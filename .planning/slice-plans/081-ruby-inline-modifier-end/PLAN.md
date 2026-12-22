@@ -29,8 +29,11 @@ brace blocks already give the right result and only stay as they are.
   inside it, as today.
 - A token the reader marks as a method name, such as `m.end(0)` or `x.do`,
   opens and closes nothing in the condition.
-- `rubylike.py` has 173 lines and the change adds about 5. Put the tests in
-  `test/test_languages/testRubyBlockEnds.py`, which has 210 lines.
+- `rubylike.py` has 173 lines and the change adds about 5. Put the Ruby
+  tests in `test/test_languages/testRubyModifierEnds.py` and the Lua test in
+  `test/test_languages/testLuaModifierEnds.py`. The first keeps
+  `testRubyBlockEnds.py` under the 250-line limit, and takes its one-line
+  block modifier test. The second leaves the oversized `testLua.py` alone.
 - Names follow [ADR 0001, Ubiquitous language for Lizard domain concepts](../../../docs/adrs/0001-ubiquitous-language-accepted.md).
   No North Star topic exists for this work.
 
@@ -59,14 +62,14 @@ to `_if` and reverted.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a Ruby method whose block or body has a modifier `if` or
 `unless` followed by `end` on the same line, when Lizard analyzes the file,
 the method is reported with its own line range and CCN, and the methods
 after it are reported as before.
 
-Proof: tests in `testRubyBlockEnds.py` through `analyze_source_code`, each
+Proof: tests in `testRubyModifierEnds.py` through `analyze_source_code`, each
 with a following method `after` that keeps its lines.
 
 - The seed's `sweep` gives lines 1-3 and CCN 2, for `if` and for `unless`.
@@ -78,17 +81,29 @@ with a following method `after` that keeps its lines.
   CCN 2. Check that it fails when `do` is not counted.
 - With the `nd` extension through `FileAnalyzer`, the seed's `sweep` has
   nesting depth 1.
-- In `testLua.py`, a function with `f() if g(function() return 1 end) then
+- In `testLuaModifierEnds.py`, a function with `f() if g(function() return 1 end) then
   x() end` on one line before a second function keeps both functions at
   their own lines. Check that it fails when the function keyword is not
   counted.
 
 Then the Ruby and Lua test files and the full checks below.
 
+Result, December 22, 2026: the three Ruby promises that the plan marks as
+failing, and the nesting depth, failed before the change and pass with it. The
+condition tests fail when `do` or the function keyword is not counted.
+`nix develop -c make` passes.
+
+## Story obligations
+
+### G1. A one-line `if ... then ... end` in the condition still ends the method early
+Reported: slice 1 — "An `if ... then ... end` nested inside a block or function in a modifier's condition still ends the method a line early."
+Story clause: "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
+Disposition: excluded "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
+
 ## Verification
 
 ```sh
-nix develop -c python -m pytest -q test/test_languages/testRubyBlockEnds.py test/test_languages/testRuby*.py test/test_languages/testLua.py
+nix develop -c python -m pytest -q test/test_languages/testRuby*.py test/test_languages/testLua*.py
 nix develop -c python -m pytest
 nix develop -c make
 ```
