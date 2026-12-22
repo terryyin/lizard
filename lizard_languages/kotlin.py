@@ -7,9 +7,10 @@ from operator import itemgetter
 
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
+from .kotlin_expression_body import _code_tokens
 from .kotlin_literals import (INTERPOLATION_CLOSE, INTERPOLATION_OPEN, TemplateText,
                               TemplateTokens, string_tokens)
-from .kotlin_states import KotlinExpressionBody, KotlinStates, _code_tokens
+from .kotlin_states import KotlinStates
 from .swift import SwiftReplaceLabel
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -93,6 +94,9 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 needs_operand = (previous not in {'.', '::', '(', '[', '{', ',', ':', '=', '->'}
                                  and token.isidentifier() and not needs_operand
                                  and self._is_infix_receiver(previous))
+                if token is INTERPOLATION_OPEN:
+                    # Hold the levels around the template until it closes.
+                    context.open_expression(None)
                 previous = token
                 yield token
                 continue
@@ -132,6 +136,8 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                                  and self._is_infix_receiver(previous))
             previous = token
             yield token
+            if token is INTERPOLATION_CLOSE:
+                context.close_expression()
 
     def _ends_body(self, previous, token, needs_operand):
         if token in ('}', ')', ']', ';') or (previous == 'else' and token == '->'):
@@ -160,76 +166,52 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         super(KotlinReader, self).__init__(context)
         self._expression_bodies = []
         self._statement_ends = None
-        self.parallel_states = [KotlinStates(context, expression_bodies=self._expression_bodies)]
+        self.parallel_states = [KotlinStates(
+            context, expression_bodies=self._expression_bodies)]
 
     def preprocess(self, tokens):
         if isinstance(tokens, TemplateTokens):
+            # The extensions look for the braces before they read a token.
             self.interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
-            self.parallel_states[0] = _TemplateStates(self.parallel_states[0])
-        return self._read_expression_bodies(tokens)
+            self.parallel_states[0] = _TemplateStates(self.parallel_states[0], self._expression_bodies)
+        return self._end_expression_bodies(tokens)
 
-    def _read_expression_bodies(self, tokens):
-        """End a body before the next statement reaches the counters."""
+    def _end_expression_bodies(self, tokens):
+        """Offer each significant token to the innermost open expression
+        before the counters charge it. The body decides whether it ends."""
         bodies = self._expression_bodies
-        line_start = False
-        enders = KotlinExpressionBody.ENDERS
-        statement_ends = self._statement_ends
-        tokens = SwiftReplaceLabel.preprocess(self, tokens)
-        interpolation_scopes = []
-        outer_bodies = 0
+        line_start = ended_statement = False
         next_code = 0
-        indexed = enumerate(tokens)
-        for index, token in indexed:
-            if token is INTERPOLATION_OPEN:
-                interpolation_scopes.append((outer_bodies, line_start))
-                outer_bodies = len(bodies)
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
+        for index, token in enumerate(tokens):
+            if token == '\n':
+                line_start = True
+            elif not token.startswith(('//', '/*')):
+                if bodies:
+                    while bodies:
+                        body = bodies[-1]
+                        if not body.end_body_before(
+                                tokens, index, line_start):
+                            break
+                        ended_statement = (
+                            ended_statement or body.statement_ended)
                 line_start = False
-                yield token
-                continue
-            if token is INTERPOLATION_CLOSE:
-                while len(bodies) > outer_bodies:
-                    bodies[-1].end()
-                outer_bodies, line_start = interpolation_scopes.pop()
-                yield token
-                continue
-            if bodies and len(bodies) > outer_bodies:
-                if token == '\n':
-                    line_start = True
-                elif line_start or token in enders or token in ('@', '<'):
-                    target = index
-                    if token.startswith(('//', '/*')):
-                        if index < next_code or not self._is_forgive_directive(token):
-                            yield token
-                            continue
-                        # Scan a run of comments once, even at the end of the file.
-                        next_code, word = next(_code_tokens(tokens, index + 1), (len(tokens), None))
-                        target = next_code
-                        if word not in KotlinStates._DECLARATION_STARTS:
-                            yield token
-                            continue
-                    ended = False
-                    while len(bodies) > outer_bodies and bodies[-1].end_body_before(tokens, target, line_start):
-                        ended = True
-                    if target != index:
-                        if not ended:
-                            yield token
-                            continue
-                        # Close the body before the directive reaches the comment counter.
-                        yield token
-                        for index, token in indexed:
-                            if index == target:
-                                break
-                            yield token
-                    line_start = False
-                    # A bracket or comma ends the callback, but the
-                    # enclosing statement continues.
-                    if ended and statement_ends is not None and token not in enders:
+                if ended_statement:
+                    ended_statement = False
+                    statement_ends = self._statement_ends
+                    if statement_ends is not None:
                         statement_ends.before_token = True
                         yield token
                         statement_ends.before_token = False
                         continue
-            elif line_start:
-                line_start = False
+            elif bodies and line_start and index >= next_code and self._is_forgive_directive(token):
+                # The directive belongs to the declaration after it, so the
+                # body ends before the comment counter reads the directive.
+                # Scan a run of comments once, even at the end of the file.
+                next_code, word = next(_code_tokens(tokens, index + 1), (len(tokens), None))
+                if word in KotlinStates._DECLARATION_STARTS:
+                    while bodies and bodies[-1].end_body_before(tokens, next_code, line_start):
+                        ended_statement = True
             yield token
         while bodies:
             bodies[-1].end()
@@ -269,18 +251,22 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 class _TemplateStates:
     """Read each interpolation in its own state. Pass the whole string to its owner."""
 
-    def __init__(self, state):
+    def __init__(self, state, expression_bodies):
         self.states = [state]
         self.owners = []
+        self.expression_bodies = expression_bodies
 
     def __call__(self, token):
         state = self.states[-1]
         if token is INTERPOLATION_OPEN:
-            self.owners.append(state.context.current_function)
+            scope = _InterpolationScope(self.expression_bodies)
+            self.owners.append((state.context.current_function, scope))
             self.states.append(state.statemachine_clone())
         elif token is INTERPOLATION_CLOSE:
+            owner, scope = self.owners.pop()
+            while scope in self.expression_bodies:
+                self.expression_bodies[-1].end()
             self.states.pop().statemachine_before_return()
-            owner = self.owners.pop()
             context = state.context
             if owner in context.stacked_functions:
                 while context.current_function is not owner:
@@ -294,6 +280,21 @@ class _TemplateStates:
     def statemachine_before_return(self):
         for state in reversed(self.states):
             state.statemachine_before_return()
+
+
+class _InterpolationScope:
+    """Keep the expression bodies around a template open while its code is read."""
+
+    def __init__(self, expression_bodies):
+        self._expression_bodies = expression_bodies
+        expression_bodies.append(self)
+
+    @staticmethod
+    def end_body_before(*_):
+        return False
+
+    def end(self):
+        self._expression_bodies.pop()
 
 
 class _ExpressionBodyEnds:  # pylint: disable=R0903

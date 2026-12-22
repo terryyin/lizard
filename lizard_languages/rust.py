@@ -2,11 +2,12 @@
 Language parser for Rust lang
 '''
 
-from itertools import islice
+from itertools import chain, islice
 import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
+from .rust_comments import CHAR_LITERAL, flatten_nested_comments
 from .rust_states import RustStates
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -36,6 +37,8 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
     ext = ['rs']
     language_names = ['rust']
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'while', 'loop', 'match'))
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'loop', 'catch', 'where'}
@@ -59,20 +62,25 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if token_class is None and '#' in source_code and _INTERPOLATION.search(source_code):
             # Match a raw lifetime before its hash can start an interpolation.
             interpolation = r"|'r#\w+|" + _INTERPOLATION.pattern
+        # Default separators cannot start a Rust literal or interpolation.
+        separators = r"|[^\S\n]+|[\n(){}\[\],;]" if token_class is None else ''
         addition = (
-            interpolation +
+            separators + interpolation +
             r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             r"|\.\.\.|\.\.=|\.\."  # ranges
             # float literals; preprocess splits the fields in t.0.1
             r"|\d[\d_]*\.\d[\d_]*(?:[eE][-+]?[\d_]+)?\w*"
             r"|\*=|/=|%="  # the shared symbols read `*` and `/` first
             # char literals, before lifetimes, which also start with `'`
-            r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
+            r"|" + CHAR_LITERAL.pattern +
             r"|(?:'\w+\b)")  # lifetimes, labels
         raw_strings = 'r"' in source_code or 'r#' in source_code
         if raw_strings:
             addition += _RAW_STRING_TOKEN
-        source_code = _flatten_nested_comments(source_code)
+        source_code = flatten_nested_comments(source_code)
+        if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+            return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
             pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
             return _rust_tokens(pattern.finditer(source_code))
@@ -129,7 +137,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
 
 
 def _rust_token_text(match):
-    token = match.group(0)
+    token = match[0]
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
@@ -218,62 +226,77 @@ def _mask_doc_values(parts):
 # Raw identifiers and strings match at their prefix, before the hash.
 # A hash immediately after a string can start an interpolation.
 _INTERPOLATION = re.compile(r'#[^\S\n]*(?!(?:b|c)?r#*")(?:\(|r#\w+|[^\W\d]\w*)')
-_CHAR_LITERAL = re.compile(
-    r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
-_RAW_STRING = re.compile(r'[bc]?r(#*)"')
+_QUOTE_PATH = re.compile(
+    r'\bquote\s*::\s*(?:quote(?:_spanned)?\b|\*|\{[^}]*\bquote(?:_spanned)?\b)'
+    r'|\bextern\s+crate\s+quote\b')
+_QUOTE_MACROS = {'quote', 'quote_spanned'}
+_TOKEN_TREE_DEPTH = {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}
 
 
-def _flatten_nested_comments(source):
-    """Rust block comments nest: `/* a /* b */ c */` is one comment.
-    The shared tokenizer ends a block comment at its first `*/`, so a nested
-    one (e.g. `src/**/foo.rs` in a doc comment) leaks the rest of the comment
-    into the code. Break the inner `*/`s so the comment is read whole.
-    Strings, raw strings, char literals and line comments are skipped, so a
-    `/*` inside them does not open a comment."""
-    if '/*' not in source:
-        return source
-    out = []
-    i, n = 0, len(source)
-    while i < n:
-        two = source[i:i + 2]
-        if two == '//':
-            end = source.find('\n', i)
-            end = n if end < 0 else end
-        elif two == '/*':
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if source.startswith('/*', j):
-                    depth, j = depth + 1, j + 2
-                elif source.startswith('*/', j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            if depth:  # unterminated: leave it to the tokenizer
-                out.append(source[i:])
-                break
-            inner = source[i + 2:j - 2]
-            out.append('/*' + inner.replace('*/', '* /') + '*/')
-            i = j
+def _quote_tokens(tokens):
+    """Keep macro delimiters visible and mark only the template as data."""
+    previous = before = prefix = qualifier = None
+    depth = 0
+    template = None
+    spans = []
+    shadows = []
+    import_depth = None
+
+    for token in tokens:
+        if isinstance(token, _Attribute):
+            yield from _quote_attribute(token, tokens, template is not None)
             continue
-        elif source[i] == '"' or (
-                source[i] in 'bcr' and (i == 0 or not (
-                    source[i - 1].isalnum() or source[i - 1] == '_'))
-                and _RAW_STRING.match(source, i)):
-            raw = _RAW_STRING.match(source, i) if source[i] != '"' else None
-            if raw:
-                close = '"' + raw.group(1)
-                end = source.find(close, raw.end())
-                end = n if end < 0 else end + len(close)
-            else:
-                j = i + 1
-                while j < n and source[j] != '"':
-                    j += 2 if source[j] == '\\' else 1
-                end = min(j + 1, n)
-        elif source[i] == "'":
-            match = _CHAR_LITERAL.match(source, i)
-            end = match.end() if match else i + 1
-        else:
-            end = i + 1
-        out.append(source[i:end])
-        i = end
-    return ''.join(out)
+        if token.isspace() or (token[0] == '/' and token.startswith(('//', '/*'))):
+            yield token
+            continue
+        if token in _TOKEN_TREE_DEPTH:
+            depth += _TOKEN_TREE_DEPTH[token]
+        elif token[0] == '#' and token.endswith('('):
+            # The lexer joins the hash and parenthesis of a repetition.
+            depth += 1
+        if template is not None:
+            if depth > template:
+                if token[-1] == '(' and token[0] == '#':
+                    yield from ('"#', '"(')
+                else:
+                    yield '"' + token
+                continue
+            template = None
+        elif spans and depth == spans[-1] and token == '=>':
+            template = spans.pop() - 1
+            yield '"=>'
+            continue
+        elif previous == '!' and before in _QUOTE_MACROS and token in ('(', '[', '{'):
+            direct = prefix == '::' and qualifier == 'quote'
+            bare = prefix not in ('$', '::') and not any(name == before for _, name in shadows)
+            if direct or bare:
+                if before == 'quote_spanned':
+                    spans.append(depth)
+                else:
+                    template = depth - 1
+        elif token == 'use':
+            import_depth = depth
+        elif token == ';' or (previous == 'use' and token == '<'):
+            import_depth = None
+        elif token in _QUOTE_MACROS:
+            if previous == 'as' and import_depth is not None:
+                # Import groups do not introduce a scope for their aliases.
+                shadows.append((import_depth, token))
+            elif (before, previous) == ('macro_rules', '!'):
+                shadows.append((depth, token))
+        elif token == '}':
+            while shadows and shadows[-1][0] > depth:
+                shadows.pop()
+        qualifier, prefix, before, previous = prefix, before, previous, token
+        yield token
+
+
+def _quote_attribute(token, tokens, generated):
+    parts = islice(tokens, token.remaining)
+    if not generated:
+        yield token
+        yield from parts
+        return
+    # A generated attribute can contain a multiline constraint.
+    for part in chain((token,), parts):
+        yield part if part.isspace() or part.startswith(('//', '/*')) else '"' + part

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-745-template-owner",
+  "title": "Attribute template decisions to the arrow callback in JSX and TSX",
+  "completedAt": "2026-12-21T14:33:57.184Z",
+  "developer": "Terry Yin",
+  "agent": "Kaoru-chan",
+  "host": "claude"
+}
