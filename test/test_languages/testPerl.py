@@ -1134,6 +1134,25 @@ sub tail { return 1 if $_[0]; return 0; }
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.defined_in_function)
                      for f in functions])
 
+    def test_operator_after_a_package_variable_named_like_a_carp_function_is_not_a_literal(self):
+        for comparison in ('$Log::carp < $level && $Log::croak > $level',
+                           '$Carp::carp < $level && $Carp::croak > $level',
+                           '$level && $Log::carp <<1',
+                           '$level && $Log::carp / 2'):
+            with self.subTest(comparison=comparison):
+                code = """sub should_warn {
+    my ($level) = @_;
+    return %s;
+}
+sub half { return $_[0] / 2; }
+sub tail { return 1 if $_[0]; return 0; }
+""" % comparison
+                functions = analyze_file.analyze_source_code("level.pl", code).function_list
+
+                self.assertEqual(
+                    [('should_warn', 1, 4, 2), ('half', 5, 5, 1), ('tail', 6, 6, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_defined_or_keeps_the_rest_of_the_line(self):
         code = """sub retry_count {
     my ($count, $override) = @_;
