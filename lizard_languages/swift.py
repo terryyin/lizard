@@ -117,8 +117,8 @@ class SwiftReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         self._enum_braces = []
         self._enum_header = False
 
-    def nesting_depth_tokens(self, tokens):
-        return SwiftConditionNesting(self.context).read(tokens)
+    def condition_nesting(self, depth_tokens):
+        return SwiftConditionNesting(self.context, depth_tokens)
 
     def process_token(self, token):
         if token in _ENUM_CASE_TOKENS:
