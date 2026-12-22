@@ -37,11 +37,25 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     # `$obj->and()` / `Package::and()` name a member, not a decision.
     _BEFORE_MEMBER_NAME = frozenset(('->', '::'))
 
+    else_if_prefixes = ('}',)
+
+    @staticmethod
+    def is_else_if(word):
+        return word == 'elsif'
+
     def __init__(self, context):
         super(PerlReader, self).__init__(context)
         self.parallel_states = [PerlStates(context)]
 
     def preprocess(self, tokens):
+        # The default tokenizer already keeps each comment together.
+        tokens = list(tokens)
+        if '#' in tokens:
+            tokens = self._merge_split_comments(tokens)
+        return self.mark_member_names(tokens, self._BEFORE_MEMBER_NAME)
+
+    @staticmethod
+    def _merge_split_comments(tokens):
         comment = None
         merged = []
         for token in tokens:
@@ -58,7 +72,7 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
                 merged.append(token)
         if comment is not None:
             merged.append(comment)
-        return self.mark_member_names(merged, self._BEFORE_MEMBER_NAME)
+        return merged
 
     def _state(self, token):
         current_state = self.parallel_states[-1]
