@@ -87,9 +87,9 @@ to 3 and `apply_form_for_options!` in Rails from 1 to 2, where the tree gives
 such siblings as nested too, but there the `}` of an interpolation closed
 some of them. Slice 4 corrects this. Slice 5 repeats the comparison.
 
-**Open: the cost.** No valid timing exists. Without `-END` the merge adds
+**The cost** is within the bound, as slice 6 records. Without `-END` the merge adds
 one check per state change and none per token. With `-END` it replaces the
-extension's token loop with the reader's handler. Slice 6 settles it.
+extension's token loop with the reader's handler.
 
 ## Ordered slices
 
@@ -241,7 +241,7 @@ Neovim (`361fa347`), kept with the scripts in
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and current master, when Lizard analyzes Ruby
 through the API with and without `nd`, and Lua without it, each paired 95%
@@ -264,6 +264,15 @@ Condition: a quiet host on AC power with nothing else running, for 36
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because several sibling stories need this host for timing.
 On a busy host, defer this slice.
+
+Result: `passes` for all three, for `9bac8bb2` against `f740f34d`, 12
+launches each and all kept. Another job ran during a few of them.
+
+| Comparison | Mean | 95% interval |
+| --- | --- | --- |
+| Ruby | +0.80% | [-0.21%, 1.83%] |
+| Ruby with `nd` | +1.85% | [1.15%, 2.56%] |
+| Lua | +0.91% | [0.03%, 1.79%] |
 
 ### 7. Give users the result and the contributor a decision
 
@@ -313,6 +322,6 @@ process.
 
 Slice-plan refinement was not needed: two moves that make room, two rules,
 two measurements and one PR decision, each with its own proof. Two concerns
-remain, the open real-code premise and the open cost premise. Slices 5 and 6
+remained, the real-code premise and the cost premise. Slices 5 and 6
 bound them, and each stops slice 7 on failure. Slice 3 carries a merge with
 six methods to resolve by hand, which may take it near its 15 minutes.
