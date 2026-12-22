@@ -218,7 +218,7 @@ is clean.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Lizard on master gives the seed's key examples. PR #729 is closed
 in favor of the replacement, with the reason and the three kinds of
@@ -233,6 +233,13 @@ difference stated, or stays open with a reproducible reason.
 
 Proof: those examples on the landed revision, and passing hosted checks on
 it.
+
+Observed December 22, with the developer's authorization: landed on master as
+`a5cb6dfb`, merged with the Kotlin expression-body work of PR #770. That tree
+passed 5,086 tests and kept the same 43 differences from master as slice 3.
+The key examples give the story's values on the landed revision, and its
+hosted checks passed. #729 was still at `9c4504f5` with no discussion. It is
+closed with [the reason and the differences](https://github.com/terryyin/lizard/pull/729#issuecomment-7939296851).
 
 ## Verification
 
