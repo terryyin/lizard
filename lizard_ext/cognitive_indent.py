@@ -151,7 +151,7 @@ class _InterpolationCounter(_BraceCounter):
         self._opening, self._closing = reader.interpolation_braces
         self._interpolations = []
 
-    def _process(self, token):
+    def _consume_marked(self, token):
         state = self.state
         if token is self._opening:
             self._interpolations.append(
@@ -172,11 +172,15 @@ class _InterpolationCounter(_BraceCounter):
             outer.logical = logical
             outer.line = self.line
         else:
-            if state.line != self.line and '\n' in token:
-                # A line break inside literal text continues the string.
-                if self.line - token.count('\n') == state.line:
-                    state.line = self.line
-            _BraceCounter._process(self, token)
+            return super()._consume_marked(token)
+        return True
+
+    def _new_line(self, line, token):
+        if '\n' in token and line - token.count('\n') == self.state.line:
+            # A line break inside literal text continues the string.
+            self.state.line = line
+        else:
+            super()._new_line(line, token)
 
 
 def _counter_for(reader):
