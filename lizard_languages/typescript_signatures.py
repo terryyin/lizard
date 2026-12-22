@@ -4,6 +4,7 @@ from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_annotation import TypeArguments, can_take_type_arguments
 
 
 class ReturnTypeColon(str):
@@ -124,6 +125,43 @@ def _signature_tokens(tokens):
                     or getattr(token, 'is_jsx_markup', False)))
 
 
+def _branch_punctuation(tokens):
+    """Yield top-level questions and colons up to the expression boundary."""
+    closing = JavaScriptBindings.BRACKETS
+    stack = []
+    arguments = None
+    type_comma = False
+    previous = ''
+    line_start = False
+    for token in tokens:
+        if token.isspace() or token.startswith(('//', '/*')):
+            line_start |= '\n' in token
+            continue
+        if arguments is not None:
+            arguments, closed = arguments(token)
+            if arguments is None and not closed and type_comma:
+                # A comparison followed by a declarator comma, not map<A, B>.
+                return
+        elif not stack and token == '<' and can_take_type_arguments(previous):
+            arguments = TypeArguments()
+            type_comma = False
+        if not stack:
+            if line_start and ends_expression(previous) and starts_statement(token):
+                return
+            if token in (';', ')', ']', '}') or token == ',' and arguments is None:
+                return
+            if token == ',':
+                type_comma = True
+            elif token in ('?', ':'):
+                yield token
+        if token in closing:
+            stack.append(closing[token])
+        elif stack and token == stack[-1]:
+            stack.pop()
+        previous = token
+        line_start = False
+
+
 def _parenthesis_follower(first, code):
     if first == ')':
         return next(code, None)
@@ -153,108 +191,14 @@ def return_type_colon(tokens, depth):
 
 
 def _has_branch_separators(tokens, required):
-    closing = JavaScriptBindings.BRACKETS
-    stack = []
     questions = 0
-    previous = ''
-    line_start = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            line_start |= '\n' in token
-            continue
-        if not stack:
-            if (line_start and ends_expression(previous)
-                    and starts_statement(token)):
-                return False
-            if token in (';', ',', ')', ']', '}'):
-                return False
-            if token == '?':
-                questions += 1
-            elif token == ':':
-                if not questions:
-                    required -= 1
-                    if not required:
-                        return True
-                else:
-                    questions -= 1
-        if token in closing:
-            stack.append(closing[token])
-        elif stack and token == stack[-1]:
-            stack.pop()
-        previous = token
-        line_start = False
-    return False
-
-
-class TypeArgumentComma(str):
-    """A comma within a TypeScript call's type arguments."""
-
-    is_type_argument_comma = True
-
-
-# A dot after these words never continues a type reference. Their value forms
-# can still have members in comparisons, such as `score < this.min`.
-_UNQUALIFIED_TYPE_ATOMS = frozenset((
-    'this', 'true', 'false', 'null', 'void', 'super', 'import'))
-
-
-def can_start_call_type_arguments(previous):
-    """The callee before a possible '<'."""
-    return previous and (previous[0].isalpha() or previous[0] in '_$#'
-                         or previous in (')', ']', '?.', '!'))
-
-
-def call_type_argument_commas(tokens):
-    """Count the commas between reference types before a call."""
-    depth = 1
-    expects_type = True
-    reference_name = False
-    previous = '<'
-    commas = 0
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            continue
-        if not depth:
-            return commas if token == '(' else 0
-        if previous == '[':
-            if token != ']':
-                return 0
-        elif token == '>' and (not expects_type or previous == ','):
-            depth -= 1
-            if not depth and not commas:
-                return 0
-            expects_type = False
-            reference_name = False
-        elif expects_type:
-            if token in ('keyof', 'readonly', 'typeof') and previous not in ('.', 'typeof'):
-                previous = token
-                continue
-            identifier = token.replace('$', '_').isidentifier()
-            qualified = previous == '.' or previous == 'typeof' and token != 'import'
-            if not identifier and (qualified or token[0] not in "'\""):
-                return 0
-            expects_type = False
-            reference_name = identifier and (qualified or token not in _UNQUALIFIED_TYPE_ATOMS)
-        elif token in (',', '|', '&'):
-            commas += token == ','
-            expects_type = True
-        elif token == '.' or (token[0] == '<'
-                              and (token == '<' or _packed_type_reference(token))):
-            if not reference_name:
-                return 0
-            depth += token == '<'
-            expects_type = token in ('.', '<')
-            reference_name = False
-        elif token == '[':
-            reference_name = False
+    for token in _branch_punctuation(tokens):
+        if token == '?':
+            questions += 1
+        elif questions:
+            questions -= 1
         else:
-            return 0
-        previous = token
-    return 0
-
-
-def _packed_type_reference(token):
-    # The TSX lexer emits a simple '<Name>' as one token.
-    return token.endswith('>') and (
-        token[1:-1].replace('.', '_').isidentifier()
-        and not getattr(token, 'is_jsx_markup', False))
+            required -= 1
+            if not required:
+                return True
+    return False

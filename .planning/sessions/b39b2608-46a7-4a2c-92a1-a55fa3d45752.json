@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "sessionId": "b39b2608-46a7-4a2c-92a1-a55fa3d45752",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-22T06:16:23.414Z",
+  "story": "SEED-091#pr-729-receiver-recursion",
+  "ranges": [
+    {
+      "base": "7d3d4ecef22553e47f8902f1c394a052be34f09e",
+      "candidate": "08baa3a72345f4873fa7fac42e0922adca13e2eb"
+    },
+    {
+      "base": "08baa3a72345f4873fa7fac42e0922adca13e2eb",
+      "candidate": "42a39f74501a613e68670d54b43c72e1165e20e9"
+    },
+    {
+      "base": "42a39f74501a613e68670d54b43c72e1165e20e9",
+      "candidate": "3c7b5337066f261e23c1243f731b45c793b5bf15"
+    },
+    {
+      "base": "3c7b5337066f261e23c1243f731b45c793b5bf15",
+      "candidate": "070f7edff4691b9a6974359e2f9a210cd9661365"
+    },
+    {
+      "base": "070f7edff4691b9a6974359e2f9a210cd9661365",
+      "candidate": "8bd301e6bcf0b1c3005d1ff1afd6d6a9d3535e58"
+    },
+    {
+      "base": "8bd301e6bcf0b1c3005d1ff1afd6d6a9d3535e58",
+      "candidate": "abe7581fa9815bb7775aa68a77caed54b31eaa86"
+    }
+  ]
+}

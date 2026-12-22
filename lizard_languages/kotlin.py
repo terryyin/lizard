@@ -156,7 +156,45 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
-        self.parallel_states = [KotlinStates(context)]
+        self._expression_bodies = []
+        self._statement_ends = None
+        self.parallel_states = [KotlinStates(
+            context, expression_bodies=self._expression_bodies)]
+
+    def preprocess(self, tokens):
+        """Offer each significant token to the innermost open expression
+        before the counters charge it. The body decides whether it ends."""
+        bodies = self._expression_bodies
+        line_start = False
+        tokens = SwiftReplaceLabel.preprocess(self, tokens)
+        for index, token in enumerate(tokens):
+            if token == '\n':
+                line_start = True
+            elif not token.startswith(('//', '/*')):
+                ended_statement = False
+                if bodies:
+                    while bodies:
+                        body = bodies[-1]
+                        if not body.end_body_before(
+                                tokens, index, line_start):
+                            break
+                        ended_statement = (
+                            ended_statement or body.statement_ended)
+                line_start = False
+                statement_ends = self._statement_ends
+                if ended_statement and statement_ends is not None:
+                    statement_ends.before_token = True
+                    yield token
+                    statement_ends.before_token = False
+                    continue
+            yield token
+        while bodies:
+            bodies[-1].end()
+
+    def implied_semicolons(self, tokens):
+        if self._statement_ends is None:
+            self._statement_ends = _ExpressionBodyEnds()
+        return tokens, self._statement_ends
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -170,3 +208,10 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             source,
             _KOTLIN_TOKENS + addition
         )
+
+
+class _ExpressionBodyEnds:  # pylint: disable=R0903
+    '''An expression body ends without a `;` or a `}`. The extensions that
+    count nested structures and nesting depth read a `;` there.'''
+
+    before_token = False

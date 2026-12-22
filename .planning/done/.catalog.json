@@ -2,6 +2,42 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-800-ts-call-type-arguments.json",
+      "identity": "SEED-091#pr-800-ts-call-type-arguments",
+      "completedAt": "2026-12-22T16:12:13.774Z",
+      "blob": "d2c47aae9fb977519b426858c858d40eb49c007b"
+    },
+    {
+      "fileName": "SEED-098_ad-hoc-work.json",
+      "identity": "SEED-098#ad-hoc-work",
+      "completedAt": "2026-12-22T14:47:14.412Z",
+      "blob": "9e37ce2e1dad4088fbe003f7d4f928440a011097"
+    },
+    {
+      "fileName": "SEED-097_ruby-inline-modifier-before-end.json",
+      "identity": "SEED-097#ruby-inline-modifier-before-end",
+      "completedAt": "2026-12-22T10:40:22.415Z",
+      "blob": "191168f3544ae286d8a49661b18938cc052abaff"
+    },
+    {
+      "fileName": "SEED-091_pr-781-ruby-nesting-depth.json",
+      "identity": "SEED-091#pr-781-ruby-nesting-depth",
+      "completedAt": "2026-12-22T08:04:08.168Z",
+      "blob": "2fb8d6ce9c705d32ed9f6f0cb227c9e2ebb0967c"
+    },
+    {
+      "fileName": "SEED-091_pr-729-receiver-recursion.json",
+      "identity": "SEED-091#pr-729-receiver-recursion",
+      "completedAt": "2026-12-22T06:09:54.742Z",
+      "blob": "fba8241ca00d4c78ad942f2dedf0af69df0d39a5"
+    },
+    {
+      "fileName": "SEED-091_pr-770-kotlin-expression-bodies.json",
+      "identity": "SEED-091#pr-770-kotlin-expression-bodies",
+      "completedAt": "2026-12-22T05:52:58.693Z",
+      "blob": "d9b0937072309187359b9b3d1c40d98177ef16cf"
+    },
+    {
       "fileName": "SEED-091_pr-838-escaped-generic.json",
       "identity": "SEED-091#pr-838-escaped-generic",
       "completedAt": "2026-12-21T22:16:55.167Z",
