@@ -771,6 +771,40 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
 
         self.assertEqual(1, depth)
 
+    def test_else_if_ends_at_the_line_break_after_an_interpolated_branch(self):
+        cases = (
+            ('name', 's"user ${id}"'),
+            ('decision', 's"${if (verbose) id else 0}"'),
+            ('nested chain', 's"${if (verbose) { 1 } else if (ok) 2 else 3}"'),
+            ('nested interpolation', 's"${s"${id}"}"'),
+            ('code on several lines', 's"""user ${\nid\n}"""'),
+            ('call argument', 'print(s"user ${id}")'),
+        )
+        for name, branch in cases:
+            with self.subTest(name):
+                expression = ('{\nif (ok) { print(id) }\nelse if (verbose) ' + branch +
+                              '\nif (id > 0) { if (ok) "a" else "b" } else "c"\n}')
+
+                _, depth, _, _ = self._status_metrics(expression)
+
+                self.assertEqual(2, depth)
+
+    def test_else_if_branch_starts_on_the_line_after_an_interpolated_condition(self):
+        expression = '''if (ok) { "guest" } else if (s"${id}".isEmpty)
+            (if (verbose) "a" else "b") else "none"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_else_if_branch_continues_after_a_line_break_in_an_interpolated_string(self):
+        expression = '''if (ok) { "guest" } else if (verbose) s"""user ${id}
+            active""" + (if (id > 0) "!" else "") else "none"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
     def test_if_inside_else_interpolation_adds_depth(self):
         expression = '''if (ok) "guest" else s"user ${if (verbose) id else 0}"'''
 
