@@ -1116,7 +1116,8 @@ sub marker { return 1; }
             [(f.name, f.start_line, f.end_line, f.nloc) for f in functions])
 
     def test_heredoc_for_a_carp_function_keeps_the_next_function_at_the_top(self):
-        for opener in ('croak << "HERE"', 'confess <<"HERE"', "carp <<'HERE'", 'cluck <<HERE'):
+        for opener in ('croak << "HERE"', 'confess <<"HERE"', "carp <<'HERE'", 'cluck <<HERE',
+                       'Carp::croak << "HERE"', 'Carp::cluck <<HERE'):
             with self.subTest(opener=opener):
                 code = """sub require_tmpdir {
     %s;
