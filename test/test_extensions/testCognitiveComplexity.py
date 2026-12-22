@@ -737,6 +737,27 @@ class TestOtherBraceLanguages(unittest.TestCase):
             }"""))
 
 
+class TestQuestionMarkLogicalSequences(unittest.TestCase):
+
+    def test_rust_error_propagation_keeps_one_sequence(self):
+        self.assertEqual([1], cogc("allowed.rs", """
+            fn allowed(a: bool, b: bool, ready: Result<bool, ()>)
+                -> Result<bool, ()>
+            {
+                Ok(a && ready? && b)
+            }"""))
+
+    def test_infix_question_mark_does_not_end_a_sequence(self):
+        self.assertEqual([0, 1], cogc("Permissions.scala", """
+            object PermissionCheck {
+              final class Permissions {
+                def ?(action: String): Boolean = action.startsWith("r")
+              }
+              def canRun(enabled: Boolean, permissions: Permissions, ready: Boolean): Boolean =
+                enabled && permissions ? "run" && ready
+            }"""))
+
+
 class TestJavaScriptNestedFunctions(unittest.TestCase):
     """A nested function is measured on its own.  Its brackets must not
     change how the rest of the enclosing function is counted."""
