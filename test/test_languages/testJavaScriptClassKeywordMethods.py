@@ -129,3 +129,35 @@ class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
                 functions = _class_member_metrics('handler.' + suffix, source)
                 self.assertEqual(("class", 3, ["e"], 2), functions[0][:4])
                 self.assertEqual([("next", 4, [], 1, 6)], functions[1:])
+
+    def test_keyword_member_after_a_field_value_without_semicolon(self):
+        members = ('const', 'let', 'var', 'final', 'catch?', 'do?', 'if?')
+        for suffix in ('ts', 'tsx'):
+            for value in ('load<string, number>()', 'new Map()', '1'):
+                for member in members:
+                    with self.subTest(suffix=suffix, value=value, member=member):
+                        self.assertEqual(
+                            [(member.rstrip('?'), 3, ["e"], 2), ("next", 4, [], 1)],
+                            [metrics[:4] for metrics in _class_member_metrics(
+                                'handler.' + suffix,
+                                _handler_with_keyword_method(value, member))])
+
+    def test_declaration_word_method_after_a_field_value_in_javascript(self):
+        for name in ('const', 'let', 'var', 'final'):
+            with self.subTest(name=name):
+                source = f"class Handler {{\n retries = 1\n {name}(e) {{ if (e) {{}} }}\n next() {{}} }}"
+                self.assertEqual(
+                    [(name, 3, ["e"], 2), ("next", 4, [], 1)],
+                    [metrics[:4] for metrics in _class_member_metrics('handler.js', source)])
+
+    def test_type_operator_continues_a_field_value_on_the_next_line(self):
+        source = """class Handler {
+  retries = load()
+    as Map<string, number>
+  next(e: boolean) { return e ? 1 : 0 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(
+                    [("next", 4, ["e"], 2)],
+                    [metrics[:4] for metrics in _class_member_metrics('handler.' + suffix, source)])
