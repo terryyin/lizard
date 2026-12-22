@@ -166,6 +166,9 @@ class RubylikeStateMachine(RubylikeFunctionStates):
 class RubylikeReader(CodeReader, ScriptLanguageMixIn):
     # pylint: disable=R0903
 
+    # Adjacent `else if` starts a nested conditional with its own `end`.
+    else_if_continues_chain = False
+
     # Separated condition categories
     _control_flow_keywords = {'if', 'elsif', 'elseif', 'until', 'for', 'while',
                               'rescue', 'ensure', 'when'}

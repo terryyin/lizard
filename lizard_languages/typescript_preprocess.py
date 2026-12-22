@@ -15,9 +15,9 @@ from .typescript_tokens import (
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
     _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
 from .typescript_type_annotation import (
-    TypeAliasContext, TypeArguments, followed_by_new_statement)
+    TypeAliasContext, TypeAliasName, TypeArguments, followed_by_new_statement)
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_async_angle, _read_type_alias,
+    _mapped_type_modifier, _read_async_angle,
     _read_type_arguments, confirmed_call_type_list, generic_arrow_markup)
 
 
@@ -63,7 +63,10 @@ class TypeScriptPreprocessMixin:
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
                     # when the runtime reader has left a multiline alias.
-                    type_alias = _read_type_alias(type_alias, token)
+                    if type_alias.read(token):
+                        type_alias = None
+                    elif type_alias.in_name and not token.startswith(_COMMENT_STARTS):
+                        token = TypeAliasName(token)
                 if not token.isspace():
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class

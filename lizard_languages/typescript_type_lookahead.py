@@ -19,14 +19,6 @@ def _read_type_arguments(arguments, token, state):
     return None, packed_type_arguments(token) and state.type_argument_context(), True
 
 
-def _read_type_alias(alias, token):
-    if token.startswith(_COMMENT_STARTS):
-        if '\n' not in token:
-            return alias
-        token = '\n'
-    return None if alias(token) else alias
-
-
 _GENERIC_ARROW_PREFIXES = frozenset((
     None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 

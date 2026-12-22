@@ -12,6 +12,45 @@ def get_scala_function_list(source_code):
 
 
 class TestScala(unittest.TestCase):
+    def test_source_written_dollar_method_name(self):
+        source = '''object SnapshotMetadata {
+  // From Apache Pekko's SnapshotProtocol.scala.
+  def apply$default$3(): Long = 0L
+  def `<init>$default$3`: Long = 0L
+  def label(snapshot: String): String = s"${snapshot}"
+}
+'''
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual(
+            [('apply$default$3', 3, 3, 0, []),
+             ('label', 5, 5, 1, ['snapshot'])],
+            [(f.name, f.start_line, f.end_line, f.parameter_count, f.parameters)
+             for f in functions])
+
+    def test_dollar_name_after_comment_keeps_the_token_count(self):
+        source = "def /* bridge */\n  $read() = obj.value$1"
+
+        functions = get_scala_function_list(source)
+
+        self.assertEqual([('$read', 1, 2, 11)],
+                         [(f.name, f.start_line, f.end_line, f.token_count)
+                          for f in functions])
+
+    def test_keywords_in_dollar_names_do_not_count_as_branches(self):
+        for name in ('a$if', '$if', 'test$while', 'def$$if'):
+            with self.subTest(name=name):
+                source = f"object X {{ def {name}() = 0; def next() = 1 }}"
+                analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
+
+                functions = analyzer.analyze_source_code('a.scala', source).function_list
+
+                self.assertEqual(
+                    [(name, 1, 0, 0, 0), ('next', 1, 0, 0, 0)],
+                    [(f.name, f.cyclomatic_complexity, f.cognitive_complexity,
+                      f.max_nesting_depth, f.max_nested_structures) for f in functions])
+
     def test_empty(self):
         functions = get_scala_function_list("")
         self.assertEqual(0, len(functions))
@@ -49,6 +88,29 @@ class TestScala(unittest.TestCase):
         self.assertEqual(1, len(result))
         self.assertEqual("foo", result[0].name)
         self.assertEqual(2, result[0].parameter_count)
+
+    def test_multiline_default_keeps_its_parameter_name(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def readNotice(locale: String, notice: String = """Service is unavailable.
+Try again later."""): String = locale + notice
+}
+''')
+        self.assertEqual(["locale", "notice"], functions[0].parameters)
+        self.assertEqual(2, functions[0].parameter_count)
+
+    def test_annotation_arguments_do_not_name_the_parameter(self):
+        functions = get_scala_function_list('''\
+object Notices {
+    def read(@deprecated(message = """Use the new
+API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
+    def after(): Int = 0
+}
+''')
+        self.assertEqual(
+            [("read", ["id", "locale"], 3), ("after", [], 0)],
+            [(f.name, f.parameters, f.parameter_count) for f in functions],
+        )
 
     def test_function_with_complexity(self):
         result = get_scala_function_list('''
