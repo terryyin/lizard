@@ -249,3 +249,48 @@ end
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (6, 2)
+
+
+@pytest.mark.parametrize('opener', [
+    'puts <<~HELP', 'puts <<~"HELP".strip', 'Kernel.puts <<~HELP if tap', 'notes << <<~HELP',
+    'reports.each do |puts| log puts end\n  puts <<~HELP'])
+@pytest.mark.parametrize('text', [
+    "To do this, use the 'Help' button.", 'Run "do" with #{tap.map { |name| name[1..] }}.'])
+def test_quotes_in_a_later_heredoc_do_not_hide_its_method(opener, text):
+    source = f'''
+def explain(tap, reports, notes)
+  notice = <<~NOTICE
+    It's ready.
+  NOTICE
+  {opener}
+    {text}
+  HELP
+  finish if notice
+end
+
+def verified
+  ready
+end
+'''
+    result = analyze_file.analyze_source_code('notices.rb', source)
+
+    last_line = source.count('\n') - 4
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in result.function_list] == [
+        ('explain', 2, last_line, 2 + (' if tap' in opener)), ('verified', last_line + 2, last_line + 4, 1)]
+
+
+@pytest.mark.parametrize('append', [
+    '@changes <<-delta', '$changes <<-delta', 'self <<-delta', 'changes(1) <<-delta', 'changes <<-delta',
+    'changes.each do |change|\n    change <<-delta\n  end'])
+def test_an_apostrophe_in_a_comment_does_not_turn_an_append_into_a_heredoc(append):
+    source = f'''def undo(changes, delta, verbose)
+  {append}
+  # Don't log twice.
+  log(delta) if verbose
+  delta
+end
+'''
+    function, = analyze_file.analyze_source_code('undo.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
