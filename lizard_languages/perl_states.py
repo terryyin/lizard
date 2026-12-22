@@ -5,18 +5,16 @@ from .perl_tokens import FormatBoundary, FormatEnd, FormatValue, NAME_PREFIXES
 
 
 class PerlStates(CodeStateMachine):
-    def __call__(self, token, reader=None):
-        if isinstance(token, FormatBoundary):
-            self._format_boundary(token)
-            self.last_token = token
-            return None
-        # A brace can open and close in different parser states.
+    def track_scope(self, token):
+        """Read what the token means for the package and for a format."""
         if token == '{':
+            # A brace can open and close in different parser states.
             self.package_scopes.append(self.package_name)
-        result = super().__call__(token, reader)
-        if token == '}' and self.package_scopes:
-            self.package_name = self.package_scopes.pop()
-        return result
+        elif token == '}':
+            if self.package_scopes:
+                self.package_name = self.package_scopes.pop()
+        elif isinstance(token, FormatBoundary):
+            self._format_boundary(token)
 
     def _format_boundary(self, token):
         if token.after_value:
@@ -91,7 +89,8 @@ class PerlStates(CodeStateMachine):
     def _state_package_end(self, token):
         if token not in ('{', ';', '}'):
             return
-        self.package_name = self.package_declaration
+        if token != '}':     # That brace already ended the package.
+            self.package_name = self.package_declaration
         self.next(self._state_global)
         self._state_global(token)
 

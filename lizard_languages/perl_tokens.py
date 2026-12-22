@@ -85,9 +85,6 @@ def _tokens_in_span(source, pattern, token_class, start, stop, *, value_depth=No
         for match in pattern.finditer(source, start, stop):
             group = match.lastgroup
             token = match[0]
-            if group == 'perl_documentation':
-                yield from repeat('\n', token.count('\n'))
-                continue
             if heredocs and token == '\n':
                 # Keep the body and terminator as a multiline literal for NLOC.
                 start = match.start()
@@ -102,14 +99,19 @@ def _tokens_in_span(source, pattern, token_class, start, stop, *, value_depth=No
                     yield token_class(match) if token_class else token
                     return match.end()
                 value_depth += (token in ('{', '[')) - (token in ('}', ']'))
-            if (group == 'perl_format' and previous in _FORMAT_STATEMENT_START
-                    and (header := _FORMAT_HEADER.match(source, match.start(), stop))):
-                start = yield from _format_tokens(source, pattern, token_class, header)
-                before_previous, previous = previous, ';'
-                break
-
             literal_end = None
-            if group == 'perl_quote':
+            if group is None:
+                pass    # Most tokens need no further reading.
+            elif group == 'perl_documentation':
+                yield from repeat('\n', token.count('\n'))
+                continue
+            elif group == 'perl_format':
+                if previous in _FORMAT_STATEMENT_START and (
+                        header := _FORMAT_HEADER.match(source, match.start(), stop)):
+                    start = yield from _format_tokens(source, pattern, token_class, header)
+                    before_previous, previous = previous, ';'
+                    break
+            elif group == 'perl_quote':
                 literal_end = _quote_end(source, match, previous, before_previous, heredocs)
                 if isinstance(literal_end, _EvaluatedReplacement):
                     yield from _evaluated_tokens(source, pattern, token_class, match.start(), literal_end)
