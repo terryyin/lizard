@@ -27,8 +27,7 @@ class LizardExtension(object):  # pylint: disable=R0903
     @staticmethod
     def _is_block_keyword(token, reader):
         """True when this token opens a switch-like block that counts as 1."""
-        if (getattr(token, 'is_member_name', False)
-                or getattr(token, 'is_type_argument', False)):
+        if getattr(token, 'is_member_name', False):    # `list.switch(x)`
             return False
         if token == 'switch':
             return True
@@ -38,8 +37,7 @@ class LizardExtension(object):  # pylint: disable=R0903
     @staticmethod
     def _is_case_keyword(token, reader):
         """True when condition_counter or the reader has already counted this 'case'."""
-        if (getattr(token, 'is_member_name', False)
-                or getattr(token, 'is_type_argument', False)):
+        if getattr(token, 'is_member_name', False):    # `this.case`
             return False
         # Formal keyword languages (C, C++, Java, C#): condition_counter added +1.
         if 'case' in reader.conditions:

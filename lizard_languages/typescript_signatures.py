@@ -7,12 +7,6 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_type_annotation import TypeArguments, can_take_type_arguments
 
 
-class CallTypeArgument(str):
-    """Keep the original token for line and token counts."""
-
-    is_type_argument = True
-
-
 class ReturnTypeColon(str):
     """A colon confirmed to belong to an arrow's return annotation."""
 
@@ -117,29 +111,12 @@ def arrow_type_parameter_bounds(tokens, ternary_depth, require_type_syntax=False
 def _type_parameter_annotation_end(code):
     annotation = TypeScriptTypeAnnotationStates(None)
     for offset, token in code:
-        # A rest type needs brackets. A bare spread starts another property.
-        if token == '...' and not annotation._brackets:
-            break
         if annotation(token):
             if annotation._conditional_questions:
                 # An unfinished branch cannot end at a type parameter separator.
                 break
             return offset, token
     return 0, ''
-
-
-def property_call_type_span(tokens):
-    """Find a comma between complete types and a call after the final '>'."""
-    code = ((offset, token) for offset, token in enumerate(tokens, 1)
-            if not token.isspace() and not token.startswith(('//', '/*')))
-    _, separator = _type_parameter_annotation_end(code)
-    if separator != ',':
-        return 0
-    while separator == ',':
-        end, separator = _type_parameter_annotation_end(code)
-    if separator == '>' and next(code, (0, ''))[1] == '(':
-        return end
-    return 0
 
 
 def _signature_tokens(tokens):
