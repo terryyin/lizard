@@ -428,3 +428,15 @@ end
     function, = analyze_file.analyze_source_code('fallback.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (7, 3)
+
+
+@pytest.mark.parametrize(('openers', 'first', 'second'), [
+    ("<<~'RAW', <<~TEXT", '#{raw && 1}\n  RAW', '#{name || 1}\n  TEXT'),
+    ("<<~TEXT, <<~'RAW'", '#{name || 1}\n  TEXT', '#{raw && 1}\n  RAW'),
+])
+def test_only_the_unquoted_heredoc_of_a_line_has_code(openers, first, second):
+    source = f'def banner(name)\n  puts {openers}\n    {first}\n    {second}\nend\n'
+
+    function, = analyze_file.analyze_source_code('banner.rb', source).function_list
+
+    assert (function.end_line, function.nloc, function.cyclomatic_complexity) == (7, 7, 2)
