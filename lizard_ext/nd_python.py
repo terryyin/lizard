@@ -20,12 +20,24 @@ def python_depth(tokens, reader):
     for token in tokens:
         line = context.current_line
         if line != quiet_line or type(token) is not str:
-            if (quiet_line is None or type(token) is not str or token in _LINE_STARTS or
-                    len(expressions) == 1 and (depth.level != len(scopes) or expressions[0] is not None)):
+            if quiet_line is None or type(token) is not str or token == 'async':
                 quiet_line = depth.read(token)
                 yield token
                 continue
-            # The line continues a group, or stays in the same suite with no decision to end.
+            starts_suite = token in _LINE_STARTS
+            if len(expressions) == 1 and (
+                    starts_suite or depth.level != len(scopes) or expressions[0] is not None):
+                if '\n' in token:
+                    # A line join or a string can end on a later line of the same statement.
+                    quiet_line = depth.read(token)
+                    yield token
+                    continue
+                depth.start_statement()
+                if starts_suite and depth.start_suite(token):
+                    depth.last_line = quiet_line = line
+                    yield token
+                    continue
+            # Other lines continue a group, or stay in the same suite with no decision to end.
             depth.last_line = quiet_line = line
         if token in _EXPRESSION_TOKENS:
             if token in _OPENERS:
@@ -65,7 +77,8 @@ class _PythonDepth:  # pylint: disable=R0902
                 self._end_field()
         if line != self.last_line:
             if len(self.expressions) == 1 and not interpolation and line - token.count('\n') != self.last_line:
-                self._start_statement()
+                self.start_statement()
+                self.statement_start = True
             self.last_line = line
         if token == '\\\n' or (self.statement_start and token == 'async'):
             return None
@@ -73,11 +86,11 @@ class _PythonDepth:  # pylint: disable=R0902
             self.field_groups.append(len(self.expressions))
             self.expressions.append(None)
         starts_line, self.statement_start = self.statement_start, False
-        if not (starts_line and token in _LINE_STARTS and self._start_suite(token)) and token in _EXPRESSION_TOKENS:
+        if not (starts_line and token in _LINE_STARTS and self.start_suite(token)) and token in _EXPRESSION_TOKENS:
             self.read_expression(token)
         return None if self.field_groups else line
 
-    def _start_statement(self):
+    def start_statement(self):
         """End the suites that are not around the statement."""
         function = self.context.current_function
         suites = function.block_levels
@@ -87,9 +100,8 @@ class _PythonDepth:  # pylint: disable=R0902
         function.nesting_depth = suites[-1][1] if suites else 0
         self.expressions[0] = None
         self.declaring_function = None
-        self.statement_start = True
 
-    def _start_suite(self, token):
+    def start_suite(self, token):
         """Return whether the first word of a statement starts a declaration or a suite."""
         function = self.context.current_function
         if token == 'case' and not getattr(self.reader, '_keyword_case', False):
