@@ -182,7 +182,7 @@ class RubyReader(RubylikeReader):
                 continue
             name_follows = token in name_before
             if token[0] == '%' and '#{' in token and token.startswith(('%(', '%Q(')):
-                parts = _interpolation_tokens(token, token.index('(') + 1, len(token) - 1)
+                parts = _interpolation_tokens(token)
                 if parts:
                     yield from self._code(_yield_unmarked(parts))
                     continue
@@ -286,28 +286,28 @@ class RubyReader(RubylikeReader):
 
 
 def _heredoc_text_tokens(text, quote):
+    fragments = []
     if '#{' in text and quote != "'" and any(
             marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
             for marker in _INTERPOLATION_MARKERS.finditer(text)):
-        fragments = _interpolation_tokens(text, 0, len(text))
-        if fragments:
-            return fragments
-    return [_HeredocLines('\n' * text.count('\n'))]
+        fragments = _interpolation_tokens(text)
+    return fragments or [_HeredocLines('\n' * text.count('\n'))]
 
 
-def _interpolation_tokens(token, start, end):
+def _interpolation_tokens(token):
     fragments = []
+    start = 0
     pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN)
     if '/' in token:
         # Each part after the first starts with an expression.
         token = '#{'.join(mark_forward(part, js_family=False) for part in token.split('#{'))
 
-    while start < end:
-        marker = next((match for match in _INTERPOLATION_MARKERS.finditer(token, start, end)
+    while True:
+        marker = next((match for match in _INTERPOLATION_MARKERS.finditer(token, start)
                        if match[0] == '#{'), None)
         if marker is None:
             break
-        expression, closing = _interpolation_expression(token, marker.end(), end, pattern)
+        expression, closing = _interpolation_expression(token, marker.end(), pattern)
         if closing is None:
             return []
         fragments.extend(('"'+token[start:marker.start()]+'"', '${'))
@@ -315,16 +315,15 @@ def _interpolation_tokens(token, start, end):
         fragments.append(closing)
         start = closing.begin + 1
 
-    if not fragments:
-        return []
-    fragments.append('"'+token[start:end]+'"')
+    if fragments:
+        fragments.append('"'+token[start:]+'"')
     return fragments
 
 
-def _interpolation_expression(token, start, end, pattern):
+def _interpolation_expression(token, start, pattern):
     parts = []
     braces = 0
-    for current in tokens_in_span(pattern, token, start, end, MyToken):
+    for current in tokens_in_span(pattern, token, start, len(token), MyToken):
         if current == '{':
             braces += 1
         elif current == '}':
