@@ -100,6 +100,11 @@ Reported: slice 1 — "An `if ... then ... end` nested inside a block or functio
 Story clause: "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
 Disposition: excluded "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
 
+### G2. A `do` block over more lines in the condition still ends the method early
+Reported: slice 1 — "Found in the retrospective: the line end inside `stop if jobs.any? do |job|` ends the modifier, so the `end` of the block ends the method. The result is the same at 102e0fea."
+Story clause: "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
+Disposition: excluded "An `end` that closes a `do` or `begin` inside the condition must keep working as it does today."
+
 ## Verification
 
 ```sh
@@ -115,3 +120,10 @@ complete. `make` adds the style checks for the changed reader.
 
 Slice-plan refinement was not needed: one behavior, one rule in one state,
 with its own proof. This review found no remaining slice-specific concern.
+
+## Execution complete
+
+Product advice: no change to the queue. One possible later story, for the
+developer to decide: a modifier condition that holds a one-line
+`if ... then ... end` or a `do` block over more lines still ends the method
+early (G1, G2). Both were so before this work and look rare.
