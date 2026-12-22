@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Anri-chan",
-  "email": "anri-chan@example.org",
-  "identity": "SEED-091#merged-batch-performance",
-  "mode": "story-branch",
-  "branch": "claude/settle-the-cumulative-cost-of-22-prs-merged-in-t",
-  "host": "claude"
-}

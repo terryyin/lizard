@@ -22,6 +22,23 @@ def test_only_the_logical_and_adds_a_decision_to_the_call(filename, body, ccn):
     assert function_ccns(filename, f"int check(){{ {body} }}") == [("check", ccn), ("after", 1)]
 
 
+@pytest.mark.parametrize("filename", ["sample.c", "sample.cpp", "sample.h"])
+@pytest.mark.parametrize("operand", [
+    "!(value = input)",
+    "(slots[index]->value = input)",
+    "(ranked(1, value = input))",
+])
+def test_logical_and_before_nested_assignment(filename, operand):
+    source = f"""struct Slot {{ int value; }};
+int ranked(int key, int value);
+int check(int ready, struct Slot **slots, int index, int input) {{
+    int value;
+    return ready && {operand};
+}}"""
+
+    assert function_ccns(filename, source) == [("check", 2), ("after", 1)]
+
+
 @pytest.mark.parametrize("function", [
     "void take(Value&& v = fallback()){}",
     "void take(){ Value&& read(Value = fallback()); }",

@@ -9,7 +9,7 @@ const ciRunFallbackKey = (runId, attempt) =>
 const ciJobKey = (runId, attempt, job) =>
   `${ciAttemptKey(runId, attempt)}:job:${job.jobId ?? job.name}`;
 
-export function reportedFailureEvidence(event) {
+function reportedFailureEvidence(event) {
   return [event, ...(event.relatedFailures ?? [])].flatMap((failure) =>
     failure.failedJobs?.length
       ? failure.failedJobs.map((job) =>
@@ -19,7 +19,7 @@ export function reportedFailureEvidence(event) {
   );
 }
 
-export async function inspectRunsForFailure({
+async function inspectRunsForFailure({
   repo,
   runs,
   signal,

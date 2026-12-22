@@ -39,11 +39,8 @@ Ordinary Open Dough release updates remain available from the recorded source.
    pinned release delivers. Treat that
    release as authoritative: payload skills may be added between releases, so
    a path absent from the installed release is not by itself a reason to stop.
-   The numeric `VERSION` record and the
-   recorded `SOURCE` live beside each `dough-update/SKILL.md`. Installation
-   writes the same `SOURCE` from the supplied repository URL or local path,
-   then `VERSION`, in both skill roots. Ordinary no-URL updates reuse the
-   invoking root's recorded `SOURCE`.
+   The numeric `VERSION` and recorded `SOURCE` live beside each
+   `dough-update/SKILL.md`.
 
 4. Resolve the Open Dough source from the invoking root. If that updater
    destination already exists and has a usable recorded
@@ -99,37 +96,9 @@ Ordinary Open Dough release updates remain available from the recorded source.
       files, unrelated settings entries, and home guidance. Registration is an
       install/update concern; after apply, observation readiness and observer
       start/stop belong to execute-plan and must not rewrite those settings.
-6. Trust the helper's comparison. Ordinary update supports installations at
-   latest or the immediately previous numeric release. The helper checks every
-   installed root before fetching any recorded baseline. If a root is older
-   than the previous release, or older than latest when there is only one tag,
-   report the refusal and the explicit `--force` reinstall option. For a
-   supported recorded version, the helper compares the installation with the
-   payload its tagged release delivered before any skip or replacement.
-   Payload paths newly added by the release must be absent before the helper
-   may add them; a pre-existing collision refuses without writes. Equal
-   recorded versions that still match that baseline must not invoke
-   `install.sh` or write the selected files;
-   untagged source changes alone do not require writes. Changed or missing
-   managed files, or an unavailable recorded tag, refuse without writing even
-   when the recorded version equals latest. An installation at the previous
-   release advances to latest when those files are unchanged. Edited files at
-   paths an earlier release delivered and latest does not also refuse without
-   writes; unedited ones are removed. If ordinary
-   update cannot establish that baseline — missing or unusable SOURCE or
-   VERSION, an unavailable recorded tag or source, baseline metadata mismatch,
-   or changed or missing managed files — refuse without writing, forcing, or
-   treating the destination as a first install. Explicit `--force` skips that
-   comparison and replaces the selected installation with latest, including
-   edited, incomplete, equal, or newer files, writing the payload then SOURCE
-   then VERSION, and removes files at paths latest no longer delivers, edited
-   or not. A supplied-URL missing selected record advances directly to
-   latest. A newer recorded version refuses without a downgrade. A malformed
-   selected `VERSION` is an error, not unknown. Fetch, tag, and invalid-highest
-   release failures must not write the target or fall back to a lower release
-   or branch. If replacement starts and then fails, report that installed files
-   may be incomplete, that the last successful record was left unchanged, and
-   that explicit `--force` reinstall is the recovery path.
+6. Use the helper's outcome. For a refusal or failure, report the helper's
+   reason and any recovery it prints. Offer `--force` only when the user has
+   explicitly authorized a forced reinstall.
 7. Report the helper's source URL, release tag and commit, running tool and
    native skill root, all installed payload paths, the files it removed from
    each root, previous version or unknown, and actual outcome. After a replacement,

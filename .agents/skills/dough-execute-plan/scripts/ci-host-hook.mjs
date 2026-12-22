@@ -33,6 +33,18 @@ const isHostStop = (input) =>
 const isAdvisory = (event) =>
   ["CI_DISCOVERY_DELAYED", "CI_MONITOR_THROTTLED"].includes(event.type);
 
+// The receipt a tool output line carries. Other output may share the prefix,
+// such as an await result or a line cut short by the command that printed it.
+function receiptOf(line) {
+  if (!line.startsWith(receiptPrefix)) return undefined;
+  try {
+    const receipt = JSON.parse(line.slice(receiptPrefix.length));
+    return typeof receipt?.directory === "string" ? receipt : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const lostWorkerMessage = (directory, lost) =>
   `CI observer lost its worker for this coordinator: ${directory} (${lost.coverage.reason})`;
 
@@ -106,11 +118,9 @@ function selectCiEvents(input, host) {
         : input.tool_response;
     const toolText = output?.stdout ?? output?.output ?? "";
     for (const line of toolText.split("\n")) {
-      if (!line.startsWith(receiptPrefix)) continue;
-      const { directory, terminal } = JSON.parse(
-        line.slice(receiptPrefix.length),
-      );
-      if (terminal) continue;
+      const receipt = receiptOf(line);
+      if (!receipt || receipt.terminal) continue;
+      const { directory } = receipt;
       const request = readMailbox(directory);
       mkdirSync(bindings, { recursive: true, mode: 0o700 });
       if (!claimMailbox(directory, owner)) continue;
