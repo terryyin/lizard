@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Maki-chan",
+  "email": "maki-chan@example.org",
+  "identity": "SEED-091#pr-800-ts-call-type-arguments",
+  "mode": "story-branch",
+  "branch": "cursor/typescript-call-type-arguments-279d",
+  "host": "cursor",
+  "model": "grok-4.7"
+}

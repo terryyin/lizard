@@ -14,7 +14,7 @@ import { sectionOf, show } from "./execution-source.mjs";
 import { git, revParse } from "./publication-git.mjs";
 
 // A refusal that names its stop status, such as a reconciliation conflict.
-export class AdmissionRefusal extends Error {
+class AdmissionRefusal extends Error {
   constructor(status, message, fields = {}) {
     super(message);
     this.status = status;

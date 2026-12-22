@@ -87,7 +87,11 @@ function inputRefusal({ workspace, branch, message, preparation: p }) {
     new Set(paths).size !== paths.length
   )
     return "staging requires distinct exact workspace-relative file paths";
-  if (p.kind === "planned" && !staging.ownedPaths.includes(p.plan.path))
+  if (
+    p.kind === "planned" &&
+    p.progress !== true &&
+    !staging.ownedPaths.includes(p.plan.path)
+  )
     return "the plan must be included in ownedPaths";
   return null;
 }

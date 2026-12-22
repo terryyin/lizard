@@ -161,7 +161,7 @@ async function restoreRecorded(file, record) {
 
 // Finishes a resolved conflict: drops only the recorded OID's entry, never
 // one whose last restore applied nothing (that work exists only there).
-export async function dropRepairStash({ record: file }) {
+async function dropRepairStash({ record: file }) {
   const { checkout, oid, restore } = await readRecord(file);
   if (restore?.applied === "none")
     return {

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-858-rust-tuple-fields",
+  "title": "Preserve Rust tuple fields across whitespace and comments",
+  "completedAt": "2026-12-20T06:14:11.185Z",
+  "developer": "Terry Yin",
+  "agent": "Sola-chan",
+  "host": "claude"
+}
