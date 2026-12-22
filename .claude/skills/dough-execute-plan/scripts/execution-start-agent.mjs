@@ -18,7 +18,7 @@ import {
 
 // The execution profile the claim commit `claimSha` added for `identity`; a
 // preparation profile naming the same identity is never the claim's agent.
-async function claimProfile(workspace, claimSha, identity, backlogPath) {
+export async function claimProfile(workspace, claimSha, identity, backlogPath) {
   const added = await addedProfile(
     workspace,
     claimSha,

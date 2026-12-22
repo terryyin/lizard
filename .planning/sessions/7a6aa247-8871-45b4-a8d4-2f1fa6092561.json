@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "sessionId": "7a6aa247-8871-45b4-a8d4-2f1fa6092561",
+  "workflow": "ad-hoc",
+  "closedAt": "2026-12-22T09:29:04.917Z",
+  "story": "SEED-091#pr-781-ruby-nesting-depth",
+  "ranges": [
+    {
+      "base": "6324bcab2a7eecb5726e99f420ead0ca4c8a10ce",
+      "candidate": "a6d53c50686c05529809b442afcfe990bc3d1df2",
+      "uncertainty": "shared-checkout"
+    }
+  ]
+}

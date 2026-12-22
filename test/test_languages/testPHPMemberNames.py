@@ -1,17 +1,7 @@
 import unittest
 from lizard import FileAnalyzer, get_extensions
-from lizard_ext.lizardcomplextags import LizardExtension as ComplexTags
 from lizard_ext.lizardmodified import LizardExtension as Modified
-from .php_helpers import get_php_function_list
-
-
-def php_metrics(source_code):
-    analyzer = FileAnalyzer(get_extensions(
-        ['cognitive', 'nd', 'ns', ComplexTags()]))
-    return [(f.name, f.cyclomatic_complexity, f.cognitive_complexity,
-             f.max_nesting_depth, f.max_nested_structures, f.complex_tags)
-            for f in analyzer.analyze_source_code(
-                "a.php", source_code).function_list]
+from .php_helpers import get_php_function_list, php_metrics
 
 
 class Test_PHP_keyword_as_the_name_of_a_member(unittest.TestCase):

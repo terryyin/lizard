@@ -15,7 +15,7 @@ import { agentIdentity } from "../../dough-product-backlog/scripts/product-backl
 import { maintenance } from "../../dough-execute-plan/scripts/execution-start-maintenance.mjs";
 import {
   exec,
-  git,
+  fetchBranch,
   revParse,
   tryPushExactRef,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
@@ -80,7 +80,7 @@ async function publishEnding(request, cwd, place, locate) {
   for (let pass = 0; ; pass += 1) {
     let found;
     try {
-      await git(cwd, "fetch", "--quiet", remote);
+      await fetchBranch(cwd, remote, target);
       found = await locate(ref);
     } catch (error) {
       if (candidate === undefined)
