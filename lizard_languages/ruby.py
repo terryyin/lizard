@@ -3,6 +3,7 @@ Language parser for Ruby
 '''
 
 import re
+from bisect import bisect_left
 
 from .rubylike import RubylikeReader, RubylikeStateMachine, _ends_value
 from .js_style_regex_expression import js_style_regex_expression
@@ -31,7 +32,6 @@ class _HeredocCall(MyToken):
         self.suffix_start = start - self.begin
         self.suffix_end = end - self.begin
         self.body_start = match.start('heredoc_body') - self.begin - 1 if executable else None
-        self.command = match['heredoc_command']
 
 
 class _HeredocLines(str):
@@ -52,7 +52,7 @@ def _heredoc_token(match):
     executable = body and '#{' in body and match['heredoc_quote'] != "'" and any(
         marker[0] == '#{' and not _HEREDOC_REFERENCE.match(body, marker.end())
         for marker in _INTERPOLATION_MARKERS.finditer(body))
-    if match['heredoc_command'] or match['heredoc_suffix'] or executable:
+    if match['heredoc_suffix'] or executable:
         return _HeredocCall(match, executable)
     return MyToken(match)
 
@@ -117,13 +117,12 @@ _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 # is never code, so any opener before such text starts a heredoc.
 _HEREDOC_MEMBER = r"\.[A-Za-z_]\w*[!?]?(?:\([ \t]*(?:'[^'\r\n]*'|:\w+|\w+)?[ \t]*\))?"
 _HEREDOC_COMMAND_NAME = r"[a-z_]\w*[!?]?"
-_HEREDOC_COMMAND_PREFIX = r"^[ \t]*(?P<heredoc_command>" + _HEREDOC_COMMAND_NAME + r")[ \t]+"
+_HEREDOC_COMMAND_PREFIX = r"^[ \t]*(?P<heredoc_queue_command>" + _HEREDOC_COMMAND_NAME + r")[ \t]+"
 _MAYBE_HEREDOC_COMMAND = re.compile(_HEREDOC_COMMAND_PREFIX + r"<<", re.M)
 _HEREDOC_END = r"^(?(heredoc_indent)[ \t]*)(?P=heredoc_label)\r?$"
 _HEREDOC_LINE = r"(?!" + _HEREDOC_END + r")[^\n]*"
 _SIMPLE_HEREDOC = (
-    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|"
-    + _HEREDOC_COMMAND_PREFIX + r"|(?P<heredoc_prose>))"
+    r"(?:(?<!\\\n)(?<!\\\r\n)^[ \t]*|(?<==)[ \t]*|(?P<heredoc_call>(?<=[(,])[ \t]*)|(?P<heredoc_prose>))"
     r"(?P<heredoc_opener><<(?P<heredoc_indent>[-~])?"
     r"(?P<heredoc_quote>['\"`])?(?P<heredoc_label>[A-Za-z_]\w*)"
     r"(?(heredoc_quote)(?P=heredoc_quote)))"
@@ -137,14 +136,17 @@ _SIMPLE_HEREDOC = (
 )
 _QUEUE_LABEL = r"""(?:'[A-Za-z_]\w*'|"[A-Za-z_]\w*"|`[A-Za-z_]\w*`|[A-Za-z_]\w*)"""
 _QUEUE_OPENER = r"<<[-~]?" + _QUEUE_LABEL
-_QUEUE_ARGUMENT = r"(?:\w+:[ \t]+)?" + _QUEUE_OPENER
+_QUEUE_ARGUMENT = r"(?:\w+:[ \t]+)?" + _QUEUE_OPENER + r"(?:" + _HEREDOC_MEMBER + r")*"
+_QUEUE_NEXT = r"(?:[ \t]*,[ \t]*" + _QUEUE_ARGUMENT + r")"
+# The text of a command's heredocs is found after its receiver is known, so
+# a file with many shifts is not searched again for each of them.
 _QUEUE_LINE = (
-    r"(?:(?<=[(\[,])[ \t]*|^[ \t]*(?P<heredoc_queue_command>" + _HEREDOC_COMMAND_NAME
-    + r")[ \t]+)(?P<heredoc_queue>" + _QUEUE_ARGUMENT
-    + r"(?:[ \t]*,[ \t]*" + _QUEUE_ARGUMENT + r")+)"
+    r"(?:(?<=[(\[,])[ \t]*|" + _HEREDOC_COMMAND_PREFIX + r")(?P<heredoc_queue>" + _QUEUE_ARGUMENT
+    + r"(?(heredoc_queue_command)" + _QUEUE_NEXT + r"*|" + _QUEUE_NEXT + r"+))"
     r"[ \t]*[)\]]*(?:[ \t]+(?:if|unless)\b[^#\r\n]+)?[ \t]*(?:\#[^\r\n]*)?\r?\n"
 )
 _QUEUE_OPENER_RE = re.compile(r"<<([-~]?)(" + _QUEUE_LABEL + ")")
+_LABEL_LINE = re.compile(r"^([ \t]*)([A-Za-z_]\w*)\r?$", re.M)
 _HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)\}")
 
 
@@ -244,6 +246,7 @@ class RubyReader(RubylikeReader):
         source = source_code
         position = 0
         known_locals = set()
+        label_lines = None
         while source is not None:
             tokens = tokens_ignoring_documentation(
                 source, addition, read_token, pattern_for_fragment(source, source is source_code),
@@ -253,8 +256,11 @@ class RubyReader(RubylikeReader):
                 tokens = _keep_local_shifts(tokens, source, plain_tokens, known_locals, bracket_stack)
             for token in tokens:
                 if type(token) is _HeredocQueue:
-                    bodies = _queued_heredoc_bodies(token, source)
-                    header = compiled_token_pattern(r'|\#[^\n]*' + plain_tokens + '|' + _QUEUE_OPENER)
+                    if label_lines is None:
+                        label_lines = _find_label_lines(source)
+                    bodies = _queued_heredoc_bodies(token, source, label_lines)
+                    header = compiled_token_pattern(
+                        r'|\#[^\n]*' + plain_tokens + ('|' + _QUEUE_OPENER if bodies else ''))
                     end_of_opener = token.begin + len(token)
                     yield from tokens_in_span(header, source, token.begin,
                                               end_of_opener - bool(bodies), MyToken)
@@ -288,8 +294,6 @@ class RubyReader(RubylikeReader):
                         source = source[token.begin + marker + 2:]
                         break
                 if type(token) is _HeredocCall:
-                    if token.command is not None:
-                        yield token.command
                     yield token.opener
                     yield from tokens_in_span(
                         compiled_token_pattern(r'|\#[^\n]*' + addition), token,
@@ -305,18 +309,31 @@ class RubyReader(RubylikeReader):
                 source = None
 
 
-def _queued_heredoc_bodies(token, source):
+def _find_label_lines(source):
+    """The lines that hold one word, by word and by whether an indented
+    line counts. Each place is counted from the end of the source, which
+    stays the same when the lexer drops what it has read."""
+    lines = {}
+    size = len(source)
+    for line in _LABEL_LINE.finditer(source):
+        place = (line.start() - size, line.end() - size)
+        lines.setdefault((line[2], True), []).append(place)
+        if not line[1]:
+            lines.setdefault((line[2], False), []).append(place)
+    return lines
+
+
+def _queued_heredoc_bodies(token, source, label_lines):
     bodies = []
     start = token.begin + len(token) - 1
     for indentation, label in _QUEUE_OPENER_RE.findall(token.openers):
-        quoted = label.startswith("'")
-        prefix = r'[ \t]*' if indentation else ''
-        delimiter = re.compile(r'^' + prefix + re.escape(label.strip("'\"`")) + r'\r?$', re.M)
-        closing = delimiter.search(source, start + 1)
-        if closing is None:
+        places = label_lines.get((label.strip("'\"`"), bool(indentation)), ())
+        closing = bisect_left(places, (start + 1 - len(source),))
+        if closing == len(places):
             return []
-        bodies.append((start, closing.end(), quoted))
-        start = closing.end()
+        end = len(source) + places[closing][1]
+        bodies.append((start, end, label.startswith("'")))
+        start = end
     return bodies
 
 
@@ -334,7 +351,7 @@ def _keep_local_shifts(tokens, source, addition, known_locals, bracket_stack):
     pin_scopes = []
     pattern = compiled_token_pattern(r'|\#[^\n]*' + addition)
     for candidate in tokens:
-        if type(candidate) in (_HeredocCall, _HeredocQueue) and candidate.command in known_locals:
+        if type(candidate) is _HeredocQueue and candidate.command in known_locals:
             parts = tokens_in_span(pattern, source, candidate.begin,
                                    candidate.begin + len(candidate), MyToken)
         else:
