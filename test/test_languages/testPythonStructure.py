@@ -454,6 +454,19 @@ def reader_factory():
                           ('widths', 1), ('following', 1)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
+    def test_nesting_depth_separates_fields_after_a_line_join(self):
+        code = (
+            'def status(read, write):\n'
+            '    return f"{\\\n'
+            "        'read' if read else '-'} {\\\n"
+            "        'write' if write else '-'}\"\n"
+            'def following(ok):\n'
+            '    if ok: return 1\n')
+        functions = get_python_function_list(code)
+        self.assertEqual(
+            [('status', 1), ('following', 1)],
+            [(function.name, function.max_nesting_depth) for function in functions])
+
     def test_nesting_depth_counts_defaults_with_the_enclosing_function(self):
         code = """
         def create(ready, value):

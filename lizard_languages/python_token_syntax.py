@@ -17,7 +17,7 @@ def mark_field(tokens):
     for token in tokens:
         inner_fields = getattr(token, 'fields', 0)
         kind = type(token) if inner_fields else FStringExpressionToken
-        if not started and not token.isspace() and not token.startswith('#'):
+        if not started and not token.isspace() and not token.startswith(('#', '\\')):
             kind = FStringFieldStart
             started = True
         marked = kind(token)
