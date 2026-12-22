@@ -17,14 +17,19 @@ def structures(statement):
 @pytest.mark.parametrize('statement', [
     '[(x if a), (y if b)]',
     'f((x if a), (y if b))',
+    'x if a; y if b',
+    'jobs.each { x if a; y if b }',
+    'x if jobs.any? { a }; y if b',
 ])
-def test_conditions_in_separate_arguments_or_brackets_are_siblings(statement):
+def test_conditions_in_separate_arguments_or_statements_are_siblings(statement):
     assert structures(statement) == 1
 
 
 @pytest.mark.parametrize('statement, expected', [
     ('(x if a) if b', 2),
     ('x if a while b', 2),
+    ('jobs.each do |job| x if a; y if b end', 2),
+    ('x if jobs.any? { |job| y; z if job }; w if b', 2),
     ('x ? y : z', 0),
 ])
 def test_only_enclosing_structures_add_a_level(statement, expected):
