@@ -1,11 +1,204 @@
 import unittest
 
+import pytest
+
+from lizard import FileAnalyzer, get_extensions
 from .testHelpers import get_cpp_function_list_with_extension
 from lizard_ext.lizardns import LizardExtension as NestedStructure
 
 
 def process_cpp(source):
     return get_cpp_function_list_with_extension(source, NestedStructure())
+
+
+@pytest.mark.parametrize('branch', (
+    'if ($ready) { return "Ready"; } elseif ($pending) { BODY }',
+    'if ($ready) return "Ready"; elseif ($pending) BODY',
+    'if ($ready): echo "Ready"; elseif ($pending): BODY endif;',
+    'if ($ready) { return "Ready"; } ELSEIF ($pending) { BODY }',
+))
+def test_elseif_body_contributes_its_level(branch):
+    source = '''<?php
+    function shippingLabel($ready, $pending, $backordered) {
+        BRANCH
+        return "Queued";
+    }
+    '''.replace('BRANCH', branch.replace('BODY', 'if ($backordered) return "Backordered";'))
+
+    assert php_nested_structures(source) == {'shippingLabel': 2}
+
+
+def test_elseif_excludes_finished_loops_and_file_guard():
+    source = '''<?php
+    if (!function_exists('shippingLabel')):
+        function shippingLabel($ready, $pending, $orders) {
+            if ($ready):
+                foreach ($orders as $order) {
+                    echo $order;
+                }
+            elseif ($pending):
+                if ($orders) echo 'Pending';
+            endif;
+        }
+    endif;
+    '''
+
+    assert php_nested_structures(source) == {'shippingLabel': 2}
+
+
+def test_elseif_does_not_nest_under_the_previous_unbraced_loop():
+    source = """<?php
+    function wrapIndex($index, $size) {
+        if ($index >= $size) while ($index >= $size) $index -= $size;
+        elseif ($index < 0) while ($index < 0) $index += $size;
+        return $index;
+    }
+    """
+
+    assert php_nested_structures(source) == {'wrapIndex': 2}
+
+
+def test_elseif_after_unbraced_match_return():
+    source = '''<?php
+    function deliveryLabel($ready, $pending, $backordered, $method) {
+        if ($ready)
+            return match ($method) {
+                'express' => 'Priority',
+                default => 'Ready',
+            };
+        elseif ($pending) {
+            if ($backordered) {
+                return 'Backordered';
+            }
+        }
+        return 'Queued';
+    }
+    '''
+
+    assert php_nested_structures(source) == {'deliveryLabel': 2}
+
+
+def test_elseif_body_ignores_method_named_if():
+    source = """<?php
+    function render($view, $ready, $pending) {
+        if ($ready) return "Ready";
+        elseif ($pending) return $view->IF($pending, "Pending");
+    }
+    """
+
+    assert php_nested_structures(source) == {'render': 1}
+
+
+def test_colon_if_keeps_its_level_after_the_first_statement():
+    source = """<?php
+    function renderRows($rows, $show) {
+        if ($show):
+            echo '<table>';
+            foreach ($rows as $row):
+                echo $row;
+            endforeach;
+        endif;
+    }
+    """
+
+    assert php_nested_structures(source) == {'renderRows': 2}
+
+
+def test_colon_foreach_inside_elseif_adds_its_own_level():
+    source = """<?php
+    function rows($rows, $show, $compact) {
+        if ($show):
+            echo '<table>';
+        elseif ($compact):
+            foreach ($rows as $row):
+                if ($row) echo $row;
+            endforeach;
+        endif;
+    }
+    """
+
+    assert php_nested_structures(source) == {'rows': 3}
+
+
+def test_unbraced_else_keeps_its_level_inside_a_callback():
+    source = """<?php
+    function names($items, $strict) {
+        if ($strict) return [];
+        else return array_map(function ($item) {
+            if ($item) return $item->name;
+        }, $items);
+    }
+    """
+
+    assert php_nested_structures(source) == {'names': 2}
+
+
+@pytest.mark.parametrize('branch', ('elseif', 'ElseIf'))
+def test_elseif_after_closing_tag_keeps_its_level_with_a_match_condition(branch):
+    source = """<?php
+function label($ready, $status, $show) {
+    if ($ready) echo "Ready" ?>
+<?php BRANCH (match ($status) { "pending" => true, default => false }) {
+        if ($show) echo "Pending";
+    }
+}
+""".replace("BRANCH", branch)
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
+@pytest.mark.parametrize('first', ('{ echo "Ready"; }', 'echo "Ready";'))
+@pytest.mark.parametrize('branch', ('else', 'elseif ($pending)'))
+def test_closing_tag_does_not_end_the_same_branch_twice(first, branch):
+    source = """<?php
+function label($ready, $pending, $show) {
+    if ($ready) FIRST ?>
+<?php BRANCH {
+        if ($show) echo "Pending";
+    }
+}
+""".replace('FIRST', first).replace('BRANCH', branch)
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
+@pytest.mark.parametrize('branch', ('else', 'elseif ($pending)'))
+def test_inline_html_keeps_alternative_branches_at_the_same_level(branch):
+    source = """<?php
+function label($ready, $pending) {
+    if ($ready) : ?><b><?php echo "Ready"; ?></b>
+    <?php BRANCH : ?><i>Queued</i><?php endif;
+}
+""".replace('BRANCH', branch)
+
+    assert php_nested_structures(source) == {'label': 1}
+
+
+def test_closing_tag_ends_a_string_statement_before_else():
+    source = """<?php
+function label($ready) {
+    if ($ready) : echo "Ready"; "done" ?><?php else : echo "Queued"; endif;
+}
+"""
+
+    assert php_nested_structures(source) == {'label': 1}
+
+
+def test_mixed_case_else_if_reuses_the_branch_level():
+    source = """<?php
+function label($ready, $pending, $show) {
+    if ($ready) { echo "Ready"; }
+    else IF ($pending) { if ($show) echo "Pending"; }
+}
+"""
+
+    assert php_nested_structures(source) == {'label': 2}
+
+
+def php_nested_structures(source):
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+    functions = analyzer.analyze_source_code('shipping.php', source).function_list
+    return {function.name: function.max_nested_structures for function in functions}
 
 
 class TestCppNestedStructures(unittest.TestCase):
