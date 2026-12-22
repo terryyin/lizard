@@ -2,6 +2,8 @@
 C++ rvalue-reference and lambda recognition for C-like readers.
 '''
 
+import re
+
 from .code_reader import CodeStateMachine
 from .clike_lambda_header import _LambdaHeader
 
@@ -47,6 +49,14 @@ class CppRValueRefStates(CodeStateMachine):
         self._type_before_paren = False
         self._lambda = None
         self._events = self._IDLE_TOKENS
+        self._macro_definitions = MacroPrefixDefinitions()
+        self._prefix_macros = set()
+        self._macro_candidate = False
+        self._macro_prefix_depth = 0
+
+    def read_macro_directive(self, directive, definition):
+        if self._recognize_references:
+            self._prefix_macros = self._macro_definitions.read(directive, definition)
 
     def __call__(self, token, reader=None):
         if token == "&&":
@@ -65,7 +75,21 @@ class CppRValueRefStates(CodeStateMachine):
         events = self._events
         if events is None or token in events:
             self._state(token)
+        if self._prefix_macros:
+            self._track_macro_prefix(token)
         self._before_last, self.last_token = self.last_token, token
+
+    def _track_macro_prefix(self, token):
+        if self._macro_prefix_depth:
+            if token == "," and self._macro_prefix_depth == 1:
+                self._macro_prefix_depth = 0
+            elif token == "(":
+                self._macro_prefix_depth += 1
+            elif token == ")":
+                self._macro_prefix_depth -= 1
+        elif token == "(" and self._macro_candidate:
+            self._macro_prefix_depth = 1
+        self._macro_candidate = token in self._prefix_macros and self.last_token in self._LAMBDA_BEFORE
 
     def _set_state(self, state, events=None):
         self._state = state
@@ -135,12 +159,22 @@ class CppRValueRefStates(CodeStateMachine):
     def _read_reference_end(self, token):
         if token == "...":
             return
+        if token == "," and self._macro_prefix_depth == 1:
+            self._set_state(self._read_macro_prefix_suffix)
+            return
         # The ellipsis before a closing parenthesis can belong to a logical fold.
         if token in self._REFERENCE_END and (self.last_token != "..." or token in (">", ",")):
             self.context.add_condition(-1)
             self._initializer_deduction = False
         elif self._lambda is not None and self._lambda.in_parameter and token.isidentifier():
             self._lambda.references += 1
+        self._continue_reference(token)
+
+    def _read_macro_prefix_suffix(self, token):
+        # With an empty suffix, the first argument can be a cast type.
+        if token == ")":
+            self.context.add_condition(-1)
+        self._initializer_deduction = False
         self._continue_reference(token)
 
     def _continue_reference(self, token):
@@ -288,3 +322,94 @@ class CppRValueRefStates(CodeStateMachine):
         # Plain tokens have no extension metadata.
         return token.__class__ is str or not (
             getattr(token, 'is_ignored_condition', False) or getattr(token, 'is_member_name', False))
+
+
+class MacroPrefixDefinitions:
+    """Find local prefix macros whose definitions agree with the current guards."""
+
+    _START = {"if", "ifdef", "ifndef"}
+    _ALTERNATIVES = {"elif", "elifdef", "elifndef", "else"}
+    DIRECTIVES = _START | _ALTERNATIVES | {"endif", "define", "undef", "include"}
+
+    _PREFIX_MACRO = re.compile(
+        r"(?P<name>\w+)\(\s*(?P<left>\w+)\s*,\s*(?P<right>\w+)\s*\)"
+        r"\s*\(\s*(?P=left)\s+(?P=right)\s*\)\s*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/\s*)?\Z")
+
+    _DEFINED = re.compile(
+        r"(?P<negated>!\s*)?defined(?:\s*\(\s*(?P<parenthesized>\w+)\s*\)|\s+(?P<name>\w+))\Z")
+
+    def __init__(self):
+        self._versions = {}
+        self._include = None
+        # Each open arm also keeps the negated tests of the earlier arms.
+        self._guards = []
+        self._arm_sizes = []
+        self._definitions = {}
+        self._prefix_names = set()
+
+    def read(self, directive, definition):
+        if directive in self._START:
+            self._guards.append(self._guard(directive, definition))
+            self._arm_sizes.append(1)
+        elif self._arm_sizes and directive in self._ALTERNATIVES:
+            key, sense = self._guards[-1]
+            self._guards[-1] = key, not sense
+            if directive != "else":
+                self._guards.append(self._guard("if" + directive[4:], definition))
+                self._arm_sizes[-1] += 1
+        elif self._arm_sizes and directive == "endif":
+            del self._guards[len(self._guards) - self._arm_sizes.pop():]
+        elif directive in ("define", "undef"):
+            self._record(directive, definition)
+        elif directive == "include":
+            self._include = object()
+        return {name for name in self._prefix_names if self._is_prefix(self._definitions[name])}
+
+    def _guard(self, directive, definition):
+        definition = definition.strip()
+        kind, sense = ("value", True) if directive == "if" else ("defined", directive != "ifndef")
+        defined = self._DEFINED.fullmatch(definition) if directive == "if" else None
+        if defined:
+            definition = defined["parenthesized"] or defined["name"]
+            kind, sense = "defined", not defined["negated"]
+        if not definition.isidentifier():
+            # Compound conditions only exclude the other arms of their own conditional.
+            return object(), True
+        # A guard can change after an include, definition or undefinition.
+        return (kind, definition, self._versions.get(definition), self._include), sense
+
+    def _record(self, directive, definition):
+        word = re.match(r"\w+", definition)
+        if not word:
+            return
+        name = word[0]
+        definition = definition.replace("\\\n", "")
+        is_prefix = directive == "define" and bool(self._PREFIX_MACRO.fullmatch(definition))
+        if is_prefix:
+            self._prefix_names.add(name)
+        self._versions[name] = object()
+        if not self._guards:
+            if not is_prefix:
+                self._prefix_names.discard(name)
+            self._definitions[name] = [((), is_prefix)]
+        elif directive == "define":
+            definitions = self._definitions.setdefault(name, [])
+            path = tuple(self._guards)
+            # Equal definitions in opposite arms cover their common parent.
+            while path and definitions:
+                key, sense = path[-1]
+                opposite = path[:-1] + ((key, not sense),)
+                if definitions[-1] != (opposite, is_prefix):
+                    break
+                definitions.pop()
+                path = path[:-1]
+            definitions.append((path, is_prefix))
+
+    def _is_prefix(self, definitions):
+        for path, is_prefix in reversed(definitions):
+            if any((key, not sense) in self._guards for key, sense in path):
+                continue
+            # A header or build flag can supply a different definition outside this arm.
+            if not is_prefix or all(test in self._guards for test in path):
+                return is_prefix
+        return False

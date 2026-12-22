@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-781-ruby-nesting-depth",
+  "title": "End Ruby nesting depth at statement and block boundaries without slowing Ruby analysis",
+  "completedAt": "2026-12-22T08:04:08.168Z",
+  "developer": "Terry Yin",
+  "agent": "Shunka-chan",
+  "host": "claude"
+}

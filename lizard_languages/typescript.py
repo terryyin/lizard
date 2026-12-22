@@ -6,11 +6,12 @@ from itertools import islice, tee
 
 from .code_reader import CodeReader, CodeStateMachine, MemberName
 from .clike import CCppCommentsMixin
+from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import (
-    TypeAliasContext, TypeArguments, TypeScriptTypeAnnotationStates, followed_by_new_statement,
-    packed_type_arguments)
+    TypeAliasContext, TypeAliasName, TypeArguments, TypeScriptTypeAnnotationStates,
+    followed_by_new_statement, packed_type_arguments)
 from .typescript_states import TypeScriptStates
 from .typescript_signatures import (
     is_generator_method,
@@ -20,7 +21,7 @@ from .typescript_signatures import (
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
-from .javascript_statements import ImpliedSemicolons
+from .javascript_statements import ImpliedSemicolons, starts_statement_after_operand
 
 # Match whitespace and single delimiters before trying names and operators.
 # Custom patterns and regex literals can include spaces, so they go first.
@@ -33,7 +34,9 @@ OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
 OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
                  r"\?(?=\s*(?:[:,)]|\Z)))")
 # JavaScript identifiers can contain dollar signs as well as word characters.
-JS_IDENTIFIER = r"|(?:[\w$]+)"
+# Keep the braces of a Unicode escape out of block and JSX tag detection.
+# The preceding backslash still marks the start of an escaped member.
+JS_IDENTIFIER = r"|(?:(?<=\\)u\{[0-9a-fA-F]+\}|[\w$]+)"
 
 
 class Tokenizer(object):
@@ -126,6 +129,8 @@ _STRUCTURE_KEYWORDS = frozenset((
     'else', 'do', 'switch', 'try', 'finally', 'break', 'continue', 'with'))
 
 
+_GENERIC_ARROW_PREFIXES = frozenset((
+    None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 _NAMED_KEYWORDS = frozenset(('function',))
 # After a keyword, these show that it names a member: `{ if: a }`,
 # `catch = (e) => e`.  The start of a method's parameters, `catch(e)` or
@@ -150,14 +155,6 @@ def _read_type_arguments(arguments, token, state):
     return None, packed_type_arguments(token) and state.type_argument_context(), True
 
 
-def _read_type_alias(alias, token):
-    if token.startswith(_COMMENT_STARTS):
-        if '\n' not in token:
-            return alias
-        token = '\n'
-    return None if alias(token) else alias
-
-
 class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
@@ -169,6 +166,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
     _class_field_annotations = True
+    _interpolation_observer = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'while', 'catch'}
@@ -176,6 +174,19 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
     reserved_operators = frozenset(('new',))
+
+    _infix_continuations = frozenset((
+        '&&', '||', '??', '==', '!=', '===', '!==', '<=', '>=', '<', '>',
+        '+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>'))
+
+    @classmethod
+    def continues_conditional(cls, previous, token, in_ternary):
+        """A comparison needs its operand. A type argument list can end a statement."""
+        if token in ('?', ':') or previous in ('?', ':'):
+            return True
+        return in_ternary and (
+            token in cls._infix_continuations or
+            previous in cls._infix_continuations and not isinstance(previous, TypeArgumentEnd))
 
     def __init__(self, context):
         super().__init__(context)
@@ -195,6 +206,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
+    starts_statement_after_operand = staticmethod(starts_statement_after_operand)
+
     def grouped_logical_object_owner(self):
         """Return the enclosing function when this brace ends a provisional signature."""
         context = self.context
@@ -213,12 +226,27 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
 
+    def observe_interpolations(self, observer):
+        """Share the CCN scan without exposing the inner tokens to other metrics."""
+        self._interpolation_observer = observer
+
+    @staticmethod
+    def starts_new_logical_sequence(previous, token):
+        return previous and previous.endswith('`') and starts_statement(token)
+
     def _count_interpolation_conditions(self, token, in_expression):
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
         earlier = previous = None
-        for start, end in interpolation_code(token, in_expression):
+        observe = self._interpolation_observer
+        emit = observe is not None and ('?' in token or '&&' in token or '||' in token)
+        expression = [] if emit else None
+        for part in interpolation_code(token, in_expression, delimiters=emit):
+            if isinstance(part, str):
+                expression.append(part)
+                continue
+            start, end = part
             for inner in self.script_tokens(token[start:end]):
                 # A word after a dot names a member; `1. ? a : b` is a ternary.
                 if (inner in conditions and (previous not in _MEMBER_ACCESS
@@ -230,6 +258,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 elif not (inner.isspace()
                           or inner.startswith(_COMMENT_STARTS)):
                     earlier, previous = previous, inner
+                    if emit:
+                        expression.append(inner)
+        if emit:
+            observe(TypeScriptStates.interpolation_tokens(self.context, expression))
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -275,6 +307,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         after_interpolation = previous == '${'
         scan_atomic = type(self)._scan_atomic_templates
         for token in tokens:
+            # A template can start an arrow body. Enter the callback
+            # before charging it for conditions in the template.
+            consume(token)
             if after_interpolation:
                 self._count_interpolation_conditions(token, True)
                 after_interpolation = False
@@ -283,7 +318,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             elif scan_atomic and token[:1] == '`' and '${' in token:
                 self._count_interpolation_conditions(token, False)
             previous = token
-            consume(token)
             yield token
         self._previous_token = previous
         state.statemachine_before_return()
@@ -328,7 +362,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if type_alias is not None:
                     # Keep type-only angles out of statement detection even
                     # when the runtime reader has left a multiline alias.
-                    type_alias = _read_type_alias(type_alias, token)
+                    if type_alias.read(token):
+                        type_alias = None
+                    elif type_alias.in_name and not token.startswith(_COMMENT_STARTS):
+                        token = TypeAliasName(token)
                 if not token.isspace():
                     if keyword is not None:
                         # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
@@ -412,7 +449,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             annotation = state.return_annotation_context()
                             if annotation is not None:
                                 depth, unambiguous_signature = annotation
-                                if unambiguous_signature:
+                                if unambiguous_signature and not depth:
                                     token = ReturnTypeColon(token)
                                 else:
                                     tokens, lookahead = tee(tokens)
@@ -434,20 +471,22 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         break
                     elif (token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
-                        arrow_state = state.parameter_initializer_arrow('async')
+                        arrow_state = state.generic_async_arrow()
                         if arrow_state is not None:
                             tokens, lookahead = tee(tokens)
                             bounds = arrow_type_parameter_bounds(
                                 lookahead, arrow_state._ternary_depth)
                             del lookahead
-                            yield token
-                            if bounds is not None:
-                                type_close, formal_open = bounds
-                                for index, item in enumerate(islice(tokens, formal_open)):
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                _, formal_open = bounds
+                                for item in islice(tokens, formal_open):
                                     if item == '\n' or item.startswith(_COMMENT_STARTS):
                                         yield item
                                     elif not item.isspace():
-                                        yield ArrowTypeParameter(item) if index < type_close else item
+                                        yield ArrowTypeParameter(item)
                                 yield ArrowParameterOpen(next(tokens))
                             break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
@@ -479,6 +518,24 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         if token in name_keywords:
                             keyword = token
                             continue
+                    if (token == '<' and self.context.class_field_annotations
+                            and state.last_token in _GENERIC_ARROW_PREFIXES):
+                        # The async signature path above gets first choice.
+                        active = active_js_state(state)
+                        initializer = (state.parameter_initializer_arrow('=')
+                                       if state.last_token == '=' else None)
+                        if initializer is not None or active._state == active._state_global:
+                            tokens, lookahead = tee(tokens)
+                            bounds = arrow_type_parameter_bounds(
+                                lookahead, (initializer or active)._ternary_depth,
+                                require_type_syntax=True)
+                            del lookahead
+                            if bounds is None:
+                                yield token
+                            else:
+                                yield ArrowTypeParameter(token)
+                                yield from self._arrow_type_parameters(tokens, bounds, initializer)
+                            break
                     yield token
                 elif token == '\n':
                     if keyword is not None:
@@ -495,6 +552,18 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 if keyword is not None:
                     yield self._type_member_name(state, keyword)
                 return
+
+    @staticmethod
+    def _arrow_type_parameters(tokens, bounds, initializer):
+        type_close, formal_open = bounds
+        for index, item in enumerate(islice(tokens, formal_open)):
+            if item == '\n' or item.startswith(_COMMENT_STARTS):
+                yield item
+            elif not item.isspace():
+                yield ArrowTypeParameter(item) if index < type_close else item
+        # Only parameter initializers need an explicit formal-list marker.
+        if initializer is not None:
+            yield ArrowParameterOpen(next(tokens))
 
     @staticmethod
     def code_tokens(tokens):
