@@ -147,7 +147,7 @@ once by hand and have no committed test; slice 4's corpus covers them.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a `switch` or `select` followed by another statement, when
 Lizard analyzes it with `nd`, the statement after the closing brace is at
@@ -157,6 +157,14 @@ Proof: `switch x { case 1: println(x) }` followed by `if y { println(x) }`
 gives 1, where master gives 2. The PR's `select` case with a following `if`
 with an initializer gives 2. Two `case` clauses with a nested `if` keep 3,
 so the stacking the story leaves out is not changed by accident.
+
+Observed December 22: `TestGoCaseClauseNestingDepth` has 6 tests in
+`testGoSwitchNestingDepth.py`, a second file because the first would have
+passed 250 lines. Both share `go_helpers.py`. Four tests failed before the
+change. The three Go test files give 44 passed, the full suite 5,111 passed
+and 6 skipped, and `make` exits 0. `default` opens no level; only `case`
+does. Type switches and a `switch` with an initializer have no committed
+test; slice 4's corpus covers them.
 
 ### 4. Explain every difference from the PR on the Go standard library
 

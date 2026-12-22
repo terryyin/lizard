@@ -71,6 +71,9 @@ class GoReader(CodeReader, CCppCommentsMixin):
                 braces += 1
             elif token == '}':
                 braces -= 1
+                if not context.get_condition_depth():
+                    # The last case clause ends with its switch.
+                    context.end_statement()
             yield token
             if token == 'if':
                 yield from self._if_header(tokens)

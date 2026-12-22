@@ -1,15 +1,6 @@
 import unittest
 
-from lizard import FileAnalyzer, get_extensions
-
-
-def analyze(code):
-    analyzer = FileAnalyzer(get_extensions(['nd']))
-    return analyzer.analyze_source_code('work.go', 'package work\n' + code).function_list
-
-
-def nesting_depths(code):
-    return {f.name: f.max_nesting_depth for f in analyze(code)}
+from .go_helpers import functions_with_nesting_depth, nesting_depths
 
 
 def depth_under(header):
@@ -183,7 +174,8 @@ class TestGoIfHeaderNestingDepth(unittest.TestCase):
         func next() {}
         """
         self.assertEqual([('serve', 1, 2, 8), ('next', 0, 9, 9)],
-                         [(f.name, f.max_nesting_depth, f.start_line, f.end_line) for f in analyze(code)])
+                         [(f.name, f.max_nesting_depth, f.start_line, f.end_line)
+                          for f in functions_with_nesting_depth(code)])
 
     def test_literal_after_a_line_break_ends_the_initializer(self):
         for separator in ('\n', '/* use the first\nentry */'):
