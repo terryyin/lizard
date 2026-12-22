@@ -3,7 +3,9 @@
 from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
-from .cognitive_counter import BODY, _Counter, _EXPRESSION_FRAMES, _Frame
+from .cognitive_c_family import _CFamilyCounter
+from .cognitive_counter import _Counter
+from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -123,11 +125,11 @@ class _GoCounter(_BraceCounter):
             state.prev2, state.prev = state.prev, '}'
             state.line = previous_state.line
 
-    def _new_line(self, line):
+    def _new_line(self, line, token):
         state = self.state
         if state.logical and self._inserts_semicolon(state.prev, state.prev2):
             state.logical.pop(state.pdepth, None)
-        super()._new_line(line)
+        super()._new_line(line, token)
 
     @classmethod
     def _inserts_semicolon(cls, token, previous):
@@ -148,4 +150,5 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    return _BraceCounter(reader, profile, gated=name in _GATED_LANGUAGES)
+    counter = _CFamilyCounter if name in ('cpp', 'objectivec') else _BraceCounter
+    return counter(reader, profile, gated=name in _GATED_LANGUAGES)

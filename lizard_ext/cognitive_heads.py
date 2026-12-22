@@ -1,9 +1,11 @@
 """Control heads and their transition into bodies in brace languages."""
 
 from .cognitive_counter import (
-    BODY, BODY_PENDING, BRACE_HEAD, HEAD, PAREN_HEAD, _ATTRIBUTE_END,
-    _INTERPOLATION_END, _ROUTED_ATTRIBUTE_END, _is_markup,
+    _ATTRIBUTE_END, _ROUTED_ATTRIBUTE_END, _is_markup,
     _markup_opens_jsx_attribute)
+from .cognitive_frames import (
+    BODY, BODY_ATTRIBUTE, BODY_PENDING, BODY_PREFIX, BRACE_HEAD, HEAD,
+    PAREN_HEAD)
 
 
 class _BraceHeads(object):
@@ -12,7 +14,7 @@ class _BraceHeads(object):
     def _in_head(self, top, token):
         """Advance the head of the innermost structure; True if consumed."""
         state = self.state
-        if top.phase == BODY_PENDING:
+        if top.phase in (BODY_PENDING, BODY_PREFIX, BODY_ATTRIBUTE):
             return self._start_body(top, token)
         if top.phase == HEAD:
             # In a ternary-capable brace header, '(' can group just an operand.
@@ -26,16 +28,16 @@ class _BraceHeads(object):
                     self._open_braced_body(top)
                 return True
             top.phase = BRACE_HEAD
-        if top.phase == PAREN_HEAD:
-            if token == ')' and state.pdepth == top.pdepth:
-                top.phase = BODY_PENDING
-                return True
-        elif (token == '{' and state.pdepth == top.pdepth
-              and state.depth == top.depth):
+        if token == ')' and top.phase == PAREN_HEAD and \
+                state.pdepth == top.pdepth:
+            top.phase = BODY_PENDING
+        elif (token == '{' and top.phase == BRACE_HEAD
+              and state.pdepth == top.pdepth and state.depth == top.depth):
             self._pop_ternaries()
             self._open_braced_body(top)
-            return True
-        return self._in_head_expression(top, token)
+        else:
+            return self._in_head_expression(top, token)
+        return True
 
     def _in_head_expression(self, top, token):
         if not self.profile.ternary:
@@ -43,10 +45,9 @@ class _BraceHeads(object):
         if _is_markup(token):
             if _markup_opens_jsx_attribute(token):
                 self._open_block()
-        elif token in ('{', '${'):
+        elif token == '{':
             self._open_block()
-        elif (token == '}' or token is _INTERPOLATION_END
-              or token is _ATTRIBUTE_END or token is _ROUTED_ATTRIBUTE_END):
+        elif token == '}' or token is _ATTRIBUTE_END or token is _ROUTED_ATTRIBUTE_END:
             if self.state.depth > top.depth:
                 self._close_block()
         elif token in (',', ';'):
