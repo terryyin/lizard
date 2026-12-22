@@ -38,12 +38,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             self.expression_breakers = _EXPRESSION_BREAKERS - {'?'}
 
     def _process(self, token):  # pylint: disable=E0202
-        if token is _ROUTED_ATTRIBUTE_END:
-            top = self._top_structure()
-            if top is not None and top.phase in (PAREN_HEAD, BRACE_HEAD):
-                self._in_head_expression(top, token)
-            return
-        if token == '?' and getattr(token, 'is_optional', False):
+        if type(token) is not str and self._consume_marked(token):
             return
         state = self.state
         line = self.line
@@ -104,6 +99,15 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
             action()
+
+    def _consume_marked(self, token):
+        """Handle a token whose type carries its whole meaning."""
+        if token is _ROUTED_ATTRIBUTE_END:
+            top = self._top_structure()
+            if top is not None and top.phase in (PAREN_HEAD, BRACE_HEAD):
+                self._in_head_expression(top, token)
+            return True
+        return token == '?' and getattr(token, 'is_optional', False)
 
     def _bracket_spelling(self, token):
         return token
