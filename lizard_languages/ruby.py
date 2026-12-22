@@ -235,9 +235,9 @@ class RubyReader(RubylikeReader):
         documented = may_have_documentation(source_code)
         bracket_stack = []
         source = source_code
-        # While `source` is the rest of an opener's line: the text and the
-        # last quote of each heredoc of the line, and the code after them.
-        texts, after_texts = [], None
+        # While `source` is the rest of an opener's line: the text of the
+        # heredoc, and the code after it.
+        text = after_text = None
         while source is not None:
             tokens = tokens_ignoring_documentation(
                 source, addition, MyToken,
@@ -267,27 +267,27 @@ class RubyReader(RubylikeReader):
                         break
                 elif token.startswith('<<') and token != '<<=':
                     begin, end = token.begin, token.begin + len(token)
-                    lines = after_texts if texts else source
-                    start = 0 if texts else source.find('\n', end)
+                    lines = source if text is None else after_text
+                    start = source.find('\n', end) if text is None else 0
                     text_end = heredocs.end_of_text(token, source[max(0, begin - 100):begin], lines, start)
                     if text_end is None:
                         yield from _OPENER_PARTS.findall(token)
                         continue
                     yield token
-                    source = source[end:] if texts else source[end:start]
-                    texts.append((lines[start:text_end], token[-1]))
-                    after_texts = lines[text_end:]
+                    source = source[end:start] if text is None else source[end:]
+                    added, after_text = lines[start:text_end], lines[text_end:]
+                    text = (text or '') + ('\n' * added.count('\n') if token[-1] == "'" else added)
                     break
                 yield token
             else:
-                for text, quote in texts:
-                    yield from _heredoc_text_tokens(text, quote)
-                source, texts, after_texts = after_texts, [], None
+                if text is not None:
+                    yield from _heredoc_text_tokens(text)
+                source, text, after_text = after_text, None, None
 
 
-def _heredoc_text_tokens(text, quote):
+def _heredoc_text_tokens(text):
     fragments = []
-    if '#{' in text and quote != "'" and any(
+    if '#{' in text and any(
             marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
             for marker in _INTERPOLATION_MARKERS.finditer(text)):
         fragments = _interpolation_tokens(text)
