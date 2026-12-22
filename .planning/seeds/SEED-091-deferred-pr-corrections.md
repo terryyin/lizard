@@ -16,46 +16,6 @@ contributor, who needs a merged or closed outcome for the PR. Each outcome
 can be evaluated through `analyze_file` or the CLI. The correction may land
 on the contributor's branch or as a replacement.
 
-<a id="pr-800-ts-call-type-arguments"></a>
-
-### Count TypeScript call type arguments without losing keyword-named methods
-
-**Identity:** SEED-091#pr-800-ts-call-type-arguments
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/061-typescript-call-type-arguments/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"5b79168752f05cee8821ddf7d42310a07e01c60d0511459332e5c301487d0b96","plan":"05bcd3884dc2558acda88b57f634d2784a90643b58337c73c9640d89a39aaeed"}}
-```
-
-**Source:** [PR #800](https://github.com/terryyin/lizard/pull/800) at
-`9aaffa7a`.
-
-**Goal** — TypeScript users get the same cognitive complexity when a call
-spells out its type arguments as when it infers them. They can still see
-the next class method and its CCN, even when its name is a keyword.
-
-**Scope** — First recognize the next method after a complete class field
-without a semicolon. Then keep the surrounding conditional and property
-value open across commas in TS and TSX call type arguments. Preserve real
-expression separators, comparisons and generic async arrow signatures.
-Cover the PR's nested references, type queries and calls named `async`,
-including parameter defaults. General type parsing and unrelated automatic
-semicolon insertion cases are outside this correction.
-
-Use the reader's selective lookahead and resume the buffered iterator.
-Wrapping every JS/TS token in `tee` charges ordinary files for rare syntax.
-Qualify the replacement against master on a quiet host with paired JS/TS
-`api`, `api-parameters` and cognitive API measurements before resolving #800.
-
-**Key examples**
-
-- Analyze `class K { n = 1\n catch(e) { if (e) {} } }` with a line break
-  before `catch`. Report `catch` once with CCN 2. Replacing `1` with
-  `new Map<string, number>()` must give the same result.
-- With `-Ecognitive`, returning
-  `primary ? make<string, number>(a) : fallback ? 1 : 2` scores 3. The
-  fallback conditional is nested, just as it is with `make(a)`.
-- Returning `[p ? 1 : score < low + 1, high > (score) ? 2 : 3]` scores 2.
-  The comma separates array elements, so the conditionals are siblings.
-
 <a id="pr-845-modified-ccn"></a>
 
 ### Keep type-only syntax in call type arguments out of TypeScript metrics
@@ -78,7 +38,7 @@ type arguments is not runtime code. It adds no decision, nesting or function
 and ends no expression. The contributor gets #845 resolved.
 
 **Scope** — Deliver after
-[the #800 story](#pr-800-ts-call-type-arguments), on the call type list its
+the #800 story at `40f0eb6b922d2ba0a408cb3836e5abd459d70a94:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments`, on the call type list its
 reader confirms. The maintainer decided this order on December 21. #845 and #800
 recognize the same lists in the same reader code, and one reader must own
 them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
