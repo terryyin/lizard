@@ -110,17 +110,22 @@ class RubylikeStateMachine(RubylikeFunctionStates):
             _ends_value(last)
 
     def _if(self, token):
-        # A modifier `if` waits for a `then` (Lua) until the line ends.  A
-        # `}` that it did not open ends a block: `{ |x| return x if x }`.
-        if self.is_newline() or token == "}" and not self.br_count:
+        # A modifier `if` waits for a `then` (Lua) until the line ends.  An
+        # `end` or `}` that it did not open ends a block or a function:
+        # `do |x| return x if x end`.
+        is_name = getattr(token, 'is_member_name', False)
+        closes = token in ("end", "}") and not is_name
+        if self.is_newline() or closes and not self.br_count:
             self.br_count = 0
             self.next(self._state_global, token)
-        elif token == "then" and not getattr(token, 'is_member_name', False):
+        elif is_name:
+            pass
+        elif token == "then":
             self.next(self._state_global)
             self.sub_state(self._block(token))
-        elif token in ("{", "${"):
+        elif token in ("{", "${", "do", "begin", self.FUNC_KEYWORD):
             self.br_count += 1
-        elif token == "}":
+        elif closes:
             self.br_count -= 1
 
     def _if_with_nesting(self, token):
@@ -160,6 +165,9 @@ class RubylikeStateMachine(RubylikeFunctionStates):
 
 class RubylikeReader(CodeReader, ScriptLanguageMixIn):
     # pylint: disable=R0903
+
+    # Adjacent `else if` starts a nested conditional with its own `end`.
+    else_if_continues_chain = False
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elsif', 'elseif', 'until', 'for', 'while',

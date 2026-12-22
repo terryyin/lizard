@@ -223,3 +223,132 @@ func send(queue []string, online bool) {
   `a := 1; b := 2` followed by `if y { if a > b {…} }` keeps 2.
 - `switch x { case 1: println(x) }` followed by `if y { println(x) }` gives
   1, where master gives 2.
+
+<a id="pr-750-scala-interpolation"></a>
+
+### Count Scala code inside string interpolation
+
+**Identity:** SEED-091#pr-750-scala-interpolation
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #750](https://github.com/terryyin/lizard/pull/750) at
+`0e56d690`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — Scala users get the decisions inside `${...}` counted in the
+method that holds the string. Today Lizard skips them. The contributor gets
+#750 merged or replaced.
+
+**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
+PR's 102 tests fail there. The PR conflicts with master in `lizardnd.py`, whose
+state moved to `nesting_depth_context.py`, and with other PRs of the same
+batch. Settle these before it lands:
+
+- #829, now merged, and #750 each add a scanner for nested Scala comments.
+  Keep the merged one.
+- [#733](#pr-733-statement-breaks) gives Scala a cognitive counter that ends
+  logical sequences at line breaks. #750 selects a different counter for Scala.
+  Whichever lands second must do both.
+- #754 changes how an `else if` reopens its level. #750 saves and restores the
+  same pending `else` around an interpolation.
+- Measure Scala with `cognitive`, `nd` and `ns` by the paired protocol.
+
+**Key example** — `label` has CCN 2 and `next` CCN 1. Today `label` has 1.
+
+```scala
+object Status {
+  def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
+  def next() = 1
+}
+```
+
+<a id="pr-774-optional-recursion"></a>
+
+### Tell optional recursion from a call to a parameter of the same name in JavaScript
+
+**Identity:** SEED-091#pr-774-optional-recursion
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #774](https://github.com/terryyin/lizard/pull/774) at
+`dbcb0430`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — JavaScript and TypeScript users get a cognitive recursion point
+for `name?.()` only when the call reaches the function itself. The contributor
+gets #774 merged or replaced.
+
+**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
+PR's tests fail there. Since the PR's base, master gained its own late decision
+about bare recursive calls: `possible_recursions` in `cognitive_counter.py`
+with `FunctionCallParen` from the reader. #774 adds a second late list,
+`optional_recursions`, with separate scope tracking. Give both kinds of call
+one owner for the question "is this name shadowed here?" before it lands.
+Measure JS and TS with and without `cognitive` by the paired protocol.
+
+**Key examples**
+
+- `function retry({retry: n}) { if (n) return retry?.({retry: n - 1}); }`
+  has cognitive complexity 2. The pattern binds `n`, so the call is recursive.
+  Today it has 1.
+- `function run({run, n}) { if (n) return run?.(n); }` keeps 1. The pattern
+  binds `run`.
+- In TypeScript, `using recover = lease; recover?.(id);` inside `recover`
+  adds nothing.
+
+<a id="pr-733-statement-breaks"></a>
+
+### End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala
+
+**Identity:** SEED-091#pr-733-statement-breaks
+```json dough-story-state
+{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+```
+
+**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733) at
+`d7562889`, reviewed on December 22, 2026 under SEED-098.
+
+**Goal** — Kotlin, Swift and Scala users get one cognitive point for each
+separate logical sequence when two statements follow each other. Today Lizard
+joins them. The contributor gets #733 merged or replaced.
+
+**Scope** — The behavior is accepted. The defect is confirmed on master at
+`e7c1ae10`, and 7 of the PR's tests fail there. Only the cost holds it back.
+With `cognitive` through the API, 12 fresh launches against that master gave:
+
+| Corpus | Change | 95% interval |
+|---|---|---|
+| Scala | +2.70% | +1.84% to +3.58% |
+| Kotlin | +0.80% | +0.11% to +1.49% |
+| Swift | +0.35% | -0.71% to +1.42% |
+| Go | -0.43% | -0.92% to +0.07% |
+
+Bring the Scala upper bound below 3% and keep the other three there. The PR adds
+work to every line start in `scala.py` and to every logical operator in the
+infix counter of `cognitive_indent.py`. Measure against current master, on a
+quiet host.
+
+**Key examples**
+
+- This Scala method has cognitive complexity 2. Today it has 1.
+
+  ```scala
+  def visible(enabled: Boolean, verified: Boolean): Boolean = {
+    val ready = enabled && verified
+    log(ready)
+    ready && enabled
+  }
+  ```
+
+- This Swift function has 3: one `if` and two AND sequences. Today it has 2.
+
+  ```swift
+  func visible(_ enabled: Bool, _ verified: Bool) -> Bool {
+      let ready = enabled && verified
+      if ready && enabled {
+          return true
+      }
+      return false
+  }
+  ```

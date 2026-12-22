@@ -71,7 +71,7 @@ class NDFileInfoAddition(FileInfoBuilder):
                 function.levels_awaiting_body = pending
                 function.condition_depth = condition
                 function.block_levels = blocks.copy()
-                self.set_prev_was_else(bool(after_else))
+                self.set_prev_was_else(after_else is not False)
 
         return restore
 
@@ -196,10 +196,23 @@ class NDFileInfoAddition(FileInfoBuilder):
         self.current_function.condition_depth = 0
 
     def set_prev_was_else(self, value):
-        self.current_function.prev_was_else = value
+        function = self.current_function
+        function.prev_was_else = function.token_count if value else False
 
-    def get_prev_was_else(self):
-        return getattr(self.current_function, 'prev_was_else', False)
+    def reuse_if_level(self, reader):
+        function = self.current_function
+        else_position = function.prev_was_else
+        if else_position is False:
+            return False
+        function.prev_was_else = False
+        # A chain continuation needs a new level only after the prior body closes.
+        if (not getattr(reader, 'else_if_continues_chain', True)
+                or function.levels_awaiting_body > 0):
+            return True
+        if function.token_count == else_position + 1:
+            return False
+        # Some readers include whitespace in the token count.
+        return getattr(reader, 'previous_code_token', None) != 'else'
 
     def clear_prev_was_else(self):
         self.current_function.prev_was_else = False
@@ -236,7 +249,7 @@ def _init_nesting_depth_data(self, *_):
     self.levels_awaiting_body = 0  # structure levels closed by their body
     self.block_levels = []  # levels or expression frames owned by open braces
     self.condition_depth = 0   # Track nesting depth within conditions
-    self.prev_was_else = False  # Track "else if" to not add nesting for the if (Issue #418)
+    self.prev_was_else = False  # Token position when an "else" is pending
 
 
 patch(NDFileInfoAddition, FileInfoBuilder)

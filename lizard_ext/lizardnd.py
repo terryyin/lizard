@@ -28,6 +28,10 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
+        use_reader_nesting = getattr(reader, "use_reader_nesting", None)
+        if use_reader_nesting is not None:
+            use_reader_nesting("max_nesting_depth")
+            return tokens
         implied_semicolons = None
         if hasattr(reader, "implied_semicolons"):
             tokens, implied_semicolons = reader.implied_semicolons(tokens)
@@ -56,10 +60,14 @@ class LizardExtension(object):  # pylint: disable=R0903
             (indent_indicator, 'else', 'if', '(', ')')
             + (('do',) if getattr(reader, 'has_do_while', False) else ())
         ).union(block_ends, block_starts, loops)
+        track_lines = False
         if hasattr(reader, 'nesting_depth_tokens'):
             # The reader tracks groups and statement boundaries together.
             tokens = reader.nesting_depth_tokens(tokens)
             depth_tokens = depth_tokens.difference(('(', ')'))
+        else:
+            track_lines = hasattr(reader, 'ends_branch')
+        chain = None
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -69,22 +77,26 @@ class LizardExtension(object):  # pylint: disable=R0903
             depth_tokens = depth_tokens.union(('${',))
         previous = None
         for token in tokens:
+            if chain is not None:
+                chain = chain.before_token(token, reader)
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
             if token in depth_tokens:
+                if track_lines and token == 'if':
+                    function = context.current_function
+                    if function.prev_was_else is not False and not function.levels_awaiting_body:
+                        chain = _ElseIfChain(function, context.current_line)
                 if token in block_ends:
                     l_depth = context.close_block()
                 if token in block_starts or token == indent_indicator:
                     context.clear_prev_was_else()
-                # Don't add nesting for "if" when it immediately follows "else" (else if)
-                # Syntactically else if is equivalent to else {if} but should not increase depth
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
-                elif token == 'if' and token in loops and context.get_prev_was_else():
-                    context.clear_prev_was_else()
+                elif token == 'if' and token in loops and context.reuse_if_level(reader):
+                    pass
                 # Handle opening parenthesis - start of condition
                 elif token == '(':
                     if (branch_prefixes is not None and before_word in branch_prefixes
@@ -122,10 +134,15 @@ class LizardExtension(object):  # pylint: disable=R0903
                           and getattr(implied_semicolons, 'opens_object', False)
                           and context.current_function in recovered_groups):
                         owner = context.current_function
-                    if owner is None:
-                        context.open_block()
-                    else:
+                    if owner is not None:
                         open_expression_brace(owner)
+                    elif token == '{':
+                        # A reader can start a function on its opening brace.
+                        yield token
+                        context.open_block()
+                        continue
+                    else:
+                        context.open_block()
                 elif token == '${' and context.current_function in recovered_groups:
                     open_expression_brace(context.current_function)
                 if token == indent_indicator and \
@@ -140,3 +157,34 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.reset_nd_complexity()
             previous = token
             yield token
+
+
+class _ElseIfChain:
+    """Track line boundaries only while an else-if body is pending."""
+
+    def __init__(self, function, line):
+        self.function = function
+        self.line = line
+        self.previous = 'if'
+        self.header = False
+
+    def before_token(self, token, reader):
+        if token.isspace():
+            return self
+        context = reader.context
+        if not self.function.levels_awaiting_body or self.function is not context.current_function:
+            return None
+        if not self.function.condition_depth:
+            if self.previous == 'else' and token != 'if':
+                context.close_level()
+                context.clear_prev_was_else()
+                self.header = False
+            elif token == '}' or (self.line != context.current_line and not self.header
+                                  and reader.ends_branch(self.previous, token)):
+                context.end_statement()
+                return None
+            else:
+                self.header = token == '(' and self.previous in reader.branch_headers
+        self.line = context.current_line
+        self.previous = token
+        return self
