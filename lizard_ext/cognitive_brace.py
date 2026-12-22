@@ -45,7 +45,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             return
         if token == '?' and getattr(token, 'is_optional', False):
             return
-        if (getattr(token, 'is_class_field_boundary', False)
+        if (type(token) is not str and getattr(token, 'is_class_field_boundary', False)
                 and (self.line != self.state.line or token == ';')):
             self._end_class_field()
         state = self.state

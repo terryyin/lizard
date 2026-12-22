@@ -9,7 +9,7 @@ from .clike import CCppCommentsMixin
 from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
 from .javascript_expression import (
-    awaiting_class_field, mark_class_field_semicolon, mark_class_field_start)
+    mark_class_field_semicolon, mark_class_field_start)
 from .javascript_bindings import JavaScriptBindings
 from .typescript_type_annotation import (
     TypeAliasContext, TypeAliasName, TypeArguments, TypeScriptTypeAnnotationStates,
@@ -22,7 +22,7 @@ from .typescript_signatures import (
     is_grouped_property_value, return_type_colon)
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import (
-    TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
+    TypeArgumentEnd, active_js_state, awaiting_line_token, end_before_line_token)
 from .javascript_statements import ImpliedSemicolons, starts_statement_after_operand
 
 # Match whitespace and single delimiters before trying names and operators.
@@ -360,7 +360,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         type_arguments = None
         special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
         if not self.context.class_field_annotations:
-            special_tokens |= {';'}     # It can end a class field.
+            special_tokens |= {'class'}
         while True:
             for token in tokens:
                 if type_alias is not None:
@@ -517,7 +517,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             yield token
                             break
                     else:
-                        if token == ';':
+                        if token == 'class':
+                            special_tokens |= {';'}     # It can end a field.
+                        elif token == ';':
                             token = mark_class_field_semicolon(state, token)
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
@@ -552,7 +554,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                         # `1.` before a line break ends a number. On one
                         # line, `1 .if` and `1.5.if` name a member.
                         member_access = False
-                    if arrows or awaiting_function_body(state) or awaiting_class_field(state):
+                    if arrows or awaiting_line_token(state):
                         line_start = True
                     yield token
             else:

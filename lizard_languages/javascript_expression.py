@@ -74,11 +74,6 @@ def starts_statement(token):
     return token in _LINE_START_OPERATORS
 
 
-def awaiting_class_field(state):
-    return (not state.context.class_field_annotations
-            and _in_javascript_class_field(active_js_state(state)))
-
-
 def mark_class_field_start(state, token):
     active = active_js_state(state)
     if (_in_javascript_class_field(active)
@@ -115,9 +110,11 @@ def active_js_state(state):
     return state
 
 
-def awaiting_function_body(state):
+def awaiting_line_token(state):
+    """Whether the first token of the next line can end the current code."""
     active = active_js_state(state)
-    return active._state == active._expecting_func_opening_bracket
+    return (active._state == active._expecting_func_opening_bracket
+            or active.as_class and _in_javascript_class_field(active))
 
 
 def end_before_line_token(state, arrows, token):
