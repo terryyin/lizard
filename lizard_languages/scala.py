@@ -49,6 +49,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
 
+    branch_headers = _CONDITION_KEYWORDS
+
+    @staticmethod
+    def ends_branch(previous, token):
+        return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
+                and token not in _CONTINUES_FROM_LINE_START)
+
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
