@@ -87,7 +87,7 @@ extension's token loop with the reader's handler. Slice 5 settles it.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Move the expression frames, `NDFileInfoAddition`, the patch helpers and
 `_init_nesting_depth_data` from `lizard_ext/lizardnd.py` into their own
@@ -97,6 +97,10 @@ before slice 3 adds the reader hand-over to it.
 
 Proof: `python -m pytest` passes unchanged, and `wc -l` gives fewer than 250
 lines for both files.
+
+Result: the context is in `lizard_ext/nesting_depth_context.py`, 243 lines,
+and `lizardnd.py` has 139. The moved text differs only in the now public
+`open_expression_brace`. The full suite passed, 5,086 with 6 skipped.
 
 ### 2. Move the method-definition states out of the shared parser
 
