@@ -288,22 +288,86 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 and token != self._brackets[-1])
 
 
-class TypeAliasContext(TypeScriptTypeAnnotationStates):
-    """Recognize an alias in the stream without changing function parsing."""
+class TypeAliasName(str):
+    """A name fragment recognized before the reader removes whitespace."""
+
+
+class TypeScriptTypeAliasStates(TypeScriptTypeAnnotationStates):
+    """An alias consumes function types and stops before runtime calls."""
+
+    def __init__(self, context):
+        super().__init__(context)
+        self._after_type_parameters = False
+        self._import_type = False
+        self._assertion_predicate = False
+
+    def _state_global(self, token):
+        if token == '}' and self._brackets == ['}'] and self.context is not None:
+            self.context.abandon_declaration(begun=False)
+        if not self._brackets and not token.isspace():
+            if not (self._expect_type or self._qualified_type) and self._starts_runtime_expression(token):
+                self.saved_token = token
+                self.statemachine_return()
+                return
+            self._after_type_parameters = self._expect_type and token[0] == '<'
+            self._import_type = token == 'import' and not self._qualified_type
+            if token == 'asserts' and self._expect_type and self.last_token == '=>':
+                self._assertion_predicate = True
+                return
+            if token in ('as', 'is') and (self._expect_type or self._qualified_type):
+                self._expect_type = self._qualified_type = self._closed_type = False
+                self._line_break = False
+                return
+            if token == 'is':
+                self._assertion_predicate = False
+            if (token == 'new' and not self._qualified_type
+                    and (self._expect_type or self.last_token == 'abstract')):
+                # A constructor type has its own parameters and return arrow.
+                self._expect_type = True
+                return
+            if self._qualified_type:
+                self._expect_type = True
+        super()._state_global(token)
+
+    def _starts_runtime_expression(self, token):
+        if token == '(':
+            return not (self._after_type_parameters or self._import_type)
+        # A line break ends a type before postfix brackets or type arguments.
+        newline = self._line_break or self.context is not None and self.context.newline
+        return newline and (
+            token[0] in '[<`\\'
+            or token == 'as' or token == 'is' and not self._assertion_predicate
+            or token not in ('in', 'instanceof') and not starts_statement(token) and is_identifier(token))
+
+
+class TypeAliasContext(TypeScriptTypeAliasStates):
+    """Recognize alias names and bodies before whitespace is removed."""
 
     def __init__(self):
         super().__init__(None)
         self.in_body = False
         self.next(self._name)
 
+    def read(self, token):
+        if token.startswith(('//', '/*')):
+            token = '\n' if '\n' in token else ' '
+        return self(token)
+
     def _name(self, token):
         if token.isspace():
             if '\n' in token:
                 self.statemachine_return()
+        elif self.last_token is None:
+            # Without a separator, the next token still belongs to the identifier.
+            self.statemachine_return()
         elif token == '\\' or is_identifier(token):
             self.next(self._name_parts)
         else:
             self.statemachine_return()
+
+    @property
+    def in_name(self):
+        return self._state == self._name_parts
 
     def _name_parts(self, token):
         # The lexer can split Unicode names and escapes such as F\u{61}ctory.

@@ -32,6 +32,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             self._not_ternary_next = profile.not_ternary_next
         if not profile.nesting:
             self._process = self._process_flat
+        self.expression_breakers = _EXPRESSION_BREAKERS
+        if not profile.ternary:
+            # Scala operators and Rust error propagation keep the sequence.
+            self.expression_breakers = _EXPRESSION_BREAKERS - {'?'}
 
     def _process(self, token):  # pylint: disable=E0202
         if token is _ROUTED_ATTRIBUTE_END:
@@ -78,7 +82,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
             if token == '&&' and self._consume_double_ampersand():
                 return
             self._logical_operator(token)
-        elif token in _EXPRESSION_BREAKERS:
+        elif token in self.expression_breakers:
             if state.prev == self._operator_keyword and self._operator_punctuation(token):
                 return
             if state.logical:
