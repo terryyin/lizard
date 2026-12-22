@@ -240,10 +240,10 @@ end
 
 def test_a_shift_of_a_local_keeps_the_guard_before_its_operand_line():
     source = '''
-def mask(pages)
-  pages <<~MASK
+def mask(pages, size)
+  pages <<~size
   save if ready
-  MASK
+  size
 end
 '''
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
@@ -294,3 +294,97 @@ end
     function, = analyze_file.analyze_source_code('undo.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
+
+
+def test_a_guard_in_an_argument_after_the_opener_counts():
+    source = '''def report(verbose, details)
+  puts <<~HELP, "Details: #{details if verbose}", %(#{" (copy)" if verbose})
+    Usage: demo
+  HELP
+end
+'''
+    function, = analyze_file.analyze_source_code('report.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (5, 3)
+
+
+@pytest.mark.parametrize('text', [
+    "end of input: can't read more", "in production, don't do this.", "when it's done, stop"])
+def test_text_that_starts_with_a_keyword_does_not_end_its_method(text):
+    source = f'''def usage(debug)
+  report <<~HELP
+    {text}
+  HELP
+  trace if debug
+end
+
+def report(text)
+  puts text
+end
+'''
+    result = analyze_file.analyze_source_code('usage.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('usage', 1, 6, 2), ('report', 8, 10, 1)]
+
+
+@pytest.mark.parametrize('line_end', ['\n', '\r\n'])
+@pytest.mark.parametrize('command', ['', 'puts '])
+def test_an_endless_method_ends_on_the_line_of_its_heredoc_opener(command, line_end):
+    source = f'''def banner = {command}<<~TEXT
+  Welcome
+TEXT
+def after(ready)
+  log if ready
+end
+'''.replace('\n', line_end)
+    result = analyze_file.analyze_source_code('banner.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('banner', 1, 1, 1), ('after', 4, 6, 2)]
+
+
+def test_a_label_in_the_data_section_does_not_close_a_heredoc():
+    source = '''def finish(lines)
+  lines <<"END"
+end
+__END__
+BEGIN
+END
+def example
+end
+'''
+    result = analyze_file.analyze_source_code('finish.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line) for f in result.function_list] == [('finish', 1, 3)]
+
+
+@pytest.mark.parametrize('setup', ['', '  amount = fee\n', '  fees.each { |amount| pay amount }\n'])
+def test_an_append_of_a_negated_local_keeps_a_continued_guard(setup):
+    parameters = 'ledger, fee, approved' if setup else 'ledger, amount, approved'
+    source = f'''def refund({parameters})
+{setup}  ledger <<-amount if approved &&
+    amount.positive?
+  audit if approved
+  amount
+end
+'''
+    function, = analyze_file.analyze_source_code('refund.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 4)
+
+
+def test_a_lowercase_label_that_is_no_variable_starts_a_heredoc():
+    source = '''def explain(enabled)
+  puts <<-eos
+    Skip the job if enabled.
+  eos
+  raise UsageError, \\
+    <<~eos if enabled
+      Stop if you see this.
+    eos
+end
+'''
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (9, 2)
