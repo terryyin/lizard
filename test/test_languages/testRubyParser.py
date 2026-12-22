@@ -1,5 +1,5 @@
 import unittest
-from lizard import analyze_file
+from lizard import FileAnalyzer, analyze_file, get_extensions
 
 
 def get_ruby_function_list(source_code):
@@ -204,6 +204,81 @@ end
             [('wrap', 2, 4, 1, ['text', 'opening', 'closing', 'limit']), ('valid', 6, 8, 1, ['text'])],
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameters)
              for fn in functions])
+
+    def test_an_empty_regexp_or_bracket_character_ends_with_its_parameter(self):
+        for default, ccn in (
+                ('= fallback || //', 2), ('=\n    //', 1), ('= //.freeze', 1),
+                ('= ?(.ord', 1), ('= ?[.freeze', 1), ('= ?)', 1), ('= [?(, ?)]', 1)):
+            with self.subTest(default):
+                source = f'''def split(text, separator {default}, limit: 1)
+  text.split(separator)
+end
+def valid(text)
+  log if text
+end
+'''
+                lines = source.count('\n')
+
+                functions = get_ruby_function_list(source)
+
+                self.assertEqual(
+                    [('split', lines - 3, ccn, 3), ('valid', lines, 2, 1)],
+                    [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count) for fn in functions])
+
+    def test_a_compact_keyword_slot_can_have_an_empty_regexp(self):
+        split, valid = get_ruby_function_list('''def split(text, separator://)
+  text.split(separator)
+end
+def valid(text)
+  log if text
+end
+''')
+
+        self.assertEqual((3, 1, 2), (split.end_line, split.cyclomatic_complexity, split.parameter_count))
+        self.assertEqual((6, 2), (valid.end_line, valid.cyclomatic_complexity))
+
+    def test_a_header_with_an_unread_literal_ends_before_the_body(self):
+        for default in ('fallback ||  ?(', 'fallback ||  ?(.ord', 'fallback == ?[', 'ready && // =~ text'):
+            for metrics in ([], ['nd'], ['ns']):
+                with self.subTest((default, metrics)):
+                    source = f'''def split(text, separator = {default})
+  if text
+    text.split(separator)
+  end
+  log if separator
+end
+def valid(text)
+  log if text
+end
+'''
+
+                    analyzer = FileAnalyzer(get_extensions(metrics))
+                    functions = analyzer.analyze_source_code('split.rb', source).function_list
+
+                    self.assertEqual([('split', 1, 6), ('valid', 7, 9)],
+                                     [(fn.name, fn.start_line, fn.end_line) for fn in functions])
+
+    def test_a_default_can_have_statements_on_lines_of_its_own(self):
+        source = '''def run(jobs, report = lambda { |job|
+  log job
+  job.report
+}, size = begin
+  jobs.size
+  1
+end, name = (
+  "all"
+),
+        limit: jobs
+          .size
+)
+  report.call(jobs) if size
+end
+'''
+
+        function, = get_ruby_function_list(source)
+
+        self.assertEqual((14, 2, ['jobs', 'report', 'size', 'name', 'limit']),
+                         (function.end_line, function.cyclomatic_complexity, function.parameters))
 
     def test_one_function_loc(self):
         result = get_ruby_function_list('''
