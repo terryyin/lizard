@@ -19,6 +19,9 @@ _ROLES = {
     'gotos': frozenset(('goto',)),
 }
 
+_MEMBER_ACCESS = frozenset(('.', '->', '::'))
+_SELF_REFERENCES = frozenset(('this', 'self', 'cls'))
+
 
 class _Profile(object):  # pylint: disable=R0902,R0903
     """What a language adds to what its reader already knows."""
@@ -31,7 +34,9 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  nullable_types=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
                  nested_functions=False, reserved_structures=False,
-                 optional_chaining=False, tagged_colons=False):
+                 optional_chaining=False, tagged_colons=False,
+                 member_access=_MEMBER_ACCESS,
+                 self_references=_SELF_REFERENCES, self_is_parameter=False):
         # Structures the reader does not list; completed in ``for_reader``.
         self.ifs = frozenset(ifs)
         self.else_ifs = frozenset(else_ifs)
@@ -66,6 +71,13 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.reserved_structures = reserved_structures
         self.optional_chaining = optional_chaining
         self.tagged_colons = tagged_colons    # reader marks ternary ``:``
+        # A call through a member operator is recursive only when the token
+        # before the operator is a reference to the current object.
+        self.member_access = member_access
+        self.self_references = self_references
+        # That reference is an ordinary first parameter, and the name of a
+        # method includes its table: ``function M.f(self)``.
+        self.self_is_parameter = self_is_parameter
 
     def for_reader(self, reader):
         """A copy with the roles of the reader's control-flow keywords added."""
@@ -110,28 +122,33 @@ _PROFILES = {
     'tsx': _Profile(**_JS_LIKE),
     'vue': _Profile(**_JS_LIKE),
     'svelte': _Profile(**_JS_LIKE),
-    'php': _Profile(**_C_LIKE),
+    'php': _Profile(member_access=_MEMBER_ACCESS | {'?->'},
+                    self_references=_SELF_REFERENCES | {'$this'}, **_C_LIKE),
     'ttcn': _Profile(**_C_LIKE),
     'solidity': _Profile(catches=('catch',), **_C_LIKE),
     'go': _Profile(switches=('switch', 'select'), gotos=('goto',),
                    ternary=False, paren_heads=False,
                    newline_ends_statement=True),
     'kotlin': _Profile(switches=('when',), do_likes=('do',),
-                       nullable_types=True, newline_ends_statement=True),
+                       nullable_types=True, newline_ends_statement=True,
+                       self_references=_SELF_REFERENCES | {'this?', 'this!!'}),
     'swift': _Profile(switches=('switch',), do_likes=('repeat',),
                       nullable_types=True, paren_heads=False,
                       newline_ends_statement=True),
     'rust': _Profile(switches=('match',), do_likes=('loop',),
                      ternary=False, paren_heads=False),
     'scala': _Profile(switches=('match',), newline_ends_statement=True),
-    'groovy': _Profile(newline_ends_statement=True, **_C_LIKE),
+    'groovy': _Profile(newline_ends_statement=True,
+                       member_access=_MEMBER_ACCESS | {'?.', '*.'}, **_C_LIKE),
     'perl': _Profile(catches=('catch',),         # Try::Tiny
                      gotos=('goto',), jumps=('last', 'next', 'redo')),
     'r': _Profile(ternary=False),               # ``switch()`` is a function
     'zig': _Profile(switches=('switch',), ternary=False),
     'ruby': _Profile(switches=('case',), **_FLAT),
     'lua': _Profile(do_likes=('repeat',), gotos=('goto',), ignore=('until',),
-                    **_FLAT),
+                    member_access=_MEMBER_ACCESS | {':'},
+                    self_references=frozenset(('self',)),
+                    self_is_parameter=True, **_FLAT),
     'erlang': _Profile(switches=('case', 'receive'), **_FLAT),
     'fortran': _Profile(else_ifs=('elseif',), switches=('select',),
                         gotos=('goto',), case_insensitive=True, **_FLAT),
@@ -161,8 +178,6 @@ _EXPRESSION_BREAKERS = frozenset((
 _NULLABLE_TYPE_FOLLOWERS = frozenset((
     '=', ';', ',', ')', '{', '}', 'in', '=>', '>', ':'))
 
-_MEMBER_ACCESS = frozenset(('.', '->', '::'))
-_SELF_REFERENCES = frozenset(('this', 'self', 'cls'))
 _LAMBDA_TRIGGERS = {'cpp': frozenset((']',)), 'arrow': frozenset(('->', '=>')),
                     None: frozenset()}
 

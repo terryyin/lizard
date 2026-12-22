@@ -1,89 +1,30 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitExecutable } from "../../dough-execute-plan/scripts/git-executable.mjs";
 import {
-  exec,
-  execWithInput,
   git,
   resolveCommitId,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
 import { publishExactCandidate } from "../../dough-execute-plan/scripts/publication-loop.mjs";
 import { isAncestor } from "../../dough-execute-plan/scripts/workspace-publication-ownership.mjs";
-import { reorderQueue } from "./product-backlog-place.mjs";
+import { commitFile, readRegularFile } from "./product-backlog-git-objects.mjs";
+import {
+  reconcileReorder,
+  ReorderConflict,
+} from "./product-backlog-reconcile-reorder.mjs";
 import { BacklogError } from "./product-backlog-refusal.mjs";
 
 /**
- * @typedef {{status: "accepted", revision: string} | {status: "incoming"} |
+ * @typedef {{status: "accepted", revision: string} |
+ *   {status: "conflict", message: string, incoming: string} |
  *   {status: "failed", message: string} |
  *   {status: "uncertain", message: string, workspace: string, candidate: string}} Publication
  */
 
+const missingBacklog =
+  "Origin has no backlog at the configured path. Check the project settings before retrying.";
 const invalidBase =
   "Cannot verify the original backlog on this branch. Refresh the Board and start a new edit.";
-
-async function regularFile(workspace, revision, path) {
-  const { stdout } = await git(
-    workspace,
-    "--literal-pathspecs",
-    "ls-tree",
-    "-z",
-    revision,
-    "--",
-    path,
-  );
-  const match = /^(100644|100755) blob ([a-f0-9]+)\t/.exec(stdout);
-  if (match && stdout.slice(match[0].length) === `${path}\0`) {
-    return { mode: match[1], blob: match[2] };
-  }
-}
-
-// Read and write Git objects directly. A checkout could apply filters or follow
-// links, and the published document must preserve every non-queue byte.
-async function reorderedCommit(cwd, parent, path, file, identities) {
-  const executable = await gitExecutable({ cwd });
-  const { stdout } = await exec(executable, ["cat-file", "blob", file.blob], {
-    cwd,
-    encoding: "buffer",
-  });
-  const source = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(stdout);
-  const order = reorderQueue(source, identities);
-  if (!order.changed) {
-    return null;
-  }
-
-  const blob = await execWithInput(
-    executable,
-    ["hash-object", "-w", "--stdin"],
-    { cwd },
-    order.source,
-  );
-  await git(cwd, "read-tree", parent);
-  await git(
-    cwd,
-    "update-index",
-    "--cacheinfo",
-    file.mode,
-    blob.stdout.trim(),
-    path,
-  );
-  const tree = (await git(cwd, "write-tree")).stdout.trim();
-  const commit = await git(
-    cwd,
-    "commit-tree",
-    tree,
-    "-p",
-    parent,
-    "-m",
-    "Reorder backlog stories",
-  );
-  const candidate = commit.stdout.trim();
-  await git(cwd, "update-ref", "refs/heads/reorder", candidate);
-  return candidate;
-}
 
 async function publish(
   workspace,
@@ -135,13 +76,13 @@ async function publish(
         ) {
           return { stop: { status: "failed", message: invalidBase } };
         }
-        const base = await regularFile(workspace, baseRevision, backlogPath);
+        const base = await readRegularFile(
+          workspace,
+          baseRevision,
+          backlogPath,
+        );
         if (!base) {
           return { stop: { status: "failed", message: invalidBase } };
-        }
-        const current = await regularFile(workspace, remoteTip, backlogPath);
-        if (current?.blob !== base.blob) {
-          return { stop: { status: "incoming" } };
         }
 
         // The second fetch classifies a rejection. Only the developer retries.
@@ -153,14 +94,27 @@ async function publish(
           return { stop: { status: "failed", message } };
         }
         parent = remoteTip;
-        candidate = await reorderedCommit(
-          workspace,
+        const current = await readRegularFile(workspace, parent, backlogPath);
+        if (!current) {
+          return { stop: { status: "failed", message: missingBacklog } };
+        }
+        let order;
+        try {
+          order = reconcileReorder(base.source, identities, current.source);
+        } catch (error) {
+          if (!(error instanceof ReorderConflict)) throw error;
+          const { message } = error;
+          return { stop: { status: "conflict", message, incoming: parent } };
+        }
+        if (!order.changed) return { alreadyPublished: true };
+        candidate = await commitFile(workspace, {
           parent,
-          backlogPath,
-          current,
-          identities,
-        );
-        return candidate ? { candidate } : { alreadyPublished: true };
+          path: backlogPath,
+          file: { mode: current.mode, source: order.source },
+          message: "Reorder backlog stories",
+        });
+        await git(workspace, "update-ref", "refs/heads/reorder", candidate);
+        return { candidate };
       },
       acceptsFetchedCandidate: (commit, tip) =>
         isAncestor(workspace, commit, tip),

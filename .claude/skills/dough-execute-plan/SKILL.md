@@ -97,6 +97,9 @@ recorded mode. An explicit mode that contradicts the plan's decision is
 refused before the Take; report it and leave the remedy to the human.
 Admission and one-shot starts name their mode.
 
+In a cloud session, or with a hosted start input, follow
+[start from a hosted launch](references/hosted-start.md).
+
 The command verifies the published source and preparation, publishes the
 isolated Take and agent profile, sets workspace authorship when configured,
 and publishes the Story Branch execution branch at the Take. Retain the

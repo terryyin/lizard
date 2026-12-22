@@ -32,8 +32,13 @@ function decisionsSection(text) {
   return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
 }
 
-/** @param {string} plan */
-export function planExecutionMode(plan) {
+/**
+ * Every different mode the plan decides: none when it is silent, two when it
+ * contradicts itself.
+ * @param {string} plan
+ * @returns {string[]}
+ */
+export function planModeDecisions(plan) {
   const section = decisionsSection(plan).replace(/`[^`\n]*`/g, "");
   const decided = new Set(
     affirmative.flatMap((pattern) =>
@@ -42,7 +47,13 @@ export function planExecutionMode(plan) {
       ),
     ),
   );
-  return decided.size === 1 ? [...decided][0] : undefined;
+  return [...decided];
+}
+
+/** @param {string} plan */
+export function planExecutionMode(plan) {
+  const decided = planModeDecisions(plan);
+  return decided.length === 1 ? decided[0] : undefined;
 }
 
 // The mode a new claim's plan decided, if any. A claim requested in the other
