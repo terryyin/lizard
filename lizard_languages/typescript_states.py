@@ -28,6 +28,24 @@ class _ConditionalColon(str):
 _CONDITIONAL_COLON = _ConditionalColon(':')
 
 
+class _StatementScope:  # pylint: disable=too-few-public-methods
+    """The functions whose names a loop or catch hides in its braceless body."""
+
+    def __init__(self, functions, enclosing):
+        self.functions = functions | enclosing.functions if enclosing else functions
+        self.enclosing = enclosing
+        self.open_ifs = 0
+
+    def at_else(self):
+        """The scope of the nearest "if" that can own this "else"."""
+        scope = self
+        while scope and not scope.open_ifs:
+            scope = scope.enclosing
+        if scope:
+            scope.open_ifs -= 1
+        return scope
+
+
 class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
                        JavaScriptObjectsMixin, TypeScriptDeclarationsMixin,
                        CodeStateMachine):
@@ -86,9 +104,14 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         self._in_abstract_context = False
         self._in_prop_value = False
         self._prev_token = ''
-        self.recursive_statement_scope = None
+        self._end_statement_scope()
         if self.last_token != ',':
             self._declaration_binding = None
+
+    def _end_statement_scope(self):
+        if self.recursive_statement_scope:
+            self._ended_statement_scope = self.recursive_statement_scope
+            self.recursive_statement_scope = None
 
     def statemachine_before_return(self):
         if self.started_function:
@@ -214,8 +237,14 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         elif (token in ('if', 'switch', 'for', 'while', 'catch')
               and not getattr(token, 'is_member_name', False)):
             self._condition_kind = token
+            # A "catch" continues the statement of its "try".
+            self.recursive_statement_scope = self._ended_statement_scope if token == 'catch' else None
+            self._ended_statement_scope = None
             self.next(self._expecting_condition_and_statement_block)
         elif token in ('else', 'do', 'try', 'final'):
+            if token == 'else' and self._ended_statement_scope:
+                self.recursive_statement_scope = self._ended_statement_scope.at_else()
+                self._ended_statement_scope = None
             self.next(self._expecting_statement_or_block)
         elif token in ('=>',):
             # A return annotation changes last_token, but the parameter
@@ -415,9 +444,9 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     def _read_scoped_body(self, shadows):
         def read_body(token):
-            self._expecting_statement_or_block(token, shadows)
             if token != '{':
-                self.recursive_statement_scope = shadows
+                self.recursive_statement_scope = _StatementScope(shadows, self.recursive_statement_scope)
+            self._expecting_statement_or_block(token, shadows)
 
         self.next(read_body)
 
@@ -434,10 +463,14 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
 
     _case_body_start = False
     recursive_statement_scope = None
+    _ended_statement_scope = None
 
     def _expecting_statement_or_block(self, token, shadows=None):
+        scope = self.recursive_statement_scope
+
         def callback():
             self._prev_token = ''
+            self._end_statement_scope()
             self.next(self._state_global)
         if token == "{":
             body = self.__class__(self.context)
@@ -447,6 +480,11 @@ class TypeScriptStates(JavaScriptBindingsMixin, JavaScriptFunctionsMixin,
         else:
             self._prev_token = ''
             self.next(self._state_global, token)
+            if scope and token != ';':
+                # A line break before the body does not end its statement.
+                self.recursive_statement_scope = scope
+                self._ended_statement_scope = None
+                scope.open_ifs += token == 'if'
             # pylint: disable-next=comparison-with-callable
             if token == 'function' and self._state == self._function:
                 self.next(self._braceless_function_declaration)

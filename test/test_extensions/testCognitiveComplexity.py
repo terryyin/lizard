@@ -1873,6 +1873,62 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([0, 0, 1], cogc(filename, source))
 
+    def test_loop_binding_covers_the_whole_braceless_body(self):
+        source = """
+            function dispatch(handlers, active) {
+              for (const dispatch of handlers)
+                if (active)
+                  dispatch?.();
+            }
+            function route(handlers, active) {
+              for (const route of handlers)
+                if (active)
+                  route?.(1);
+                else
+                  route?.(2);
+            }
+            function notify(handlers, active) {
+              for (const notify of handlers)
+                if (active) {
+                  notify?.(1);
+                } else {
+                  notify?.(2);
+                }
+            }
+            function send(targets) {
+              for (const send of targets)
+                try { send?.(1); } catch (error) { send?.(2); }
+            }
+        """
+        for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([3, 4, 4, 3], cogc(filename, source))
+
+    def test_loop_binding_ends_with_its_braceless_body(self):
+        source = """
+            function work(items, again) {
+              for (const work of items) if (work) { work?.(); } return again && work?.([], false);
+            }
+            function visit(nodes, deep) {
+              if (deep) for (const visit of nodes) visit?.();
+              else visit?.(nodes, true);
+            }
+            function run(tasks, again) {
+              for (const run of tasks)
+                run?.()
+              if (again) run?.([], false)
+            }
+            function load(sources, fallback) {
+              for (const load of sources)
+                load?.()
+              const loaded = load?.(fallback)
+              return loaded
+            }
+        """
+        for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([5, 5, 3, 2], cogc(filename, source))
+
     def test_using_can_name_a_recursive_function(self):
         source = """
             function using(n) { return n && using?.(n - 1); }
