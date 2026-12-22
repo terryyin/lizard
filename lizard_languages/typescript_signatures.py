@@ -200,8 +200,8 @@ _UNQUALIFIED_TYPE_ATOMS = frozenset((
 
 def can_start_call_type_arguments(previous):
     """The callee before a possible '<'."""
-    return previous and (previous in (')', ']', '?.', '!') or
-                         previous[0].isalpha() or previous[0] in '_$#')
+    return previous and (previous[0].isalpha() or previous[0] in '_$#'
+                         or previous in (')', ']', '?.', '!'))
 
 
 def call_type_argument_commas(tokens):
@@ -211,20 +211,22 @@ def call_type_argument_commas(tokens):
     reference_name = False
     previous = '<'
     commas = 0
-    code = (token for token in tokens
-            if not token.isspace() and not token.startswith(('//', '/*')))
-    for token in code:
+    for token in tokens:
+        if token.isspace() or token.startswith(('//', '/*')):
+            continue
+        if not depth:
+            return commas if token == '(' else 0
         if previous == '[':
             if token != ']':
                 return 0
         elif token == '>' and (not expects_type or previous == ','):
             depth -= 1
-            if not depth:
-                return commas if next(code, None) == '(' else 0
+            if not depth and not commas:
+                return 0
             expects_type = False
             reference_name = False
         elif expects_type:
-            if previous not in ('.', 'typeof') and token in ('keyof', 'readonly', 'typeof'):
+            if token in ('keyof', 'readonly', 'typeof') and previous not in ('.', 'typeof'):
                 previous = token
                 continue
             identifier = token.replace('$', '_').isidentifier()
@@ -233,15 +235,16 @@ def call_type_argument_commas(tokens):
                 return 0
             expects_type = False
             reference_name = identifier and (qualified or token not in _UNQUALIFIED_TYPE_ATOMS)
-        elif token in ('.', '<') or _packed_type_reference(token):
+        elif token in (',', '|', '&'):
+            commas += token == ','
+            expects_type = True
+        elif token == '.' or (token[0] == '<'
+                              and (token == '<' or _packed_type_reference(token))):
             if not reference_name:
                 return 0
             depth += token == '<'
             expects_type = token in ('.', '<')
             reference_name = False
-        elif token in (',', '|', '&'):
-            commas += token == ','
-            expects_type = True
         elif token == '[':
             reference_name = False
         else:
@@ -252,6 +255,6 @@ def call_type_argument_commas(tokens):
 
 def _packed_type_reference(token):
     # The TSX lexer emits a simple '<Name>' as one token.
-    return token[0] == '<' and token.endswith('>') and (
+    return token.endswith('>') and (
         token[1:-1].replace('.', '_').isidentifier()
         and not getattr(token, 'is_jsx_markup', False))

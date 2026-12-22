@@ -402,7 +402,6 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                                     signature._begin_grouped_async_expression()
                                 yield token
                                 break
-                    if signatures and not token.startswith(_COMMENT_STARTS):
                         signatures.pop().end_signature_before(token)
                     # Only TSX can pack '<Name>' into a single token.
                     # Ordinary tokens need neither type nor member dispatch.
@@ -419,18 +418,15 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                     elif (token == '<' and self.context.class_field_annotations
                           and can_start_call_type_arguments(state.last_token)):
                         # On Python 3.8 the first iterator can be the original.
-                        lookahead = tee(tokens)[1]
-                        type_argument_commas = call_type_argument_commas(lookahead)
+                        type_argument_commas = call_type_argument_commas(tee(tokens)[1])
                         if type_argument_commas and state.last_token in _GENERIC_ARROW_PREFIXES:
                             # Distinguish `return <K, V>() => f` from a call
                             # and a generic async arrow from a function named async.
-                            lookahead = tee(tokens)[1]
                             expression = active_js_state(state)
                             while expression._initializer_reader is not None:
                                 expression = active_js_state(expression._initializer_reader)
-                            if arrow_type_parameter_bounds(lookahead, expression._ternary_depth):
+                            if arrow_type_parameter_bounds(tee(tokens)[1], expression._ternary_depth):
                                 type_argument_commas = 0
-                        del lookahead
                         if type_argument_commas:
                             # Ordinary commas skip this dispatch.
                             special_tokens.add(',')
