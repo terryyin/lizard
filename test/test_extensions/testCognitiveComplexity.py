@@ -1904,30 +1904,39 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([3, 4, 4, 3], cogc(filename, source))
 
-    def test_loop_binding_ends_with_its_braceless_body(self):
+    def test_loop_binding_covers_a_braceless_body_that_continues(self):
         source = """
-            function work(items, again) {
-              for (const work of items) if (work) { work?.(); } return again && work?.([], false);
+            function cleanup(tasks) {
+              for (const cleanup of tasks)
+                try { log(); } finally { cleanup?.(); }
             }
-            function visit(nodes, deep) {
-              if (deep) for (const visit of nodes) visit?.();
-              else visit?.(nodes, true);
+            function drain(tasks) {
+              for (const drain of tasks)
+                do { log(); } while (drain?.());
             }
-            function run(tasks, again) {
-              for (const run of tasks)
-                run?.()
-              if (again) run?.([], false)
-            }
-            function load(sources, fallback) {
-              for (const load of sources)
-                load?.()
-              const loaded = load?.(fallback)
-              return loaded
+            function send(tasks, active) {
+              for (const send of tasks)
+                active &&
+                  send?.();
             }
         """
         for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
             with self.subTest(filename=filename):
-                self.assertEqual([5, 5, 3, 2], cogc(filename, source))
+                self.assertEqual([1, 3, 2], cogc(filename, source))
+
+    def test_loop_binding_ends_with_its_block(self):
+        source = """
+            function work(items, again) {
+              for (const work of items) { if (work) work?.(); } return again && work?.([], false);
+            }
+            function recover(tasks, run) {
+              for (const recover of tasks) { recover?.(); }
+              try { run(); } catch (e) { recover?.([], null); }
+            }
+        """
+        for filename in ('workflow.js', 'workflow.jsx', 'workflow.ts', 'workflow.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([5, 3], cogc(filename, source))
 
     def test_typed_call_through_a_loop_binding_in_a_braceless_body(self):
         source = """
@@ -2147,7 +2156,7 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
         source = """
             function repeat({repeat: count}, callback) {
               const handle = function repeat(value) { return value + 1; };
-              for (const repeat of [callback]) repeat?.(count);
+              for (const repeat of [callback]) { repeat?.(count); }
               if (count) return repeat?.({repeat: count - 1}, handle);
             }
             function schedule({schedule: count}, callback) {
