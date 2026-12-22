@@ -28,7 +28,7 @@ NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
 _TERM_PREFIX = frozenset((
     'if', 'elsif', 'unless', 'while', 'until', 'for', 'foreach', 'when', 'given',
     'and', 'or', 'xor', 'not', 'return', 'split', 'grep', 'map', 'print', 'say',
-    'die', 'warn', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
+    'die', 'warn', 'croak', 'confess', 'carp', 'cluck', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
 ))
 _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
