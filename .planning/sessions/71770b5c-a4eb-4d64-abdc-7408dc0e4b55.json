@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "71770b5c-a4eb-4d64-abdc-7408dc0e4b55",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-21T14:28:05.598Z",
+  "story": "SEED-091#pr-729-receiver-recursion",
+  "ranges": [
+    {
+      "base": "bcb64b4ecac315078b1982329803dee9f4e53bef",
+      "candidate": "68d390963d6ff237d0f04f0d2a5418cad8ece81c"
+    }
+  ]
+}

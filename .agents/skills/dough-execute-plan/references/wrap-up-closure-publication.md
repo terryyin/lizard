@@ -64,7 +64,7 @@ from a call that lacks it, with the `agent_id` its observer was claimed with; on
 Codex pass the observer note's coordinator and exact stream directory.
 `finish` registers on, completes, and stops only the observer that owner
 claimed. It prints one JSON line, exits 1 when `ok` is not true and 2 on a
-usage error. An `integrated_state` or `excluded_closure_parent` success gates
+usage error. An `integrated_state` or `inherited` success gates
 retirement as any success does; report it as [completion mechanics](ci-completion-wait.md#completion-command-and-receipt-mechanics) describe.
 
 Pass the closed work's identity as `--supplier-identity` under the

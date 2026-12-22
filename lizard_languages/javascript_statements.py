@@ -209,6 +209,12 @@ class ImpliedSemicolons:
             yield token
 
 
+def starts_statement_after_operand(token, previous, before_previous):
+    """Check a line break after an expression without scanning intervening tokens."""
+    return (starts_statement(token)
+            and _expression_ended(previous, before_previous, ends_expression(before_previous or '')))
+
+
 def _starts_line(token, line, last_line):
     """Whether the token starts on a later line than the last one ended,
     and is not the '{' of a JSX child."""
