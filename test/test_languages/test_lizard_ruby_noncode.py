@@ -242,6 +242,57 @@ end
     assert result.function_list[-1].max_nesting_depth == 2
 
 
+@pytest.mark.parametrize('parameters', [
+    '(ready, pages:)', ' ready, pages: nil', '(ready,\n         pages)',
+    '(\n  ready, # the guard\n  pages: [],\n  limit: 1\n)',
+])
+def test_every_parameter_can_be_the_receiver_of_a_shift(parameters):
+    source = f'''def mask{parameters}
+  pages <<~MASK
+  save if ready
+  MASK
+end
+'''
+
+    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
+
+
+def test_block_parameters_can_be_the_receiver_of_a_shift():
+    source = '''def mask(ready, books)
+  books.each { |book,
+                pages:|
+    log "Mask #{book}"
+    pages <<~MASK
+    save if ready
+    MASK
+  }
+end
+'''
+
+    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (9, 2)
+
+
+@pytest.mark.parametrize('block', [
+    '{ |puts| log puts }', '{ |puts| log "Job #{puts}" }', '{ |puts| puts.each { |job| log job } }',
+])
+def test_a_block_parameter_does_not_outlive_its_block(block):
+    source = f'''def explain(jobs)
+  jobs.each {block}
+  puts <<~HELP
+    Skip the job if enabled.
+  HELP
+end
+'''
+
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (6, 1)
+
+
 @pytest.mark.parametrize('pattern', [
     '{ body: copy }', '{ body:\n      copy }', 'body: copy',
     '{\n    copy: ^(body())\n  }',
