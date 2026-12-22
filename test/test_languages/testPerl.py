@@ -784,6 +784,23 @@ sub tail { 1 }
             [('Report::value', 4, 4), ('Report::render', 2, 9), ('Report::tail', 10, 10)],
             [(function.name, function.start_line, function.end_line) for function in functions])
 
+    def test_sub_as_a_hash_key_does_not_declare_a_function(self):
+        code = """package Report;
+sub get_subname {
+    my ($info) = @_;
+    return $info->{sub} if $info;
+    return { sub => 'main' };
+}
+sub tail { return 1 if $_[0]; return 0; }
+"""
+        functions = analyze_file.analyze_source_code("report.pl", code).function_list
+
+        self.assertEqual(
+            [('Report::get_subname', 2, 6, 2, False), ('Report::tail', 7, 7, 2, False)],
+            [(function.name, function.start_line, function.end_line,
+              function.cyclomatic_complexity, function.defined_in_function)
+             for function in functions])
+
     def test_nested_named_sub_with_attribute(self):
         # _state_nested_named_sub_brace_search ':' branch
         code = (
