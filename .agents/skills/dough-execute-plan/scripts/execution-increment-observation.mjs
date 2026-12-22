@@ -147,6 +147,9 @@ export async function establishObservation({
   root,
   storage,
   command = "deliver",
+  // Reads a recorded worker's liveness; classification defaults to the
+  // running process check.
+  liveness,
 }) {
   if (host === "codex") {
     return {
@@ -172,6 +175,7 @@ export async function establishObservation({
     owner,
     root,
     storage,
+    liveness,
   });
   const notifies = eventRecipient({ host, session, env });
   if (owned.kind === "live") {
