@@ -41,10 +41,11 @@ class GoReader(CodeReader, CCppCommentsMixin):
     def preprocess(self, tokens):
         state = self.parallel_states[0]
         for token in tokens:
-            if state._array_literal and (
-                    token == '\n' or (token.startswith('/*') and '\n' in token)):
-                state.statemachine_before_return()
-            if token == '\n' or not token.isspace():
+            if not token.isspace():
+                yield token
+            elif token == '\n':
+                if state._array_literal:
+                    state.statemachine_before_return()
                 yield token
 
     def __call__(self, tokens, reader):
@@ -60,6 +61,10 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
 class GoStates(GoLikeStates):  # pylint: disable=R0903
     """Distinguish declarations, literals and function types before opening one."""
+
+    def __init__(self, context):
+        super().__init__(context)
+        self._array_literal = False     # A result such as `[size(Header{})]byte`.
 
     def _state_global(self, token):
         if token == 'func':
@@ -126,8 +131,6 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
             self._start_function(token, self._var_name)
         else:
             self._state_global(token)
-
-    _array_literal = False
 
     def _expect_function_impl(self, token):
         if token == '[':
