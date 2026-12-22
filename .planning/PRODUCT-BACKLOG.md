@@ -12,5 +12,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Backlog list
 
+- [Report Ruby methods that have a modifier `if` before an `end` on the same line](seeds/SEED-097-ruby-inline-modifier-end.md#ruby-inline-modifier-before-end) — SEED-097#ruby-inline-modifier-before-end
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
 - [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
