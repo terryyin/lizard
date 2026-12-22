@@ -12,7 +12,7 @@ scope: one story
 
 **Identity:** SEED-097#ruby-inline-modifier-before-end
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/081-ruby-inline-modifier-end/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"3680ddc7f5d48b3a980504d1752d1dda36d1f5be1f54121b4d39d9a0a5b57ae7","plan":"2f2b5de351660ecdda16f50380bb3d77a3b86d637b5d88a7502eca3b050c3998"}}
 ```
 
 **Goal** — Ruby users see every method, with its own line range and CCN, when

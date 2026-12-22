@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Hitomi-chan",
-  "email": "hitomi-chan@example.org",
-  "activity": "preparation",
-  "identity": "SEED-097#ruby-inline-modifier-before-end",
-  "host": "claude",
-  "model": "fable"
-}
