@@ -2093,6 +2093,19 @@ class TestCognitiveOptionalRecursion(unittest.TestCase):
                 """ % (parameter, callback)
                 self.assertEqual([0, 0], cogc(filename, source))
 
+    def test_binding_after_an_expression_arrow_shadows_the_function_name(self):
+        for declarator in ('notify = options.notify', '{notify} = options', '[notify] = options.handlers'):
+            for filename in ('notify.js', 'notify.jsx', 'notify.ts', 'notify.tsx'):
+                with self.subTest(declarator=declarator, filename=filename):
+                    source = """
+                        function notify(options) {
+                          const message = () => options.text, %s;
+                          return notify?.(message());
+                        }
+                        function next(active) { if (active) return 1; return 0; }
+                    """ % declarator
+                    self.assertEqual([0, 0, 1], cogc(filename, source))
+
     def test_block_local_binding_does_not_shadow_another_block(self):
         source = """
             function retry({retry: count}) {
