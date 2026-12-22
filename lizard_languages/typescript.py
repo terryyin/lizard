@@ -21,7 +21,7 @@ from .typescript_signatures import (
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body, end_before_line_token)
-from .javascript_statements import ImpliedSemicolons
+from .javascript_statements import ImpliedSemicolons, starts_statement_after_operand
 
 # Match whitespace and single delimiters before trying names and operators.
 # Custom patterns and regex literals can include spaces, so they go first.
@@ -34,7 +34,9 @@ OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
 OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
                  r"\?(?=\s*(?:[:,)]|\Z)))")
 # JavaScript identifiers can contain dollar signs as well as word characters.
-JS_IDENTIFIER = r"|(?:[\w$]+)"
+# Keep the braces of a Unicode escape out of block and JSX tag detection.
+# The preceding backslash still marks the start of an escaped member.
+JS_IDENTIFIER = r"|(?:(?<=\\)u\{[0-9a-fA-F]+\}|[\w$]+)"
 
 
 class Tokenizer(object):
@@ -173,6 +175,19 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     _ternary_operators = {'?'}
     reserved_operators = frozenset(('new',))
 
+    _infix_continuations = frozenset((
+        '&&', '||', '??', '==', '!=', '===', '!==', '<=', '>=', '<', '>',
+        '+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>'))
+
+    @classmethod
+    def continues_conditional(cls, previous, token, in_ternary):
+        """A comparison needs its operand. A type argument list can end a statement."""
+        if token in ('?', ':') or previous in ('?', ':'):
+            return True
+        return in_ternary and (
+            token in cls._infix_continuations or
+            previous in cls._infix_continuations and not isinstance(previous, TypeArgumentEnd))
+
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
@@ -190,6 +205,8 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             self._implied_semicolons = ImpliedSemicolons()
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
+
+    starts_statement_after_operand = staticmethod(starts_statement_after_operand)
 
     def grouped_logical_object_owner(self):
         """Return the enclosing function when this brace ends a provisional signature."""
@@ -432,7 +449,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                             annotation = state.return_annotation_context()
                             if annotation is not None:
                                 depth, unambiguous_signature = annotation
-                                if unambiguous_signature:
+                                if unambiguous_signature and not depth:
                                     token = ReturnTypeColon(token)
                                 else:
                                     tokens, lookahead = tee(tokens)
