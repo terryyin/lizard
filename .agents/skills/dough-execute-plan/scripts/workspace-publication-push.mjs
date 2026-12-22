@@ -2,16 +2,13 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import {
-  git,
-  lsRemoteSha,
-  pushExactRef,
-  revParse,
-} from "./publication-git.mjs";
+import { lsRemoteSha, pushExactRef, revParse } from "./publication-git.mjs";
 import { publishExactCandidate } from "./publication-loop.mjs";
+import { refuseMovedRevision } from "./execution-hosted-start.mjs";
 import {
   claimProvenance,
   classifyOwnership,
+  fetchTrunk,
   isAncestor,
   pathOf,
   remoteOf,
@@ -56,10 +53,9 @@ async function replaySuffix(request, onto) {
 }
 
 export async function claimMembership(request) {
-  await git(request.workspace, "fetch", remoteOf(request));
   return claimMembershipAt(
     request,
-    await revParse(request.workspace, remoteRef(request)),
+    await fetchTrunk(request, request.workspace),
   );
 }
 
@@ -125,7 +121,6 @@ export async function publishClaimSha(request) {
     remote: remoteOf(request),
     targetRef: `refs/heads/${targetOf(request)}`,
     initialCandidate: sha,
-    confirmationRemote: request.origin,
     acceptsLiveCandidate: (candidate, tip) =>
       candidate === tip || isAncestor(request.workspace, candidate, tip),
     async recoverPushFailure({
@@ -152,6 +147,9 @@ export async function publishClaimSha(request) {
         resumed = checked.provenance.sha;
         return { alreadyPublished: true };
       }
+      // A hosted Take stands on its requested revision or nowhere.
+      const moved = refuseMovedRevision(request, checked.tip);
+      if (moved) return { stop: moved };
       if (checked.ownership !== "absent") {
         return {
           stop: conflictResult(
@@ -163,7 +161,7 @@ export async function publishClaimSha(request) {
         };
       }
       const text = gitErrorText(pushError);
-      if (!/rejected|non-fast-forward/.test(text))
+      if (request.hosted || !/rejected|non-fast-forward/.test(text))
         return { stop: unpublished(text) };
       try {
         if (request.recheckSource)
@@ -234,6 +232,7 @@ export async function publishClaimSha(request) {
 export async function publishStoryBranch(request, sha) {
   if (request.mode !== "story-branch") return;
   const ref = `refs/heads/${request.branch}`;
-  if (await lsRemoteSha(request.origin, ref)) return;
-  await pushExactRef(request.workspace, sha, remoteOf(request), ref);
+  const remote = remoteOf(request);
+  if (await lsRemoteSha(remote, ref, request.workspace)) return;
+  await pushExactRef(request.workspace, sha, remote, ref);
 }

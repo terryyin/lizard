@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sessionId": "9451e963-e197-418e-8deb-2a3c9817ec3d",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-20T06:19:38.842Z",
+  "story": "SEED-091#pr-858-rust-tuple-fields",
+  "ranges": [
+    {
+      "base": "a6c87c794adf4c2baee6ab912bd97ca971ea3858",
+      "candidate": "db7af93aebfd48a5847dcbab8b53cd7c8641c206"
+    },
+    {
+      "base": "db7af93aebfd48a5847dcbab8b53cd7c8641c206",
+      "candidate": "7222efe9192cc1a9ccc240da885a13120932cdfd"
+    },
+    {
+      "base": "7222efe9192cc1a9ccc240da885a13120932cdfd",
+      "candidate": "27e5256bc04539466255a5ee01c6f9f528c82cbe"
+    },
+    {
+      "base": "27e5256bc04539466255a5ee01c6f9f528c82cbe",
+      "candidate": "19e95c443dff1f94c065fcdd3044c9c9ab849b53"
+    },
+    {
+      "base": "19e95c443dff1f94c065fcdd3044c9c9ab849b53",
+      "candidate": "3447c3f0c6e66252915afcbd4821dbd16a595e2a"
+    }
+  ]
+}

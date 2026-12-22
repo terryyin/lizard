@@ -1,30 +1,31 @@
 // Publishes a queued story's preparation announcement before substantive
 // preparation, or continues the workspace's existing one, first creating a
 // missing workspace at fetched trunk. The announcement commit adds only the
-// assignment profile; the draft stays in the workspace.
+// assignment profile; the draft stays in the workspace. A local start rebuilds
+// its announcement when trunk moves; a hosted start is refused instead.
 import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
-import { selectAgent } from "../../dough-execute-plan/scripts/agent-assignments.mjs";
 import { beginNativeSession } from "../../dough-execute-plan/scripts/execution-session-evidence.mjs";
 import { maintenance } from "../../dough-execute-plan/scripts/execution-start-maintenance.mjs";
 import { fastForwardToFetchedTrunk } from "../../dough-execute-plan/scripts/maintain-default-checkout.mjs";
 import {
   git,
   revParse,
-  tryPushExactRef,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
-import {
-  configureAgentAuthorship,
-  DeveloperIdentityRefused,
-} from "../../dough-execute-plan/scripts/workspace-agent-authorship.mjs";
+import { configureAgentAuthorship } from "../../dough-execute-plan/scripts/workspace-agent-authorship.mjs";
 import { refinementSessionWorkflow } from "../../dough-execute-plan/scripts/session-record.mjs";
+import { remoteRef } from "../../dough-execute-plan/scripts/workspace-publication-ownership.mjs";
 import {
-  backlogPath,
-  remoteRef,
-} from "../../dough-execute-plan/scripts/workspace-publication-ownership.mjs";
+  contradictedClaim,
+  hostedReceipt,
+  refuseMissingInput,
+  refuseMovedRevision,
+  removeSpentWorkspace,
+  requestedHostedStart,
+  resumableAnnouncement,
+} from "./preparation-hosted-start.mjs";
 import {
   assignedElsewhereError,
   assignmentFields,
-  errorText,
   heldAsExpected,
   recordedAllocation,
   restoreAllocation,
@@ -35,13 +36,10 @@ import { requestOf } from "./preparation-assignment-request.mjs";
 import { recoverUnannounced } from "./preparation-assignment-unannounced.mjs";
 import {
   fetchQueuedTrunk,
+  preparationRepository,
   selectPreparationWorkspace,
 } from "./preparation-assignment-trunk.mjs";
-
-import {
-  commitAnnouncement,
-  acceptedOnRemote,
-} from "./preparation-announcement.mjs";
+import { publishAnnouncement } from "./preparation-announcement.mjs";
 
 // Drops an announcement a stopped earlier run left in the workspace that
 // trunk never took, restoring the workspace it was built from.
@@ -53,25 +51,44 @@ async function dropUnconfirmed(workspace, found) {
   await restoreAllocation(workspace, undefined);
 }
 
-export async function startPreparation(input) {
+export async function startPreparation(input, environment) {
   const requested = requestOf("start", input);
   if (!requested.ok) return requested;
-  const { request } = requested;
+  const { repository } = preparationRepository(requested.request);
+  const started = await requestedHostedStart(
+    requested.request,
+    repository,
+    environment,
+  );
+  if (!started.ok) return started;
+  const { request } = started;
   const selected = await selectPreparationWorkspace(request);
-  if (!selected.ok) return selected;
+  if (!selected.ok) return hostedReceipt(request, selected);
   const { selection } = selected;
-  const result = await announce(request);
-  return selection ? { ...result, selection } : result;
+  const result = hostedReceipt(request, await announce(request));
+  if (!selection) return result;
+  // A refused hosted start leaves nothing it created; an announcement whose
+  // acceptance is still unknown keeps the workspace that can settle it.
+  const spent = request.hosted && !result.ok && !result.candidateSha;
+  const kept =
+    spent && (await removeSpentWorkspace(request, repository, selection));
+  if (spent && !kept) return result;
+  return { ...result, selection, ...kept };
 }
 
 async function announce(request) {
-  const { workspace, remote, target } = request;
+  const { workspace } = request;
   const ref = remoteRef(request);
   const trunk = await fetchQueuedTrunk(workspace, request);
   if (!trunk.ok) return trunk;
-  let base = trunk.fetched;
+  const base = trunk.fetched;
   const recorded = recordedAllocation(workspace);
   const found = await workspaceAssignment(request, ref, recorded);
+  // A hosted session with no input may only continue what it already holds.
+  if (found.state !== "held") {
+    const missing = refuseMissingInput(request);
+    if (missing) return missing;
+  }
   if (request.continueOnly) {
     const matches = heldAsExpected(request, found);
     const recovered =
@@ -86,6 +103,8 @@ async function announce(request) {
       });
   }
   if (found.state === "held") {
+    const { refusal, revisions } = await contradictedClaim(request, found.own);
+    if (refusal) return refusal;
     await configureAgentAuthorship(workspace, agentIdentity(found.own.name));
     return {
       ok: true,
@@ -93,6 +112,7 @@ async function announce(request) {
       ...assignmentFields(request, found.own),
       workspace,
       fetched: base,
+      ...revisions,
     };
   }
   if (found.assigned)
@@ -104,91 +124,34 @@ async function announce(request) {
     });
   // Only dropping an unconfirmed announcement changes the record.
   let previous = await recorded;
-  if (found.state === "unconfirmed") {
+  // Origin may still receive an announcement whose push went unanswered, so a
+  // hosted retry offers that same commit again instead of a second one.
+  const resumed = await resumableAnnouncement(request, found, base);
+  if (found.state === "unconfirmed" && !resumed) {
     await dropUnconfirmed(workspace, found);
     previous = await recordedAllocation(workspace);
   }
-  const startHead = await revParse(workspace, "HEAD");
-  // Refresh's eligibility on the workspace's own branch: only a fast-forward
-  // to fetched trunk, or already being there, continues.
-  const { reason } = await fastForwardToFetchedTrunk(workspace, base);
-  if (reason)
-    return stop("workspace-not-isolated", {
-      workspace,
-      fetched: base,
-      error: `a new announcement needs a workspace that fast-forwards to fetched trunk (${reason}); nothing was published`,
-    });
-  // Stops with the workspace back where it started, however it moved since.
-  const unannounced = async (status, fields) => {
-    await git(workspace, "reset", "--keep", "--quiet", startHead);
-    await restoreAllocation(workspace, previous);
-    return stop(status, {
-      workspace,
-      fetched: base,
-      unannounced: true,
-      ...fields,
-    });
-  };
-  let agent, announced;
-  for (let attempt = 1; ; attempt += 1) {
-    const chosen = await selectAgent(
-      { ...request, cwd: workspace },
-      base,
-      backlogPath,
-    );
-    if (!chosen.ok) {
-      const { status, error, occupied } = chosen;
-      return unannounced(status, { error, occupied });
-    }
-    agent = chosen.agent;
-    try {
-      announced = await commitAnnouncement(request, agent);
-    } catch (error) {
-      if (!(error instanceof DeveloperIdentityRefused)) throw error;
-      return unannounced("developer-identity-refused", {
-        error: error.message,
-      });
-    }
-    let rejected = false;
-    try {
-      ({ rejected } = await tryPushExactRef(
+  const moved = refuseMovedRevision(request, base);
+  if (moved) return moved;
+  // What a refused announcement puts back. A resumed one was built on `base`
+  // with nothing recorded.
+  const before = resumed
+    ? { head: base, allocation: undefined }
+    : { head: await revParse(workspace, "HEAD"), allocation: previous };
+  if (!resumed) {
+    // Refresh's eligibility on the workspace's own branch: only a fast-forward
+    // to fetched trunk, or already being there, continues.
+    const { reason } = await fastForwardToFetchedTrunk(workspace, base);
+    if (reason)
+      return stop("workspace-not-isolated", {
         workspace,
-        announced.sha,
-        remote,
-        `refs/heads/${target}`,
-      ));
-    } catch {
-      // The response is lost or refused; the remote itself decides below.
-    }
-    if (!rejected) break;
-    await git(workspace, "fetch", "--quiet", remote);
-    const moved = await revParse(workspace, ref);
-    if (moved === base || attempt === 2) break;
-    // Trunk moved: rebuild the isolated announcement on it, choosing again.
-    await git(workspace, "reset", "--keep", "--quiet", moved);
-    base = moved;
+        fetched: base,
+        error: `a new announcement needs a workspace that fast-forwards to fetched trunk (${reason}); nothing was published`,
+      });
   }
-  let accepted;
-  try {
-    accepted = await acceptedOnRemote(
-      request,
-      ref,
-      announced.sha,
-      announced.path,
-    );
-  } catch (error) {
-    return stop("unpublished", {
-      workspace,
-      candidateSha: announced.sha,
-      error: `announcement acceptance is unconfirmed: ${errorText(error)}`,
-    });
-  }
-  // Remote trunk has not taken the announcement: leave the workspace as it
-  // was found, with no coordination commit to mistake for a published one.
-  if (!accepted)
-    return unannounced("unpublished", {
-      error: "remote trunk did not accept the preparation announcement",
-    });
+  const published = await publishAnnouncement(request, base, before, resumed);
+  if (!published.ok) return published;
+  const { agent, announced } = published;
   const authorship = await configureAgentAuthorship(
     workspace,
     agentIdentity(agent.name),
