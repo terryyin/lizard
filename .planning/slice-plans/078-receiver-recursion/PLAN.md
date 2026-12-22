@@ -16,15 +16,29 @@ table name, static PHP calls and `function M:e()` are out, as the story lists.
 
 ## Current decisions
 
-- The existing owner is `_arm_word` in `lizard_ext/cognitive_counter.py`. It
-  already reads the token before a member operator and compares it with
+- The existing owner is `_arm_word`, in `lizard_ext/cognitive_lookahead.py`
+  since slice 1. It already reads the token before a member operator and compares it with
   `_SELF_REFERENCES`. Extend that check and add no second one. Add no state
   to the counter, the shared context or the readers.
 - The tokens are already there. PHP gives `$this` and `?->` as single tokens,
-  Groovy gives `?.` and `*.`, and Kotlin gives `this?` and `this!!`.
+  Groovy gives `?.` and `*.`, and Kotlin gives `this?` and `this!!`. Each is
+  declared on its own language's profile. JavaScript has `$this` as an
+  ordinary variable, and Swift, Dart and Ruby also tokenize `this?`.
+- Groovy's `?.` is a member operator on its profile. The planned
+  `optional_chaining` exempts receivers that end in `)`, so
+  `getProvider(f)?.via()` would keep its false point.
 - Lua's `:` is a member operator only for Lua. Declare it on Lua's profile.
   Do not test the language name in the counter, and do not add `:` to the
   shared `_MEMBER_ACCESS`, where it would catch ternaries and labels.
+- Lua's `self` is the current object only in a function whose first parameter
+  is `self`, as the story's two forms are. In a closure without it, `self`
+  belongs to the enclosing method, and `on_detach = function()
+  self:on_detach() end` is no recursion. Declare this on Lua's profile too and
+  read the parameters the function already has. This replaces the premise that
+  the receiver token alone decides. Neovim `b3098850` showed it on December
+  22: the PR changes `skip` in `_watchdirs.lua:187` and `on_detach` and
+  `on_changedtree` in `treesitter/highlighter.lua` from 1 to 0, and the
+  token-only rule would keep 1.
 - `function M.f(self)` is named `M.f`. Compare a called name with the part
   after the last `.`, in the same comparison that now uses
   `unqualified_name`.
@@ -78,7 +92,7 @@ settles it.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Move `_arm_word`, `_is_structure` and `_resolve_pending` from
 `cognitive_counter.py` into their own module as a base of `_Counter`. No
@@ -88,11 +102,14 @@ the receiver check.
 Proof: `python -m pytest test/test_extensions` passes unchanged, and
 `wc -l` gives fewer than 250 lines for both files.
 
+Observed December 22: 469 extension tests and the full suite (5,017 passed, 6
+skipped) pass with no test changed. The files have 228 and 58 lines.
+
 ### 2. Count a call on the method's own receiver, and no other
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a PHP, Groovy, Kotlin or Lua method that calls its own name
 through a member operator, when Lizard analyzes it with `cognitive`, the
@@ -101,21 +118,29 @@ object and nothing otherwise.
 
 One rule serves the four languages: the receiver token decides. The
 languages differ only in data, which are the receiver tokens, the member
-operators and Groovy's `optional_chaining`.
+operators and Lua's declared `self`.
 
 Proof: the seed's key examples as tests in
 `testCognitiveReceiverRecursion.py`, through `analyze_file` with the
 cognitive extension. They discriminate: master gives a different value for
 at least one function in each language. Include the cases that keep their
-value, so the rule is not simply inverted: `$this?->opt()` 1, Groovy
+value, so the rule is not simply inverted, and the Lua closure without a
+`self` parameter, which has 0: `$this?->opt()` 1, Groovy
 `this?.k()` 1, Kotlin `o?.j()` 0 and Lua `path:find()` 0. Then the full
 suite.
+
+Observed December 22: the new tests failed 10 of 18 on slice 1's code, in all
+four languages, and pass now. The full suite gives 5,035 passed, 6 skipped.
+The last part of a dotted name matches only in Lua and only after a member
+operator, so a bare `find()` in `M.find` and Ruby's `self.run` keep 0.
+`conn.self:r()` in `function M.r(self, conn)` gives 1, because the check sees
+one token before the operator. The PR gives 0. No corpus file shows it.
 
 ### 3. Explain every difference from the PR on real code
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 2 candidate and the PR head, when both analyze
 the same PHP, Groovy, Kotlin and Lua files with `cognitive`, every function
@@ -136,11 +161,26 @@ from master that is not a receiver call.
 Proof: the list of differing functions with the kind of each, kept as
 [local evidence](../../../.agents/skills/lizard-process-pr/SKILL.md#keep-evidence-local).
 
+Observed December 22 on 3,203 files and 29,441 functions: PHP-Parser
+`de4244d3` `lib/` (271 files), Neovim `b3098850` `runtime/lua/` (167),
+kotlinx.coroutines `c4b492a7` (1,060) and Nextflow `01ff763d` (1,705).
+
+- Candidate against the PR head: no function differs because of a receiver.
+  `ConstExprEvaluator::evaluateBinaryOp` differs by 2 in CCN and in cognitive
+  complexity, because the PR's base lacks master's PHP word operators. None of
+  the three excluded kinds shows up in these files.
+- Candidate against master: 43 functions differ, each in a call to its own
+  name through a receiver. 29 Groovy and 8 Lua functions lose a point for a
+  call on another object, and 6 PHP functions gain one for `$this->`. Names,
+  lines and CCN are equal. No Kotlin result changes.
+- 3,848 files in C, Go, Java, JavaScript, Python, Ruby, shell and TypeScript,
+  with 44,675 functions, are identical to master.
+
 ### 4. Show that cognitive analysis stays fast enough
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and current master, when Lizard runs with
 `cognitive` through the API or the CLI, the paired 95% upper slowdown bound
@@ -161,6 +201,18 @@ Condition: a quiet host on AC power with nothing else running, for 24
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because several sibling stories need this host for timing.
 On a busy host, defer this slice.
+
+Observed December 22, candidate `3c7b5337` against master `3098af7b`, 12
+launches each, limit 3%: `api` 0.62% with 95% interval [-0.32%, 1.58%] and
+`cli` -0.15% with [-1.10%, 0.82%]. Both pass. The corpus is a fixed sample of
+the slice 3 files (468 files, 91,000 lines), plus Lizard's packages for
+`cli`, so that a launch takes about two minutes. By a rule fixed before the
+first launch, launches start below load 4 and are repeated when the load
+passes 6. 9 `api` and 4 `cli` launches were repeated for that. A first
+`cli` set stopped at setup on two PNG files in the corpus and measured nothing.
+
+`make` passes on the same code: 5,035 tests passed, 6 skipped, and pycodestyle
+is clean.
 
 ### 5. Give users the result and the contributor a decision
 
