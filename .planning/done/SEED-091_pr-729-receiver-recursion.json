@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-729-receiver-recursion",
+  "title": "Detect recursion through each language's receiver syntax via the existing owner",
+  "completedAt": "2026-12-22T06:09:54.742Z",
+  "developer": "Terry Yin",
+  "agent": "Rio-chan",
+  "host": "claude"
+}

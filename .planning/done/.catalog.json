@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-729-receiver-recursion.json",
+      "identity": "SEED-091#pr-729-receiver-recursion",
+      "completedAt": "2026-12-22T06:09:54.742Z",
+      "blob": "fba8241ca00d4c78ad942f2dedf0af69df0d39a5"
+    },
+    {
       "fileName": "SEED-091_pr-838-escaped-generic.json",
       "identity": "SEED-091#pr-838-escaped-generic",
       "completedAt": "2026-12-21T22:16:55.167Z",
