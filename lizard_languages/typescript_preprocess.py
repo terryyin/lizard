@@ -172,6 +172,12 @@ class TypeScriptPreprocessMixin:
                         tokens, lookahead = tee(tokens)
                         if constructor_has_function_type(lookahead):
                             token = _ConstructorTypeOpen(token)
+                        elif call_type_open:
+                            tokens, confirmed = confirmed_call_type_list(tokens, state)
+                            if confirmed:
+                                type_arguments = TypeArguments(
+                                    qualify_query_operand=True)
+                                mark_call_commas = True
                         del lookahead
                         yield token
                         break
@@ -192,7 +198,8 @@ class TypeScriptPreprocessMixin:
                         else:
                             yield token
                         break
-                    elif call_type_open and not member_access:
+                    elif call_type_open:
+                        member_access = False   # `read?.<K, V>(key)`
                         tokens, confirmed = confirmed_call_type_list(tokens, state)
                         if confirmed:
                             type_arguments = TypeArguments(
