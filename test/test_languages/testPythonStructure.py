@@ -467,6 +467,22 @@ def reader_factory():
             [('status', 1), ('following', 1)],
             [(function.name, function.max_nesting_depth) for function in functions])
 
+    def test_nesting_depth_keeps_a_suite_whose_header_spans_lines(self):
+        code = (
+            'def joined(items, enabled):\n'
+            '    if enabled and \\\n'
+            '            items:\n'
+            '        for item in items:\n'
+            '            item.send()\n'
+            'def quoted(text, lines):\n'
+            '    if text == """first\n'
+            'second""":\n'
+            '        for line in lines:\n'
+            '            line.send()\n')
+        functions = get_python_function_list(code)
+        self.assertEqual([('joined', 2), ('quoted', 2)],
+                         [(f.name, f.max_nesting_depth) for f in functions])
+
     def test_nesting_depth_counts_defaults_with_the_enclosing_function(self):
         code = """
         def create(ready, value):
