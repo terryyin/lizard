@@ -3,9 +3,23 @@ from lizard import analyze_file, FileAnalyzer, get_extensions
 from ..testHelpers import get_cpp_function_list_with_extension
 import os
 from lizard_languages.code_reader import CodeReader
+from lizard_languages.perl import PerlReader
 
 
 class TestPerl(unittest.TestCase):
+
+    def test_custom_pattern_can_group_separators(self):
+        tokens = list(PerlReader.generate_tokens('read();', addition=r'|\(\);'))
+
+        self.assertEqual(['read', '();'], tokens)
+
+    def test_custom_pattern_can_split_comments(self):
+        reader = PerlReader(None)
+        tokens = reader.generate_tokens('# if\nrun();# end', addition=r'|\#')
+
+        result = reader.preprocess(tokens)
+
+        self.assertEqual(['# if', '\n', 'run', '(', ')', ';', '# end'], result)
 
     def test_perl_function(self):
         code = '''#!/usr/bin/perl
@@ -892,6 +906,21 @@ class TestPerlCoverageGaps(unittest.TestCase):
         self.assertEqual(1, len(funcs))
         self.assertEqual("<anonymous>", funcs[0].name)
 
+    def test_each_callback_in_a_top_level_list_has_its_own_body(self):
+        code = """%handlers = (
+    start => sub { return initialize(1) },
+    stop => sub { return 2 },
+    retry => sub { return 3 if $ready },
+);
+sub marker { return 1; }
+"""
+        functions = self._funcs(code)
+
+        self.assertEqual(
+            [('<anonymous>', 2, 2, 1), ('<anonymous>', 3, 3, 1),
+             ('<anonymous>', 4, 4, 2), ('marker', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_top_level_call_with_nested_parens(self):
         # _state_function_call: nested '(' increments paren_count
         code = "print((1 + 2));\n"
@@ -1164,6 +1193,84 @@ class TestPerlCoverageGaps(unittest.TestCase):
 
 
 class TestPerlDefinedOr(unittest.TestCase):
+    def test_left_shift_before_comparison_keeps_both_functions(self):
+        code = """sub over {
+    my ($n, $max) = @_;
+    if ((1 << $n) > $max) {
+        return 1;
+    }
+    return 0;
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("shift.pl", code).function_list
+
+        self.assertEqual(
+            [('over', 7, 2), ('marker', 8, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_left_shift_keeps_a_statement_modifier(self):
+        functions = analyze_file.analyze_source_code(
+            "shift.pl", "sub mask { my $m = 1 << $bits if $n > 0; return $m; }").function_list
+
+        self.assertEqual([('mask', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_a_typeglob_named_s_preserves_the_next_condition(self):
+        code = """sub dispatch {
+    my $handler = *s{CODE};
+    if ($handler) {
+        return $handler->(@_);
+    }
+    return 0;
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("typeglob.pl", code).function_list
+
+        self.assertEqual(
+            [('dispatch', 7, 2), ('marker', 8, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_overload_callback_keeps_later_subroutine_names(self):
+        code = """use overload ('bool' => sub { 1 });
+sub size { return scalar(@_); }
+sub empty { return !@_; }
+sub reset { return 0; }
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("overload.pl", code).function_list
+
+        self.assertEqual(
+            [('<anonymous>', 1), ('size', 2), ('empty', 3), ('reset', 4), ('marker', 5)],
+            [(f.name, f.end_line) for f in functions])
+
+    def test_defined_or_after_a_filename_glob(self):
+        code = """sub choose {
+    return <*.log> // /[}]/ if @_;
+    return 0;
+}
+sub after { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("glob.pl", code).function_list
+
+        self.assertEqual(
+            [('choose', 4, 2), ('after', 5, 1)],
+            [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_heredoc_body_and_terminator_count_as_code(self):
+        code = """sub message {
+    return <<'TEXT';
+Log file missing
+TEXT
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("heredoc.pl", code).function_list
+
+        self.assertEqual(
+            [('message', 1, 5, 5), ('marker', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.nloc) for f in functions])
+
     def test_defined_or_keeps_the_rest_of_the_line(self):
         code = """sub retry_count {
     my ($count, $override) = @_;

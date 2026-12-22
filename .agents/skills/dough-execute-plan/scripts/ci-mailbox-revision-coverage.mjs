@@ -1,21 +1,17 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { isFullGitRevision } from "./ci-revisions.mjs";
-import { publishJson } from "./ci-mailbox-json-file.mjs";
+import { attemptState, preferredAttempt } from "./ci-attempt-state.mjs";
 import {
-  attemptState,
-  classifyUndiscoveredRevision,
-  findAncestorRun,
-  observedRevision,
-  preferredAttempt,
-} from "./ci-revision-applicability-classification.mjs";
+  excludedRevisionObserver,
+  InheritedSourceReadFailed,
+} from "./ci-excluded-revision.mjs";
+import { publishJson } from "./ci-mailbox-json-file.mjs";
 import {
   candidateLookupUnavailable,
   integratedStateJudge,
 } from "./ci-integrated-state.mjs";
 import { queueProgressReader } from "./ci-mailbox-queue-progress.mjs";
 import {
-  effectiveRevisionState,
   freshPendingRevision,
   publishRevisionRecord,
   readRevisionCoverage,
@@ -23,9 +19,18 @@ import {
 
 // States that, once recorded, are not reclassified on a later poll unless an
 // exact attempt for that revision's own SHA appears (checked first, always).
-// Inherited coverage is reclassified: a nearer ancestor may appear, or its
-// retained attempt may disappear. Only exact verdicts remain terminal.
+// A revision without an exact attempt stays undiscovered: no other revision's
+// run supplies its state.
 const terminalRevisionStates = ["success", "failure", "incomplete"];
+
+function observedRevision(revision, attempt) {
+  return {
+    sha: revision.sha,
+    state: attemptState(attempt),
+    checkedBy: { runId: attempt.databaseId, attemptId: attempt.attempt },
+    registeredAt: revision.registeredAt,
+  };
+}
 
 export const discoveryDelayBoundMs = 10 * 60 * 1000;
 export const discoveryAdvisoryMarkerName = "discovery-advisory.json";
@@ -38,18 +43,15 @@ export function discoveryAdvisoryEmitted(directory) {
   return existsSync(discoveryAdvisoryMarkerPath(directory));
 }
 
-// `discoverAncestorCandidates`, when supplied, returns run-shaped candidates
-// (see ci-runs.mjs's discoverApplicabilityCandidateRuns), not bare SHAs: this
-// function derives classification's SHA list from them, and separately keeps
-// the run-shaped list itself so a `not_required` basis can be resolved to its
-// actual attempt for failure inspection below — the ancestor A is frequently
-// not registered in this mailbox at all (see resolveAncestorRun).
-//
 // Under a declared `integratedPolicy`, each eligible revision also records
 // `integrated`: its descendant-candidate judgement (ci-integrated-state.mjs)
-// from this poll's runs, the same bounded history lookup and
-// `readCurrentAttempt` under the observation's `signal`. It is replaced every
-// poll, never retained.
+// from this poll's runs plus `discoverIntegratedCandidates`' bounded history,
+// with `readCurrentAttempt` under the observation's `signal`. It is replaced
+// every poll, never retained. So is `inherited`, the source attempt behind a
+// revision the acquisition's `pushExclusionPolicy` proves excluded from CI
+// (ci-excluded-revision.mjs), read from the same listing. A failed read of
+// that source leaves the revisions behind it without inherited evidence and,
+// once every record of the poll is published, rejects with the failure.
 export async function observeRevisionCoverage(
   directory,
   runs,
@@ -57,12 +59,11 @@ export async function observeRevisionCoverage(
   observedAt = Date.now(),
   {
     repoDir = request.root,
-    event = "push",
-    workflowPath,
-    discoverAncestorCandidates,
+    discoverIntegratedCandidates,
     discoverQueue,
     readCurrentAttempt,
     integratedPolicy,
+    pushExclusionPolicy,
     signal,
   } = {},
 ) {
@@ -74,72 +75,23 @@ export async function observeRevisionCoverage(
     repoDir,
     observedAt,
   });
-  const localCandidateShas = [
-    ...new Set(
-      runs
-        .map(({ headSha }) => headSha?.toLowerCase())
-        .filter((sha) => isFullGitRevision(sha)),
-    ),
-  ];
-  let broadenedCandidateRuns;
-  const getBroadenedCandidateRuns = discoverAncestorCandidates
-    ? async () => {
-        broadenedCandidateRuns ??= (await discoverAncestorCandidates()) ?? [];
-        return broadenedCandidateRuns;
-      }
-    : undefined;
-  const getBroadenedCandidateShas = discoverAncestorCandidates
-    ? async () => [
-        ...new Set(
-          (await getBroadenedCandidateRuns())
-            .map((run) => run.headSha?.toLowerCase())
-            .filter((sha) => isFullGitRevision(sha)),
-        ),
-      ]
-    : undefined;
-
-  // A `not_required` revision's own coverage record intentionally carries
-  // only its basis SHA (see registerPushedRevision/the not_required branch
-  // below) — its ancestor A is ordinary branch history, usually never
-  // registered in this mailbox itself. To keep A's eventual failure
-  // actionable for every ignored-only descendant that shares it, resolve A's
-  // real run object (local `runs` first, then the broadened/bounded-history
-  // list) once per poll and hand the deduplicated result back to the caller,
-  // which feeds it into the same failure-acquisition call used for ordinary
-  // registered revisions — reusing that call's existing per-run/job dedup so
-  // a shared failure is still delivered exactly once.
-  //
-  // The same resolved run also lets this poll record A's real lifecycle
-  // state (pending/success/failure/incomplete, via attemptState) onto the
-  // not_required revision's own `basis.state` below, so a shutdown/terminal
-  // report reading only the on-disk coverage record (no live `gh` call, see
-  // ci-mailbox-store.mjs) can tell a still-pending applicable ancestor apart
-  // from a proved terminal one without ever inventing a verdict for the
-  // registered revision itself.
-  const ancestorRunsBySha = new Map();
-  async function resolveAncestorRun(sha) {
-    if (!sha) return undefined;
-    if (ancestorRunsBySha.has(sha)) return ancestorRunsBySha.get(sha);
-    const found = await findAncestorRun({
-      sha,
-      runs,
-      getBroadenedCandidateRuns,
-    });
-    if (found) ancestorRunsBySha.set(sha, found);
-    return found;
-  }
-  const judgeIntegratedState = integratedStateJudge(integratedPolicy, {
+  // One bounded history listing per poll, shared by every judged revision.
+  let historyRuns;
+  const poll = {
     repo: request.repo,
     remote: request.remote,
     branch: request.branch,
     repoDir,
-    listCandidates: async () => [
-      ...runs,
-      ...((await getBroadenedCandidateRuns?.()) ?? []),
-    ],
+    listCandidates: async () => {
+      historyRuns ??= (await discoverIntegratedCandidates?.()) ?? [];
+      return [...runs, ...historyRuns];
+    },
     readCurrentAttempt,
     signal,
-  });
+  };
+  const judgeIntegratedState = integratedStateJudge(integratedPolicy, poll);
+  const observeExcluded = excludedRevisionObserver(pushExclusionPolicy, poll);
+  let sourceReadFailure;
 
   for (const revision of readRevisionCoverage(directory)) {
     const matches = runs.filter(
@@ -152,60 +104,36 @@ export async function observeRevisionCoverage(
       next = observedRevision({ ...revision, registeredAt }, attempt);
     } else if (terminalRevisionStates.includes(revision.state)) {
       next = revision;
-    } else if (repoDir) {
-      const classification = await classifyUndiscoveredRevision({
-        repoDir,
-        event,
-        workflowPath,
-        registeredSha: revision.sha,
-        localCandidateShas,
-        getBroadenedCandidateShas,
-      });
-      next =
-        classification.result === "not_required"
-          ? {
-              sha: revision.sha,
-              state: "not_required",
-              basis: classification.basis,
-              registeredAt,
-            }
-          : { sha: revision.sha, state: "undiscovered", registeredAt };
     } else {
-      next = {
-        sha: revision.sha,
-        state: "undiscovered",
-        registeredAt,
-      };
-    }
-    if (next.state === "not_required") {
-      const ancestorRun = await resolveAncestorRun(next.basis?.sha);
-      // Only this poll's resolved attempt can support a completion verdict.
-      next = {
-        ...next,
-        basis: {
-          sha: next.basis.sha,
-          ...(ancestorRun ? { state: attemptState(ancestorRun) } : {}),
-        },
-      };
+      next = { sha: revision.sha, state: "undiscovered", registeredAt };
     }
     next = await judgeIntegratedState(next);
     if (next.integrated?.progress)
       next.integrated.progress.observedAt = observedAt;
+    delete next.inherited;
+    const inherited = await observeExcluded(next, observedAt).catch((error) => {
+      if (!(error instanceof InheritedSourceReadFailed)) throw error;
+      sourceReadFailure = error;
+    });
+    if (inherited) next.inherited = inherited;
     // Every successful poll replaces progress, including unsupported/empty
     // queue snapshots, and renews only actual attempts observed this poll.
     delete next.queue;
     delete next.observedAt;
-    if (effectiveRevisionState(next) === "pending")
-      next.observedAt = observedAt;
+    if (next.state === "pending") next.observedAt = observedAt;
     const progress = await queueProgress(next);
     if (progress) next.queue = progress;
     publishRevisionRecord(directory, next);
   }
 
+  // Before any missing-build advisory: an unread source explains nothing yet.
+  if (sourceReadFailure) throw sourceReadFailure;
   if (!discoveryAdvisoryEmitted(directory)) {
     const undiscovered = readRevisionCoverage(directory).filter(
       (revision) =>
         revision.state === "undiscovered" &&
+        // An established skip explains its missing run.
+        !revision.inherited &&
         !freshPendingRevision(revision, observedAt),
     );
     const overdue = undiscovered.some(
@@ -223,17 +151,19 @@ export async function observeRevisionCoverage(
       publishJson(directory, discoveryAdvisoryMarkerName, { emitted: true });
     }
   }
-  return { events, ancestorRuns: [...ancestorRunsBySha.values()] };
+  return events;
 }
 
-// A failed discovery withdraws pending progress and integrated-state evidence.
+// A failed discovery withdraws pending progress, integrated-state evidence
+// and inherited evidence.
 // Actual attempt states remain recorded, but cannot explain fresh progress
 // until a later successful poll observes them again.
-export function withdrawIntegratedState(directory, error) {
+export function withdrawPollEvidence(directory, error) {
   for (const revision of readRevisionCoverage(directory)) {
     const next = { ...revision };
     delete next.queue;
     delete next.observedAt;
+    delete next.inherited;
     if (revision.integrated)
       next.integrated = candidateLookupUnavailable(
         revision.integrated.policy,

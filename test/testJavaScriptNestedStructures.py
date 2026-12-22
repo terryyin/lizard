@@ -85,6 +85,36 @@ class TestJavaScriptNestedStructures(unittest.TestCase):
         self.assertEqual(
             [('chain', 1)], self.nested_structures("a.js", code))
 
+    def test_callback_in_a_braceless_if_keeps_the_else_at_the_same_depth(self):
+        for filename in ('jobs.js', 'jobs.ts'):
+            for call in ('forEach(job => { job() })',
+                         'forEach(function (job) { job() })',
+                         'forEach(function (job) { job() }, this)',
+                         'map(job => { return job() }).reverse()'):
+                for end in ('', ';'):
+                    with self.subTest(filename=filename, call=call, end=end):
+                        code = f"""
+                        function run(ready, jobs) {{
+                          if (ready) jobs.{call}{end}
+                          else for (const job of jobs) job()
+                        }}
+                        function next() {{}}
+                        """
+                        result = self.nested_structures(filename, code)
+
+                        self.assertEqual([('(anonymous)', 0), ('run', 2), ('next', 0)], result)
+
+    def test_function_declaration_as_a_braceless_if_body(self):
+        code = """
+        function configure(custom, jobs) {
+          if (custom) function handle() {}
+          else for (const job of jobs) run(job)
+        }
+        """
+        self.assertEqual(
+            [('handle', 0), ('configure', 2)],
+            self.nested_structures("a.cjs", code))
+
 
 class TestJavaScriptNestedStructuresWithoutSemicolons(unittest.TestCase):
     """A statement that ends at a line break closes its structures,
@@ -135,6 +165,35 @@ class TestJavaScriptNestedStructuresWithoutSemicolons(unittest.TestCase):
           if (user.admin) audit(user)
         }
         """))
+
+    def test_else_uses_the_depth_of_its_matching_if(self):
+        code = """
+        function nestedElse(ready, cached, job, queue) {
+          if (ready)
+            if (cached) job.run()
+            else job.options = null
+          else
+            for (const next of queue) next.run()
+        }
+        function deeperElse(retry, queue) {
+          if (retry)
+            for (const job of queue) job.options = null
+          else
+            for (const job of queue)
+              while (job.ready) job.run()
+        }
+        function configure(custom, handlers) {
+          if (custom) handlers.run = function () {};
+          else for (const handler of handlers) handler();
+        }
+        """
+        for filename in ('queue.js', 'queue.ts'):
+            with self.subTest(filename=filename):
+                functions = FileAnalyzer(get_extensions([NestedStructure()])).analyze_source_code(
+                    filename, code).function_list
+                self.assertEqual([('nestedElse', 2), ('deeperElse', 3),
+                                  ('handlers.run', 0), ('configure', 2)],
+                                 [(f.name, f.max_nested_structures) for f in functions])
 
     def test_braceless_else_if_chain(self):
         self.assertEqual(1, self.nested_structures("""

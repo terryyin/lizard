@@ -162,9 +162,9 @@ export function createGitHubActions({
 
     async listRuns({ branch, created, limit = 20 }, signal) {
       const { id, name } = await selectedWorkflow(signal);
-      // Omit `branch` for an all-branch listing (applicability ancestor
-      // discovery). AcquireRuns always supplies the observed branch; keep
-      // `branch` first in that query so existing route assertions stay stable.
+      // Omit `branch` for a repository-wide listing (CI proof attempts). Run
+      // acquisition always supplies the observed branch; keep `branch` first
+      // in that query so existing route assertions stay stable.
       const query = new URLSearchParams({
         ...(branch !== undefined ? { branch } : {}),
         event: "push",

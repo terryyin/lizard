@@ -137,9 +137,8 @@ class PerlStates(CodeStateMachine):
     def _state_function_dec(self, token):
         if token == '{':
             self.brace_count = 1
-            if self.function_name:
-                self._start_function(self.function_name)
-                self.context.current_function.start_line = self.declaration_line
+            self._start_function(self.function_name or '<anonymous>')
+            self.context.current_function.start_line = self.declaration_line
             self.next(self._state_function_body)
         elif token == ':':
             self.in_attribute = True
@@ -180,6 +179,8 @@ class PerlStates(CodeStateMachine):
 
     def _state_anon_brace_search(self, token):
         if token == '{':
+            # The surrounding call's parentheses are outside the callback body.
+            self.paren_count = 0
             self.brace_count = 1
             self.next(self._state_function_body)
         elif token == '(':

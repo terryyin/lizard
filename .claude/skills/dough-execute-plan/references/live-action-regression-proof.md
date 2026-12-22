@@ -17,7 +17,7 @@ candidate identity, and result as the observation that authorized it.
 
 A retained pass authorizes reuse only while it still applies to the actual
 candidate and conditions now being acted on. Confirm that correspondence
-using [own executable proof](../../dough-story-refinement/references/planning.md#own-executable-proof)'s
+using [own executable proof](../../dough-story-refinement/references/executable-proof.md)'s
 matching promise, implementation/candidate, setup, relevant conditions, and
 observation — not a recent timestamp or an identical whole-repository SHA
 alone. A relevant change to the actual candidate's code, tests, dependencies,
