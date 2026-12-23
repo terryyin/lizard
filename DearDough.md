@@ -138,6 +138,15 @@ When slice planning names an already-oversized suite as the only proof home and 
   - Evidence: plan 081 at `102e0fea` put a test in `testLua.py` (505 lines, unmentioned) and all Ruby tests in `testRubyBlockEnds.py` (210 lines before about 70 more); session `75a95a41-6b74-4e90-acc2-e9c94b28b495`, refactor stop on 2026-12-22 between 18:33 and 18:39 +08:00; new files `testRubyModifierEnds.py` and `testLuaModifierEnds.py` at `d255622d`
   - Observed effect: The refactor pass split the Ruby file and stopped on `testLua.py`. The coordinator moved the new test to its own file, reran `make` and resumed the reviewer. No human decision was needed.
 
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: 2026-12-22T21:30:09+08:00
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: commit `59ce6428`; plan 080 at `314c2270`, slice 7, history of the December 22 timing.
+  - Observed effect: After the timing gate failed, the coordinator applied the optimization the plan named to the reader hook itself, in a background session, and later ran both 24-launch timing series itself. Slices 1 to 3 and the merge slice went to implementation agents.
+  - Inference: The edit was a set lookup the plan had already described, and a fresh agent would have needed the timing context. The guidance does not say whether a repair inside a measuring slice needs delegation.
+
 ## DD-491 — Black assumed as selective formatter, then `git checkout` wiped the slice
 
 Lizard’s delivery path is check-only `pycodestyle` via `make`/hooks, not an autoformatter. Invoking Black as “selective formatting” rewrote single-quote style (including import-only touchpoints); undoing with `git checkout HEAD --` on tracked paths erased the uncommitted Behavior change and forced a recovery re-apply plus focused re-proof before publish.
@@ -394,6 +403,14 @@ Concrete defect. The story scope required keeping the PR's tests. After the 641-
   - Evidence: Plan 066 slice 7; conversation inventory on `8044d922` listed both names missing; restored tests in `testKotlinExpressionContinuation.py` and `testKotlinExpressionCallbacks.py`. Event date 2026-12-22.
   - Observed effect: The focused suite passed while two contributed tests were absent. Completion inventory caught the gap before wrap-up. Slice 7 restored both tests; the reader was unchanged.
 
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, slice 7; event dates 2026-12-22 and 2026-12-23.
+  - Observed effect: On December 22 a sibling session's suite ran from about 18:10 to 18:20 and spoiled a 12-launch set. The plan had no replacement rule, so one was written before the rerun. One launch of 11.07% then had to be kept by that rule and left `api` inconclusive. On December 23 from 07:21, with loads of 1.4 to 3.6, all 24 launches were kept at the first attempt in 28 minutes.
+
 ## DD-504 — Direct Python observations failed until PYTHONPATH was set inside Nix
 
 Other. This repository's analyzer is imported from the checkout. Direct `python` probes need `nix develop -c env PYTHONPATH=. python ...`. Setting `PYTHONPATH` outside Nix, or omitting it, raised `ModuleNotFoundError: lizard`. The same failure recurred after session compaction when the working form had to be reconstructed.
@@ -428,9 +445,37 @@ Concrete defect. The paired protocol keeps every valid launch, including bound-n
   - Evidence: `.git/worktrees/typescript-call-type-arguments-279d/open-dough/evidence/pr800-remeasure/run-remeasure.sh`; first driver used `set -euo pipefail`; later rewrite kept bound-not-met launches and continued after non-pass combine. Event date 2026-12-22.
   - Observed effect: A valid bound-not-met launch stopped the series. A later complete series left two combined files unwritten until they were combined by hand.
 
+## DD-506 — A design was built for four slices before its speed bound was measured
+
+Other. The story named a 3% slowdown bound as the condition for resolving the PR. The plan chose a replacement of the PR's design and placed the 12-launch timing after the behavior slices and the corpus comparison. Two launches of screening on the PR already existed. No launch of the replacement was taken before slice 1.
+
+### Occurrences
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: 2026-12-22T21:30:09+08:00
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, slices 1 to 7 and Current decisions; commits `13e97311`, `f0ffe036`, `d8671160`, `d35917b9`, `59ce6428`; merge `a7313b21`.
+  - Observed effect: The replacement gave 4.46% [3.92, 4.99] with `nd`, and 3.19% [2.44, 3.95] after one optimization. The developer then chose the PR's design, which gave -2.59% [-2.99, -2.17]. The replacement's production code from three slices was dropped by the merge. Its 25 tests and the corpus method were kept.
+  - Inference: One paired launch of a first working hook would have shown the cost of a generator step per token before the other slices. This is the reverse of the practice in DD-403.
+
+## DD-507 — Prose after a Disposition line failed the story obligation check
+
+Other. A story obligation entry in the plan carried one sentence of explanation after its `Disposition:` line. `story-obligations.mjs check` read the sentence as part of the disposition and answered `no-disposition`. Moving the sentence into the slice text passed the check.
+
+### Occurrences
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, Story obligations G1 and slice 5; event date 2026-12-23, before commit `8cc5458c`.
+  - Observed effect: One delivery attempt stopped, and the entry was rewritten once.
+  - Inference: The reason code did not say that trailing text was the cause.
+
 ## Retention
 
-- Highest allocated local number: 505
+- Highest allocated local number: 507
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).

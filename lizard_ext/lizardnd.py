@@ -48,6 +48,7 @@ class LizardExtension(object):  # pylint: disable=R0903
             loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
             if '?' in getattr(reader, 'ternary_operators', ('?',)):
                 loops.add('?')
+        handle_boundary = getattr(reader, 'handle_nesting_boundary', None)
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
         expression_blocks = getattr(reader, 'has_expression_blocks', False)
@@ -84,8 +85,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens and (
-                    type(token) is str or not getattr(token, 'is_type_argument', False)):
+            if token in depth_tokens \
+                    and (type(token) is str or not getattr(token, 'is_type_argument', False)) \
+                    and not (handle_boundary and handle_boundary(token)):
                 if track_lines and token == 'if':
                     function = context.current_function
                     if function.prev_was_else is not False and not function.levels_awaiting_body:
