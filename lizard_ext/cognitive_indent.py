@@ -115,15 +115,9 @@ class _StatementCounter(_BraceCounter):
         'await', 'case', 'do', 'else', 'new', 'return', 'then', 'throw',
         'try', 'try?', 'try!'}
 
-    def _new_line(self, line, token):
+    def _ends_logical_sequence(self, token):
         state = self.state
-        if state.logical and self._inserts_semicolon(token):
-            state.logical.pop(state.pdepth, None)
-        super()._new_line(line, token)
-
-    def _inserts_semicolon(self, token):
-        state = self.state
-        return (not state.pdepth and self._ends_operand(state.prev)
+        return (self._ends_operand(state.prev)
                 and not state.pending_logical_word
                 and token not in self._CONTINUATIONS
                 and self.reader.starts_statement(token, state.line))
@@ -174,7 +168,16 @@ class _GoCounter(_StatementCounter):
             state.prev2, state.prev = state.prev, '}'
             state.line = previous_state.line
 
-    def _inserts_semicolon(self, token):
+    def _new_line(self, line, token):
+        state = self.state
+        if state.logical and self._inserts_semicolon():
+            state.logical.pop(state.pdepth, None)
+        super()._new_line(line, token)
+
+    def _ends_logical_sequence(self, token):
+        return False  # Go also inserts semicolons inside brackets.
+
+    def _inserts_semicolon(self):
         previous = self.state.prev
         if previous == '.':
             # The shared tokenizer splits a float such as 0. into two tokens.

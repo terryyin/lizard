@@ -124,14 +124,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
-                        # The tokenizer keeps ASCII operator suffixes with the name.
-                        if line_start != 2 and '_' in token and _symbolic_suffix(token.rpartition('_')[2]):
-                            token = _LeadingInfixName(token)
-                        if (line_start != 2 and token.endswith('_')
-                                and token.isidentifier()):
-                            pending = token
-                            line_start = 0
-                            continue
+                        if '_' in token and line_start != 2:
+                            # The tokenizer keeps ASCII operator suffixes with the name.
+                            if _symbolic_suffix(token.rpartition('_')[2]):
+                                token = _LeadingInfixName(token)
+                            elif token.endswith('_') and token.isidentifier():
+                                pending = token
+                                line_start = 0
+                                continue
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
