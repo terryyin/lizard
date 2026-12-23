@@ -40,6 +40,12 @@ class Renderer {
         ], [(f.name, f.start_line, f.end_line) for f in functions])
         self.assertEqual('Renderer::count()', functions[-1].long_name)
 
+    def test_array_brackets_after_the_parameter_name(self):
+        method = get_java_function_list(
+            "class A { void m(String args[], int n) {} }")[0]
+        self.assertEqual(2, method.parameter_count)
+        self.assertEqual(["args", "n"], method.parameters)
+
     def test_json_text_block_counts_as_one_token(self):
         code = '''
 class DiscountSchema {
