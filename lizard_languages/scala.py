@@ -39,6 +39,9 @@ _STRING_OPENERS = frozenset(('"', '"""'))
 _STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
 _RAW_END = re.compile(r'"""+')
 _RAW_INTERPOLATION = re.compile(r'\$\$|\$"|\$\{|"""+')
+# In source text, `re` finds these faster than `in` does.
+_SUBSTITUTION = re.compile(r'\$[{"]')
+_RAW_QUOTES = re.compile('"""')
 _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 
 
@@ -152,7 +155,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             reader.interpolation_braces = None
         custom = token_class is not None or addition
         # Quoted macro arguments such as `'input` do not start character literals.
-        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+        substitution = _SUBSTITUTION.search(source_code)
+        if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
         addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
@@ -161,7 +165,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             # can still be part of an operator definition.
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
-            if '"""' in source_code or '${' in source_code or '$"' in source_code:
+            if substitution or _RAW_QUOTES.search(source_code):
                 if reader is not None:
                     reader.interpolation_braces = _INTERPOLATION_OPEN, _INTERPOLATION_CLOSE
                 return _scala_tokens(compiled_token_pattern(addition + _STRING_DELIMITERS), source_code)
@@ -277,13 +281,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         return ScalaStates(self.context, self.open_bodies)
 
     def _state_global(self, token):
+        if token != self.FUNC_KEYWORD and token not in '{}':
+            return
         # Nested substitutions need no new parser while already inside a block.
         if token is _INTERPOLATION_OPEN:
             self._interpolations += 1
         elif token is _INTERPOLATION_CLOSE and self._interpolations:
             self._interpolations -= 1
         else:
-            GoLikeStates._state_global(self, token)
+            super()._state_global(token)
 
     def _function_name(self, token):
         if token.startswith('`') and len(token) > 2:
