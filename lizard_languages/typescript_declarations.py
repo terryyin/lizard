@@ -16,13 +16,25 @@ DECLARATION_WORDS = frozenset((
 _EXPRESSION_PREFIXES = (
     _EXPRESSION_KEYWORDS | OPERAND_WORDS | {'default'}
 ) - {'as', 'satisfies', 'keyof'}
+_AMBIENT_BLOCKS = frozenset(('class', 'namespace', 'module', 'global'))
 
 
 class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
     _annotating_class_field = False
 
     def _handle_type_declaration(self, token):
+        if (self._ts_declare and not self.as_class
+                and self.context.class_field_annotations and not self.context.newline):
+            if token == 'abstract':
+                return True
+            if token in _AMBIENT_BLOCKS:
+                self._skip_ambient_block(shorthand_module=token == 'module')
+                return True
+        if token == 'class' and self.context.fileinfo.filename.lower().endswith('.d.ts'):
+            self._skip_ambient_block()
+            return True
         if token in ('const', 'let', 'var') or isinstance(token, UsingDeclaration):
+            self._ts_declare = False
             self._declaration_binding = True
             if getattr(self.context, 'bare_recursive_functions', None):
                 self._recursive_declaration_kind = token
@@ -97,6 +109,33 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
         if token == 'class' and self._class_body_pending:
             self._remember_class_role()
         return False
+
+    def _skip_ambient_block(self, shorthand_module=False):
+        self._ts_declare = False
+        self.context.abandon_declaration(begun=False)
+        brackets = TypeScriptTypeAnnotationStates.BRACKETS
+        closers = []
+
+        def consume(token):
+            if token == '<' and closers and closers[-1] != '>':
+                # A heritage expression inside parentheses can compare values.
+                return
+            if (shorthand_module and not closers and token != '{' and self.context.newline
+                    and self.last_token[:1] in ('"', "'")):
+                self.next(self._state_global, token)
+            elif token in brackets:
+                closers.append(brackets[token])
+            elif closers:
+                if token == closers[-1]:
+                    closers.pop()
+                    if not closers and token == '}':
+                        # A directive inside the block ends with it.
+                        self.context.abandon_declaration(begun=False)
+                        self.next(self._state_global)
+            elif token in (';', '}'):
+                self.next(self._state_global, token)
+
+        self.next(consume)
 
     def _assertion_operand(self):
         """Assertions follow consumed operands, not expression/statement starts."""
