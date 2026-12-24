@@ -164,3 +164,46 @@ fun outer(): Int {
 }
         ''')
         self.assertEqual([("outer", 1, 5, 1)], function_range_and_ccn(result))
+
+    def test_directive_before_a_call_with_a_keyword_name_stays_with_the_expression_body(self):
+        for statement in ('get(2)', 'get(route)', 'get("/") { 1 }', 'get()', 'set("a", 1)', 'open(file)',
+                          'data.push(1)', 'value = 3', 'init()', 'constructor.call()'):
+            with self.subTest(statement=statement):
+                result = get_kotlin_function_list(f'''\
+fun outer() {{
+    fun ready() = 1
+    // #lizard forgives
+    {statement}
+    fun next() = 3
+}}
+                ''')
+                self.assertEqual(["next", "outer"], [f.name for f in result])
+
+    def test_directive_before_a_declaration_with_a_prefix_ends_the_expression_body(self):
+        for declaration in ('private fun hidden() = 2', '@Test internal fun hidden() = 2',
+                            '@Suppress("A") @Test\n    fun hidden() = 2', 'constructor(x: Int) { }',
+                            'init { load() }', 'override suspend fun hidden() { }'):
+            with self.subTest(declaration=declaration):
+                result = get_kotlin_function_list(f'''\
+class Service {{
+    fun ready() = 1
+    // #lizard forgives
+    {declaration}
+}}
+                ''')
+                self.assertEqual(["ready"], [f.name for f in result])
+
+    def test_directive_before_an_accessor_ends_the_expression_body(self):
+        for first, second, kept in (("get() = 1", "set(v) { save(v) }", "get"),
+                                    ("set(v) = save(v)", "get() = 1", "set"),
+                                    ("get() = 1", "private set(v) { save(v) }", "get")):
+            with self.subTest(second=second):
+                result = get_kotlin_function_list(f'''\
+class Service {{
+    var count: Int
+        {first}
+        // #lizard forgives
+        {second}
+}}
+                ''')
+                self.assertEqual([kept], [f.name for f in result])
