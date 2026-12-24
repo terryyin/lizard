@@ -81,3 +81,40 @@ class Decoder {
 }
         ''')
         self.assertEqual([("decode", 3, 3, 1)], function_range_and_ccn(result))
+
+    def test_anonymous_when_case_counts_the_arm_in_the_caller(self):
+        result = get_kotlin_function_list("""
+fun classify(candidate: (Int) -> Boolean): Boolean {
+    return when (candidate) {
+        fun(n: Int) = n < 0 -> true
+        else -> false
+    }
+}
+""")
+        self.assertEqual([("", 4, 4, 1), ("classify", 2, 7, 2)], function_range_and_ccn(result))
+
+    def test_function_type_arrows_stay_inside_anonymous_when_cases(self):
+        return_types = (
+            "(Int) -> Boolean", "List<(Int) -> Boolean>",
+            "(Int) -> (Long) -> Boolean", "suspend (Int) -> Boolean",
+        )
+        for return_type in return_types:
+            with self.subTest(return_type=return_type):
+                result = get_kotlin_function_list(f"""
+fun classify(candidate: () -> ({return_type}), value: Any): Boolean {{
+    return when (candidate) {{
+        fun() = value as {return_type} -> true
+        else -> false
+    }}
+}}
+""")
+                self.assertEqual([("", 4, 4, 1), ("classify", 2, 7, 2)], function_range_and_ccn(result))
+
+    def test_annotated_function_type_arrow_stays_inside_an_anonymous_argument(self):
+        result = get_kotlin_function_list("""
+fun register(screens: List<Any>, ready: Boolean) {
+    screens.map(fun(screen: Any) = screen as? @Composable () -> Unit ?: Empty)
+    if (ready) screens.clear()
+}
+""")
+        self.assertEqual([("", 3, 3, 2), ("register", 2, 5, 2)], function_range_and_ccn(result))

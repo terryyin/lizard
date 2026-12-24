@@ -28,6 +28,8 @@ class _NextTokenJudgments(object):
                          and state.prev2 in profile.self_references
                          and (not profile.self_is_parameter
                               or function.parameters[:1] == [state.prev2]))
+            elif profile.methods_need_receiver and '::' in function.name:
+                calls = False
             else:
                 calls = getattr(token, 'is_member_name', False) or not (
                     profile.reserved_structures
