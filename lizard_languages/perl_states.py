@@ -250,12 +250,6 @@ class PerlStates(CodeStateMachine):
             self.enclosing_brace_count = self.brace_count
             self.brace_count = 1
             self.next(self._state_nested_sub_body)
-        elif token.isspace():
-            return
-        elif token == ':':
-            # Handle attributes in nested sub
-            self.in_attribute = True
-            return
         elif token == ';':
             # Forward declaration
             self.context.end_of_function()
