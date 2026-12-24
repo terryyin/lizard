@@ -1,8 +1,9 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
-from .typescript_type_annotation import (
-    TypeAliasName, TypeScriptTypeAliasStates, TypeScriptTypeAnnotationStates)
+from .typescript_type_alias import TypeAliasDeclarationsMixin
+from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .javascript_expression import OPERAND_WORDS, ends_expression
+from .javascript_optional_recursion import UsingDeclaration
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
 
 
@@ -10,19 +11,23 @@ from .js_style_regex_context import _EXPRESSION_KEYWORDS
 # it also handles the next token.
 DECLARATION_WORDS = frozenset((
     'declare', 'type', 'interface', 'abstract', 'class', 'const', 'let', 'var',
-    'as', 'satisfies', 'namespace'))
+    'as', 'satisfies', 'namespace', 'using'))
 # Type-only contextual words can be identifiers in runtime operand position.
 _EXPRESSION_PREFIXES = (
     _EXPRESSION_KEYWORDS | OPERAND_WORDS | {'default'}
 ) - {'as', 'satisfies', 'keyof'}
 
 
-class TypeScriptDeclarationsMixin:
+class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
     _annotating_class_field = False
 
     def _handle_type_declaration(self, token):
-        if token in ('const', 'let', 'var'):
+        if token in ('const', 'let', 'var') or isinstance(token, UsingDeclaration):
             self._declaration_binding = True
+            if getattr(self.context, 'bare_recursive_functions', None):
+                self._recursive_declaration_kind = token
+                self._recursive_declaration_owner = self.context.current_function
+                self.next(self._read_declarator)
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):
@@ -59,43 +64,7 @@ class TypeScriptDeclarationsMixin:
         # Skip type alias declarations: type Name = { ... }
         # These contain arrow signatures that are not runtime functions.
         if token == 'type' and not self.as_object:
-            self._pending_type_alias = self._expression_body
-            name = []
-
-            def handle_type_alias(t):
-                self._pending_type_alias = False
-                if isinstance(t, TypeAliasName):
-                    name.append(t)
-                elif not name:
-                    self.last_tokens = 'type'
-                    runtime = t == '=>' or (
-                        t in ('(', '`') and 'type' in self.context.current_function.parameters)
-                    if runtime:
-                        self._prev_token = 'type'
-                    self.next(self._state_global)
-                    self._state_global(t)
-                    return not runtime
-                elif t == '<':
-                    self._consume_generic_type_params(handle_type_alias)
-                elif t.startswith('<') and t.endswith('>'):
-                    return False  # One packed type parameter list in TSX.
-                elif t == '=':
-                    self.next(self._state_global)
-                    self._consume_type_alias_body()
-                elif t == ';':
-                    self.next(self._state_global)
-                    return True
-                else:
-                    # `type` was a value, e.g. `f(type as string)`.
-                    self.last_tokens = 'type'
-                    self.next(self._state_global)
-                    for part in name:
-                        self._replay_token(part)
-                    self._state_global(t)
-                    return True
-                return False
-
-            self.next(handle_type_alias)
+            self._read_type_alias()
             return True
 
         # Skip interface declarations — method signatures are not runtime functions
@@ -151,15 +120,6 @@ class TypeScriptDeclarationsMixin:
             return getattr(self, '_postfix_operand', False)
         return ((self._prev_token == '.' or token not in _EXPRESSION_PREFIXES)
                 and (ends_expression(token) or token.isidentifier()))
-
-    def _consume_type_alias_body(self):
-        annotation = TypeScriptTypeAliasStates(self.context)
-
-        def resume():
-            if annotation.saved_token:
-                self._replay_token(annotation.saved_token)
-
-        self.sub_state(annotation, resume)
 
     def _consume_generic_type_params(self, resume=None):
         """Consume <...> generic type parameters (e.g., method<T>(...))

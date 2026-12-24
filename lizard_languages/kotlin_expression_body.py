@@ -43,8 +43,7 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
             self._depth += self._BRACKETS.get(token, 0)
         else:
             self._read_operand(token)
-        # As in a block, a comma puts the reader in a name position.
-        if token in ('when', 'object', '{') or token == 'fun' and self.last_token != ',':
+        if token in ('when', 'object', '{', 'fun'):
             super()._state_global(token)
 
     def _read_operand(self, token):
@@ -68,8 +67,9 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
         # A cast cannot take a trailing lambda. An unmatched > compares.
         if token in ('as', 'as?', 'is'):
             self._cast = True
-        elif not self._angles and token[0] != '<' and token != '.' and last not in ('as', 'as?', 'is', '.'):
-            self._cast = False
+        elif (self._cast and not self._angles and token[0] != '<' and token != '.'
+              and last not in ('as', 'as?', 'is', '.', '->', 'suspend')):
+            self._cast = token == '->' and last == ')'
         if token == '<':
             self._angles += 1
         elif token == '>':
@@ -92,8 +92,12 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
         if token == 'else':
             if self._ifs:
                 return False
-        elif token == ',':
+        elif token in (',', '->'):
             if self._function.name or self._in_type_arguments(tokens, index):
+                return False
+            # A when arm owns the arrow after its condition. A cast to a
+            # function type owns the arrow after its parameter list.
+            if token == '->' and (not self._parent._in_when_cases or self._cast and self.last_token == ')'):
                 return False
         elif token not in self.ENDERS:
             if token == '<' and not self._angles:
@@ -105,14 +109,14 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
             if not line_start or self._continues_on(token, tokens, index):
                 return False
         # A bracket or comma ends the callback, but the enclosing statement
-        # continues. A new statement ends both.
+        # continues. A new statement or a when arm ends both.
         self.statement_ended = origin not in self.ENDERS
         self.end()
         return True
 
     def _in_type_arguments(self, tokens, index):
-        # Only an anonymous body can end at a comma. Check the ambiguous
-        # list once, including what preceded the comma: n < limit(), ...
+        # Only anonymous bodies end at commas or arm arrows. Check the
+        # ambiguous list once, including what preceded the comma: n < limit(), ...
         if not self._angles:
             return False
         if index > self._type_end:
@@ -229,3 +233,10 @@ def _after_annotations(parts):
                     break
             pos, token = next(parts, (-1, None))
     return pos, token
+
+
+class ExpressionBodyEnds:  # pylint: disable=R0903
+    '''An expression body ends without a `;` or a `}`. The extensions that
+    count nested structures and nesting depth read a `;` there.'''
+
+    before_token = False

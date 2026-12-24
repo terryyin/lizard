@@ -1640,6 +1640,76 @@ class TestJavaScriptFunctionsInGroupedExpressions(unittest.TestCase):
             }"""))
 
 
+class TestJavaScriptClassFieldTernaries(unittest.TestCase):
+
+    def test_semicolon_ends_a_conditional_that_continues_across_lines(self):
+        source = """
+            function inspect(add, ready, fallback) {
+                return add(class {
+                    static read = ready ? 1 : 0
+                        ? 2 : 3;
+                    static write = fallback ? 1 : 0
+                });
+            }
+        """
+        self.assertEqual([4], cogc("register.js", source))
+
+    def test_same_line_semicolon_preserves_the_enclosing_conditional(self):
+        source = """
+            function inspect(add, enabled, ready, fallback) {
+                return enabled ? add(class {
+                    static read = ready ? 1 : 0; static write = ready ? 1 : 0;
+                }) : fallback ? 2 : 3;
+            }
+        """
+        self.assertEqual([7], cogc("register.js", source))
+
+    def test_field_after_semicolon_follows_an_expression_arrow(self):
+        source = """
+            function inspect(add, ready, fallback) {
+                return add(class {
+                    static format = ready ? String : value => value ? 1 : 0;
+                    static write = fallback ? 1 : 0;
+                });
+            }
+        """
+        self.assertEqual([1, 2], cogc("register.js", source))
+
+    def test_implicit_field_separator_ends_conditional_inside_call(self):
+        source = """
+            function register(add, ready) {
+                return add(class {
+                    static read = ready ? 1 : 0
+                    static write = ready ? 1 : 0
+                });
+            }
+        """
+        self.assertEqual([2], cogc("register.js", source))
+
+    def test_field_separator_keeps_the_conditional_around_the_class(self):
+        source = """
+            function register(add, enabled, ready, fallback) {
+                return enabled ? add(class {
+                    read = ready ? 1 : 0
+                    write = ready ? 1 : 0
+                }) : fallback ? 2 : 3;
+            }
+        """
+        self.assertEqual([7], cogc("register.js", source))
+
+    def test_next_line_can_continue_the_field_conditional(self):
+        source = """
+            function register(add, ready, fallback) {
+                return add(class {
+                    static read = ready ? 1 : 0
+                        ? 2 : 3
+                    static write = fallback ? 1 : 0
+                });
+            }
+        """
+        self.assertEqual([4], cogc("register.js", source))
+
+
 class TestTypeScriptSignatures(unittest.TestCase):
     """The reader also discards the function of an overload signature.  That
     is no expression, so its tokens do not count for the function around
@@ -1832,6 +1902,45 @@ function f(a)
   end
 end
 """))
+
+
+class TestPHPFunctionAndMethodRecursion(unittest.TestCase):
+
+    def test_same_named_built_in_is_not_a_recursive_method_call(self):
+        self.assertEqual([0], cogc("walk.php", """
+            <?php
+            class Walk {
+                public function next(array &$items) {
+                    return next($items);
+                }
+            }
+        """))
+
+    def test_bare_free_function_can_call_itself(self):
+        self.assertEqual([2], cogc("retry.php", """
+            <?php
+            function retry(int $remaining): int {
+                if ($remaining <= 0) return 0;
+                return retry($remaining - 1);
+            }
+        """))
+
+    def test_namespace_keeps_functions_and_methods_distinct(self):
+        self.assertEqual([0, 2], cogc("walk.php", r"""
+            <?php
+            namespace Cache;
+
+            class Walk {
+                public function next(array &$items) {
+                    return \next($items);
+                }
+            }
+
+            function retry(int $remaining): int {
+                if ($remaining <= 0) return 0;
+                return namespace\retry($remaining - 1);
+            }
+        """))
 
 
 class TestProfilesBuiltFromTheReaders(unittest.TestCase):
