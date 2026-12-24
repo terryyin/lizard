@@ -1,13 +1,16 @@
 """R function declaration name recovery and parameter header consumption."""
 
 _LEFT_ASSIGNMENT_OPS = ('<-', '=')
-_NAME_STOP_TOKENS = ('function', '\\', '(', ')', '{', '}', '\n')
 _MAX_RECENT_TOKENS = 10
 
 
 def is_r_identifier_token(token):
     """Return True if token consists of valid R identifier characters or dots."""
     return token.replace('_', 'a').replace('.', 'a').isalnum() or token == '.'
+
+
+def _is_name_piece(token):
+    return token != 'function' and is_r_identifier_token(token)
 
 
 def has_left_assignment(recent_tokens):
@@ -17,37 +20,13 @@ def has_left_assignment(recent_tokens):
 
 def extract_left_assignment_names(recent_tokens):
     """Recover left-assigned function names from recent tokens, left to right."""
-    if len(recent_tokens) < 3:
-        return ["(anonymous)"]
-
     # For multiple assignment like: a <- b <- c <- function(...)
     # recent_tokens ends with [..., 'a', '<-', 'b', '<-', 'c', '<-', 'function']
-    assignment_index = len(recent_tokens) - 2
     function_names = []
-    i = assignment_index - 1
-    current_name_tokens = []
-
-    while i >= 0:
-        token = recent_tokens[i]
-
-        if token in _LEFT_ASSIGNMENT_OPS:
-            if current_name_tokens:
-                function_names.append(''.join(reversed(current_name_tokens)))
-                current_name_tokens = []
-            i -= 1
-            continue
-
-        if token in _NAME_STOP_TOKENS:
-            break
-
-        if is_r_identifier_token(token):
-            current_name_tokens.append(token)
-            i -= 1
-        else:
-            break
-
-    if current_name_tokens:
-        function_names.append(''.join(reversed(current_name_tokens)))
+    i = len(recent_tokens) - 2
+    while i > 0 and recent_tokens[i] in _LEFT_ASSIGNMENT_OPS and _is_name_piece(recent_tokens[i - 1]):
+        function_names.append(recent_tokens[i - 1])
+        i -= 2
 
     return list(reversed(function_names)) if function_names else ["(anonymous)"]
 
@@ -70,11 +49,24 @@ class RDeclarationMixin:
     """Mixin handling R function declarations from `function` through body handoff."""
 
     def _record_recent_token(self, token):
-        """Record non-whitespace tokens for left-assignment name recovery."""
-        if not token.isspace() and token != '\n':
+        """Record non-whitespace tokens for left-assignment name recovery.
+
+        The tokenizer splits `my.func` into pieces. Only adjacent pieces make
+        one name, so the end of the previous statement stays out of it.
+        """
+        if token.isspace():
+            self._name_line = None
+            return
+        # Line breaks do not reach the state machine, but the line number does.
+        line = self.context.current_line
+        is_piece = _is_name_piece(token)
+        if is_piece and self._name_line == line:
+            self.recent_tokens[-1] += token
+        else:
             self.recent_tokens.append(token)
             if len(self.recent_tokens) > _MAX_RECENT_TOKENS:
                 self.recent_tokens.pop(0)
+        self._name_line = line if is_piece else None
 
     def _start_declaration(self, allow_anonymous=True, before_start=None):
         """Start a function declaration when `function` is encountered."""

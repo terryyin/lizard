@@ -74,6 +74,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
     def __init__(self, context):
         super(RStates, self).__init__(context)
         self.recent_tokens = []  # Track recent tokens to find function names
+        self._name_line = None  # Line of the name that the next adjacent token extends
         self.brace_count = 0  # Track brace nesting for function bodies
         self.in_braced_function = False  # Track if current function uses braces
         self.additional_function_names = []  # Store additional names for multiple assignment
