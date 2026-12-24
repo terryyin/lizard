@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-750-scala-interpolation",
+  "title": "Count Scala code inside string interpolation",
+  "completedAt": "2026-12-24T07:52:37.720Z",
+  "developer": "Terry Yin",
+  "agent": "Koharu-chan",
+  "host": "claude"
+}

@@ -9,6 +9,8 @@ import re
 
 
 _DECLARATION_NAME = re.compile(r'\s*(?!func\b)[^\W\d]\w*')
+# The keywords that signature_token reads ahead of.
+SIGNATURE_KEYWORDS = ('func', 'var')
 _CLOSING_BRACKET = {'(': ')', '[': ']', '{': '}'}
 
 
@@ -53,11 +55,32 @@ def variable_declaration(matches):
     return '', tokens.count
 
 
+def signature_token(token, match):
+    if token == 'func':
+        if starts_declaration(match.string, match.end()):
+            return token
+        signature = function_signature(match.re.finditer(match.string, match.end()))
+    else:
+        signature = variable_declaration(match.re.finditer(match.string, match.end()))
+    return GoToken(token, signature)
+
+
+def explicit_type_braces(matches):
+    """Find the braces of an explicit type, and of a literal that follows it."""
+    braces = set()
+    tokens = _SignatureTokens(matches, braces)
+    tokens.read_type()
+    # The reader records each brace that it peeks at.
+    tokens.peek()
+    return braces
+
+
 class _SignatureTokens:
-    def __init__(self, matches):
+    def __init__(self, matches, braces=None):
         self.matches = matches
         self.pending = None
         self.count = 0
+        self.braces = braces
 
     def peek(self, newlines=False):
         while self.pending is None:
@@ -70,6 +93,8 @@ class _SignatureTokens:
                     continue
             if token.isspace() and (token != '\n' or newlines):
                 continue
+            if token == '{' and self.braces is not None:
+                self.braces.add(match.start())
             self.pending = token
         if newlines and self.pending == '\n':
             self.pending = None
@@ -92,6 +117,8 @@ class _SignatureTokens:
                 continue
             self.count += 1
             if token in closing:
+                if token == '{' and self.braces is not None:
+                    self.braces.add(match.start())
                 stack.append(closing[token])
             elif token == stack[-1]:
                 stack.pop()
@@ -113,7 +140,7 @@ class _SignatureTokens:
                 self.read_type()
         elif token == 'map':
             self.take()
-            if self.peek() == '[':
+            if self.peek(newlines=True) == '[':
                 self.balanced()
                 self.read_type()
         elif token in ('struct', 'interface'):

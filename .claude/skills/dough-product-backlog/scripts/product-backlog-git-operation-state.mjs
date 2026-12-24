@@ -2,7 +2,7 @@
 // Read the revisions and directory of a stopped rebase from Git's own state.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { gitLine, gitPath } from "./product-backlog-git-repository.mjs";
+import { gitLine, gitPaths } from "./product-backlog-git-repository.mjs";
 
 function readOperationStateFile(path) {
   try {
@@ -22,11 +22,10 @@ function readOperationStateFile(path) {
 // apply, just under different filenames, so one caller-facing shape covers
 // either.
 function rebaseStateDirectory(repoRoot) {
-  const merge = gitPath(repoRoot, "rebase-merge");
+  const [merge, apply] = gitPaths(repoRoot, ["rebase-merge", "rebase-apply"]);
   if (existsSync(merge)) {
     return { directory: merge, replayedFile: "stopped-sha" };
   }
-  const apply = gitPath(repoRoot, "rebase-apply");
   if (existsSync(apply)) {
     return { directory: apply, replayedFile: "original-commit" };
   }

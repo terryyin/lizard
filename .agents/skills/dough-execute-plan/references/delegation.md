@@ -76,15 +76,11 @@ Give the agent:
   report"; pass a known failure's attribution as diagnosis evidence, separate
   from the repair responsibility that policy assigns. For a diagnosis in
   [rounds](diagnosis-rounds.md), CI repair included, pass its record's path and
-  any existing record of the same failure. Proof the plan or
-  coordinator names is a minimum: require the agent to trace the changed
-  effect into its consumers with the installed
-  [consumer-trace script](../scripts/consumer-trace.mjs),
-  `node '<installed-execute-plan>/scripts/consumer-trace.mjs' --checkout '<checkout>' --base <revision> [--term …]`,
-  and select sufficient proof under
-  [own executable proof](../../dough-story-refinement/references/planning.md#own-executable-proof),
-  including every suite it selects, even when the plan says wider suites
-  belong to CI.
+  any existing record of the same failure. In the brief, require the agent to
+  [choose proof from the changed effect](../../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect):
+  name proof for each known applicable row and require every suite the agent
+  selects, never offer one row's proof as an alternative to another's. Named
+  plan or coordinator proof is a minimum, even when the plan leaves wider suites to CI.
   At a reported overrun, return unfinished work and the clock's elapsed time. With
   replanning disabled, leave the incomplete attempt in place for the coordinator's
   overrun handling.
@@ -114,6 +110,20 @@ Give the agent:
 - A stop before coordinator delivery: no commit, push, marking a planned slice
   done, refactor pass, or selective formatting.
 - The [CI pause and resume contract](ci-monitor.md#pause-and-resume-writers).
+
+For a Cursor implementation Task whose brief already carries the checkout and
+branch, the slice, its promises, the proof command, the failure policy, and
+the return format, copy this sentence into that brief: "This brief is complete
+for the start, so start from it, leave `dough-execute-plan/SKILL.md` unread,
+read the files this brief names, including the role convention it names, and
+if the checkout and branch, the slice, its promises, a literal proof command,
+the failure policy, or the return format is absent, or the checkout differs
+from this brief, return that gap and leave the slice unstarted without
+editing the checkout." Copy that
+same sentence into a later implementation Task that is itself a complete brief
+for remaining slice work. Leave resume-versus-replacement, source-only review,
+and refactor instructions as they are. Leave Codex and Claude Code handoffs
+unchanged.
 
 ## Own verification to its terminal result
 
