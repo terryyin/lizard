@@ -220,6 +220,8 @@ class TypeScriptPreprocessMixin:
                     else:
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
+                            if token == 'return':
+                                token = _MemberName(token)
                             member_access = False
                         elif (not export_prefix and token == 'export'
                               and not getattr(token, 'is_jsx_markup', False)):
