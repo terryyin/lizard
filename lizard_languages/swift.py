@@ -4,6 +4,7 @@ Language parser for Apple Swift
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
+from .condition_nesting import SwiftConditionNesting
 from .swift_conditions import SwiftConditionLists
 from .swift_literals import literal_spans, string_parts
 from .swift_states import SwiftStates, is_identifier
@@ -101,6 +102,7 @@ class SwiftReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     FUNC_KEYWORD = 'def'
     ext = ['swift']
     language_names = ['swift']
+    named_infix = False
     _DECLARATION_LABELS = ['init', 'subscript', 'deinit']
 
     # Separated condition categories
@@ -115,6 +117,13 @@ class SwiftReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         self._condition_lists = SwiftConditionLists(context)
         self._enum_braces = []
         self._enum_header = False
+
+    def condition_nesting(self, depth_tokens):
+        return SwiftConditionNesting(self.context, depth_tokens)
+
+    @staticmethod
+    def starts_statement(token, _previous_line):
+        return token[0].isalnum() or token[0] in '_`'
 
     def process_token(self, token):
         if token in _ENUM_CASE_TOKENS:
