@@ -109,7 +109,7 @@ story states.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a Go function that uses `def`, `try`, `catch`, `while` or
 `foreach` as a variable or a label, when Lizard analyzes it with `nd`, the
@@ -120,6 +120,9 @@ where master gives 4.
 Proof: new tests in `test/test_languages/testGoNestingDepthKeywords.py` fail
 before and pass after.
 `nix develop -c python -m pytest -q test/test_languages/testGo*.py` passes.
+
+Result: each of the five names fails before as a variable (3) and as a label
+(4), and gives 0 and 2 after. The Go test files pass (92).
 
 ### 2. Keep a `for` body one level inside its `for`
 

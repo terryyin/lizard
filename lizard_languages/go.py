@@ -30,6 +30,8 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
     ext = ['go']
     language_names = ['go']
+    # The words that open a nesting level. 'while' or 'def' is a plain name in Go.
+    loops = frozenset(('if', 'for', 'case'))
 
     def __init__(self, context):
         super(GoReader, self).__init__(context)
