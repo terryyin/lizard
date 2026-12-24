@@ -7,7 +7,11 @@ from operator import itemgetter
 
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
+from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
+from .kotlin_expression_body import ExpressionBodyEnds
+from .kotlin_literals import TemplateTokens, string_tokens
 from .kotlin_states import KotlinStates
+from .kotlin_templates import TemplateStates
 from .swift import SwiftReplaceLabel
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -16,7 +20,7 @@ from .token_pattern import compiled_token_pattern, tokens_from_matches
 _RAW_STRING = r'""".*?""""*'
 _QUOTED_NAME = r"`[^`\r\n]+`"
 _WORD_SUFFIX = r'(?:\?|!!)'
-_KOTLIN_TOKENS = '|' + _RAW_STRING + '|' + _QUOTED_NAME + r'|\w+' + _WORD_SUFFIX + r'|\?\?|\?:'
+_KOTLIN_TOKENS = '|' + _QUOTED_NAME + r'|\w+' + _WORD_SUFFIX + r'|\?\?|\?:'
 # Leave numbers and compound operators to the shared pattern. A name can
 # include a nullable or non-null suffix, even before a member access.
 _COMMON_TOKENS = r'|[(){}\[\],;\n]|[^\S\n]+|[^\W\d]\w*' + _WORD_SUFFIX + '?'
@@ -66,6 +70,8 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     ext = ['kt', 'kts']
     language_names = ['kotlin']
     reuse_if_for_plain_else = True
+    named_infix = True
+    _comment_start = _comment_end = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}
@@ -138,7 +144,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if token == ',':
             return self.context.in_argument_group()
         return ((self.context.newline or token == 'while') and not needs_operand
-                and self._starts_statement(previous, token))
+                and self._breaks_statement_between(previous, token))
 
     @staticmethod
     def _is_infix_receiver(token):
@@ -148,7 +154,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                      or token[0] in '"\'0123456789`'))
 
     @staticmethod
-    def _starts_statement(previous, token):
+    def _breaks_statement_between(previous, token):
         return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
                                  '>=', 'in', 'is', 'as', 'as?', '->', 'throw', ',', ':', '@')
@@ -158,10 +164,23 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         super(KotlinReader, self).__init__(context)
         self._expression_bodies = []
         self._statement_ends = None
+        self._templates = None
         self.parallel_states = [KotlinStates(
             context, expression_bodies=self._expression_bodies)]
 
     def preprocess(self, tokens):
+        if isinstance(tokens, TemplateTokens):
+            # The extensions look for the braces before they read a token.
+            self.interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
+            self._templates = TemplateStates(self.parallel_states[0], self._expression_bodies)
+        return self._end_expression_bodies(tokens)
+
+    def __call__(self, tokens, reader):
+        if self._templates is None:
+            return super().__call__(tokens, reader)
+        return self._templates.read(tokens, self)
+
+    def _end_expression_bodies(self, tokens):
         """Offer each significant token to the innermost open expression
         before the counters charge it. The body decides whether it ends."""
         bodies = self._expression_bodies
@@ -193,11 +212,31 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
-            self._statement_ends = _ExpressionBodyEnds()
+            self._statement_ends = ExpressionBodyEnds()
         return tokens, self._statement_ends
+
+    def multiline_comment(self, extra_lines):
+        # Consecutive block comments are whitespace, even across lines.
+        line = self.context.current_line
+        if line != self._comment_end:
+            self._comment_start = line
+        self._comment_end = line + extra_lines
+
+    def starts_statement(self, token, previous_line):
+        return ((token[0].isalnum() or token[0] in '_`')
+                and not (self._comment_end == self.context.current_line
+                         and self._comment_start <= previous_line))
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
+        # Most files have no `$`, and one character is much cheaper to find.
+        dollar = '$' in source_code
+        template = dollar and '${' in source_code
+        if template or '"""' in source_code or dollar and '$$"' in source_code:
+            pattern = compiled_token_pattern(
+                _KOTLIN_TOKENS + addition if addition else _COMMON_TOKENS + _KOTLIN_TOKENS)
+            tokens = string_tokens(source_code, pattern)
+            return TemplateTokens(tokens) if template else tokens
         source = _flatten_nested_comments(source_code)
         if not addition:
             matches = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS).finditer(source)
@@ -208,10 +247,3 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
             source,
             _KOTLIN_TOKENS + addition
         )
-
-
-class _ExpressionBodyEnds:  # pylint: disable=R0903
-    '''An expression body ends without a `;` or a `}`. The extensions that
-    count nested structures and nesting depth read a `;` there.'''
-
-    before_token = False
