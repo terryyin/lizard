@@ -58,3 +58,68 @@ a reproducer, unnecessary with evidence, or paused for developer approval.
 Merging needs the PR's examples and nearby controls compared through the
 analyzer, the full suite on the merged result, green hosted checks on the exact
 head, and the 12-launch paired bound below 3% where runtime parsing changes.
+
+**Result (2026-12-25):** 19 of the 22 pull requests are merged. Three wait for a
+maintainer to approve their hosted runs, so this story stays open.
+
+- **Merged unchanged at the heads above:** #746, #785, #731, #835, #836, #810,
+  #772, #814, #725, #702, #801.
+- **Merged after a correction on the contributor's branch:**
+  - #756 `272c4132`: the `def` level applies only to Ruby and Scala, because
+    #814 gives Python its own counter.
+  - #851 `3507cc50`: with #836 it dropped every Perl sub that has a prototype.
+  - #657 `e657b5f7`: uses the interpolation code that Scala already shares.
+  - #792 `1c402763`, #817 `b0b569d6` and #800 `4be1c167`: moved onto the
+    reader layout of #845.
+  - #846 `1afc5fad`, #809 `cfc08d26`: conflicts resolved, and slow paths removed.
+- **Waiting for approval of the hosted runs** (first-time contributors):
+  #870 at the head above, #871 and #872. The last two each need a correction,
+  which is prepared and not pushed. #871 slows R by about 9% until names are
+  read only where a function starts. #872 keeps two Python flags that nothing
+  turns off. #870 fixes issue #869.
+- Master `af04bcda` has the product code and tests that were tested and timed.
+- No comment was posted, and no issue or pull request was closed by hand.
+
+**Proof:** Each PR's examples and nearby controls were compared with master.
+Full suite on Python 3.8 and the Nix Python, and `make`: 5655 passed and 6 skipped
+with the 19, 5664 passed and 6 skipped with all 22. Hosted checks were green on
+each merged head. Master and the set of 22 were compared on 19 languages, up to
+400 files each and 900 for Go. Users will see these changes:
+
+- Perl functions carry their full package name.
+- Exit counts leave out the returns of nested functions, in ten languages.
+- Python nesting depth agrees with an `ast` check for 4957 of 4972 functions;
+  before #814 it was 3796.
+- Rust and Swift nesting depth no longer changes with a block or closure in a
+  condition.
+
+**Performance:** 12 fresh launches of 20 pairs for each workload, limit 3%, with
+all 22 PRs. R, Rust `nd` and Go missed the limit in their first round and were
+measured again from the start after a correction. 34 launches with a competing load
+and 7 with too-short batches were replaced.
+
+| Workload | Change | 95% interval |
+|---|---|---|
+| C and C++, API with parameters | +0.12% | -0.65% to +0.90% |
+| Java, API with parameters | +1.54% | +0.56% to +2.52% |
+| Perl, API | +1.89% | +1.28% to +2.52% |
+| Ruby, API | -0.12% | -0.83% to +0.59% |
+| PHP, `cognitive` | +0.90% | -0.66% to +2.48% |
+| Kotlin, API | +0.69% | -0.00% to +1.40% |
+| Kotlin, `cognitive` | +0.65% | -0.18% to +1.49% |
+| Scala, `ns` | +0.56% | -0.53% to +1.66% |
+| Python, API | -2.33% | -3.23% to -1.42% |
+| Python, `nd` | +0.97% | +0.35% to +1.59% |
+| R, API (after correction) | +0.06% | -0.73% to +0.86% |
+| Rust, `nd` (after correction) | +1.75% | +0.87% to +2.63% |
+| Swift, `nd` (after correction) | -0.53% | -1.08% to +0.02% |
+| Mixed, CLI | +0.88% | -0.10% to +1.87% |
+| JS and TS, API | +1.06% | +0.38% to +1.74% |
+| JS and TS, `cognitive` | +0.70% | -0.72% to +2.14% |
+| JS and TS, `nd` | +1.61% | +0.72% to +2.50% |
+| Go, API (after correction) | +0.09% | -0.33% to +0.51% |
+| Go, `cognitive` (after correction) | -0.54% | -1.41% to +0.33% |
+
+**Found on the way, not in this set:** a Go declaration without a body hides the
+next function. For `func asm2()` followed by `func d(x int) int { ... }`, only
+`asm2` is reported.
