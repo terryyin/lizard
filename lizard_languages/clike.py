@@ -7,7 +7,7 @@ import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
-from .clike_states import CLikeStates
+from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -113,6 +113,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                     directive = macro.group(1)
                     if branches is not None:
                         _conditional_branch(directive, branches)
+                    if directive in CPP_CONDITIONAL_DIRECTIVES:
+                        for state in self.parallel_states:
+                            if isinstance(state, CLikeStates):
+                                state.read_preprocessor_branch(directive)
+                                break
                     if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
                     elif directive == 'include':
