@@ -3,7 +3,7 @@
 from .python_legacy_tokens import generate_legacy_tokens
 from .python_token_syntax import (
     INTERPOLATED_PREFIXES, PYTHON_LITERAL_ADDITION, PYTHON_TOKEN_ADDITION, STRING_PREFIXES,
-    FStringExpressionToken, FStringLiteralToken, PrefixedStringToken,
+    FStringExpressionToken, FStringLiteralToken, PrefixedStringToken, mark_field,
 )
 from .token_pattern import compiled_token_pattern
 
@@ -124,7 +124,7 @@ def _read_string(source, start, prefix, pattern):
                 return None
             _append_literal(parts, source, literal_start, pos, quote)
             pos, tokens = field
-            parts.extend(FStringExpressionToken(token) for token in tokens)
+            parts.extend(mark_field(tokens))
             literal_start = pos
         elif char == '\\':
             pos = _after_escape(source, pos, raw)
