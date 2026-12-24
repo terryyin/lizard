@@ -52,6 +52,7 @@ class LizardExtension(object):  # pylint: disable=R0903
         block_ends = getattr(reader, "block_ends", ('}',))
         block_starts = getattr(reader, "block_starts", ('{',))
         expression_blocks = getattr(reader, 'has_expression_blocks', False)
+        interpolation = getattr(reader, 'interpolation_braces', None)
         if hasattr(reader, "indent_indicator"):
             indent_indicator = reader.indent_indicator
         else:
@@ -69,6 +70,7 @@ class LizardExtension(object):  # pylint: disable=R0903
         else:
             track_lines = hasattr(reader, 'ends_branch')
         chain = None
+        suspended_chains = []
         context = reader.context
         branch_prefixes = getattr(reader, 'else_if_prefixes', None)
         before_word = branch_word = None
@@ -94,7 +96,19 @@ class LizardExtension(object):  # pylint: disable=R0903
                         chain = _ElseIfChain(function, context.current_line)
                 if token in block_ends:
                     l_depth = context.close_block()
+                    if interpolation and token is interpolation[1]:
+                        chain = suspended_chains.pop()
+                        if chain is not None:
+                            chain.resume()
                 if token in block_starts or token == indent_indicator:
+                    if interpolation and token is interpolation[0]:
+                        # Save the enclosing branch before a brace clears it.
+                        open_expression_brace(context.current_function, suspend_condition=True)
+                        context.clear_prev_was_else()
+                        suspended_chains.append(chain)
+                        chain = None
+                        yield token
+                        continue
                     context.clear_prev_was_else()
                 if token == 'else' and not getattr(token, 'is_member_name', False):
                     context.set_prev_was_else(True)
@@ -169,7 +183,12 @@ class _ElseIfChain:
         self.function = function
         self.line = line
         self.previous = 'if'
-        self.header = False
+        self.continues = False
+
+    def resume(self):
+        """The rest of the string continues the arm after a substitution."""
+        if not self.function.condition_depth:
+            self.continues = True
 
     def before_token(self, token, reader):
         if token.isspace():
@@ -181,13 +200,13 @@ class _ElseIfChain:
             if self.previous == 'else' and token != 'if':
                 context.close_level()
                 context.clear_prev_was_else()
-                self.header = False
-            elif token == '}' or (self.line != context.current_line and not self.header
+                self.continues = False
+            elif token == '}' or (self.line != context.current_line and not self.continues
                                   and reader.ends_branch(self.previous, token)):
                 context.end_statement()
                 return None
             else:
-                self.header = token == '(' and self.previous in reader.branch_headers
+                self.continues = token == '(' and self.previous in reader.branch_headers
         self.line = context.current_line
         self.previous = token
         return self

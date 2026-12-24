@@ -86,134 +86,81 @@ function after(flag: boolean) { return flag ? 1 : 0; }
   gives its function CCN 1, also for a member named `switch`. A following
   `switch (n) { case 1: ...; case 2: ...; }` function keeps CCN 2.
 
-<a id="pr-750-scala-interpolation"></a>
-
-### Count Scala code inside string interpolation
-
-**Identity:** SEED-091#pr-750-scala-interpolation
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
-```
-
-**Source:** [PR #750](https://github.com/terryyin/lizard/pull/750) at
-`0e56d690`, reviewed on December 22, 2026 under SEED-098.
-
-**Goal** — Scala users get the decisions inside `${...}` counted in the
-method that holds the string. Today Lizard skips them. The contributor gets
-#750 merged or replaced.
-
-**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
-PR's 102 tests fail there. The PR conflicts with master in `lizardnd.py`, whose
-state moved to `nesting_depth_context.py`, and with other PRs of the same
-batch. Settle these before it lands:
-
-- #829, now merged, and #750 each add a scanner for nested Scala comments.
-  Keep the merged one.
-- [#733](#pr-733-statement-breaks) gives Scala a cognitive counter that ends
-  logical sequences at line breaks. #750 selects a different counter for Scala.
-  Whichever lands second must do both.
-- #754 changes how an `else if` reopens its level. #750 saves and restores the
-  same pending `else` around an interpolation.
-- Measure Scala with `cognitive`, `nd` and `ns` by the paired protocol.
-
-**Key example** — `label` has CCN 2 and `next` CCN 1. Today `label` has 1.
-
-```scala
-object Status {
-  def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
-  def next() = 1
-}
-```
-
 <a id="pr-774-optional-recursion"></a>
 
 ### Tell optional recursion from a call to a parameter of the same name in JavaScript
 
 **Identity:** SEED-091#pr-774-optional-recursion
+```json dough-story-dependencies
+{"schemaVersion":1,"identity":"SEED-091#pr-774-optional-recursion","dependencies":[{"supplier":{"identity":"SEED-091#pr-845-modified-ccn","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn"},"implementation":"The #845 story's reorganization of the TypeScript reader on branch claude/keep-type-only-syntax-in-call-type-arguments-out: type aliases and type argument lists in their own modules, which brings typescript_declarations.py and typescript_preprocess.py under 250 lines.","rationale":"PR #774 edits typescript_declarations.py (265 lines on master) and typescript_preprocess.py (253). Both are over the file-size limit, so merging #774 first would oblige this story to reorganize them. The #845 story is Taken and has already reorganized both, with different seams. A second reorganization of the same files would conflict with it, and one of the two would be redone. At 36f99a89 the #845 branch and #774 conflict only in these two files.","condition":"Master contains the #845 story's result: typescript_declarations.py and typescript_preprocess.py are each at most 250 lines.","state":"waiting"}]}
+```
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/083-optional-call-recursion/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d62f759595110c105f83a7111b74ce7f9fb0faf1a38528076fc11800bc304cc5","plan":"6c205a49d76bdd321c33358944a122f03f620cc8dcb685d041aaefe70d9aeeb8"}}
 ```
 
-**Source:** [PR #774](https://github.com/terryyin/lizard/pull/774) at
-`dbcb0430`, reviewed on December 22, 2026 under SEED-098.
+**Source:** [PR #774](https://github.com/terryyin/lizard/pull/774). The
+December 22 review under SEED-098 held it at `dbcb0430` for a second late
+recursion list. Later that day the contributor merged master `dcb52b0c`, moved
+optional calls into the list that decides bare calls, and fixed loop bindings
+in braceless bodies and declarators after an expression arrow. The head is now
+`b7af4392`.
 
 **Goal** — JavaScript and TypeScript users get a cognitive recursion point
-for `name?.()` only when the call reaches the function itself. The contributor
-gets #774 merged or replaced.
+for `name?.()` only when the call reaches the function itself. Today no
+optional call gets that point. The contributor gets #774 merged or replaced.
 
-**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
-PR's tests fail there. Since the PR's base, master gained its own late decision
-about bare recursive calls: `possible_recursions` in `cognitive_counter.py`
-with `FunctionCallParen` from the reader. #774 adds a second late list,
-`optional_recursions`, with separate scope tracking. Give both kinds of call
-one owner for the question "is this name shadowed here?" before it lands.
-Measure JS and TS with and without `cognitive` by the paired protocol.
+**Scope** — At `b7af4392` the list the review objected to is gone. Bare and
+optional calls both wait in `possible_recursions`, and the counter asks each
+candidate `calls(function)` once the reader knows the bindings. No review of
+ours has read the commits after `dbcb0430`.
+
+- Deliver the behavior of the head that is current when the story starts. If
+  the head moved past `b7af4392`, review what changed first.
+- Review the head's reader and counter changes against master before
+  accepting it. The earlier review covered `dbcb0430` only.
+- Qualify that head merged with current master by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  12 fresh launches each, on a quiet host. Every 95% upper bound must be
+  below 3%: JavaScript and TypeScript through the API, each with `cognitive`
+  and without it. The PR adds reader work at `function`, at declarators and
+  at `?.`, and some of it runs without the extension.
+- If the review finds a defect or a bound fails, correct it on the
+  contributor's branch or in a replacement, and check again. Otherwise merge
+  the PR as it is.
+- The PR's new tests and the full suite pass on the merged result.
+
+The contributor reports -0.68% (-1.65% to +0.31%) through the API and +0.07%
+(-0.50% to +0.65%) with `cognitive`, for `b7af4392` against `dcb52b0c` on a
+mixed corpus of 120 files. That is the contributor's measurement, not ours,
+and it does not separate the two languages.
+
+Scope limits:
+
+- A bare call keeps master's answer and ignores a binding that hides the
+  name. `function run({run, n}) { if (n) return run(n); }` stays at 2, while
+  the same body with `run?.(n)` has 1.
+- An arrow function gets no point for an optional call to its own name.
+  `const run = (n) => run?.(n)` stays at 0, while `run(n)` there has 1.
+- A local `class run {}` does not hide the name, so `run?.(n)` after it gets
+  a point that master does not give. Calling a class throws, so the form is
+  rare. The PR reports it for `switch` cases only; it happens in any block.
+- `run?.<T>(n)` gets no point. Master gives the bare `run<T>(n)` none either.
+
+On December 24, `b7af4392` merged into master `dc76a016` without conflict.
+The full suite passed there, and the key examples gave the results below.
 
 **Key examples**
 
-- `function retry({retry: n}) { if (n) return retry?.({retry: n - 1}); }`
-  has cognitive complexity 2. The pattern binds `n`, so the call is recursive.
+- `function run(n) { if (n) return run?.(n); }` has cognitive complexity 2.
   Today it has 1.
+- `function retry({retry: n}) { if (n) return retry?.({retry: n - 1}); }`
+  has 2. The pattern binds `n`, so the call is recursive. Today it has 1.
 - `function run({run, n}) { if (n) return run?.(n); }` keeps 1. The pattern
   binds `run`.
+- `function run(n) { if (n) return run?.(n); let run = 1; }` keeps 1. The
+  later `let` binds `run` for the whole block.
 - In TypeScript, `using recover = lease; recover?.(id);` inside `recover`
   adds nothing.
-
-<a id="pr-733-statement-breaks"></a>
-
-### End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala
-
-**Identity:** SEED-091#pr-733-statement-breaks
-```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
-```
-
-**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733) at
-`d7562889`, reviewed on December 22, 2026 under SEED-098.
-
-**Goal** — Kotlin, Swift and Scala users get one cognitive point for each
-separate logical sequence when two statements follow each other. Today Lizard
-joins them. The contributor gets #733 merged or replaced.
-
-**Scope** — The behavior is accepted. The defect is confirmed on master at
-`e7c1ae10`, and 7 of the PR's tests fail there. Only the cost holds it back.
-With `cognitive` through the API, 12 fresh launches against that master gave:
-
-| Corpus | Change | 95% interval |
-|---|---|---|
-| Scala | +2.70% | +1.84% to +3.58% |
-| Kotlin | +0.80% | +0.11% to +1.49% |
-| Swift | +0.35% | -0.71% to +1.42% |
-| Go | -0.43% | -0.92% to +0.07% |
-
-Bring the Scala upper bound below 3% and keep the other three there. The PR adds
-work to every line start in `scala.py` and to every logical operator in the
-infix counter of `cognitive_indent.py`. Measure against current master, on a
-quiet host.
-
-**Key examples**
-
-- This Scala method has cognitive complexity 2. Today it has 1.
-
-  ```scala
-  def visible(enabled: Boolean, verified: Boolean): Boolean = {
-    val ready = enabled && verified
-    log(ready)
-    ready && enabled
-  }
-  ```
-
-- This Swift function has 3: one `if` and two AND sequences. Today it has 2.
-
-  ```swift
-  func visible(_ enabled: Bool, _ verified: Bool) -> Bool {
-      let ready = enabled && verified
-      if ready && enabled {
-          return true
-      }
-      return false
-  }
-  ```
 
 <a id="go-nesting-depth-remainders"></a>
 
@@ -221,7 +168,7 @@ quiet host.
 
 **Identity:** SEED-091#go-nesting-depth-remainders
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/084-go-nesting-depth-remainders/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"cb4b9fd58bc465d828d8f8abcdf9443105feed90207bf3471531de2376204c09","plan":"65271ca5b70bf51c87905ecdfa4f39dea2a66aa131e836a1962e5c4c782c14cd"}}
 ```
 
 **Source:** What SEED-091#pr-820-go-if-initializers left unpromised when it
@@ -230,26 +177,103 @@ landed [PR #820](https://github.com/terryyin/lizard/pull/820) on December
 the history of this file and of `slice-plans/080-go-if-header-nesting/`.
 
 **Goal** — Go users who run `-END` get a nesting depth that follows the
-blocks of the function in the cases below as well. Today each of them
-reports a level too few or too many.
+blocks of the function in `for` loops, `switch` and `select` clauses, headers
+that index with a literal, and functions that use `def` or `try` as a name.
+Today each of these reports a level too few or too many.
 
-**Scope** — Not refined. Each case was observed with #820's design on Go
-1.23.4's standard library or on a short example:
+**Scope** — In Go only `if`, `for` and `case` open a level. Four corrections,
+each observed on master at `dc76a016`:
 
-- A `for` header. `for i := 0; i < n; i++ { if y {…} }` and
-  `for _, x := range []int{1, 2} { if y {…} }` report 1. In that library
-  6,227 functions have a `for` header with two semicolons, which makes
-  this the largest remainder.
-- Successive `case` clauses stack a level each. A nested `if` in an
-  `else if` body reports 1.
-- A brace inside brackets after a name in an `if` header takes the level:
-  `if m[key{1, 2}] {` and `if x := f[struct{}](); x {` report 1 for a
-  nested `if`. One function of that library, `RecordedSum`, has this form.
-- An identifier named `def` or `try` opens a level. `def := g()` with two
-  later uses gives 3. This is on master before #820 too.
+- **`for` header.** The header runs from the keyword to its body brace, and
+  the body is one level inside the `for`, whatever the header holds: the two
+  semicolons of a three-part header, a literal with an explicit type, or
+  braces inside parentheses or brackets. A function literal there stays its
+  own function with its own depth. The level ends with the body. Today the
+  first semicolon or literal brace ends the level, so the body reports a
+  level too few. 6,227 functions of Go 1.23.4's standard library have a
+  header with two semicolons, which makes this the largest remainder.
+- **`case` clause.** The level of a `case` runs to the next `case` or
+  `default` of the same `switch` or `select`, or to that statement's closing
+  brace. Sibling clauses are at the same depth. Today a clause ends only at
+  a closing brace, and at the first one. So successive clauses stack a
+  level each, and a statement after a block or a literal in the same clause
+  drops a level.
+- **Brackets in a header.** A brace inside brackets after a name does not
+  take the level of an `if` or `for` header: `m[key{1, 2}]` and
+  `f[struct{}]()`. One function of that library has this form, `RecordedSum`
+  in `cmd/go/internal/modfetch/fetch.go`. It should report 4 and reports 3.
+- **Names.** `def`, `try`, `catch`, `while` and `foreach` are not Go
+  keywords. As a variable or a label they open no level. Today each use
+  opens one.
 
-Keep the bound that SEED-091#pr-820-go-if-initializers met: Go `api` with
-and without `nd` stays below a 3% slowdown by the
-[paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md).
-A reader hook that yields per token through `nesting_depth_tokens` cost
-3.19% with `nd` for Go by itself, so that route needs another design.
+Qualify the result as SEED-091#pr-820-go-if-initializers did:
+
+- On Go 1.23.4's standard library, function lists, NLOC, CCN, token counts,
+  NS and CogC are identical to master. A sample of the nesting depth
+  differences is read from the source, and each one is explained by the four
+  corrections.
+- Go `api` with and without `nd` stays below a 3% slowdown by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  from 12 fresh launches each. A reader hook that yields per token through
+  `nesting_depth_tokens` cost 3.19% with `nd` for Go by itself, so that route
+  needs another design. The timing needs a quiet host on AC power, with a
+  load below 5, for 24 launches of about two minutes.
+
+Not promised:
+
+- A level for `default`. Its body stays at the depth of its `switch`, as in
+  C and Java.
+- A level for the block of a plain `else`. `if a {…} else { if y {…} }`
+  keeps 1, as in C and Java.
+- The same names in other languages. `int def = g(); return def + def;`
+  gives 2 in C.
+- The seed listed a nested `if` in an `else if` body reporting 1. It gives 2
+  on master at `dc76a016`, with or without an initializer, so nothing is
+  left to correct.
+
+**Key examples** — nesting depth with `-END`. `{…}` stands for a block with
+one call.
+
+```go
+func scan(n int, y bool) {
+    for i := 0; i < n; i++ {
+        if y { println(i) }
+    }
+}
+```
+
+- `scan` has 2, where master gives 1. So does a function whose outer header
+  is `for _, x := range []int{1, 2} {` or
+  `for i := m[key{1, 2}]; i < 3; i++ {`.
+- With `for i := g(func() { if y {…} }); i < n; i++ {` as the outer header,
+  the enclosing function has 2, where master gives 1, and `anonymous__0`
+  keeps 1.
+- `for i := 0; i < n; i++ {…}` followed by `if y { if y {…} }` keeps 2.
+
+```go
+func choose(x int, y bool) {
+    switch x {
+    case 1:
+        println(x)
+    case 2:
+        if y { println(x) }
+    }
+}
+```
+
+- `choose` has 2, where master gives 3. A `select` with the same two
+  clauses also has 2.
+- Three `case` clauses that each hold one call give 1, where master gives 3.
+- A single `case` that holds `if y {…}` and then `if y { if y {…} }` gives
+  3, where master gives 2. One that holds `v := T{1}` and then `if y {…}`
+  gives 2, where master gives 1.
+- `default:` with `if y {…}` keeps 1. A `switch` with a `case` inside a
+  `case`, the inner one holding `if y {…}`, keeps 3.
+
+Headers and names:
+
+- `if m[key{1, 2}] { if y {…} }` and `if x := f[struct{}](); x { if y {…} }`
+  give 2, where master gives 1.
+- `def := g()` followed by `return def + def` gives 0, where master gives 3.
+  A label `def:` on `for { if y { break def } }` gives 2, where master
+  gives 4.

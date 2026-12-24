@@ -137,6 +137,13 @@ When slice planning names an already-oversized suite as the only proof home and 
   - Open Dough release: 0.3.125
   - Evidence: plan 081 at `102e0fea` put a test in `testLua.py` (505 lines, unmentioned) and all Ruby tests in `testRubyBlockEnds.py` (210 lines before about 70 more); session `75a95a41-6b74-4e90-acc2-e9c94b28b495`, refactor stop on 2026-12-22 between 18:33 and 18:39 +08:00; new files `testRubyModifierEnds.py` and `testLuaModifierEnds.py` at `d255622d`
   - Observed effect: The refactor pass split the Ruby file and stopped on `testLua.py`. The coordinator moved the new test to its own file, reran `make` and resumed the reviewer. No human decision was needed.
+- Execution: SEED-091#pr-750-scala-interpolation at `d8482e04`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 078 at `dd920476` settled the 1457-line `testScala.py` but not `lizard_languages/scala.py` (359 lines on master, 470 after the merge); refactor stop on 2026-12-24 between 14:41 and 14:51 +08:00; `scala_tokens.py` and `scala_states.py` at `d8482e04`
+  - Observed effect: The refactor pass stopped once. The coordinator wrote the split into the plan and resumed the same agent. Sibling plan 082, prepared for the same file, had settled its split. No human decision was needed.
 
 - Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
   - Timestamp: 2026-12-22T21:30:09+08:00
@@ -316,6 +323,15 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Slice 7 intervals became stale after later reader repairs and later trunk production changes. Several 12-launch comparisons were archived and restarted. Host load produced invalid short-batch launches and competing-load replacements. The final quiet series settled `api` inside 3% and left `api-parameters` and cognitive as confirmed slowdowns. Qualification was not claimed. PR #800 stayed open.
   - Inference: A shared host still cannot keep a 12-launch paired series quiet while trunk production keeps moving. Each session still writes its own driver, load check and replacement rule.
 
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T14:50:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `efe3f512`, slices 3 and 4; merge `749d43c7`.
+  - Observed effect: The first of 60 launches waited 61 minutes for other sessions' benchmarks. While the series waited and ran, until 18:17, #750 landed with its own Scala counter. The code had to be combined and Scala timed again with 24 launches in 28 minutes. Four of 88 launches were replaced for a recorded benchmark or load.
+  - Inference: Source freshness was checked before the series was queued, not when it could start. #750 was already Taken, so timing Scala last would have saved the first 24 Scala launches.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -473,9 +489,30 @@ Other. A story obligation entry in the plan carried one sentence of explanation 
   - Observed effect: One delivery attempt stopped, and the entry was rewritten once.
   - Inference: The reason code did not say that trailing text was the cause.
 
+## DD-508 — A conditional slice whose condition is false has no status
+
+Other. The plan format accepts only `planned` and `done` for an ordered slice. A slice that applies only under a condition can end as neither when the condition turns out false.
+
+### Occurrences
+- Execution: SEED-091#pr-750-scala-interpolation at `d8482e04`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 078 at `dd920476`, slice 4 "Applies only when slice 1 found #733's Scala counter on master"; `story-obligations.mjs check` answered `unreadable-slices` for `Status: skipped` on 2026-12-24 between 15:49 and 15:51 +08:00; `eb5844d0`.
+  - Observed effect: One delivery attempt stopped. The slice was removed from the ordered slices, and its reason and remaining duty moved to Current decisions.
+  - Inference: Planning could keep such work as a decision with a trigger until the condition holds.
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T18:18:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `1d2afae0`, slice 4 "Applies only when slice 3 confirms a slowdown"; plan at `b8fcd58b`.
+  - Observed effect: No workload was slowed, so the slice was removed from the ordered slices when the plan was revised. No delivery attempt stopped.
+
 ## Retention
 
-- Highest allocated local number: 507
+- Highest allocated local number: 508
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).

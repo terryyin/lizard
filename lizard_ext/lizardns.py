@@ -12,6 +12,7 @@ originally written by Mehrdad Meh and Terry Yin.
 from lizard import FunctionInfo
 from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
+# Importing this module also adds the nesting-depth state to the analysis context.
 from .nesting_depth_context import patch_append_method
 from .structure_scopes import StructureScopes
 
@@ -81,6 +82,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             return tokens
         if 'python' in getattr(reader, 'language_names', ()):
             return self._indented_structures(tokens, reader)
+        if getattr(reader, 'interpolation_braces', None):
+            return self._read_interpolations(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
@@ -89,7 +92,6 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         super(LizardExtension, self)._start_file(reader)
         self._if_head = False
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
-        self._open_if = False
         self._aliases = getattr(reader, 'structure_aliases', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
