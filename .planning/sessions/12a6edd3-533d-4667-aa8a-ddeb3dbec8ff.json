@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "sessionId": "12a6edd3-533d-4667-aa8a-ddeb3dbec8ff",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-24T07:58:45.365Z",
+  "story": "SEED-091#pr-750-scala-interpolation",
+  "ranges": [
+    {
+      "base": "dd920476e4521fd79288b1759148c49509eef17c",
+      "candidate": "d8482e0418c31e8df56a398dbdf643d3ed04616d"
+    },
+    {
+      "base": "d8482e0418c31e8df56a398dbdf643d3ed04616d",
+      "candidate": "22ff09ab4e629a07808e7ad1df3e4a35f64c3ea6"
+    },
+    {
+      "base": "22ff09ab4e629a07808e7ad1df3e4a35f64c3ea6",
+      "candidate": "52dc5902b1d53f8b2b7697970ed9bc106a4b5c0f"
+    },
+    {
+      "base": "52dc5902b1d53f8b2b7697970ed9bc106a4b5c0f",
+      "candidate": "eb5844d044e6d145a0841d7b6e3bce328a0ae467"
+    },
+    {
+      "base": "eb5844d044e6d145a0841d7b6e3bce328a0ae467",
+      "candidate": "9e290ac9302aacd470899eb432b608e8e4393cee"
+    },
+    {
+      "base": "9e290ac9302aacd470899eb432b608e8e4393cee",
+      "candidate": "2af81da29cc59bdc26f67953096cd1dbd1a13095"
+    },
+    {
+      "base": "fff629c4ab48c04c4e725d1c4bdbfe01416c153a",
+      "candidate": "19ffe546ef8f0c939e649f7b0ceec4b9d9c459fd"
+    }
+  ]
+}

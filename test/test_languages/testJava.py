@@ -1,5 +1,6 @@
 import unittest
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.java import JavaReader
 from .java_helpers import get_java_function_list
 
 
@@ -20,9 +21,221 @@ public String funcB() {
         self.assertEqual('funcA()', result[0].long_name)
         self.assertEqual('funcB()', result[1].long_name)
 
+    def test_template_identifier_does_not_change_method_boundaries(self):
+        functions = get_java_function_list("""
+class Renderer {
+    static String[] formats(String template) {
+        return new String[] { template };
+    }
+    static boolean needsPadding(int template, int width) {
+        return template < width;
+    }
+    static int count() { return 1; }
+}
+""")
+        self.assertEqual([
+            ('Renderer::formats', 3, 5),
+            ('Renderer::needsPadding', 6, 8),
+            ('Renderer::count', 9, 9),
+        ], [(f.name, f.start_line, f.end_line) for f in functions])
+        self.assertEqual('Renderer::count()', functions[-1].long_name)
+
+    def test_json_text_block_counts_as_one_token(self):
+        code = '''
+class DiscountSchema {
+    String schema() {
+        return """
+            {
+                "if": {"required": ["discount"]},
+                "then": {"required": ["price"]}
+            }
+            """;
+    }
+
+    boolean enabled(int n) {
+        return n > 0;
+    }
+}
+'''
+        schema, enabled = get_java_function_list(code)
+        self.assertEqual(1, schema.cyclomatic_complexity)
+        self.assertEqual(8, schema.token_count)
+        self.assertEqual(8, schema.nloc)
+        self.assertEqual(10, schema.end_line)
+        self.assertEqual(12, enabled.start_line)
+
+    def test_text_block_with_escaped_quote_keeps_the_full_literal(self):
+        code = r'''
+class Help {
+    String example() {
+        return """
+            Use \""" to quote a text block.
+            if (ready) run();
+            """ + "\n";
+    }
+}
+'''
+        result, = get_java_function_list(code)
+        self.assertEqual(1, result.cyclomatic_complexity)
+        self.assertEqual(10, result.token_count)
+        self.assertEqual(6, result.nloc)
+
+    def test_unicode_escapes_in_text_block_delimiters(self):
+        for opening, closing in (
+                (r'\u0022\u0022\u0022' + '\n', r'\u0022\u0022\u0022'),
+                (r'"""\u0020\u000a\u005c\u0022"" ', '"""')):
+            with self.subTest(opening=opening, closing=closing):
+                result = get_java_function_list(f'''class JavaExample {{
+    String render() {{
+        return {opening}" if (ready) run(); "
+            {closing};
+    }}
+    void later() {{}}
+}}
+''')
+                self.assertEqual(
+                    [('JavaExample::render', 1, 8), ('JavaExample::later', 1, 5)],
+                    [(function.name, function.cyclomatic_complexity, function.token_count)
+                     for function in result])
+
+    def test_unicode_escapes_respect_comments_and_literal_boundaries(self):
+        code = r'''class Comments {
+    \u002f\u002f \u0022\u0022\u0022
+    void later() {}
+    // \u0022\u0022\u0022
+    void after() {}
+    /\uu002a \u0022\u0022\u0022\u000a
+        void hidden() {} \u002a/
+    \u002f* void alsoHidden() {} *\u002f
+    // ignored \\u000a void stillHidden() {} \u000d\u000a void sameLine() {}
+    String render() {
+        return \uu0022"\u0022\u0009\u000C\u000D\u000A
+            if (ready) run();
+            \u0022"\u0022;
+    }
+    String quoted() {
+        return "/* \u005c" if (ready) run(); //" + \u0022/* }\u0022;
+    }
+    String slashes() {
+        return """\u000a
+            \\u0022"" if (ready) run();
+            \u005c\u005c\u0022"";
+    }
+    char quote() { return \u0027"\u0027; }
+    void last() {}
+}
+'''
+
+        functions = get_java_function_list(code)
+
+        self.assertEqual(
+            [('Comments::later', 3, 3, 1, 5, 1),
+             ('Comments::after', 5, 5, 1, 5, 1),
+             ('Comments::sameLine', 9, 9, 1, 5, 1),
+             ('Comments::render', 10, 14, 1, 8, 5),
+             ('Comments::quoted', 15, 17, 1, 10, 3),
+             ('Comments::slashes', 18, 22, 1, 8, 5),
+             ('Comments::quote', 23, 23, 1, 8, 1),
+             ('Comments::last', 24, 24, 1, 5, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.token_count, f.nloc) for f in functions])
+
+    def test_unicode_text_block_tokens_keep_custom_matches_and_raw_spans(self):
+        comment = r'/\u002f \u0022\u0022\u0022'
+        block = r'"\u0022"\u000a body \u0022"\u0022'
+        code = comment + '\nCUSTOM@@ ' + block + ' CUSTOM@@'
+        matches = []
+
+        def token_class(match):
+            matches.append(match)
+            return match.group()
+
+        tokens = list(JavaReader.generate_tokens(code, r'|(?P<custom>CUSTOM@@)', token_class))
+
+        self.assertEqual([comment, '\n', 'CUSTOM@@', ' ', block, ' ', 'CUSTOM@@'], tokens)
+        self.assertEqual([None, None, 'CUSTOM@@', None, None, None, 'CUSTOM@@'],
+                         [match.group('custom') for match in matches])
+        offset = 0
+        for match, token in zip(matches, tokens):
+            self.assertIs(code, match.string)
+            self.assertEqual((offset, offset + len(token)), match.span())
+            offset += len(token)
+
+    def test_unicode_string_keeps_an_exact_custom_capture(self):
+        literal = r'\u0022value\u0022'
+        code = 'class Config { String label = ' + literal + '; }'
+        observed = []
+
+        def token_class(match):
+            if match.group() == literal:
+                observed.append((match.group('label'), match.span()))
+            return match.group()
+
+        list(JavaReader.generate_tokens(code, r'|\\u0022(?P<label>value)\\u0022', token_class))
+
+        start = code.index(literal)
+        self.assertEqual([('value', (start, start + len(literal)))], observed)
+
     def test_function_with_throws(self):
         result = get_java_function_list("void fun() throws e1, e2{}")
         self.assertEqual(1, len(result))
+
+    def test_lambda_field_does_not_consume_next_constructor(self):
+        code = """
+import java.util.function.Predicate;
+
+class ItemFilter {
+    private final Predicate<String> allowed = value -> this.valid(value) && permitted(value);
+
+    ItemFilter() {
+        if (!allowed.test("sample")) {
+            throw new IllegalStateException();
+        }
+    }
+
+    private boolean valid(String value) {
+        return !value.isEmpty();
+    }
+
+    private boolean permitted(String value) {
+        return value.length() < 20;
+    }
+}
+"""
+        result = get_java_function_list(code)
+        self.assertEqual(['ItemFilter::ItemFilter', 'ItemFilter::valid', 'ItemFilter::permitted'],
+                         [function.name for function in result])
+        constructor = result[0]
+        self.assertEqual((7, 11), (constructor.start_line, constructor.end_line))
+        self.assertEqual(2, constructor.cyclomatic_complexity)
+
+    def test_comparison_in_lambda_field_preserves_following_members(self):
+        code = """
+import java.util.function.IntPredicate;
+
+class LambdaComparison {
+    final IntPredicate allowed = n -> this.check() && (n < 2);
+
+    LambdaComparison() {}
+    public boolean check() { return true; }
+}
+"""
+        result = get_java_function_list(code)
+        self.assertEqual(['LambdaComparison::LambdaComparison', 'LambdaComparison::check'],
+                         [function.name for function in result])
+        self.assertEqual([5, 8], [function.token_count for function in result])
+
+    def test_instanceof_field_preserves_following_constructor(self):
+        code = """
+class TextValue {
+    final boolean allowed = value() instanceof String;
+    TextValue() {}
+    Object value() { return ""; }
+}
+"""
+        result = get_java_function_list(code)
+        self.assertEqual(['TextValue::TextValue', 'TextValue::value'],
+                         [function.name for function in result])
 
     def test_anonymous_class_in_field_initializer(self):
         code = """
@@ -217,6 +430,110 @@ class A {
         self.assertEqual(["(anonymous)::g", "A::f"], [f.name for f in result])
         self.assertEqual(16, result[1].token_count)
 
+    def test_method_call_in_ternary_field_preserves_constructor(self):
+        result = get_java_function_list("""class OptionalCache {
+    private final String cache = Boolean.getBoolean("cache") ? load() : null;
+
+    OptionalCache() {}
+    private String load() { return "default"; }
+}
+""")
+        self.assertEqual([('OptionalCache::OptionalCache', 4, 4), ('OptionalCache::load', 5, 5)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_field_expressions_preserve_constructor_range(self):
+        cases = (
+            ('int', 'compute()'),
+            ('int', 'Value.DEFAULT'),
+            ('int', 'values[0]'),
+            ('int', 'left + right'),
+            ('int', 'java.util.List.of(1).size()'),
+            ('int', 'alternate ? 2 : 3'),
+            ('Runnable', '() -> { if (alternate) run(); }'),
+        )
+        for field_type, fallback in cases:
+            with self.subTest(fallback=fallback):
+                code = f'''class Cache {{
+    {field_type} value = enabled ? load() : {fallback};
+    Cache() {{ if (enabled) run(); }}
+}}
+'''
+
+                functions = get_java_function_list(code)
+
+                self.assertEqual(
+                    [('Cache::Cache', 3, 3, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                     for f in functions])
+
+    def test_negative_ternary_fallback_preserves_constructor(self):
+        for fallback in ('-1', '-.5'):
+            with self.subTest(fallback=fallback):
+                result = get_java_function_list(f'''class ScreenConfig {{
+    private final double scale = Boolean.getBoolean("uiScale") ? readScale() : {fallback};
+
+    ScreenConfig() {{}}
+    private double readScale() {{ return 2; }}
+}}
+''')
+                self.assertEqual(
+                    [('ScreenConfig::ScreenConfig', 4, 4), ('ScreenConfig::readScale', 5, 5)],
+                    [(function.name, function.start_line, function.end_line) for function in result])
+
+    def test_method_call_in_anonymous_ternary_field_preserves_method(self):
+        result = get_java_function_list("""class EscaperFactory {
+    interface Escaper { char[] escapeUnsafe(char c); }
+
+    Escaper build(String replacement) {
+        return new Escaper() {
+            final char[] replacementChars =
+                replacement != null ? replacement.toCharArray() : null;
+
+            @Override
+            public char[] escapeUnsafe(char c) {
+                return replacementChars;
+            }
+        };
+    }
+}
+""")
+        self.assertEqual([('(anonymous)::escapeUnsafe', 10, 12), ('EscaperFactory::build', 4, 14)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_field_before_closing_brace_preserves_outer_member(self):
+        result = get_java_function_list("""class CacheConfig {
+    class Entry {
+        int limit = Boolean.getBoolean("cache") ? capacity() : 1;
+    }
+
+    int capacity() {
+        return 4;
+    }
+}
+""")
+        self.assertEqual([('CacheConfig::capacity', 6, 8)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
+    def test_ternary_text_block_preserves_nested_members(self):
+        result = get_java_function_list('''class TokenConfig {
+    class Nested {
+        String tokens = """
+            " int size = ready ? capacity() : null; } void ghost() {} "
+            """;
+
+        Nested() {}
+        void member() {}
+    }
+
+    void outer() {}
+}
+''')
+        self.assertEqual(['Nested::Nested', 'Nested::member', 'TokenConfig::outer'],
+                         [function.name for function in result])
+
     def test_record_with_explicit_constructor(self):
         result = get_java_function_list("""
 record R(int x, int y) {
@@ -250,6 +567,41 @@ enum Op {
             ["Op::apply", "Op::apply", "(anonymous)::help", "Op::apply", "Op::Op", "Op::Op"],
             [f.name for f in result])
 
+    def test_local_class_fields_preserve_the_enclosing_method(self):
+        result = get_java_function_list("""class Registry {
+    void configure(boolean enabled) {
+        class Target {
+            Runnable action;
+            void clear() { action = null; }
+            int retries;
+        }
+        Target target = new Target();
+        if (enabled) {
+            target.clear();
+        }
+    }
+    void reset() {}
+}
+""")
+        self.assertEqual(
+            [('Target::clear', 5, 5, 1), ('Registry::configure', 2, 12, 2),
+             ('Registry::reset', 13, 13, 1)],
+            [(function.name, function.start_line, function.end_line, function.cyclomatic_complexity)
+             for function in result])
+
+    def test_anonymous_class_field_preserves_the_enclosing_method(self):
+        result = get_java_function_list("""class Registry {
+    Object configure() {
+        return new Object() {
+            String label = "entry";
+        };
+    }
+}
+""")
+        self.assertEqual([('Registry::configure', 2, 6)],
+                         [(function.name, function.start_line, function.end_line)
+                          for function in result])
+
     def test_local_record_in_method_body(self):
         result = get_java_function_list("""
 class A {
@@ -273,6 +625,25 @@ class A {
 }
 """)
         self.assertEqual(["B::f", "A::g", "R::r", "A::R"], [f.name for f in result])
+
+    def test_local_method_signatures_include_each_enclosing_class_once(self):
+        result = get_java_function_list("""class Report {
+    Runnable printLater() {
+        class Printer implements Runnable {
+            public void run() {
+                class Sink { void flush() {} }
+                new Sink().flush();
+            }
+        }
+        return new Printer();
+    }
+}
+""")
+        self.assertEqual(
+            [('Sink::flush', 'Report::printLater.Printer::run.Sink::flush()'),
+             ('Printer::run', 'Report::printLater.Printer::run()'),
+             ('Report::printLater', 'Report::printLater()')],
+            [(function.name, function.long_name) for function in result])
 
     def test_interface_methods_with_bodies(self):
         result = get_java_function_list("""

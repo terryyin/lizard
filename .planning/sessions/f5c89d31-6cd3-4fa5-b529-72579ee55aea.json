@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "f5c89d31-6cd3-4fa5-b529-72579ee55aea",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-24T01:44:04.668Z",
+  "story": "SEED-091#pr-750-scala-interpolation",
+  "ranges": [
+    {
+      "base": "1c6d94ffae072e6c6a5d3ef45544715fc6a9c7d2",
+      "candidate": "db47146fe011b6902b038fa1c45b22746efe0eee"
+    }
+  ]
+}
