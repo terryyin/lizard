@@ -193,6 +193,50 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertTrue(next(result).is_member_name)
         self.assertEqual("foreach", seen[-1])
 
+    @staticmethod
+    def _custom_reader_functions(source):
+        class CustomReader(ScalaReader):
+            @staticmethod
+            def generate_tokens(source_code, addition='', token_class=None):
+                return ScalaReader.generate_tokens(source_code, addition, token_class)
+
+        analyzer = FileAnalyzer(get_extensions(['nd', 'cognitive']))
+        reader = CustomReader(FileInfoBuilder("custom.scala"))
+        tokens = reader.generate_tokens(source)
+        for processor in analyzer.processors:
+            tokens = processor(tokens, reader)
+        list(reader(tokens, reader))
+        return reader.context.fileinfo.function_list
+
+    def test_custom_reader_keeps_the_branch_across_literal_lines(self):
+        source = '''def label(ok: Boolean, b: Boolean, x: Int) = {
+  if (ok) s"""a ${x}
+ b""" + (if (b) "1" else "2") else "c"
+}'''
+
+        function, = self._custom_reader_functions(source)
+
+        self.assertEqual(2, function.max_nesting_depth)
+        self.assertEqual(5, function.cognitive_complexity)
+
+    def test_interpolation_keeps_configured_states(self):
+        reader = ScalaReader(FileInfoBuilder("states.scala"))
+        seen = []
+
+        class Observer:
+            def __call__(self, token):
+                seen.append(token)
+
+            def statemachine_before_return(self):
+                pass
+
+        reader.parallel_states.append(Observer())
+        source = 'def f(ok: Boolean) = s"${if (ok) 1 else 2}"'
+        tokens = reader.generate_tokens(source)
+        list(reader(reader.preprocess(tokens), reader))
+
+        self.assertIn('if', seen)
+
     def test_preprocessing_preserves_positioned_tokens(self):
         class PositionedToken(str):
             def __new__(cls, match):
@@ -502,6 +546,13 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
                          [t for t in tokens if not t.isspace()])
 
+    def test_common_separators_keep_longer_operators_together(self):
+        source = ":: := =:= =>> => ... == === . : ="
+
+        tokens = ScalaReader.generate_tokens(source)
+
+        self.assertEqual(source.split(), [token for token in tokens if not token.isspace()])
+
     def test_signature_tokens_take_priority_over_custom_separators(self):
         source = "def is_<:() = x.##"
 
@@ -566,6 +617,253 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
             ''')
         self.assertEqual([("send", 3), ("stop", 5)],
                          [(f.name, f.end_line) for f in result])
+
+    def test_unclosed_outer_comment_keeps_the_following_interpolation(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def label(ok: Boolean) = s"${if (ok) "ready" else "missing"}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("label", 3, 2), ("after", 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_nested_comment_after_an_unclosed_outer_comment_keeps_both_methods(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def count() = s"${/* outer /* example */ if */ 1}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("count", 3), ("after", 4)],
+                         [(f.name, f.end_line) for f in result])
+
+    def test_comment_and_symbol_literals_inside_interpolation(self):
+        result = get_scala_function_list('''
+            object Status {
+              def label(): String = s"${/* outer /* example */ if */ 1}"
+              def report(): String = s"key ${'mode.name}"
+              def next(): Symbol = 'status
+            }
+            ''')
+        self.assertEqual([("label", 3, 1), ("report", 4, 1), ("next", 5, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_backtick_call_in_interpolation_keeps_the_next_method(self):
+        result = get_scala_function_list('''
+            object Format {
+              def `def`(n: Int): Int = n
+              def format(n: Int): String = s"${`def`(n)}"
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("def", 3, 1), ("format", 4, 1), ("after", 5, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_backtick_type_in_interpolation_keeps_both_methods(self):
+        source = '''\
+            case class Event(`type`: String)
+            object Events {
+              def describe(e: Event): String = {
+                s"Unknown event ${e.`type`}"
+              }
+              def next(): Int = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("describe", 3, 5), ("next", 6, 6)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_backtick_name_in_interpolation_is_not_a_condition(self):
+        result = get_scala_function_list('''
+            object Labels {
+              val `if` = "yes"
+              def label(ok: Boolean): String =
+                s"""${if (ok) `if` else "unknown"}"""
+              def after(): Int = 0
+            }
+            ''')
+        self.assertEqual([("label", 5, 2), ("after", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_scala3_macro_quotes_keep_their_ranges(self):
+        result = get_scala_function_list('''
+            import scala.quoted.*
+
+            inline def example: Int = ${ exampleImpl }
+            def exampleImpl(using Quotes): Expr[Int] =
+              val ignored = '{ 1 }
+
+              '{ 2 }
+            ''')
+        self.assertEqual([("exampleImpl", 5, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_interpolations_keep_surrounding_and_sibling_nesting(self):
+        cases = (
+            ('interpolation in a branch',
+             '''if (ok) s"user ${id.toString}" + (if (verbose) " selected" else "") else ""''',
+             '''if (ok) "user " + id.toString + (if (verbose) " selected" else "") else ""'''),
+            ('multiline interpolation in a branch',
+             '''if (ok) s"""${
+                id.toString
+             }""" + (if (verbose) " selected" else "") else ""''',
+             '''if (ok) id.toString + (if (verbose) " selected" else "") else ""'''),
+            ('adjacent interpolations',
+             '''s"${if (ok) 1 else 0}, ${if (ok) 2 else 3}"''',
+             '''{
+                val first = if (ok) 1 else 0;
+                val second = if (ok) 2 else 3;
+                first.toString + ", " + second.toString
+             }'''),
+        )
+        for name, interpolation, control in cases:
+            with self.subTest(name):
+                result = self._status_metrics(interpolation)
+                self.assertEqual(self._status_metrics(control), result)
+
+    def test_interpolation_in_else_keeps_sibling_branches_at_the_same_depth(self):
+        expression = '''{
+            val name = if (ok) "guest" else s"user ${id}"
+            val role = if (verbose) "admin" else s"group ${id}"
+            name + role
+        }'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(1, depth)
+
+    def test_else_if_ends_at_the_line_break_after_an_interpolated_branch(self):
+        cases = (
+            ('name', 's"user ${id}"'),
+            ('decision', 's"${if (verbose) id else 0}"'),
+            ('nested chain', 's"${if (verbose) { 1 } else if (ok) 2 else 3}"'),
+            ('nested interpolation', 's"${s"${id}"}"'),
+            ('code on several lines', 's"""user ${\nid\n}"""'),
+            ('call argument', 'print(s"user ${id}")'),
+        )
+        for name, branch in cases:
+            with self.subTest(name):
+                expression = ('{\nif (ok) { print(id) }\nelse if (verbose) ' + branch +
+                              '\nif (id > 0) { if (ok) "a" else "b" } else "c"\n}')
+
+                _, depth, _, _ = self._status_metrics(expression)
+
+                self.assertEqual(2, depth)
+
+    def test_else_if_branch_starts_on_the_line_after_an_interpolated_condition(self):
+        expression = '''if (ok) { "guest" } else if (s"${id}".isEmpty)
+            (if (verbose) "a" else "b") else "none"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_else_if_branch_continues_after_a_line_break_in_an_interpolated_string(self):
+        expression = '''if (ok) { "guest" } else if (verbose) s"""user ${id}
+            active""" + (if (id > 0) "!" else "") else "none"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_if_inside_else_interpolation_adds_depth(self):
+        expression = '''if (ok) "guest" else s"user ${if (verbose) id else 0}"'''
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(2, depth)
+
+    def test_else_in_interpolation_does_not_join_the_next_if(self):
+        expression = ('if (ok) s"${if (verbose) 1 else 2}" + '
+                      '(if (id > 0) (if (verbose) "a" else "b") else "c") else ""')
+
+        _, depth, _, _ = self._status_metrics(expression)
+
+        self.assertEqual(3, depth)
+
+    def test_line_break_in_literal_after_interpolation_keeps_the_branch_open(self):
+        expression = '''if (ok) s"""user ${id}
+            active""" + (if (verbose) "!" else "") else "guest"'''
+
+        _, _, _, cognitive = self._status_metrics(expression)
+
+        self.assertEqual(5, cognitive)
+
+    def test_interpolation_continues_after_a_nested_block(self):
+        expression = '''s"${(1 to id).map { n => if (ok) n else -n }.mkString(if (verbose) ", " else ",")}"'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((3, 1, 1, 4), result)
+
+    def test_multiline_literal_starting_on_the_next_line(self):
+        expression = '''
+            """status:
+            ready"""'''
+
+        result = self._status_metrics(expression)
+
+        self.assertEqual((1, 0, 0, 0), result)
+
+    def test_interpolated_decisions_inherit_only_enclosing_bodies(self):
+        cases = (
+            ('if condition', (1, 4),
+             '''if (s"${if (ok) id.toString else ""}".nonEmpty) "yes" else "no"'''),
+            ('while condition', (1, 3),
+             '''{
+                var n = id
+                while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                n.toString
+             }'''),
+            ('while condition inside an if body', (2, 6),
+             '''{
+                var n = id
+                if (verbose) {
+                  while (s"${if (ok) "+" else ""}$n".length > 3) { n /= 10 }
+                }
+                n.toString
+             }'''),
+            ('if body', (2, 4),
+             '''{
+                if (verbose) { println(s"${if (ok) "+" else ""}$id") }
+                id.toString
+             }'''),
+            ('while body inside an if body', (3, 7),
+             '''{
+                var n = id
+                if (verbose) {
+                  while (n > 0) {
+                    println(s"${if (ok) "+" else ""}$n")
+                    n /= 10
+                  }
+                }
+                n.toString
+             }'''),
+        )
+        for name, expected, expression in cases:
+            with self.subTest(name):
+                _, _, structures, cognitive = self._status_metrics(expression)
+                self.assertEqual(expected, (structures, cognitive))
+
+    def _status_metrics(self, expression):
+        analyzer = FileAnalyzer(get_extensions(['ND', 'NS', 'cognitive']))
+        source = (
+            'object Status {\n'
+            'def status(ok: Boolean, verbose: Boolean, id: Int): String = ' + expression + '\n}')
+        function, = analyzer.analyze_source_code('status.scala', source).function_list
+        return (function.cyclomatic_complexity, function.max_nesting_depth,
+                function.max_nested_structures, function.cognitive_complexity)
 
     def test_expression_body_that_continues_after_else(self):
         result = get_scala_function_list('''
@@ -805,6 +1103,32 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual([("usage", 3, 4), ("next", 5, 6)],
                          [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_quotes_in_a_multi_line_string(self):
+        result = get_scala_function_list('''
+            object Users {
+              def query(): String =
+                """SELECT "if" FROM users
+                  |WHERE name = "guest"""".stripMargin
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual([("query", 5, 1), ("next", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity)
+                          for f in result])
+
+    def test_conditions_in_string_interpolation(self):
+        result = get_scala_function_list('''
+            object Status {
+              def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
+              def report(ok: Boolean): String =
+                s"""status: ${if (ok) """ready""" else """failed"""}"""
+              def next(): Int = 0
+            }
+            ''')
+        self.assertEqual([("label", 3, 2), ("report", 5, 2), ("next", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity)
+                          for f in result])
+
     def test_call_of_a_function_with_the_backtick_name_def(self):
         result = get_scala_function_list('''
             object C {
@@ -849,6 +1173,13 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual([("f", 3, 2)],
                          [(f.name, f.start_line, f.cyclomatic_complexity)
                           for f in result])
+
+    def test_dollar_in_a_name_before_an_operator_suffix(self):
+        source = "def x$_+(a: Int) = if (a > 0) 1 else 2"
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("x$_+", 2)], [(f.name, f.cyclomatic_complexity) for f in result])
 
     def test_type_operator_in_a_name_keeps_the_next_method(self):
         result = get_scala_function_list('''

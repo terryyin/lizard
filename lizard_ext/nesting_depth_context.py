@@ -9,16 +9,16 @@ from lizard import FileInfoBuilder, FunctionInfo
 class _ExpressionBrace:
     """The enclosing statement's pending levels, held until the expression closes."""
 
-    __slots__ = ('enclosing_levels', 'condition_depth')
+    __slots__ = ('enclosing_levels', 'condition_depth', 'prev_was_else')
 
-    def __init__(self, enclosing_levels, condition_depth):
-        self.condition_depth = condition_depth
-        self.enclosing_levels = enclosing_levels
+    def __init__(self, function, suspend_condition):
+        self.enclosing_levels = function.levels_awaiting_body
+        self.condition_depth = function.condition_depth if suspend_condition else None
+        self.prev_was_else = function.prev_was_else
 
 
 def open_expression_brace(function, suspend_condition=False):
-    depth = function.condition_depth if suspend_condition else None
-    function.block_levels.append(_ExpressionBrace(function.levels_awaiting_body, depth))
+    function.block_levels.append(_ExpressionBrace(function, suspend_condition))
     if suspend_condition:
         # Semicolons end statements inside a lambda, even in a call argument.
         function.condition_depth = 0
@@ -134,6 +134,7 @@ class NDFileInfoAddition(FileInfoBuilder):
             # The enclosing levels have remained part of the nesting depth.
             if released.condition_depth is not None:
                 function.condition_depth = released.condition_depth
+                function.prev_was_else = released.prev_was_else
             enclosing_levels = released.enclosing_levels
             released = function.levels_awaiting_body
             function.levels_awaiting_body = enclosing_levels
