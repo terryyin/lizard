@@ -23,6 +23,14 @@ _LITERAL = re.compile(r'.+', re.DOTALL)
 _HEREDOC = re.compile(
     r"""<<(?P<indent>~?)(?:(?P<bare>\\?\w+)|[ \t]*(?P<quote>['"`])(?P<quoted>[^\n]*?)(?P=quote))""")
 _GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
+_FORMAT_SPACE = r'\s*(?:\#[^\n]*\n\s*)*'
+_FORMAT_NAME = r"(?:::|')?(?:\w+(?:::|'))*\w+"
+_FORMAT_HEADER = re.compile(
+    rf"format(?:(?=[\s#]){_FORMAT_SPACE}{_FORMAT_NAME})?{_FORMAT_SPACE}=[ \t\r]*(?:\#[^\n]*)?\n")
+_FORMAT_LINE = re.compile(r'[^\n]*')
+_FORMAT_END = re.compile(r'\.[ \t\r]*')
+_FORMAT_FIELD = re.compile(r'[@^]')
+_FORMAT_STATEMENT_START = frozenset(('', ';', '{', '}', ':'))
 _SIGILS = frozenset(('$', '@', '%', '&', '$#'))
 NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
 _TERM_PREFIX = frozenset((
@@ -34,10 +42,28 @@ _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
     r"|[^\S\n]+|[\n(){}\[\],;]"
     r"|\#[^\n]*"
-    r"|\$\#(?=\$|\w|\{)|\$(?:\^[A-Z]|[!@?/'\"`\\<>|&+.,;:\-=~*%])"
+    r"|\$\#(?=\$|\w|\{)|\$\$(?=[\[\]])|\$(?:\^[A-Z]|[\[\]!@?/'\"`\\<>|&+.,;:\-=~*%])"
     r"|`(?:\\.|[^`\\])*`"
     r"|(?P<perl_quote>(?<!<)<(?!=|<=)|\*(?=\w)|//=?|/=?|(?:q[qwxr]?|tr|[msy])\b)"
+    r"|(?P<perl_format>format\b)"
 )
+
+
+class FormatBoundary(str):
+    """Opaque picture text next to a value expression or the closing dot."""
+
+    def __new__(cls, text, after_value):
+        token = super().__new__(cls, text)
+        token.after_value = after_value
+        return token
+
+
+class FormatValue(FormatBoundary):
+    """A picture followed by an executable value expression."""
+
+
+class FormatEnd(FormatBoundary):
+    """The closing dot of a format declaration."""
 
 
 class _EvaluatedReplacement(NamedTuple):
@@ -52,16 +78,13 @@ def perl_tokens(source, addition, token_class, documentation):
     return _tokens_in_span(source, pattern, token_class, 0, len(source))
 
 
-def _tokens_in_span(source, pattern, token_class, start, stop):
+def _tokens_in_span(source, pattern, token_class, start, stop, *, value_depth=None):  # pylint: disable=R0912
     previous = before_previous = ''
     heredocs = []
     while True:
         for match in pattern.finditer(source, start, stop):
             group = match.lastgroup
             token = match[0]
-            if group == 'perl_documentation':
-                yield from repeat('\n', token.count('\n'))
-                continue
             if heredocs and token == '\n':
                 # Keep the body and terminator as a multiline literal for NLOC.
                 start = match.start()
@@ -70,9 +93,25 @@ def _tokens_in_span(source, pattern, token_class, start, stop):
                 yield _literal_token(source, match.start(), start, token_class)
                 heredocs.clear()
                 break
-
+            if value_depth is not None:
+                # A picture resumes at a newline outside braces and brackets.
+                if token == '\n' and value_depth == 0:
+                    yield token_class(match) if token_class else token
+                    return match.end()
+                value_depth += (token in ('{', '[')) - (token in ('}', ']'))
             literal_end = None
-            if group == 'perl_quote':
+            if group is None:
+                pass    # Most tokens need no further reading.
+            elif group == 'perl_documentation':
+                yield from repeat('\n', token.count('\n'))
+                continue
+            elif group == 'perl_format':
+                if previous in _FORMAT_STATEMENT_START and (
+                        header := _FORMAT_HEADER.match(source, match.start(), stop)):
+                    start = yield from _format_tokens(source, pattern, token_class, header)
+                    before_previous, previous = previous, ';'
+                    break
+            elif group == 'perl_quote':
                 literal_end = _quote_end(source, match, previous, before_previous, heredocs)
                 if isinstance(literal_end, _EvaluatedReplacement):
                     yield from _evaluated_tokens(source, pattern, token_class, match.start(), literal_end)
@@ -89,7 +128,42 @@ def _tokens_in_span(source, pattern, token_class, start, stop):
             if not (token.isspace() or token and token[0] == '#'):
                 before_previous, previous = previous, token if literal_end is None else None
         else:
-            return
+            return stop
+
+
+def _format_tokens(source, pattern, token_class, header):
+    start, picture, stop = header.start(), header.end(), header.endpos
+    after_value = False
+    while picture < stop:
+        end = _FORMAT_LINE.match(source, picture, stop).end()
+        next_line = min(end + 1, stop)
+        if _FORMAT_END.fullmatch(source, picture, end):
+            yield _format_text(source, token_class, (start, end), FormatEnd, after_value=after_value)
+            return end
+        if source[picture] == '#':
+            # A picture comment at the start of a span must stay out of the
+            # Perl comment processor, which also handles Lizard directives.
+            if start == picture:
+                yield '\n'
+                start = next_line
+        elif _FORMAT_FIELD.search(source, picture, end):
+            yield _format_text(source, token_class, (start, end), FormatValue, after_value=after_value)
+            after_value = True
+            yield '\n'
+            next_line = yield from _tokens_in_span(source, pattern, token_class, next_line, stop, value_depth=0)
+            start = next_line
+        picture = next_line
+    if start < stop:
+        yield _format_text(source, token_class, (start, stop))
+    return stop
+
+
+def _format_text(source, token_class, span, boundary=None, *, after_value=False):
+    if token_class:
+        return token_class(_LITERAL.match(source, *span))
+    start, end = span
+    text = source[start:end]
+    return boundary(text, after_value) if boundary else text
 
 
 def _evaluated_tokens(source, pattern, token_class, start, replacement):
