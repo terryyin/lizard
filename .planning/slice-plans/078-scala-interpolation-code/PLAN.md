@@ -62,7 +62,7 @@ malformed comment, as on master.
   `lizard_ext/nesting_depth_context.py`, 256 to 257. Slice 3 owns bringing
   each to 250 or fewer along one concept.
 - `test/test_languages/testScala.py`: slice 2 owns moving the PR's tests out.
-  The 1126 lines it had on master stay.
+  The 1126 lines it had on master stay, with the PR's other tests.
 
 ## Decisive premises
 
@@ -131,7 +131,7 @@ snippets the method names, lines and CCN match the same code outside a string.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Move the tests the PR added to `testScala.py` and
 `test_scala_multiline_strings.py` that concern interpolation into
@@ -142,6 +142,11 @@ file before slices 3 and 4 edit against it.
 Proof: `testScala.py`, `test_scala_multiline_strings.py` and
 `testScalaInterpolation.py` together collect the same number of tests before
 and after, and all pass.
+
+Learnings: 18 tests moved, and the same 120 tests are collected and pass. The
+nesting metrics have their own `testScalaInterpolationNesting.py`, and
+`scala_helpers.py` holds the shared helpers. `testScala.py` has 1199 lines,
+because the PR's comment, separator and macro quote tests stay there.
 
 ### 3. Remove the two speed-only parts
 
