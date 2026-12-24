@@ -153,7 +153,7 @@ type list marking into one. 5443 passed, 6 skipped on the result.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and master, files in other languages and
 TypeScript files without these type arguments get identical results.
@@ -167,6 +167,17 @@ TypeScript files without these type arguments get identical results.
 
 Proof: the comparison summary and the list of differing functions, kept as
 local evidence.
+
+Accepted December 24 on the slice 4 tree against `fac94bb2`, whose production
+code is current master's. The comparison ran on more than the mixed corpus:
+all JS/TS sources of Axios 1.7.9 and Mongoose 8.9.5, the `base`, `editor` and
+`platform` sources of VS Code 1.96.0, Lizard's packages, 2110 sources in 26
+file types from the tests, and the story's examples. Of 4720 files and about
+54,900 functions, 10 files differ: the 8 story examples and 2 of the tests'
+TypeScript sources, all with a type literal, conditional type or function
+type among a property call's type arguments, and all at the promised values.
+No Axios, Mongoose or VS Code file moves. Only
+`typescript_type_lookahead.py` sets the mark.
 
 ### 6. Show that the analysis stays fast enough
 
