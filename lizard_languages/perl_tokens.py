@@ -33,10 +33,12 @@ _FORMAT_FIELD = re.compile(r'[@^]')
 _FORMAT_STATEMENT_START = frozenset(('', ';', '{', '}', ':'))
 _SIGILS = frozenset(('$', '@', '%', '&', '$#'))
 NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
+# Remembered instead of '::' so that Carp::croak still takes a term. $Carp::croak does not.
+_CARP_PREFIX = 'Carp::'
 _TERM_PREFIX = frozenset((
     'if', 'elsif', 'unless', 'while', 'until', 'for', 'foreach', 'when', 'given',
     'and', 'or', 'xor', 'not', 'return', 'split', 'grep', 'map', 'print', 'say',
-    'die', 'warn', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
+    'die', 'warn', 'croak', 'confess', 'carp', 'cluck', 'defined', 'length', 'scalar', 'eval', 'push', 'unshift',
 ))
 _TERM_END = frozenset((')', ']', '}', '++', '--'))
 _TOKEN_ADDITION = (
@@ -126,6 +128,8 @@ def _tokens_in_span(source, pattern, token_class, start, stop, *, value_depth=No
                     break
             yield token_class(match) if token_class else token
             if not (token.isspace() or token and token[0] == '#'):
+                if token == '::' and previous == 'Carp' and before_previous not in NAME_PREFIXES:
+                    token = _CARP_PREFIX
                 before_previous, previous = previous, token if literal_end is None else None
         else:
             return stop
