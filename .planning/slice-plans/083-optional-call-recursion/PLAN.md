@@ -264,10 +264,14 @@ With plain sets they run 812. A context lives for one file, so a plain set
 keeps a discarded function no longer than that. Use plain sets in
 `cognitive_counter.py` and in `recursive_var_scope`.
 
-This changes the production bytes of all four workloads. Measure the slowed
-one again with 12 fresh launches. The other three keep their results: the
-change replaces the container only, adds no work, and `js` and `ts` without
-`cognitive` make neither set.
+Another session lands 22 pull requests before this story, and six of them
+change the same reader. So measure what will land, and measure it whole:
+merge master with those pull requests into the story branch, take that master
+as the baseline, and run 12 fresh launches of all four workloads in rotation.
+Decided on December 25 before the first of these launches: a launch starts at
+a load below 5 with no other benchmark running, and is replaced only if
+another session reports or records its own test suite or benchmark during it.
+No launch is added or replaced for its result or for its load at the end.
 
 If the findings are more than one defect or one slowed
 owner, stop and refine this slice first.

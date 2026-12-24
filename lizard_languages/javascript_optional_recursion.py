@@ -1,7 +1,5 @@
 """Optional calls to the enclosing function, and the local bindings that hide its name."""
 
-from weakref import WeakSet
-
 
 class OptionalCallBinding(str):
     """A bare optional callee and the scopes that can bind its name."""
@@ -18,10 +16,10 @@ class OptionalCallBinding(str):
 
 
 def recursive_var_scope(context):
-    """Share hoisted var shadows across blocks without retaining discarded functions."""
+    """Share hoisted var shadows across the blocks of one file."""
     shadows = getattr(context, 'recursive_var_shadows', None)
     if shadows is None:
-        shadows = context.recursive_var_shadows = WeakSet()
+        shadows = context.recursive_var_shadows = set()
     return shadows
 
 
