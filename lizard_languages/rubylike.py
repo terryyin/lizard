@@ -126,6 +126,8 @@ class RubylikeStateMachine(RubylikeFunctionStates):
         elif token == "do" and not self.br_count:
             self.next(self._modifier_do)
         elif token in ("{", "${", "do", "begin", self.FUNC_KEYWORD):
+            if token == "do" and self.nesting:
+                self.nesting.block(self.context.current_function, "do").finish()
             self.br_count += 1
         elif closes:
             self.br_count -= 1
