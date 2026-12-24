@@ -267,7 +267,7 @@ on the 6,784 files of the archive with SHA-256
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the baseline and the story branch, the paired 95% upper
 slowdown bound is known for Go `api` and for `api --extension nd`.
@@ -291,6 +291,18 @@ Check `uptime` and `pmset -g batt`, and that no other Lizard session is
 timing. A launch starts only when the load is below 5. On December 24 the
 load was 4 to 10 with other sessions running, which was too busy. On a busy
 host, defer this slice and keep the results of slices 1 to 5.
+
+Result, December 24, 2026, 19:10 to 19:52, `d2350048` against `f5333304`: 848
+files, every eighth of 6,784, 10,585,284 bytes, 12 launches of each in
+rotation. Each launch started at a load below 5.
+
+| Workload | Combined change | 95% interval | Verdict |
+| --- | --- | --- | --- |
+| `api` | +0.56% | [-0.24%, 1.36%] | `passes` |
+| `api --extension nd` | +2.60% | [1.68%, 3.52%] | `confirmed-slowdown` |
+
+The load rose during two launches: to 6.9 in the first `api` launch and to 8.9
+in the fourth `nd` launch (+4.65%). Both are kept. Slice 7 runs for `nd`.
 
 ### 7. Bring a slowed workload below 3%
 
