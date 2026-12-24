@@ -2,7 +2,6 @@
 Language parser for Scala
 '''
 import re
-from functools import partial
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -51,14 +50,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
-        # Select extension hooks before analysis without changing custom tokenizers.
-        if self.generate_tokens is ScalaReader.generate_tokens:
-            self.generate_tokens = partial(self.generate_tokens, reader=self)
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None, *, reader=None):
-        if reader is not None:
-            reader.interpolation_braces = None
+    def generate_tokens(source_code, addition='', token_class=None):
         custom = token_class is not None or addition
         # Quoted macro arguments such as `'input` do not start character literals.
         substitution = SUBSTITUTION.search(source_code)
@@ -72,8 +66,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if substitution or RAW_QUOTES.search(source_code):
-                if reader is not None:
-                    reader.interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
                 return tokens_with_interpolation(compiled_token_pattern(addition + STRING_DELIMITERS), source_code)
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
         if not custom and source_code.count('/*') > 1:

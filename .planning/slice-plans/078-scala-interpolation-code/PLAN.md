@@ -152,7 +152,7 @@ because the PR's comment, separator and macro quote tests stay there.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Make `interpolation_braces` a fixed attribute of `ScalaReader`.
 Remove the `reader=` argument of `generate_tokens`, the `partial` in
@@ -166,6 +166,11 @@ reader, and other readers' token streams as on master.
 Proof: `nix develop -c python -m pytest test/test_languages test/test_extensions`
 passes. `git diff origin/master -- lizard_languages/token_pattern.py` is
 empty.
+
+Learnings: on the 75 corpus files every function's metrics are the same as
+before the change, plain and with `cognitive`, `nd` and `ns`. The class
+patching helpers are now in `lizard_ext/context_patching.py`, and the
+suspended scopes of a substitution are in `structure_scopes.py`.
 
 ### 4. Keep statement breaks and substitutions together
 

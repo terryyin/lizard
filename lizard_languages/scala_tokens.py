@@ -62,9 +62,7 @@ def tokens_with_interpolation(pattern, source):
                     depth -= 1
                 yield token
                 continue
-            if last_ends.get(special, len(source)) < match.end():
-                special = _UNCLOSED_RAW
-            text, pos, substitution = _string_part(source, match, special)
+            text, pos, substitution = _string_part(source, match, special, last_ends)
             yield text
             if substitution:
                 strings.append((depth, special))
@@ -94,8 +92,10 @@ def _last_interpolation_end(source, end):
     return end
 
 
-def _string_part(source, delimiter, special):
+def _string_part(source, delimiter, special, last_ends):
     """Return literal text, the next offset and whether Scala code follows."""
+    if last_ends.get(special, len(source)) < delimiter.end():
+        special = _UNCLOSED_RAW
     resumed = delimiter[0] == '}'
     start = delimiter.end() if resumed else delimiter.start()
     prefix = '"' if resumed else ''

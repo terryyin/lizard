@@ -12,6 +12,7 @@ originally written by Mehrdad Meh and Terry Yin.
 from lizard import FunctionInfo
 from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
+# Importing this module also adds the nesting-depth state to the analysis context.
 from .nesting_depth_context import patch_append_method
 from .structure_scopes import StructureScopes
 
@@ -91,7 +92,6 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         super(LizardExtension, self)._start_file(reader)
         self._if_head = False
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
-        self._open_if = False
         self._aliases = getattr(reader, 'structure_aliases', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
@@ -117,24 +117,6 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             if implied_semicolons.before_token:
                 self._state(';')
             self._state(token)
-            yield token
-
-    def _read_interpolations(self, tokens, reader):
-        self._start_file(reader)
-        opening, closing = reader.interpolation_braces
-        scopes = []
-        for token in tokens:
-            if token is opening:
-                scopes.append((self._state, self.br_count, self._open_if, len(self.structure_piles)))
-                self._open_if = False
-                self._push_scope()
-                self._state = self._state_global
-                self.br_count = 0
-            elif token is closing:
-                self._state, self.br_count, self._open_if, pile_count = scopes.pop()
-                del self.structure_piles[pile_count:]
-            else:
-                self._state(token)
             yield token
 
     def _indented_structures(self, tokens, reader):
