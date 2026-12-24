@@ -6,11 +6,9 @@ from .perl_tokens import FormatBoundary, FormatEnd, FormatValue, NAME_PREFIXES
 
 class PerlStates(CodeStateMachine):
     def __call__(self, token, reader=None):
-        # These states use no sub-states, so only the current one runs.
         if token == '{' or token == '}' or type(token) is not str:
             self._track_scope(token)
-        self._state(token)
-        self.last_token = token
+        return super().__call__(token, reader)
 
     def _track_scope(self, token):
         """Read what the token means for the package and for a format."""
