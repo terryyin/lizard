@@ -214,6 +214,15 @@ master `98ab5404`, candidate `52dc5902`, 75 files of sbt v1.10.7
 
 The `cognitive` bound is near the limit. One launch gave +7.56% and stays in.
 
+## Execution complete
+
+Product advice: no change. On the 75 corpus files, master and the result
+differ in three places, and master was wrong in each: a missed `if` in
+`printDepScopes`, the word "for" in a string counted as a loop in
+`settings`, and `validateCommands` running to line 1181 instead of 214.
+Kotlin has the same gap in its string templates. It is outside this story,
+and whether to queue it is the developer's choice.
+
 ## Story obligations
 
 ### G1. An unbalanced brace in a substitution hides its method
