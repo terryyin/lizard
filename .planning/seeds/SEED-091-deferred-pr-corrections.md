@@ -352,7 +352,7 @@ The full suite passed there, and both key examples gave the results below.
 
 **Identity:** SEED-091#go-nesting-depth-remainders
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/084-go-nesting-depth-remainders/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"cb4b9fd58bc465d828d8f8abcdf9443105feed90207bf3471531de2376204c09","plan":"65271ca5b70bf51c87905ecdfa4f39dea2a66aa131e836a1962e5c4c782c14cd"}}
 ```
 
 **Source:** What SEED-091#pr-820-go-if-initializers left unpromised when it
@@ -361,26 +361,103 @@ landed [PR #820](https://github.com/terryyin/lizard/pull/820) on December
 the history of this file and of `slice-plans/080-go-if-header-nesting/`.
 
 **Goal** — Go users who run `-END` get a nesting depth that follows the
-blocks of the function in the cases below as well. Today each of them
-reports a level too few or too many.
+blocks of the function in `for` loops, `switch` and `select` clauses, headers
+that index with a literal, and functions that use `def` or `try` as a name.
+Today each of these reports a level too few or too many.
 
-**Scope** — Not refined. Each case was observed with #820's design on Go
-1.23.4's standard library or on a short example:
+**Scope** — In Go only `if`, `for` and `case` open a level. Four corrections,
+each observed on master at `dc76a016`:
 
-- A `for` header. `for i := 0; i < n; i++ { if y {…} }` and
-  `for _, x := range []int{1, 2} { if y {…} }` report 1. In that library
-  6,227 functions have a `for` header with two semicolons, which makes
-  this the largest remainder.
-- Successive `case` clauses stack a level each. A nested `if` in an
-  `else if` body reports 1.
-- A brace inside brackets after a name in an `if` header takes the level:
-  `if m[key{1, 2}] {` and `if x := f[struct{}](); x {` report 1 for a
-  nested `if`. One function of that library, `RecordedSum`, has this form.
-- An identifier named `def` or `try` opens a level. `def := g()` with two
-  later uses gives 3. This is on master before #820 too.
+- **`for` header.** The header runs from the keyword to its body brace, and
+  the body is one level inside the `for`, whatever the header holds: the two
+  semicolons of a three-part header, a literal with an explicit type, or
+  braces inside parentheses or brackets. A function literal there stays its
+  own function with its own depth. The level ends with the body. Today the
+  first semicolon or literal brace ends the level, so the body reports a
+  level too few. 6,227 functions of Go 1.23.4's standard library have a
+  header with two semicolons, which makes this the largest remainder.
+- **`case` clause.** The level of a `case` runs to the next `case` or
+  `default` of the same `switch` or `select`, or to that statement's closing
+  brace. Sibling clauses are at the same depth. Today a clause ends only at
+  a closing brace, and at the first one. So successive clauses stack a
+  level each, and a statement after a block or a literal in the same clause
+  drops a level.
+- **Brackets in a header.** A brace inside brackets after a name does not
+  take the level of an `if` or `for` header: `m[key{1, 2}]` and
+  `f[struct{}]()`. One function of that library has this form, `RecordedSum`
+  in `cmd/go/internal/modfetch/fetch.go`. It should report 4 and reports 3.
+- **Names.** `def`, `try`, `catch`, `while` and `foreach` are not Go
+  keywords. As a variable or a label they open no level. Today each use
+  opens one.
 
-Keep the bound that SEED-091#pr-820-go-if-initializers met: Go `api` with
-and without `nd` stays below a 3% slowdown by the
-[paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md).
-A reader hook that yields per token through `nesting_depth_tokens` cost
-3.19% with `nd` for Go by itself, so that route needs another design.
+Qualify the result as SEED-091#pr-820-go-if-initializers did:
+
+- On Go 1.23.4's standard library, function lists, NLOC, CCN, token counts,
+  NS and CogC are identical to master. A sample of the nesting depth
+  differences is read from the source, and each one is explained by the four
+  corrections.
+- Go `api` with and without `nd` stays below a 3% slowdown by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  from 12 fresh launches each. A reader hook that yields per token through
+  `nesting_depth_tokens` cost 3.19% with `nd` for Go by itself, so that route
+  needs another design. The timing needs a quiet host on AC power, with a
+  load below 5, for 24 launches of about two minutes.
+
+Not promised:
+
+- A level for `default`. Its body stays at the depth of its `switch`, as in
+  C and Java.
+- A level for the block of a plain `else`. `if a {…} else { if y {…} }`
+  keeps 1, as in C and Java.
+- The same names in other languages. `int def = g(); return def + def;`
+  gives 2 in C.
+- The seed listed a nested `if` in an `else if` body reporting 1. It gives 2
+  on master at `dc76a016`, with or without an initializer, so nothing is
+  left to correct.
+
+**Key examples** — nesting depth with `-END`. `{…}` stands for a block with
+one call.
+
+```go
+func scan(n int, y bool) {
+    for i := 0; i < n; i++ {
+        if y { println(i) }
+    }
+}
+```
+
+- `scan` has 2, where master gives 1. So does a function whose outer header
+  is `for _, x := range []int{1, 2} {` or
+  `for i := m[key{1, 2}]; i < 3; i++ {`.
+- With `for i := g(func() { if y {…} }); i < n; i++ {` as the outer header,
+  the enclosing function has 2, where master gives 1, and `anonymous__0`
+  keeps 1.
+- `for i := 0; i < n; i++ {…}` followed by `if y { if y {…} }` keeps 2.
+
+```go
+func choose(x int, y bool) {
+    switch x {
+    case 1:
+        println(x)
+    case 2:
+        if y { println(x) }
+    }
+}
+```
+
+- `choose` has 2, where master gives 3. A `select` with the same two
+  clauses also has 2.
+- Three `case` clauses that each hold one call give 1, where master gives 3.
+- A single `case` that holds `if y {…}` and then `if y { if y {…} }` gives
+  3, where master gives 2. One that holds `v := T{1}` and then `if y {…}`
+  gives 2, where master gives 1.
+- `default:` with `if y {…}` keeps 1. A `switch` with a `case` inside a
+  `case`, the inner one holding `if y {…}`, keeps 3.
+
+Headers and names:
+
+- `if m[key{1, 2}] { if y {…} }` and `if x := f[struct{}](); x { if y {…} }`
+  give 2, where master gives 1.
+- `def := g()` followed by `return def + def` gives 0, where master gives 3.
+  A label `def:` on `for { if y { break def } }` gives 2, where master
+  gives 4.
