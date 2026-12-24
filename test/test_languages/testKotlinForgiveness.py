@@ -225,3 +225,34 @@ fun build(): Counter {
 }
         ''')
         self.assertEqual(["get", "next", "build"], [f.name for f in result])
+
+    def test_directive_before_a_getter_like_call_in_an_initializer_stays_with_the_expression_body(self):
+        for call in ('get("/health") { ready() }', 'get(route) { ready() }', 'get(2)'):
+            with self.subTest(call=call):
+                result = get_kotlin_function_list(f'''\
+class Router {{
+    init {{
+        fun ready() = "ok"
+        // #lizard forgives
+        {call}
+        fun next() = "next"
+    }}
+    fun after() = 1
+}}
+                ''')
+                self.assertEqual(["next", "after"], [f.name for f in result])
+
+    def test_directive_inside_a_string_template_belongs_to_the_code_after_it(self):
+        for statement, expected in (
+                ('fun grade(score: Int) = if (score >= 60) "pass" else "fail"', [("report", 1, 5), ("after", 6, 6)]),
+                ('println(it)', [("after", 6, 6)])):
+            with self.subTest(statement=statement):
+                result = get_kotlin_function_list(f'''\
+fun report(scores: List<Int>) = "Scores: ${{scores.joinToString {{
+    // #lizard forgives
+    {statement}
+    grade(it)
+}}}}"
+fun after() = 1
+                ''')
+                self.assertEqual(expected, [(f.name, f.start_line, f.end_line) for f in result])
