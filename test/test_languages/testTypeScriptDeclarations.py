@@ -251,6 +251,24 @@ function local() { return "ready" }
 """
         self.assertEqual(['local'], [f.name for f in get_ts_function_list(code)])
 
+    def test_runtime_statement_in_brackets_after_a_shorthand_ambient_module(self):
+        for statement, names in (
+                ('[1].forEach(x => console.log(x))', ['(anonymous)', 'local']),
+                ('(function init() { console.log(1) })()', ['init', 'local'])):
+            with self.subTest(statement=statement):
+                functions = get_ts_function_list(
+                    f'declare module "registry"\n{statement}\nfunction local() {{}}')
+                self.assertEqual(names, [f.name for f in functions])
+
+    def test_ambient_module_body_can_start_on_the_next_line(self):
+        code = """declare module "registry"
+{
+  class Registry { open(key: string): object }
+}
+function local() { return "ready" }
+"""
+        self.assertEqual(['local'], [f.name for f in get_ts_function_list(code)])
+
     def test_ambient_variable_named_global_keeps_following_runtime_function(self):
         code = """declare const global: boolean
 function local() { return global }
@@ -265,6 +283,11 @@ function local() { return global }
                 functions = get_ts_function_list(
                     directive + '  open(key: string): object;\n}\nfunction run() { return 1; }')
                 self.assertEqual(['run'], [f.name for f in functions])
+
+    def test_forgive_directive_before_a_shorthand_module_ends_with_it(self):
+        functions = get_ts_function_list(
+            '// #lizard forgives\ndeclare module "host"\nfunction run() { return 1; }')
+        self.assertEqual(['run'], [f.name for f in functions])
 
     def test_forgive_directive_after_a_shorthand_module_reaches_the_function(self):
         functions = get_ts_function_list(
