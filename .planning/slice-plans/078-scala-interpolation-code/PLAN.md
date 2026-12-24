@@ -49,6 +49,21 @@ malformed comment, as on master.
   `analyze_file.analyze_source_code`. `testScala.py` is 1126 lines on master
   and the PR adds 331 more. Slice 2 moves the PR's interpolation tests there.
 
+## Reorganization of oversized files
+
+- `lizard_languages/scala.py`: 359 lines before the merge, 470 after it. The
+  source tokenizing (string parts, brace marks, nested comments and their
+  patterns) goes to `lizard_languages/scala_tokens.py`. `ScalaStates` and
+  `_NameContinuation` go to `lizard_languages/scala_states.py`, the module
+  and content that #733's branch already uses, so that the later merge
+  differs only where #750 changed the states. Slice 1's refactoring owns
+  both.
+- `lizard_ext/lizardns.py`, 239 to 259, and
+  `lizard_ext/nesting_depth_context.py`, 256 to 257. Slice 3 owns bringing
+  each to 250 or fewer along one concept.
+- `test/test_languages/testScala.py`: slice 2 owns moving the PR's tests out.
+  The 1126 lines it had on master stay.
+
 ## Decisive premises
 
 Observed December 24, 2026 under Nix Python on master `1c6d94ff` and on
@@ -75,7 +90,9 @@ library against master `aec7743f`. Those are the contributor's figures, for
 code with both speed-only parts. No Scala corpus is retained on this host
 under `.planning/evidence/`. Slice 5 freezes one and measures the candidate.
 
-**Open: #733.** Its code is not on master. Slice 1 checks again at the start.
+**#733 at Take.** Its code was not on master `dc76a016` when slice 1 ran on
+December 24, so slice 4 does not apply. #733's story keeps the duty. Check
+once more before the work lands.
 
 ## Ordered slices
 
@@ -83,7 +100,7 @@ under `.planning/evidence/`. Slice 5 freezes one and measures the candidate.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the story's four key examples, when Lizard analyzes them as
 Scala, `label`, `raw`, `nested` and `arms` have CCN 2, 3, 3 and 4, `plain`
@@ -102,6 +119,13 @@ holds the four examples. They fail on master, apart from the `plain` and
 `simple` controls, and pass after the merge.
 `nix develop -c python -m pytest test/test_languages test/test_extensions`
 passes.
+
+Learnings: #750's head was still `80eefcf3`, and it is merged with its history
+kept. The review of the five commits found one regression. An unclosed `"""`,
+which is also valid XML text, took the rest of the file as string text and hid
+the methods after it. Slice 1 corrects it: without a closing triple quote
+ahead, the text ends at the next quote or line break. In 2080 generated
+snippets the method names, lines and CCN match the same code outside a string.
 
 ### 2. Gather the interpolation tests in one module
 
@@ -130,7 +154,8 @@ Remove the `reader=` argument of `generate_tokens`, the `partial` in
 `__init__` and the write to the reader. Restore `tokens_in_span` to master's
 form. Keep the test that a custom tokenizer and configured states still work.
 If the extensions then choose a slower path for every Scala file, that is the
-cost slice 5 measures. This leaves the tokenizer with no effect on its
+cost slice 5 measures. Bring `lizardns.py` and `nesting_depth_context.py` to 250
+lines or fewer, as the reorganization section says. This leaves the tokenizer with no effect on its
 reader, and other readers' token streams as on master.
 
 Proof: `nix develop -c python -m pytest test/test_languages test/test_extensions`
@@ -183,6 +208,13 @@ Condition: a quiet host on AC power with nothing else running, for 48
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because sibling stories time on this host. On a busy host,
 defer the timing and continue with the rest.
+
+## Story obligations
+
+### G1. An unbalanced brace in a substitution hides its method
+Reported: slice 1 — "An unbalanced `{` inside a substitution hides the method that holds it."
+Story clause: "The enclosing statement, an `else if` arm that holds the string, and the methods after it keep their boundaries and metrics."
+Disposition: no user cost "Scala users get the decisions inside `${...}` counted in the method that holds the string.": a substitution with an unbalanced brace does not compile, and the same brace in code outside a string hides the method on master too.
 
 ## Verification and PR disposition
 
