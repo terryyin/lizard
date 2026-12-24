@@ -3,8 +3,8 @@
 from itertools import tee
 
 from .javascript_expression import (
-    TypeArgumentEnd, active_js_state, awaiting_function_body,
-    end_before_line_token)
+    TypeArgumentEnd, active_js_state, awaiting_line_token,
+    end_before_line_token, mark_class_field_semicolon, mark_class_field_start)
 from .typescript_signatures import (
     ArrowParameterOpen, ReturnTypeColon, constructor_has_function_type,
     is_arrow_parameter_group, is_generator_method,
@@ -58,6 +58,8 @@ class TypeScriptPreprocessMixin:
         type_alias = None
         type_arguments, mark_call_commas = None, False
         special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
+        if not self.context.class_field_annotations:
+            special_tokens |= {'class'}
         while True:
             for token in tokens:
                 call_type_open = False
@@ -89,6 +91,7 @@ class TypeScriptPreprocessMixin:
                             yield token
                             break
                     if line_start and not token.startswith(_COMMENT_STARTS):
+                        token = mark_class_field_start(state, token)
                         line_start = False
                         end_before_line_token(state, arrows, token)
                     if export_prefix and not token.startswith(_COMMENT_STARTS):
@@ -218,6 +221,10 @@ class TypeScriptPreprocessMixin:
                             yield token
                             break
                     else:
+                        if token == 'class':
+                            special_tokens |= {';'}     # It can end a field.
+                        elif token == ';':
+                            token = mark_class_field_semicolon(state, token)
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
                             if token == 'return':
@@ -245,7 +252,7 @@ class TypeScriptPreprocessMixin:
                         keyword = None
                     if member_access and _ends_a_number(before_dot):
                         member_access = False
-                    if arrows or awaiting_function_body(state):
+                    if arrows or awaiting_line_token(state):
                         line_start = True
                     yield token
             else:
