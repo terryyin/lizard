@@ -68,6 +68,17 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
             else:
                 yield from mark_header_braces(matches, None, token, function)
 
+    def preprocess(self, tokens):
+        """Drop spaces. A line break can end a declaration that has no body."""
+        state = self.parallel_states[0]
+        for token in tokens:
+            if not token.isspace():
+                yield token
+            elif token == '\n':
+                if state.array_literal:
+                    state.statemachine_before_return()
+                yield token
+
     def __call__(self, tokens, reader):
         self.context = reader.context
         state = self.parallel_states[0]
@@ -85,6 +96,9 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
 
 class GoStates(GoLikeStates):  # pylint: disable=R0903
     """Distinguish declarations, literals and function types before opening one."""
+
+    # In a result such as `[size(Header{})]byte`. Every brace makes a new state.
+    array_literal = False
 
     def _state_global(self, token):
         if token == 'func':
@@ -157,7 +171,35 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
             if self.last_token in ('struct', 'interface'):
                 self.next(self._inline_result_type, token)
             else:
+                if self.array_literal:
+                    self.array_literal = False
                 self.next(self._function_impl, token)
+        elif token == '[':
+            self.next(self._result_length, token)
+        elif token == ';' and self.array_literal:
+            self._finish_result()
+
+    @GoLikeStates.read_inside_brackets_then('[]', '_expect_function_impl')
+    def _result_length(self, token):
+        if token == 'func':
+            self.br_count = 0
+            self.array_literal = False
+        elif token == '{':
+            self.array_literal = True
+            self.sub_state(self.statemachine_clone())
+
+    def statemachine_before_return(self):
+        if self.array_literal and self._state == self._expect_function_impl:
+            token = self.last_token
+            if token in (')', ']', '}') or (
+                    token.isidentifier() and token not in (
+                        'chan', 'func', 'interface', 'map', 'struct')):
+                self._finish_result()
+
+    def _finish_result(self):
+        self.array_literal = False
+        self.context.end_of_function()
+        self._state = self._state_global
 
     @GoLikeStates.read_inside_brackets_then('{}', '_expect_function_impl')
     def _inline_result_type(self, token):
