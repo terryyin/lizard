@@ -323,6 +323,15 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Slice 7 intervals became stale after later reader repairs and later trunk production changes. Several 12-launch comparisons were archived and restarted. Host load produced invalid short-batch launches and competing-load replacements. The final quiet series settled `api` inside 3% and left `api-parameters` and cognitive as confirmed slowdowns. Qualification was not claimed. PR #800 stayed open.
   - Inference: A shared host still cannot keep a 12-launch paired series quiet while trunk production keeps moving. Each session still writes its own driver, load check and replacement rule.
 
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T14:50:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `efe3f512`, slices 3 and 4; merge `749d43c7`.
+  - Observed effect: The first of 60 launches waited 61 minutes for other sessions' benchmarks. While the series waited and ran, until 18:17, #750 landed with its own Scala counter. The code had to be combined and Scala timed again with 24 launches in 28 minutes. Four of 88 launches were replaced for a recorded benchmark or load.
+  - Inference: Source freshness was checked before the series was queued, not when it could start. #750 was already Taken, so timing Scala last would have saved the first 24 Scala launches.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -493,6 +502,13 @@ Other. The plan format accepts only `planned` and `done` for an ordered slice. A
   - Evidence: plan 078 at `dd920476`, slice 4 "Applies only when slice 1 found #733's Scala counter on master"; `story-obligations.mjs check` answered `unreadable-slices` for `Status: skipped` on 2026-12-24 between 15:49 and 15:51 +08:00; `eb5844d0`.
   - Observed effect: One delivery attempt stopped. The slice was removed from the ordered slices, and its reason and remaining duty moved to Current decisions.
   - Inference: Planning could keep such work as a decision with a trigger until the condition holds.
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T18:18:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `1d2afae0`, slice 4 "Applies only when slice 3 confirms a slowdown"; plan at `b8fcd58b`.
+  - Observed effect: No workload was slowed, so the slice was removed from the ordered slices when the plan was revised. No delivery attempt stopped.
 
 ## Retention
 

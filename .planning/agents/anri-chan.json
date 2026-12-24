@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Anri-chan",
-  "email": "anri-chan@example.org",
-  "identity": "SEED-091#pr-733-statement-breaks",
-  "mode": "story-branch",
-  "branch": "claude/end-logical-sequences-at-statement-breaks-in-kot",
-  "host": "claude"
-}
