@@ -36,7 +36,8 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  nested_functions=False, reserved_structures=False,
                  optional_chaining=False, tagged_colons=False,
                  member_access=_MEMBER_ACCESS,
-                 self_references=_SELF_REFERENCES, self_is_parameter=False):
+                 self_references=_SELF_REFERENCES, self_is_parameter=False,
+                 methods_need_receiver=False):
         # Structures the reader does not list; completed in ``for_reader``.
         self.ifs = frozenset(ifs)
         self.else_ifs = frozenset(else_ifs)
@@ -78,6 +79,8 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         # That reference is an ordinary first parameter, and the name of a
         # method includes its table: ``function M.f(self)``.
         self.self_is_parameter = self_is_parameter
+        # A bare call in a method reaches a function, never the method.
+        self.methods_need_receiver = methods_need_receiver
 
     def for_reader(self, reader):
         """A copy with the roles of the reader's control-flow keywords added."""
@@ -123,7 +126,8 @@ _PROFILES = {
     'vue': _Profile(**_JS_LIKE),
     'svelte': _Profile(**_JS_LIKE),
     'php': _Profile(member_access=_MEMBER_ACCESS | {'?->'},
-                    self_references=_SELF_REFERENCES | {'$this'}, **_C_LIKE),
+                    self_references=_SELF_REFERENCES | {'$this'},
+                    methods_need_receiver=True, **_C_LIKE),
     'ttcn': _Profile(**_C_LIKE),
     'solidity': _Profile(catches=('catch',), **_C_LIKE),
     'go': _Profile(switches=('switch', 'select'), gotos=('goto',),

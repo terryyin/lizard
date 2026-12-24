@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "sessionId": "b31cdab4-0512-4ee2-9785-3b30bec74580",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-24T10:59:29.856Z",
+  "story": "SEED-091#pr-733-statement-breaks",
+  "ranges": [
+    {
+      "base": "1d2afae0ad1c6e0d733c51cdaeabcb1636a01948",
+      "candidate": "fe51754e7b214042dd650ebff0cfe57830d5df4e"
+    },
+    {
+      "base": "fe51754e7b214042dd650ebff0cfe57830d5df4e",
+      "candidate": "d83635ec1120d0b766f44ab66a9331450b529029"
+    },
+    {
+      "base": "d83635ec1120d0b766f44ab66a9331450b529029",
+      "candidate": "b8fcd58beec6a2cb674aecdf63698813f5b9d25e"
+    },
+    {
+      "base": "b8fcd58beec6a2cb674aecdf63698813f5b9d25e",
+      "candidate": "1c4ab00428db00722a4902e865332fcc4512750b"
+    },
+    {
+      "base": "1c4ab00428db00722a4902e865332fcc4512750b",
+      "candidate": "efe3f512095d6982c4aa25600f528fa4317e3a80"
+    },
+    {
+      "base": "efe3f512095d6982c4aa25600f528fa4317e3a80",
+      "candidate": "c8ebb4ebafa007c7bdb57f7d9e9f55380b4edcb4"
+    }
+  ]
+}

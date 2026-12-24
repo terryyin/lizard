@@ -55,3 +55,19 @@ fun select(ready: Boolean, cache: Cache, key: Int): Int {
 }
         ''')
         self.assertEqual([(0, 0)] + value, expression)
+
+    def test_when_arm_does_not_inherit_the_anonymous_condition_depth(self):
+        for separator in (" ", "\n            "):
+            with self.subTest(separator=separator):
+                code = """
+fun classify(candidate: Any, n: Int): Int {
+    return when (candidate) {
+        fun(k: Int) = if (k < n) 1 else 2BREAK-> if (n > 0) { if (n > 1) 1 else 2 } else 0
+        else -> 0
+    }
+}
+""".replace("BREAK", separator)
+                functions = FileAnalyzer(get_extensions(["ns"])).analyze_source_code(
+                    "case.kt", code).function_list
+                self.assertEqual([("", 1), ("classify", 2)],
+                                 [(f.name, f.max_nested_structures) for f in functions])
