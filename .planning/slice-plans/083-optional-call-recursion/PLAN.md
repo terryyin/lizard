@@ -133,7 +133,7 @@ The code is in `javascript_conditional_colons.py`, 99 lines.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Move the other two concepts out of `javascript_functions.py`, as
 decided above. Results do not change. Slice 3 then merges into a file with
@@ -141,6 +141,13 @@ room for the PR's lines.
 
 Proof: the same command passes before and after. `javascript_functions.py`
 is at most 239 lines and each new module at most 250.
+
+Result: 4682 passed and 4 skipped, as before. `javascript_functions.py` has
+234 lines, `javascript_ended_signatures.py` 149 and
+`javascript_async_parameters.py` 49. `_pop_function_from_stack` moved with
+the ended signatures, because it closes the body of the arrow that it ends.
+The PR head still conflicts here in one hunk: it adds two attributes under the
+class line, which now names the mixins. Slice 3 keeps both.
 
 ### 3. Count an optional call to the enclosing function as recursion
 
