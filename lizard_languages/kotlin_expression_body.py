@@ -95,6 +95,8 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
         _, token = next(parts, (-1, None))
         while token == '@' or token in _MODIFIERS:
             _, token = _after_annotations(parts) if token == '@' else next(parts, (-1, None))
+        if token == 'get' and next(parts, (-1, None))[1] == '(' and next(parts, (-1, None))[1] != ')':
+            return False  # A getter has no parameters: `get("/")` is a call.
         if token in _MEMBERS:
             return self.context.stacked_functions[-1] is self._parent._accessor_declaration_scope
         return token in _DECLARATIONS

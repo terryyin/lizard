@@ -61,5 +61,7 @@ class _InterpolationScope:
     def end_body_before(*_):
         return False
 
+    starts_declaration = end_body_before
+
     def end(self):
         self._expression_bodies.pop()
