@@ -12,6 +12,7 @@ class StructureScopes(ExtensionBase):
         super().__init__(context)
         self._body_scopes = None
         self._open_ifs = None
+        self._open_if = False
         self.structure_piles = [0]  # Invariant: must always have at least one element
 
     def _start_file(self, reader):
@@ -21,7 +22,27 @@ class StructureScopes(ExtensionBase):
         # The index in structure_piles of the body of each Rust function.
         self._body_scopes = {} if 'rust' in languages else None
         self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
+        self._open_if = False
         self.structure_piles = [0]
+
+    def _read_interpolations(self, tokens, reader):
+        """Suspend the enclosing statement while a substitution's own scope is open."""
+        self._start_file(reader)
+        opening, closing = reader.interpolation_braces
+        scopes = []
+        for token in tokens:
+            if token is opening:
+                scopes.append((self._state, self.br_count, self._open_if, len(self.structure_piles)))
+                self._open_if = False
+                self._push_scope()
+                self._state = self._state_global
+                self.br_count = 0
+            elif token is closing:
+                self._state, self.br_count, self._open_if, pile_count = scopes.pop()
+                del self.structure_piles[pile_count:]
+            else:
+                self._state(token)
+            yield token
 
     def _push_scope(self):
         """Push a new scope level. Safe to call anytime."""
