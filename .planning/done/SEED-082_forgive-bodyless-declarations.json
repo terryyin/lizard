@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-082#forgive-bodyless-declarations",
+  "title": "Forgive directives do not leak past bodyless declarations (PR #769)",
+  "completedAt": "2026-11-30T23:52:35.161Z",
+  "developer": "Terry Yin",
+  "agent": "Maki-chan",
+  "host": "claude"
+}

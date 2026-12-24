@@ -48,6 +48,17 @@ export async function git(cwd, ...args) {
   return exec(executable, args, { cwd });
 }
 
+// Every value `cwd` configures for `key`, none when it is unset.
+export async function configuredValues(cwd, key) {
+  try {
+    const { stdout } = await git(cwd, "config", "--get-all", key);
+    return stdout.split("\n").filter(Boolean);
+  } catch (error) {
+    if (error.code === 1) return [];
+    throw error;
+  }
+}
+
 function signalProcessGroup(pid, signal) {
   try {
     process.kill(-pid, signal);
