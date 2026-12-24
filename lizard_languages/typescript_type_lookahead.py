@@ -198,8 +198,8 @@ def _read_async_angle(tokens, state, member_access):
         # through the formal list. A return annotation may sit between
         # ')' and '=>', so this does not wait for an immediate arrow.
         _, formal_open = bounds
-        marked = [*_marked_type_list(tokens, formal_open, ArrowTypeParameter),
-                  ArrowParameterOpen(next(tokens))]
+        marked = [*_marked_type_list(tokens, formal_open, ArrowTypeParameter)]
+        marked.append(ArrowParameterOpen(next(tokens)))
         return tokens, marked, False
     if bounds is not None:
         # Depth 0 can accept a later '=>' as an arrow return. A call's
