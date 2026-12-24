@@ -163,7 +163,7 @@ The infix case after a substitution failed until the tracking was restored.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given master and the story branch, sources without a statement
 break between two sequences get identical results, and the paired 95% upper
@@ -196,6 +196,15 @@ rerun of that whole comparison before it starts, under the
 [performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
 
 Condition: AC power, and no other benchmark or heavy load during a launch.
+
+Accepted, `ca807654` against the merged branch: the four corpora again gave
+identical results, and 12 launches each gave
+
+- Scala with `cognitive`: +1.05%, -0.07% to +2.18%, `passes`.
+- Scala without extension: +0.23%, -0.39% to +0.86%, `passes`.
+
+Of 88 launches in both sets, four were replaced, each for a benchmark or load
+recorded during it.
 
 ## Verification and PR disposition
 
