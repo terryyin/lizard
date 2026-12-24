@@ -167,7 +167,8 @@ fun outer(): Int {
 
     def test_directive_before_a_call_with_a_keyword_name_stays_with_the_expression_body(self):
         for statement in ('get(2)', 'get(route)', 'get("/") { 1 }', 'get()', 'set("a", 1)', 'open(file)',
-                          'data.push(1)', 'value = 3', 'init()', 'constructor.call()'):
+                          'data.push(1)', 'value = 3', 'init()', 'constructor.call()',
+                          'get() { ready() }', 'set(key) { ready() }', 'init { ready() }', 'constructor("key")'):
             with self.subTest(statement=statement):
                 result = get_kotlin_function_list(f'''\
 fun outer() {{
@@ -196,7 +197,9 @@ class Service {{
     def test_directive_before_an_accessor_ends_the_expression_body(self):
         for first, second, kept in (("get() = 1", "set(v) { save(v) }", "get"),
                                     ("set(v) = save(v)", "get() = 1", "set"),
-                                    ("get() = 1", "private set(v) { save(v) }", "get")):
+                                    ("get() = 1", "private set(v) { save(v) }", "get"),
+                                    ("get() = 1", "set(v: Int) { save(v) }", "get"),
+                                    ("get() = 1", "private @Inject set(v) { save(v) }", "get")):
             with self.subTest(second=second):
                 result = get_kotlin_function_list(f'''\
 class Service {{
@@ -207,3 +210,18 @@ class Service {{
 }}
                 ''')
                 self.assertEqual([kept], [f.name for f in result])
+
+    def test_directive_before_an_accessor_of_a_local_class_ends_the_expression_body(self):
+        result = get_kotlin_function_list('''\
+fun build(): Counter {
+    class Local : Counter {
+        var count: Int
+            get() = 1
+            // #lizard forgives
+            set(v) { save(v) }
+        fun next() = 3
+    }
+    return Local()
+}
+        ''')
+        self.assertEqual(["get", "next", "build"], [f.name for f in result])
