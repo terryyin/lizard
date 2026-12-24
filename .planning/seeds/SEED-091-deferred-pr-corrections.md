@@ -91,38 +91,99 @@ function after(flag: boolean) { return flag ? 1 : 0; }
 
 **Identity:** SEED-091#pr-750-scala-interpolation
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/078-scala-interpolation-code/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d209934a99469ecf8f36bce312e06a5e9f44b76ba2b70bbd3f0695f25dee0b4e","plan":"05e5362cc84f5859215595656cf839543cf3f846f6ea08ddaf48d2e9d350a0d0"}}
 ```
 
-**Source:** [PR #750](https://github.com/terryyin/lizard/pull/750) at
-`0e56d690`, reviewed on December 22, 2026 under SEED-098.
+**Source:** [PR #750](https://github.com/terryyin/lizard/pull/750), reviewed
+at `0e56d690` on December 22, 2026 under SEED-098. The contributor has since
+moved it to `80eefcf3`.
 
 **Goal** — Scala users get the decisions inside `${...}` counted in the
-method that holds the string. Today Lizard skips them. The contributor gets
-#750 merged or replaced.
+method that holds the string. Today Lizard reads an interpolated string as one
+token and skips them. The contributor gets #750 merged or replaced.
 
-**Scope** — The defect is confirmed on master at `e7c1ae10`, and 11 of the
-PR's 102 tests fail there. The PR conflicts with master in `lizardnd.py`, whose
-state moved to `nesting_depth_context.py`, and with other PRs of the same
-batch. Settle these before it lands:
+**Scope**
 
-- #829, now merged, and #750 each add a scanner for nested Scala comments.
-  Keep the merged one.
+Required behavior:
+
+- Code inside `${...}` of an interpolated string counts in the enclosing
+  method. This holds for any interpolator prefix (`s`, `f`, `raw` or a custom
+  one), for `"..."` and `"""..."""`, and for a string inside a substitution.
+- CCN, token count, and the `cognitive`, `nd` and `ns` extensions all read the
+  substitution as code. The token count rises because that code now counts as
+  tokens.
+- The text of the string stays text. A string without an interpolator prefix,
+  `$name` and `$$` add no decision.
+- The string continues after the closing brace. The enclosing statement, an
+  `else if` arm that holds the string, and the methods after it keep their
+  boundaries and metrics.
+
+State on December 24, 2026: `80eefcf3` merges into master without conflict, and
+the merged tree passes the full suite. It keeps the nested comment scanner that
+#829 merged, and it carries the `else if` handling that #754 merged. The key
+examples below hold on that merge. Still to settle before it lands:
+
+- Review the five commits after `0e56d690`, which no review has covered.
+- The PR spreads the concept over four places: a second brace counter in
+  `cognitive_indent.py`, an `interpolation_braces` branch in each of
+  `lizardnd.py` and `lizardns.py`, and a tokenizer that changes a field of its
+  reader at each call. Prefer one owner for "a substitution is a nested code
+  block" where the existing counters allow it.
+- The PR also changes `tokens_in_span` in `token_pattern.py`, which other
+  readers share, and the Scala separator patterns. Both are there for speed.
+  Keep each only when it is correct for its other consumers and the
+  measurement needs it.
 - [#733](#pr-733-statement-breaks) gives Scala a cognitive counter that ends
-  logical sequences at line breaks. #750 selects a different counter for Scala.
-  Whichever lands second must do both.
-- #754 changes how an `else if` reopens its level. #750 saves and restores the
-  same pending `else` around an interpolation.
-- Measure Scala with `cognitive`, `nd` and `ns` by the paired protocol.
+  logical sequences at line breaks. #750 selects a different counter for
+  Scala. Whichever lands second must do both. #733 is still open.
+- Measure by the paired protocol against current master, with 12 fresh
+  launches for each comparison: Scala through the API, plain and with
+  `cognitive`, `nd` and `ns`. When the `tokens_in_span` change stays, measure
+  one other reader that it reaches. Each 95% upper bound must be below 3%.
+  The contributor's own figures are not that evidence.
+  The timing needs a quiet host on AC power for about an hour.
 
-**Key example** — `label` has CCN 2 and `next` CCN 1. Today `label` has 1.
+Scope limits: Kotlin has the same gap, since `"${if (ok) 1 else 2}"` adds no
+decision there. This story does not change Kotlin. A `*/` inside a string can
+still close a malformed comment, as on master.
 
-```scala
-object Status {
-  def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
-  def next() = 1
-}
-```
+**Key examples**
+
+- `label` has CCN 2 and `next` CCN 1. Today `label` has 1. With `cognitive`,
+  `nd` and `ns`, `label` has 2, 1 and 1. Today it has 0 for each.
+
+  ```scala
+  object Status {
+    def label(ok: Boolean): String = s"status: ${if (ok) "ready" else "failed"}"
+    def next() = 1
+  }
+  ```
+
+- A raw string and a nested string count too. `raw` has CCN 3 and `nested`
+  CCN 3. Today they have 1 and 2.
+
+  ```scala
+  def raw(ok: Boolean, n: Int) = s"""a ${if (ok && n > 0) "x" else "y"} b"""
+  def nested(a: Boolean, b: Boolean) = s"${if (a) s"${if (b) 1 else 2}" else "z"}"
+  ```
+
+- Text stays text. Both methods keep CCN 1.
+
+  ```scala
+  def plain(n: Int): String = "a ${if (n) 1 else 2}"
+  def simple(n: Int) = s"n=$n and ${n + 1}"
+  ```
+
+- The `else if` arm goes on after its string. `arms` has CCN 4 and nesting
+  depth 2, and `after` keeps CCN 1. Today `arms` has CCN 3 and depth 1.
+
+  ```scala
+  def arms(a: Boolean, b: Boolean, n: Int): String =
+    if (a) s"first ${n}"
+    else if (b) s"second ${if (n > 0) n else 0}"
+    else s"third $n"
+  def after() = 1
+  ```
 
 <a id="pr-774-optional-recursion"></a>
 
