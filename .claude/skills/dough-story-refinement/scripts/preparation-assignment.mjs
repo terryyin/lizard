@@ -10,6 +10,9 @@
 // `continue` is for a retained start: verify the existing workspace/branch and
 // allocation, optionally against its saved receipt. --recover-unannounced may
 // announce only after proving the retained start stopped before its commit.
+// In a cloud host's session, or given its launch's `--hosted-start` input, a
+// new announcement stands exactly on the revision that input names or is
+// refused.
 // `start --one-shot` establishes the workspace, or with `--default-main` takes
 // the default checkout as it is, and publishes nothing; `recheck` checks on
 // fetched trunk that no other owner has taken up its story before its result
@@ -29,16 +32,17 @@ const operations = {
   start: (input) =>
     sessionPolicy(input).tracking === "one-shot"
       ? startOneShotPreparation(input)
-      : startPreparation(input),
-  continue: (input) => startPreparation({ ...input, continueOnly: true }),
+      : startPreparation(input, process.env),
+  continue: (input) =>
+    startPreparation({ ...input, continueOnly: true }, process.env),
   release: releasePreparation,
   abandon: abandonPreparation,
   recheck: recheckOneShotPreparation,
 };
 
 const usage =
-  "usage: preparation-assignment.mjs start [--integration PATH] [--repository PATH] --workspace PATH [--branch NAME] --identity ID --remote NAME --target BRANCH --push-authorized [--host claude|codex|cursor] [--model TEXT]\n" +
-  "       preparation-assignment.mjs continue --workspace PATH --branch NAME --identity ID --remote NAME --target BRANCH --push-authorized [--expected-agent NAME] [--expected-allocation SHA] [--recover-unannounced]\n" +
+  "usage: preparation-assignment.mjs start [--integration PATH] [--repository PATH] --workspace PATH [--branch NAME] --identity ID --remote NAME --target BRANCH --push-authorized [--host claude|codex|cursor] [--model TEXT] [--hosted-start JSON]\n" +
+  "       preparation-assignment.mjs continue --workspace PATH --branch NAME --identity ID --remote NAME --target BRANCH --push-authorized [--expected-agent NAME] [--expected-allocation SHA] [--recover-unannounced] [--hosted-start JSON]\n" +
   "       preparation-assignment.mjs start --one-shot [--default-main] [--integration PATH] [--repository PATH] --workspace PATH [--branch NAME] --identity ID --remote NAME --target BRANCH [--auto-land --push-authorized]\n" +
   "       preparation-assignment.mjs recheck --workspace PATH --identity ID --remote NAME --target BRANCH\n" +
   "       preparation-assignment.mjs release --workspace PATH --identity ID --remote NAME --target BRANCH\n" +

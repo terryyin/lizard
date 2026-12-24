@@ -22,7 +22,8 @@ Generated code
 -----------------------------
 
 Lizard has a simple solution with generated code. Any code in a source file that is following
-a comment containing "GENERATED CODE" will be ignored completely. The ignored code will not
+a comment containing "GENERATED CODE", or a line comment matching the Go convention
+``^// Code generated .* DO NOT EDIT\.$``, will be ignored completely. The ignored code will not
 generate any data, except the file counting.
 
 

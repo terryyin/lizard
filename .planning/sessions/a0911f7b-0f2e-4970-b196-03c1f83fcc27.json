@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "a0911f7b-0f2e-4970-b196-03c1f83fcc27",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-18T15:31:03.960Z",
+  "story": "SEED-091#merged-batch-performance",
+  "ranges": [
+    {
+      "base": "a97676282bc0c09ce87776909804d201b1fa1f56",
+      "candidate": "892d54511c75b28a25c2c330e53d7efa82dffd4c"
+    }
+  ]
+}
