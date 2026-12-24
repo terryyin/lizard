@@ -229,3 +229,10 @@ def _after_annotations(parts):
                     break
             pos, token = next(parts, (-1, None))
     return pos, token
+
+
+class ExpressionBodyEnds:  # pylint: disable=R0903
+    '''An expression body ends without a `;` or a `}`. The extensions that
+    count nested structures and nesting depth read a `;` there.'''
+
+    before_token = False

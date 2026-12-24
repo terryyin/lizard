@@ -30,7 +30,12 @@ class StructureScopes(ExtensionBase):
         self._start_file(reader)
         opening, closing = reader.interpolation_braces
         scopes = []
+        ends = None
+        if hasattr(reader, 'implied_semicolons'):
+            tokens, ends = reader.implied_semicolons(tokens)
         for token in tokens:
+            if ends and ends.before_token:
+                self._state(';')
             if token is opening:
                 scopes.append((self._state, self.br_count, self._open_if, len(self.structure_piles)))
                 self._open_if = False
