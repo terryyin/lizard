@@ -261,13 +261,13 @@ function local() { return "ready" }
                 self.assertEqual(names, [f.name for f in functions])
 
     def test_ambient_module_body_can_start_on_the_next_line(self):
-        code = """declare module "registry"
-{
-  class Registry { open(key: string): object }
-}
-function local() { return "ready" }
-"""
-        self.assertEqual(['local'], [f.name for f in get_ts_function_list(code)])
+        for body in ('class Registry { read: (x: number) => boolean; }',
+                     '// #lizard forgives\n  export const x: number;'):
+            with self.subTest(body=body):
+                functions = get_ts_function_list(
+                    f'declare module "registry"\n{{\n  {body}\n}}\n'
+                    'function local() { return "ready" }')
+                self.assertEqual(['local'], [f.name for f in functions])
 
     def test_ambient_variable_named_global_keeps_following_runtime_function(self):
         code = """declare const global: boolean
