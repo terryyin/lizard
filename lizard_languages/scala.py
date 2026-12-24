@@ -7,12 +7,13 @@ from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
 from . import code_reader
+from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .scala_states import (
     ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
     _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
-    INTERPOLATION_CLOSE, INTERPOLATION_OPEN, RAW_QUOTES, STRING_DELIMITERS,
-    SUBSTITUTION, tokens_with_interpolation, tokens_with_nested_comments)
+    RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
+    tokens_with_nested_comments)
 __author__ = 'David Baum'
 
 # A type operator can contain '='. An identifier can end in an operator
