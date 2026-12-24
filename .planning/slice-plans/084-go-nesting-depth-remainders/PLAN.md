@@ -214,7 +214,7 @@ ones that the Go reader does not use.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given every `.go` file under `src/` of `go1.23.4.src.tar.gz`,
 when the baseline and the story branch analyze it, function lists, lines,
@@ -234,6 +234,34 @@ difference that is read is explained by slices 1 to 4.
 Proof: the comparison reports no difference outside nesting depth, and the
 36 readings are recorded in this plan with no wrong turn. A difference that
 no correction explains stops the slice: report it with its source lines.
+
+Result, December 24, 2026, `d2350048` against `f5333304` under Nix Python 3.9
+on the 6,784 files of the archive with SHA-256
+`ad345ac421e90814293a9699cca19dd5238251c3f687980bbcae28495b263531`:
+
+- 68,939 functions on each side. No difference without extensions, and none
+  outside nesting depth with `nd`, `ns` and `cognitive`.
+- Nesting depth rises for 3,083 functions and falls for 2,698. A run of each
+  slice's commit shows which corrections moved each one: only `for` headers
+  2,970, only clauses 2,605, only names 74, only brackets 2, several 130.
+  `RecordedSum` goes from 3 to 4.
+- An independent count over Go's own syntax tree (`go/ast`, Go 1.27.4) gives
+  the same depth for all 68,213 functions that it matches by file and lines.
+  On master 5,757 of them differ. The other 726 are in files that Go cannot
+  parse, or start at a declaration without a body, where Lizard has the same
+  boundaries on master.
+- The 36 readings follow, by the deepest chain of blocks in the source. No
+  wrong turn.
+
+| Read functions | Master to branch | Explained by |
+| --- | --- | --- |
+| `testYCbCr`, `TestDrawOverlap`, `processSOS`, `TestReplaceOverlap`, `TestReader`, `TestNotEqual` | 1 to 7, 1 to 6, 3 to 8, 1 to 6, 1 to 5, 1 to 5 | nested `for` headers with semicolons |
+| `TestMultiCont0` to `TestMultiCont3`, `TestMultiBreak0`, `TestMultiBreak1` | 1 to 5 | four nested `range` headers with `[]int{…}` |
+| `StatusText`; `opirr` of arm64, ppc64 and mips; `oprrr` of loong64, mips, arm64 and ppc64; `vop` | 62 to 502, all to 1 | one switch, whose clauses stacked |
+| `buildop` of s390x, arm64 and ppc64 | 69 to 3, 73 to 4, 119 to 3 | clauses, and a `for` with semicolons |
+| `eql`, `GenerateMultiPrimeKey`, `checkTrace`, `dtoi`, `gostringw` | 1 to 3, 3 to 4, 2 to 3, 1 to 2, 1 to 2 | `for` headers with semicolons |
+| `validType0` | 4 to 5 | a clause that continues after a block |
+| `TestGo2C2Go`, `TestSimultaneousCancels`, `UserHomeDir`, `anonymous__2` in `loopclosure.go`, `testDisasm`, `fmtInteger` | 2 to 1, 3 to 2, 2 to 1, 4 to 2, 6 to 3, 8 to 2 | sibling clauses |
 
 ### 6. Measure the cost for Go with and without `nd`
 
