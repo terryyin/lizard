@@ -233,6 +233,28 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
 
                         self.assertEqual(1, depth)
 
+    def test_sibling_if_after_an_arrow_and_explicit_semicolon(self):
+        for filename in ('a.js', 'a.ts'):
+            for value, separator in (('class {}', '\n'), ('make()', ' ')):
+                with self.subTest(filename=filename, value=value):
+                    code = f"""
+                    function setup(flag, ready) {{
+                      if (flag) create = () => {value};{separator}if (ready) use(create)
+                    }}
+                    """
+                    self.assertEqual(1, get_js_nesting_depth(code, filename, -1))
+
+    def test_arrow_semicolon_inside_a_braced_branch(self):
+        code = """
+        function setup(flag, ready) {
+          if (flag) { create = () => make(); }
+          else { if (ready) use(create) }
+        }
+        """
+        for filename in ('a.js', 'a.ts'):
+            with self.subTest(filename=filename):
+                self.assertEqual(1, get_js_nesting_depth(code, filename, -1))
+
     def test_else_of_an_inner_if_keeps_the_enclosing_level(self):
         for filename in ("a.js", "a.jsx", "a.ts", "a.tsx"):
             for head in ("for (const job of jobs)", "if (jobs.length)", "while (jobs.length)"):
@@ -246,6 +268,18 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
                         }}
                         """
                         self.assertEqual(3, get_js_nesting_depth(code, filename, -1))
+
+    def test_else_after_an_expression_arrow_keeps_the_enclosing_level(self):
+        for filename in ("a.js", "a.jsx", "a.ts", "a.tsx"):
+            with self.subTest(filename=filename):
+                code = """
+                function configure(jobs) {
+                  for (const job of jobs)
+                    if (job.disabled) job.run = () => make();
+                    else if (job.ready) while (job.pending) job.run()
+                }
+                """
+                self.assertEqual(3, get_js_nesting_depth(code, filename, -1))
 
     def test_trailing_while_after_a_callback_fallback(self):
         for filename in ("a.js", "a.ts"):
