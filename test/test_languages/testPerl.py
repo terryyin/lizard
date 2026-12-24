@@ -1028,6 +1028,16 @@ sub tail { return 1 if $_[0]; return 0; }
         names = {f.name for f in funcs}
         self.assertIn("inner", names)
 
+    def test_sub_after_a_nested_sub_with_an_attribute_keeps_its_name(self):
+        for nested in ('sub inner :method { 1 }', 'sub inner :method;'):
+            with self.subTest(nested=nested):
+                functions = self._funcs(
+                    f"sub outer {{\n    {nested}\n    return 1;\n}}\nsub after {{ 1 }}\n")
+                self.assertEqual(
+                    [('inner', 2, 2), ('outer', 1, 4), ('after', 5, 5)],
+                    [(function.name, function.start_line, function.end_line)
+                     for function in functions])
+
     def test_nested_named_sub_forward_declaration(self):
         # _state_nested_named_sub_brace_search ';' (forward decl) branch
         code = (
