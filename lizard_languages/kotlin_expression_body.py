@@ -4,7 +4,13 @@ The continuation decision stays here, separate from signature parsing.
 The reader offers the next significant token before the counters charge it.
 """
 
+from itertools import islice
+
 from .kotlin_states import KotlinStates
+
+_DECLARATIONS = {'fun', 'val', 'var', 'class', 'interface', 'object', 'typealias'}
+_MEMBERS = {'init', 'constructor', 'get', 'set'}
+_MODIFIERS = KotlinStates._DECLARATION_STARTS - _DECLARATIONS - _MEMBERS - {'@', 'context', 'import', 'package'}
 
 
 class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
@@ -82,6 +88,23 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
 
     def _is_name(self, token):
         return (token[0].isalpha() or token[0] in '_`') and token not in self._NON_OPERANDS
+
+    def starts_declaration(self, tokens, start):
+        """Most declaration words are also names, as in `open(file)`, so a
+        modifier needs a declaration after it. `get`, `set`, `init` and
+        `constructor` declare something only directly in a class."""
+        parts = _code_tokens(tokens, start)
+        _, token = next(parts, (-1, None))
+        while token == '@' or token in _MODIFIERS:
+            _, token = _after_annotations(parts) if token == '@' else next(parts, (-1, None))
+        if token == 'get':
+            # A getter is `get()` with a body. `get("/")` and `get<T>()` are calls.
+            after = [part for _, part in islice(parts, 3)]
+            if after[:2] != ['(', ')'] or after[2:] not in (['='], ['{'], [':']):
+                return False
+        if token in _MEMBERS:
+            return self.context.stacked_functions[-1] is self._parent._accessor_declaration_scope
+        return token in _DECLARATIONS
 
     def end_body_before(self, tokens, index, line_start):
         """Close this body before the reader counts a new statement or delimiter."""

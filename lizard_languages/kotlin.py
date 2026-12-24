@@ -8,7 +8,7 @@ from operator import itemgetter
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
-from .kotlin_expression_body import ExpressionBodyEnds
+from .kotlin_expression_body import ExpressionBodyEnds, _code_tokens
 from .kotlin_literals import TemplateTokens, string_tokens
 from .kotlin_states import KotlinStates
 from .kotlin_templates import TemplateStates
@@ -184,13 +184,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         """Offer each significant token to the innermost open expression
         before the counters charge it. The body decides whether it ends."""
         bodies = self._expression_bodies
-        line_start = False
+        line_start = ended_statement = False
+        next_code = 0
         tokens = SwiftReplaceLabel.preprocess(self, tokens)
         for index, token in enumerate(tokens):
             if token == '\n':
                 line_start = True
             elif not token.startswith(('//', '/*')):
-                ended_statement = False
                 if bodies:
                     while bodies:
                         body = bodies[-1]
@@ -200,15 +200,33 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                         ended_statement = (
                             ended_statement or body.statement_ended)
                 line_start = False
-                statement_ends = self._statement_ends
-                if ended_statement and statement_ends is not None:
-                    statement_ends.before_token = True
-                    yield token
-                    statement_ends.before_token = False
-                    continue
+                if ended_statement:
+                    ended_statement = False
+                    statement_ends = self._statement_ends
+                    if statement_ends is not None:
+                        statement_ends.before_token = True
+                        yield token
+                        statement_ends.before_token = False
+                        continue
+            elif bodies and line_start and index >= next_code and self._is_forgive_directive(token):
+                # The directive belongs to the declaration after it, so the
+                # body ends before the comment counter reads the directive.
+                # Scan a run of comments once, even at the end of the file.
+                next_code, _ = next(_code_tokens(tokens, index + 1), (len(tokens), None))
+                if bodies[-1].starts_declaration(tokens, next_code):
+                    while bodies and bodies[-1].end_body_before(tokens, next_code, line_start):
+                        ended_statement = True
             yield token
         while bodies:
             bodies[-1].end()
+
+    def _is_forgive_directive(self, token):
+        if '#lizard forgive' not in token:
+            return False
+        comment = (self.get_comment_from_token(token) or '').strip()
+        return (comment.startswith('#lizard forgive')
+                and not comment.startswith(('#lizard forgive global', '#lizard forgives('))
+                and 'GENERATED CODE' not in comment)
 
     def implied_semicolons(self, tokens):
         if self._statement_ends is None:
