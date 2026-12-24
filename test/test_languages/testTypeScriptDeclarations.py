@@ -257,6 +257,21 @@ function local() { return global }
 """
         self.assertEqual(['local'], [f.name for f in get_ts_function_list(code)])
 
+    def test_forgive_directive_stays_with_the_ambient_class(self):
+        for directive in ('// #lizard forgives\ndeclare class Registry {\n',
+                          'declare class Registry {\n  // #lizard forgives\n',
+                          'declare namespace Host { class Registry {\n// #lizard forgives\n}\n'):
+            with self.subTest(directive=directive):
+                functions = get_ts_function_list(
+                    directive + '  open(key: string): object;\n}\nfunction run() { return 1; }')
+                self.assertEqual(['run'], [f.name for f in functions])
+
+    def test_forgive_directive_after_a_shorthand_module_reaches_the_function(self):
+        functions = get_ts_function_list(
+            'declare module "host"\n// #lizard forgives\nfunction run() { return 1; }\n'
+            'function stop() { return 2; }')
+        self.assertEqual(['stop'], [f.name for f in functions])
+
     def test_declared_class_field_keeps_the_next_runtime_method(self):
         analyzer = FileAnalyzer(get_extensions([]))
         for name in ('class', 'module', 'namespace', 'global'):
