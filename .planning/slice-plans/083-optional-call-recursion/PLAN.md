@@ -363,3 +363,8 @@ conflicts of slice 3 are known against `0bc0ea1e`; the slice repeats the
 check and names its stop. Whether slice 5 runs, and how
 large it is, depends on the review and on slice 4; slice 5 names the stop
 for a larger correction.
+
+## Execution complete
+
+Product advice: no change. The four forms that the story leaves out stay out,
+because no report asks for them.
