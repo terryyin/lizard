@@ -2,7 +2,9 @@
 Language parser for Ruby-like languages
 '''
 
-from .code_reader import CodeReader, CodeStateMachine
+from .code_reader import CodeReader
+from .ruby_nesting import CONDITIONS, MODIFIER_TOKENS, STATEMENT_BOUNDARIES
+from .rubylike_function_states import RubylikeFunctionStates, _ends_value
 from .script_language import ScriptLanguageMixIn
 
 
@@ -11,25 +13,7 @@ def state_embedded_doc(token):
         return True
 
 
-# Ruby expects an expression after these words, so an `if` that follows
-# one starts an expression: `else if c ... end`.
-_EXPRESSION_KEYWORDS = frozenset((
-    'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
-    'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
-
-
-def _ends_value(token):
-    if getattr(token, 'is_member_name', False):
-        return True
-    if token in _EXPRESSION_KEYWORDS:
-        return False
-    end = token[-1]
-    return end.isalnum() or end in '_)]}"\'`' or (
-        len(token) > 1 and (end in '?!/' or token in (':*', ':**'))) or (
-        token[0] == '%' and len(token) > 2)
-
-
-class RubylikeStateMachine(CodeStateMachine):
+class RubylikeStateMachine(RubylikeFunctionStates):
     # pylint: disable=R0903
     FUNC_KEYWORD = 'def'
     # Ruby needs the parameter list on the line of `def`.
@@ -37,11 +21,36 @@ class RubylikeStateMachine(CodeStateMachine):
     # Each of these opens a block that ends at its own `end` or `}`.
     BLOCK_KEYWORDS = ("begin", "do", "class", "module", "case", "{", "${")
     LOOP_KEYWORDS = ("while", "until", "for")
+    _DEFAULT_KEYWORDS = (FUNC_KEYWORD, BLOCK_KEYWORDS, LOOP_KEYWORDS)
+    _STATE_TOKENS = frozenset(BLOCK_KEYWORDS + LOOP_KEYWORDS + (
+        FUNC_KEYWORD, "it", "end", "}", "if", "unless", "=begin"))
+    nesting = None
+    _filter_global = False
 
     def __init__(self, context):
         super(RubylikeStateMachine, self).__init__(context)
-        self.name_on_def_line = True
         self.loop_br_count = 0
+        self.loop_keyword = None
+
+    def track_nesting_depth(self, nesting):
+        self.nesting = nesting
+        # A configured parser can act on other tokens too.
+        self._filter_global = type(self) is RubylikeStateMachine and (
+            self.FUNC_KEYWORD, self.BLOCK_KEYWORDS, self.LOOP_KEYWORDS) == self._DEFAULT_KEYWORDS
+        # Built-in and custom states go to `self._state_global` and
+        # `self._if`. Replace them here, so that a parser without depth has
+        # no extra step.
+        starts_global = self._state == self._state_global
+        self.saved_state = self._state_global = self._global_with_nesting
+        if starts_global:
+            self._state = self._state_global
+        self._if = self._if_with_nesting
+
+    def _global_with_nesting(self, token):
+        if self.context.newline or token in self.nesting.tokens:
+            self.nesting.read(self, token)
+        if not self._filter_global or token in self._STATE_TOKENS:
+            self.__class__._state_global(self, token)
 
     def _state_global(self, token):
         # A keyword that the reader marks as a method name, `m.end(0)`,
@@ -51,7 +60,6 @@ class RubylikeStateMachine(CodeStateMachine):
                 self.statemachine_return()
         elif token == self.FUNC_KEYWORD:
             if not getattr(token, 'is_member_name', False):
-                self._state = self._def
                 self.next(self._def)
         elif token == 'it':
             # An RSpec example starts a line or a block: `context { it "x" do`.
@@ -59,10 +67,11 @@ class RubylikeStateMachine(CodeStateMachine):
                     self.is_newline() or self.last_token is None):
                 self._state = self._it
         elif token in self.BLOCK_KEYWORDS and self.last_token != ".":
-            self.sub_state(self.statemachine_clone())
+            self.sub_state(self._block(token))
         elif token in self.LOOP_KEYWORDS:
             if not getattr(token, 'is_member_name', False) and \
                     not self.follows_value():
+                self.loop_keyword = token
                 self.next(self._for_while)
         elif token in ("if", "unless"):
             if getattr(token, 'is_member_name', False):
@@ -70,9 +79,24 @@ class RubylikeStateMachine(CodeStateMachine):
             elif self.follows_value():
                 self.next(self._if)
             else:
-                self.sub_state(self.statemachine_clone())
+                self.sub_state(self._block(token))
         elif token == "=begin":
             self.sub_state(state_embedded_doc)
+
+    def _block(self, opener):
+        state = self.statemachine_clone()
+        if self.nesting:
+            state.track_nesting_depth(self.nesting.block(self.context.current_function, opener))
+        return state
+
+    def statemachine_before_return(self):
+        if self.nesting:
+            self.nesting.finish()
+
+    def starts_statement(self, token):
+        return token in STATEMENT_BOUNDARIES or (
+            self.context.newline and self.last_token is not None
+            and _ends_value(self.last_token) and token not in ('.', '&', ')', ']', '}'))
 
     def is_newline(self):
         return self.context.newline or self.last_token == ";"
@@ -85,137 +109,46 @@ class RubylikeStateMachine(CodeStateMachine):
         return last is not None and not self.is_newline() and \
             _ends_value(last)
 
-    def _def(self, token):
-        if token == '(':
-            self.context.push_new_function('(anonymous)')
-            self.next(self._def_parameters)
-            return
-        self.context.push_new_function(token)
-        # An endless method has its name on the line of its `def`.  Here
-        # the name was hidden, as in `def #{name}=(v)` in a heredoc.
-        self.name_on_def_line = not self.is_newline()
-        self.next(self._def_continue)
-
-    def _it(self, token):
-        # `it "works" do` starts an RSpec example.  Before anything else,
-        # `it` is the block parameter of Ruby 3.4: `it.save`, `it * 2`.
-        # A description can span lines: `it "a\n b" do`.
-        if not (token in ('do', '{', '(') or token[0] in '"\':' or (
-                token[0] == '%' and len(token) > 2)) or (
-                self.is_newline() and '\n' not in token):
-            self.next(self._state_global, token)
-        else:
-            self.next(self._it_example, token)
-
-    def _it_example(self, token):
-        if token in ('do', '{'):
-            self.context.push_new_function(self.last_token)
-            self.next(self._def_continue)
-        elif token == '${':
-            self.br_count += 1
-        elif token == '}' and self.br_count:
-            self.br_count -= 1
-        elif token == '}':
-            # `{ it(1) }` calls a method `it` without a block.
-            self.next(self._state_global, token)
-
-    def _def_continue(self, token):
-        if token == ".":
-            self.context.add_to_function_name(token)
-            self.next(self._def_class_method)
-        elif token == "(" and not (
-                self.PARAMETERS_ON_DEF_LINE and self.is_newline()):
-            # On the next line, `(a || b) if c` starts the body.
-            self.next(self._def_parameters)
-        elif token == "=" and self.name_on_def_line and (
-                self.last_token == ")" or not self._touches_name(token)):
-            self.next(self._endless)
-        else:
-            self._def_body(token)
-
-    def _touches_name(self, token):
-        """`def x=(value)` and `def uri= uri` name a setter, while `def x = 1`
-        defines an endless method.  A token keeps its offset in the source,
-        so a setter has no space before the `=`."""
-        name = self.last_token
-        begin = getattr(name, 'begin', None)
-        return begin is None or begin + len(name) == getattr(
-            token, 'begin', None)
-
-    def _def_body(self, token):
-        self.sub_state(self.statemachine_clone(), self._end_def, token)
-
-    def _end_def(self):
-        self.context.end_of_function()
-        self.next(self._state_global)
-
-    def _endless(self, token):
-        """The body of `def f(x) = x + 1` is one expression.  It ends with
-        its line, unless a bracket, a block or an operator goes on."""
-        if token in ("(", "["):
-            self.br_count += 1
-        elif token in (")", "]"):
-            self.br_count -= 1
-        elif (token in self.BLOCK_KEYWORDS and self.last_token != ".") or (
-                token in ("if", "unless") and not self.follows_value() and
-                not getattr(token, 'is_member_name', False)):
-            self.context.at_line_end = None
-            self.sub_state(self.statemachine_clone(), self._endless_value)
-            return
-        elif token in self.LOOP_KEYWORDS and not self.follows_value() and \
-                not getattr(token, 'is_member_name', False):
-            self.context.at_line_end = None
-            self.next(self._endless_loop)
-            return
-        elif token in ("}", ";") or (
-                token == "end" and
-                not getattr(token, 'is_member_name', False)):
-            # `Class.new { def f = 1 }`: the block ends with the method.
-            self.context.at_line_end = None
-            self._end_def()
-            self._state_global(token)
-            return
-        if _ends_value(token):
-            self._endless_value()
-        else:
-            self.context.at_line_end = None
-
-    def _endless_value(self):
-        """A value that closes all brackets can end the method, if the
-        line ends after it."""
-        self.context.at_line_end = None if self.br_count else self._end_def
-
-    def _endless_loop(self, token):
-        """`def drain = while ready?` reads the loop as `_for_while` does."""
-        self._loop_head(token, self._endless, self._endless_value)
-
-    def _def_class_method(self, token):
-        if self.is_newline():
-            self.name_on_def_line = False
-        self.context.add_to_function_name(token)
-        self.next(self._def_continue)
-
-    def _def_parameters(self, token):
-        if token == ')':
-            self.next(self._def_continue)
-        else:
-            self.context.parameter(token)
-            return
-        self.context.add_to_long_function_name(" " + token)
-
     def _if(self, token):
-        # A modifier `if` waits for a `then` (Lua) until the line ends.  A
-        # `}` that it did not open ends a block: `{ |x| return x if x }`.
-        if self.is_newline() or token == "}" and not self.br_count:
+        # A modifier `if` waits for a `then` (Lua) until the line ends.  An
+        # `end` or `}` that it did not open ends a block or a function:
+        # `do |x| return x if x end`.
+        is_name = getattr(token, 'is_member_name', False)
+        closes = token in ("end", "}") and not is_name
+        if self.is_newline() or closes and not self.br_count:
             self.br_count = 0
             self.next(self._state_global, token)
-        elif token == "then" and not getattr(token, 'is_member_name', False):
+        elif is_name:
+            pass
+        elif token == "then":
             self.next(self._state_global)
-            self.sub_state(self.statemachine_clone())
-        elif token in ("{", "${"):
+            self.sub_state(self._block(token))
+        elif token == "do" and not self.br_count:
+            self.next(self._modifier_do)
+        elif token in ("{", "${", "do", "begin", self.FUNC_KEYWORD):
             self.br_count += 1
-        elif token == "}":
+        elif closes:
             self.br_count -= 1
+
+    def _modifier_do(self, token):
+        # `return if jobs.any? do |job|` opens a block that goes on over
+        # lines.  One without parameters can end on this line: its `end`
+        # belongs to the condition.
+        if self.is_newline() or token in ("|", "||", ";"):
+            self.next(self._state_global)
+            self.sub_state(self._block("do"), token=token)
+        else:
+            self.br_count += 1
+            self.next(self._if, token)
+
+    def _if_with_nesting(self, token):
+        self.__class__._if(self, token)
+        # A token that ends the modifier is for the next state to read.
+        if token in MODIFIER_TOKENS and self._state == self._if:
+            if token in CONDITIONS and token != '?' and not self.follows_value():
+                self.nesting.condition(token)
+            else:
+                self.nesting.read(self, token)
 
     def _for_while(self, token):
         self._loop_head(token, self._state_global, None)
@@ -228,12 +161,14 @@ class RubylikeStateMachine(CodeStateMachine):
             if token == "do" and \
                     not getattr(token, 'is_member_name', False):
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback)
+                self.sub_state(self._block(self.loop_keyword), callback)
                 return
             if self.is_newline():
                 self.next(state)
-                self.sub_state(self.statemachine_clone(), callback, token)
+                self.sub_state(self._block(self.loop_keyword), callback, token)
                 return
+        if token in CONDITIONS and self.nesting:
+            self.nesting.condition(token, self.loop_keyword)
         if token in ("(", "[", "${") or (
                 token == "{" and self.last_token != ")"):
             self.loop_br_count += 1
@@ -243,6 +178,9 @@ class RubylikeStateMachine(CodeStateMachine):
 
 class RubylikeReader(CodeReader, ScriptLanguageMixIn):
     # pylint: disable=R0903
+
+    # Adjacent `else if` starts a nested conditional with its own `end`.
+    else_if_continues_chain = False
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elsif', 'elseif', 'until', 'for', 'while',

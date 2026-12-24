@@ -10,6 +10,8 @@ from lizard_ext import auto_read
 from lizard_core.function_info import FileInformation
 from lizard_core.file_info_builder import FileInfoBuilder
 
+GO_GENERATED_CODE_MARKER = re.compile(r'^// Code generated .* DO NOT EDIT\.$')
+
 
 def _fold_wrapped_type_argument(token):
     lines = [line for line in map(str.strip, token.split('\n')) if line]
@@ -31,7 +33,10 @@ def comment_counter(tokens, reader):
     for token in tokens:
         comment = reader.get_comment_from_token(token)
         if comment is not None:
-            for _ in comment.splitlines()[1:]:
+            extra_lines = comment.splitlines()[1:]
+            if extra_lines and hasattr(reader, 'multiline_comment'):
+                reader.multiline_comment(len(extra_lines))
+            for _ in extra_lines:
                 yield '\n'
             stripped = comment.strip()
             if stripped.startswith("#lizard forgive global"):
@@ -43,7 +48,8 @@ def comment_counter(tokens, reader):
                     reader.context.current_function.forgiven_metrics.update(metrics)
             elif stripped.startswith("#lizard forgive"):
                 reader.context.forgive = True
-            if "GENERATED CODE" in comment:
+            if ("GENERATED CODE" in comment or
+                    GO_GENERATED_CODE_MARKER.match(token.rstrip('\r'))):
                 return
         else:
             yield token

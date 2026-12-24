@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-098#ad-hoc-work",
+  "title": "Use the process PR and process issues skills to process the open PR or issues that are new or updated and is not dropped from the past.",
+  "completedAt": "2026-12-22T14:47:14.412Z",
+  "developer": "Terry Yin",
+  "agent": "Hibiki-chan",
+  "host": "claude",
+  "intentCoverage": {
+    "report": "**Verdict: Caught.** Story SEED-098#ad-hoc-work, revision 21fc2702.\n\nPromise: a Perl named sub that passes an anonymous sub to a call is reported under its own name, beside the callback. #763 rewrote the assertion that had pinned the lost name.\n\nFault: in `lizard_languages/perl_states.py` `_start_function`, a nested callback used `restart_new_function` in place of `push_new_function`. A separate analyzer run then gave `*global*` 0-4 in place of `outer` 1-4.\n\nMaintained proof: `test_nested_call_with_anonymous_sub` (`[\"<anonymous>\", \"outer\"]`) failed on that path. `test_optional_callback_keeps_enclosing_subroutine` failed too. Before the fault and after restoration, 63 tests passed in `test/test_languages/testPerl.py` and the file hash was unchanged.\n\nNext proof action: none. The claim covers this path only.\n\n- Test runtime: 0.43 s, measured, three runs.\n- Human effort: unavailable, not recorded.\n- Agent effort: unavailable, not recorded.\n\n\n- **Invocation-to-report elapsed.** 20364 ms (measured), from 1797950814000 to 1797950834364 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n\nWrap-up disposition: checked 21fc2702, Caught, no follow-up.\n"
+  }
+}

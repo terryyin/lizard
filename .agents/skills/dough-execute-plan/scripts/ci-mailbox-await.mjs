@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { monitorUnavailableObservation } from "./ci-mailbox-completion-state.mjs";
 import { readMailbox, receiptPrefix } from "./ci-mailbox-location.mjs";
+import { effectiveCoverage } from "./ci-mailbox-effective-coverage.mjs";
+import { observationChain } from "./ci-mailbox-predecessors.mjs";
 import {
-  effectiveRevisionState,
-  freshPendingRevision,
+  listRegisteredRevisions,
   readRevisionCoverage,
-  revisionVerdicts,
 } from "./ci-mailbox-revision-records.mjs";
 import {
   lastMonitorUnavailableEvent,
@@ -24,72 +24,36 @@ function result(requestedSha, target, effectiveEvidence, outcome) {
   return { requestedSha, target, effectiveEvidence, ...outcome };
 }
 
-function effectiveCoverage(coverage, now) {
-  if (!coverage)
-    return {
-      evidence: { source: "none" },
-      outcome: { unresolvedReason: "missing_registration" },
-    };
-  const { integrated, ...revision } = coverage;
-  // A validated descendant completes B while B retains its exact state or basis.
-  if (integrated?.state === "success")
-    return {
-      evidence: {
-        source: "integrated_state",
-        accepted: revision,
-        validated: integrated.validated,
-        policy: integrated.policy,
-        ancestry: integrated.ancestry,
-      },
-      outcome: { verdict: "success" },
-    };
-  const judged = integrated ? { integrated } : {};
-  const evidence =
-    coverage.state === "not_required"
-      ? {
-          source: "not_required_basis",
-          revision: { sha: coverage.sha, state: coverage.state },
-          ...(coverage.basis ? { basis: coverage.basis } : {}),
-          ...judged,
-        }
-      : { source: "exact", revision, ...judged };
-  const outcome = effectiveRevisionState(coverage);
-  if (revisionVerdicts.has(outcome))
-    return { evidence, outcome: { verdict: outcome } };
-  // A cancelled attempt ends the wait unless fresh queue progress explains
-  // pending work or the policy still permits integrated-state completion.
-  if (
-    outcome === "incomplete" &&
-    !integrated &&
-    !freshPendingRevision(coverage, now)
-  )
-    return { evidence, outcome: { unresolvedReason: "incomplete" } };
-  return { evidence };
-}
-
-const recordedCoverage = (directory, requestedSha, now = Date.now()) =>
-  effectiveCoverage(
+// An inherited source that this observer or a predecessor registered is this
+// execution's publication, so its failure is this execution's to repair. Any
+// other source belongs to its own writer and is only read here.
+function recordedCoverage(directory, requestedSha, now = Date.now()) {
+  const projection = effectiveCoverage(
     readRevisionCoverage(directory).find(
       (revision) => revision.sha === requestedSha,
     ),
     now,
   );
+  const source = projection.evidence.inherited;
+  if (!source) return projection;
+  const registered = observationChain(directory).some((observer) =>
+    listRegisteredRevisions(observer).includes(source.sha),
+  );
+  return {
+    ...projection,
+    evidence: { ...projection.evidence, inherited: { ...source, registered } },
+  };
+}
 
-// The recorded verdict and its effective evidence, whether observation still
-// runs. Undefined while no verdict is proved, including a cancelled attempt.
-export function recordedCompletion(directory, sha) {
-  let projection;
+// The recorded verdict, whether observation still runs. Undefined while no
+// verdict is proved, including a cancelled attempt.
+export function recordedVerdict(directory, sha) {
   try {
-    projection = recordedCoverage(directory, sha.toLowerCase());
+    return recordedCoverage(directory, sha.toLowerCase()).outcome?.verdict;
   } catch {
     return undefined;
   }
-  const { evidence, outcome } = projection;
-  return outcome?.verdict ? { verdict: outcome.verdict, evidence } : undefined;
 }
-
-export const recordedVerdict = (directory, sha) =>
-  recordedCompletion(directory, sha)?.verdict;
 
 function terminalObservation(directory) {
   const path = join(directory, "result.json");

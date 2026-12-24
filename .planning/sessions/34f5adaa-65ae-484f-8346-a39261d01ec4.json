@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sessionId": "34f5adaa-65ae-484f-8346-a39261d01ec4",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-22T16:20:08.581Z",
+  "ranges": [
+    {
+      "base": "61b45acebf38c30a6fcf5fb31c3816e4c06c5ad2",
+      "candidate": "f8e52847ffa81a5aeea0fd5dae3da5a4e3d6b1d8"
+    },
+    {
+      "base": "f8e52847ffa81a5aeea0fd5dae3da5a4e3d6b1d8",
+      "candidate": "3bbeb480e53a6b03132000ddbd0d3157d68bbb8c"
+    },
+    {
+      "base": "ebd91e92da512d529b61d61524ddc6b9dc12156f",
+      "candidate": "45b3ef4ccc19f4036393cb41e362561aaf5625db"
+    },
+    {
+      "base": "45b3ef4ccc19f4036393cb41e362561aaf5625db",
+      "candidate": "40f0eb6b922d2ba0a408cb3836e5abd459d70a94"
+    },
+    {
+      "base": "40f0eb6b922d2ba0a408cb3836e5abd459d70a94",
+      "candidate": "dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb"
+    },
+    {
+      "base": "dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb",
+      "candidate": "e81eb8c0deb2ec7edb6e2d3457afe549f3e48175"
+    }
+  ]
+}
