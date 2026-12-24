@@ -6,7 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn ([plan](slice-plans/077-call-type-argument-syntax/PLAN.md))
 - [Give Go `for` headers, `case` clauses and index literals their own nesting depth](seeds/SEED-091-deferred-pr-corrections.md#go-nesting-depth-remainders) — SEED-091#go-nesting-depth-remainders ([plan](slice-plans/084-go-nesting-depth-remainders/PLAN.md))
 - [Use the process pr and process issue skills to process the new or updated issues and PRs in the past week that are open and not draft](seeds/SEED-099-ad-hoc-work.md#ad-hoc-work) — SEED-099#ad-hoc-work
 

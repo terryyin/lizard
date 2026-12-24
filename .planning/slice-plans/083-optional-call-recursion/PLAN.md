@@ -20,7 +20,8 @@ self-calls in arrow functions, a local class of the same name, and
 ## Current decisions
 
 - The story waits for
-  [#845](../../seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn),
+  #845 at
+  `3eb8844b6e470bb641b5677e5b09a5b82c09ba3c:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn`,
   as its recorded dependency says. Every slice starts from a master that
   contains it.
 - At the start, read the PR head again. If it is not `b7af4392`, review the
