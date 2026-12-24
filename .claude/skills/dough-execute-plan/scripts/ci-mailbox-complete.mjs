@@ -132,6 +132,14 @@ function shutdownConfirmed(directory, terminal, { readCommand } = {}) {
   return { status: "confirmed", terminal };
 }
 
+// One read of the applicable wait's current outcome, without waiting.
+const revisionSnapshot = (directory, sha, options) =>
+  awaitRevision(directory, sha, {
+    ...options,
+    deadlineMs: 1,
+    cancellation: AbortSignal.abort(),
+  });
+
 // Thin completion composition: reuse the read-only applicable wait, then shut
 // down only when that wait's outcome permits ending observation. Failure and
 // an interrupted wait retain the observer for diagnosis or an explicit stop.
@@ -141,15 +149,15 @@ export async function completeRevision(directory, sha, options = {}) {
   const remaining = state.handoff.deadline - now();
   const closed = state.expired() || remaining <= 0;
   if (closed) state.expire();
-  const snapshot = new AbortController();
-  if (closed) snapshot.abort();
-  let awaited = await awaitRevision(directory, sha, {
-    ...options,
-    deadlineMs: closed
-      ? 1
-      : Math.min(options.deadlineMs ?? revisionWaitDeadlineMs, remaining),
-    ...(closed ? { cancellation: snapshot.signal } : {}),
-  });
+  let awaited = closed
+    ? await revisionSnapshot(directory, sha, options)
+    : await awaitRevision(directory, sha, {
+        ...options,
+        deadlineMs: Math.min(
+          options.deadlineMs ?? revisionWaitDeadlineMs,
+          remaining,
+        ),
+      });
   const handoff = state.handoff;
   if (now() >= handoff.deadline) state.expire();
   if (awaited.verdict !== "failure") {

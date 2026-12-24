@@ -4,6 +4,27 @@
 OPERAND_WORDS = frozenset((
     'in', 'instanceof', 'typeof', 'new', 'await', 'void', 'delete', 'yield',
     'of', 'as', 'satisfies', 'keyof'))
+# Operators that can come after their operand: `count++`, `item!`.
+POSTFIX = frozenset(('++', '--', '!'))
+# Words that a line break after them always ends: `return` + line break.
+RESTRICTED = frozenset(('return', 'break', 'continue', 'yield'))
+# Words that need more after them, so a line break after them continues.
+UNFINISHED = frozenset((
+    'var', 'let', 'const', 'case', 'function', 'class', 'extends'))
+# Words that are not a value, so a "!" or a "++" after them is a prefix.
+NOT_VALUES = RESTRICTED | UNFINISHED | {'throw'}
+MEMBER_ACCESS = frozenset(('.', '?.'))
+# TypeScript: these words are a complete type after `as`, `pair as const`.
+ASSERTIONS = frozenset(('as', 'satisfies'))
+ASSERTED_TYPES = frozenset(('const', 'void'))
+# The tokens with their own rule for the end of an expression.
+_SPECIAL_ENDS = POSTFIX | ASSERTED_TYPES | UNFINISHED
+
+
+class FunctionCallParen(str):
+    """A call-like parenthesis that can prove to be part of a declaration."""
+
+    starts_function = False
 
 
 class JSXChildBrace(str):
@@ -18,8 +39,12 @@ class JSXMarkup(str):
     is_jsx_markup = True
 
 
+class TypeArgumentEnd(str):
+    """The end of TypeScript type arguments at a statement boundary."""
+
+
 _OPERAND_STARTS = frozenset(('_', '$', '#', "'", '"', '`'))
-_STATEMENT_STARTS = frozenset(('_', '$', '#', "'", '"'))
+_STATEMENT_STARTS = frozenset(('_', '$', '#', "'", '"', '\\'))
 _EXPRESSION_ENDS = frozenset((')', ']', '}', '++', '--'))
 _LINE_START_OPERATORS = frozenset((
     '++', '--', '!', '~', '{', '@', '}', ')', ']'))
@@ -32,8 +57,33 @@ def ends_expression(token):
         return token not in OPERAND_WORDS
     return (token in _EXPRESSION_ENDS
             or (first == '/' and len(token) > 2)  # regular expression literal
+            or (first == '>' and isinstance(token, TypeArgumentEnd))
             or (first == '<' and token.endswith('>')  # JSX element end
-                and ('</' in token or token.endswith('/>'))))
+                and ('</' in token or token.endswith('/>')
+                     or isinstance(token, TypeArgumentEnd))))
+
+
+def expression_ended(previous, before_previous, postfix):
+    """Whether an expression may end with the previous token, in its context."""
+    if before_previous in MEMBER_ACCESS:    # a property name: `token.in`
+        return True
+    if previous in _SPECIAL_ENDS:
+        if previous in POSTFIX:
+            return postfix
+        if previous in ASSERTED_TYPES and before_previous in ASSERTIONS:
+            return True
+        if previous in UNFINISHED:
+            return False
+    return ends_expression(previous)
+
+
+def value_ended(previous, before_previous, postfix):
+    """Whether an operator after the previous token is a postfix one."""
+    if previous in POSTFIX:             # TypeScript: `item.owner!!`
+        return postfix
+    return before_previous in MEMBER_ACCESS or (
+        previous != '}' and previous not in NOT_VALUES
+        and ends_expression(previous))
 
 
 def starts_statement(token):
@@ -70,3 +120,9 @@ def end_before_line_token(state, arrows, token):
         active = active_js_state(state)
         if active._state == active._expecting_func_opening_bracket:
             active.end_expression_before(token)
+
+
+def is_identifier(token):
+    """Recognize a word token or a Unicode fragment of an identifier."""
+    first = token[0]
+    return first.isalpha() or first in '_$' or (not first.isascii() and not first.isspace())
