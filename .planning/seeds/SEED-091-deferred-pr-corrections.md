@@ -225,31 +225,48 @@ Measure JS and TS with and without `cognitive` by the paired protocol.
 
 **Identity:** SEED-091#pr-733-statement-breaks
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"not-refined","approach":"unselected"}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/082-statement-break-sequences/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"40c105d60b4bf423d5db6bf3e60a6e5d0909ea31b99434458b4e56e476f64ff4","plan":"6b2191e11bd9ec9976a98d8e1e41927f4b7f8a8fd496b14d8c8b47defb30a635"}}
 ```
 
-**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733) at
-`d7562889`, reviewed on December 22, 2026 under SEED-098.
+**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733). The
+December 22 review under SEED-098 held it at `d7562889` for its cost. On
+December 23 the contributor merged master `aec7743f` and added a commit that
+checks statement boundaries only while a sequence is open. The head is now
+`f45c4e11`.
 
 **Goal** — Kotlin, Swift and Scala users get one cognitive point for each
 separate logical sequence when two statements follow each other. Today Lizard
 joins them. The contributor gets #733 merged or replaced.
 
-**Scope** — The behavior is accepted. The defect is confirmed on master at
-`e7c1ae10`, and 7 of the PR's tests fail there. Only the cost holds it back.
-With `cognitive` through the API, 12 fresh launches against that master gave:
+**Scope** — The behavior is accepted and only the cost held the PR back. At
+`d7562889`, 12 fresh launches with `cognitive` through the API gave Scala
++2.70% with a 95% interval of +1.84% to +3.58%. The contributor reports
++0.62% (-0.07% to +1.32%) for the same workload at `f45c4e11`. That is the
+contributor's measurement, not ours.
 
-| Corpus | Change | 95% interval |
-|---|---|---|
-| Scala | +2.70% | +1.84% to +3.58% |
-| Kotlin | +0.80% | +0.11% to +1.49% |
-| Swift | +0.35% | -0.71% to +1.42% |
-| Go | -0.43% | -0.92% to +0.07% |
+- Deliver the behavior of the head that is current when the story starts. If
+  the head moved past `f45c4e11`, review what changed first.
+- Qualify that head merged with current master by the
+  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
+  12 fresh launches each, on a quiet host. Every 95% upper bound must be
+  below 3%: Scala, Kotlin, Swift and Go through the API with `cognitive`,
+  and Scala through the API without it. The PR adds work to every Scala line
+  start, which runs without the extension too.
+- If a bound fails, correct the cost on the contributor's branch or in a
+  replacement, and measure again. If all pass, merge the PR as it is.
+- The PR's 12 new tests and the full suite pass on the merged result.
 
-Bring the Scala upper bound below 3% and keep the other three there. The PR adds
-work to every line start in `scala.py` and to every logical operator in the
-infix counter of `cognitive_indent.py`. Measure against current master, on a
-quiet host.
+Scope limits:
+
+- The statement endings that the PR names as unchanged stay as they are. A
+  Kotlin statement that ends in `(ready)!!` or in a variable named `match`
+  can still join the next sequence.
+- [#750](#pr-750-scala-interpolation) selects a different cognitive counter
+  for Scala. This story does not wait for it. Whichever lands second keeps
+  both sets of tests.
+
+On December 24, `f45c4e11` merged into master `bc2ecdd5` without conflict.
+The full suite passed there, and both key examples gave the results below.
 
 **Key examples**
 
@@ -274,6 +291,18 @@ quiet host.
       return false
   }
   ```
+
+- A named operator at the end of a line continues the sequence. This Kotlin
+  function has 1.
+
+  ```kotlin
+  fun visible(a: Boolean, b: Boolean, c: Boolean, d: Boolean): Boolean =
+      a && b xor
+          c && d
+  ```
+
+- Go keeps its results. Its counter now shares the statement boundary check
+  with the three languages.
 
 <a id="go-nesting-depth-remainders"></a>
 
