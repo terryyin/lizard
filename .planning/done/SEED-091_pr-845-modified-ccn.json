@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-845-modified-ccn",
+  "title": "Keep type-only syntax in call type arguments out of TypeScript metrics",
+  "completedAt": "2026-12-24T11:17:18.328Z",
+  "developer": "Terry Yin",
+  "agent": "Maki-chan",
+  "host": "claude"
+}

@@ -6,7 +6,7 @@ into spans reuses that pattern instead of compiling it for every span.
 
 import re
 from functools import reduce
-from operator import or_
+from operator import itemgetter, or_
 
 
 _COMPILED_PATTERNS = {}
@@ -46,6 +46,8 @@ _NESTED_LIST = _nested_list(_NESTING - 1)
 _OWN_QUESTION_MARK = r"(?=" + _TYPE_TEXT + r"\?|" + \
     _TYPE_TEXT + _NESTED_LIST + _TYPE_TEXT + r"(?:" + _NESTED_LIST + _TYPE_TEXT + r")*\?)"
 _WILDCARD_ARGUMENTS = _type_arguments(_NESTING, _OWN_QUESTION_MARK)
+# Readers can enable case-insensitive tokenization through their pattern addition.
+_WILDCARD_ARGUMENT_TOKEN = re.compile(_WILDCARD_ARGUMENTS, re.I)
 
 _FLAG_PATTERN = re.compile(r'\(\?[aiLmsux]+\)')
 _FLAG_VALUES = {
@@ -57,6 +59,11 @@ _FLAG_VALUES = {
     'u': re.U,  # Unicode matching
     'x': re.X   # Verbose
 }
+
+
+def is_grouped_type_argument_token(token):
+    return (token.startswith("<") and token.endswith(">")
+            and _WILDCARD_ARGUMENT_TOKEN.fullmatch(token) is not None)
 
 
 def _addition_key(addition):
@@ -104,18 +111,22 @@ def _compile_token_pattern(addition, flags):
         r"|.)", re.M | re.S | flags)
 
 
-def _token_text(match):
-    return match.group(0)
+# Called for every token, so avoid a Python function.
+_token_text = itemgetter(0)
 
 
 def tokens_in_span(pattern, source, start, end, token_class=None,
                    macros=True):
+    return tokens_from_matches(pattern.finditer(source, start, end), token_class, macros)
+
+
+def tokens_from_matches(matches, token_class=None, macros=True):
     """With `macros`, a lone '#' starts a preprocessor line kept as one
     token; languages without a preprocessor keep '#' as its own token."""
     if token_class is None:
         token_class = _token_text
     macro = ""
-    for match in pattern.finditer(source, start, end):
+    for match in matches:
         token = token_class(match)
         if macro:
             if "\\\n" in token or "\n" not in token:

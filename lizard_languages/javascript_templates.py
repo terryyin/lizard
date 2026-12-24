@@ -2,20 +2,30 @@
 
 import re
 
-from .js_style_regex_expression import REGEX_TOKEN
+from .js_style_regex_expression import REGEX_LITERAL, REGEX_TOKEN
 from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
 # JavaScript line comments end at any line terminator, even after a backslash.
 LINE_COMMENT = r'//[^\r\n\u2028\u2029]*'
+_COMMENT = r'/\*.*?\*/|' + LINE_COMMENT
 # Skip lexical units before interpreting their quotes, backticks or braces.
 _OPAQUE_CODE = (
-    r'/\*.*?\*/|' + LINE_COMMENT +
+    _COMMENT +
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
     r'|' + REGEX_TOKEN
 )
 _TEMPLATE_START = re.compile(_OPAQUE_CODE + r'|`', re.S)
-_EXPRESSION_SPECIAL = re.compile(_OPAQUE_CODE + r'|[`{}]', re.S)
+# A comment can separate a regular expression from the punctuation that
+# starts its operand. A postfix operator or a completed operand cannot.
+# Stop at the first closing delimiter even when the regex alternative fails.
+_TRIVIA_COMMENT = r'/\*(?:[^*]|\*(?!/))*\*/|' + LINE_COMMENT + r'[\r\n\u2028\u2029]'
+_COMMENTED_REGEX = (
+    r'(?:\A|(?<=[=,({[?:;]))\s*(?:' + _TRIVIA_COMMENT + r')'
+    r'(?:\s|' + _TRIVIA_COMMENT + r')*' + REGEX_LITERAL
+)
+_EXPRESSION_SPECIAL = re.compile(
+    r'(?P<commented_regex>' + _COMMENTED_REGEX + r')|' + _OPAQUE_CODE + r'|[`{}]', re.S)
 _TEMPLATE_SPECIAL = re.compile(r'\\.|`|\$\{', re.S)
 _WHOLE_TOKEN = re.compile(r'.*', re.S)
 
@@ -94,15 +104,26 @@ def _converted_template(source, start, end, token_class, split):
     yield token
 
 
-def interpolation_code(source, in_expression=False):
+def interpolation_code(source, in_expression=False, delimiters=False):
     """Spans of the code in the interpolations of a template, at any depth.
 
     The source is a whole template, or the expression of an interpolation.
     Nested templates split the code around them, so that each character is
-    scanned once.
+    scanned once. With delimiters, group each expression in parentheses
+    and leave a string operand for the text of a nested template.
     """
     if not (in_expression or (source.startswith('`') and '${' in source)):
         return
+    if delimiters and in_expression:
+        yield '('
+    for part in _interpolation_parts(source, in_expression):
+        if delimiters or not isinstance(part, str):
+            yield part
+    if delimiters and in_expression:
+        yield ')'
+
+
+def _interpolation_parts(source, in_expression):
     stack, pos, code = ([1], 0, 0) if in_expression else ([0], 1, None)
     while stack:
         pattern = _TEMPLATE_SPECIAL if stack[-1] == 0 else _EXPRESSION_SPECIAL
@@ -113,13 +134,18 @@ def interpolation_code(source, in_expression=False):
         pos = match.end()
         if stack[-1] == 0:
             if token == '${':
+                yield '('
                 stack.append(1)
                 code = pos
             elif token == '`':
                 stack.pop()
                 code = pos
+        elif match.lastgroup == 'commented_regex':
+            yield code, match.start()
+            code = pos
         elif token == '`':
             yield code, match.start()
+            yield "''"
             stack.append(0)
         elif token == '{':
             stack[-1] += 1
@@ -128,6 +154,7 @@ def interpolation_code(source, in_expression=False):
             if stack[-1] == 0:
                 yield code, match.start()
                 stack.pop()
+                yield ')'
     if stack and stack[-1]:
         yield code, len(source)
 

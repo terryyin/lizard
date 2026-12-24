@@ -8,7 +8,7 @@
 // that workspace is lost, a developer addresses the assignment instead by its
 // profile path and allocation (preparation-assignment-lost-workspace.mjs).
 import { dirname, join } from "node:path";
-import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";
+import { agentIdentity } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import {
   addedProfile,
   profileAllocation,
@@ -145,6 +145,18 @@ export function assignmentFields(
     ...(profile.host === undefined ? {} : { host: profile.host }),
     ...(profile.model === undefined ? {} : { model: profile.model }),
   };
+}
+
+// Whether a retained continuation may continue what the workspace found: it
+// must still hold its own assignment, and that assignment must be the
+// allocation and agent the continuation expects, when it names them.
+export function heldAsExpected(request, found) {
+  if (found.state !== "held") return false;
+  const { allocation, agent } = assignmentFields(request, found.own);
+  return (
+    (request.expectedAllocation ?? allocation) === allocation &&
+    (request.expectedAgent ?? agent) === agent
+  );
 }
 
 // The stop for a workspace with no assignment of the identity to act on.
