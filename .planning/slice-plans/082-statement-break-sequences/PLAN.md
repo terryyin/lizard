@@ -206,6 +206,11 @@ identical results, and 12 launches each gave
 Of 88 launches in both sets, four were replaced, each for a benchmark or load
 recorded during it.
 
+## Execution complete
+
+Product advice: no change. The result matches the story and the near-future
+direction, and the review found no correction to plan.
+
 ## Verification and PR disposition
 
 Run each slice's focused proof at its boundary. Before completion run the
