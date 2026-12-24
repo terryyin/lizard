@@ -12,7 +12,7 @@ from .typescript import (
 from .typescript import JSTokenizer, Tokenizer
 from .javascript_templates import LINE_COMMENT, template_tokens
 from .javascript_expression import JSXChildBrace, JSXMarkup
-from .typescript_type_annotation import TypeAliasContext
+from .typescript_type_alias import TypeAliasContext
 
 
 class TSXReader(TypeScriptReader):
