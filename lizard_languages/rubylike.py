@@ -123,10 +123,23 @@ class RubylikeStateMachine(RubylikeFunctionStates):
         elif token == "then":
             self.next(self._state_global)
             self.sub_state(self._block(token))
+        elif token == "do" and not self.br_count:
+            self.next(self._modifier_do)
         elif token in ("{", "${", "do", "begin", self.FUNC_KEYWORD):
             self.br_count += 1
         elif closes:
             self.br_count -= 1
+
+    def _modifier_do(self, token):
+        # `return if jobs.any? do |job|` opens a block that goes on over
+        # lines.  One without parameters can end on this line: its `end`
+        # belongs to the condition.
+        if self.is_newline() or token in ("|", "||", ";"):
+            self.next(self._state_global)
+            self.sub_state(self._block("do"), token=token)
+        else:
+            self.br_count += 1
+            self.next(self._if, token)
 
     def _if_with_nesting(self, token):
         self.__class__._if(self, token)
