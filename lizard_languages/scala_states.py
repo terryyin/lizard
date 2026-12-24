@@ -3,6 +3,7 @@ Function state machine for Scala
 '''
 from . import code_reader
 from .golike import GoLikeStates
+from .scala_tokens import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 
 # A line break inside a body does not end it before a token that cannot
 # start a statement, or after an operator that needs a right operand.
@@ -25,6 +26,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def __init__(self, context, open_bodies=None):
         super().__init__(context)
+        self._interpolations = 0
         self._brackets = 0
         self._parameter_name = ''
         self._type_complete = False
@@ -43,6 +45,17 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
+
+    def _state_global(self, token):
+        if token != self.FUNC_KEYWORD and token not in '{}':
+            return
+        # Nested substitutions need no new parser while already inside a block.
+        if token is INTERPOLATION_OPEN:
+            self._interpolations += 1
+        elif token is INTERPOLATION_CLOSE and self._interpolations:
+            self._interpolations -= 1
+        else:
+            super()._state_global(token)
 
     def _function_name(self, token):
         if token.startswith('`') and len(token) > 2:

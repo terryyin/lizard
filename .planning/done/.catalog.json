@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-750-scala-interpolation.json",
+      "identity": "SEED-091#pr-750-scala-interpolation",
+      "completedAt": "2026-12-24T07:52:37.720Z",
+      "blob": "ceae0278cf5d5aa32a1785c967eb21dc810abe30"
+    },
+    {
       "fileName": "SEED-091_pr-820-go-if-initializers.json",
       "identity": "SEED-091#pr-820-go-if-initializers",
       "completedAt": "2026-12-22T23:57:55.523Z",
@@ -366,18 +372,6 @@
       "identity": "SEED-073#fix-svelte-implied-semicolons-ci",
       "completedAt": "2026-11-24T10:24:31.805Z",
       "blob": "e111053b7520568897547781c9e71fbfa874e26a"
-    },
-    {
-      "fileName": "SEED-072_process-open-prs-past-30h.json",
-      "identity": "SEED-072#process-open-prs-past-30h",
-      "completedAt": "2026-11-24T03:25:19.601Z",
-      "blob": "6e36359e57bc6cbc8221f1051f444b1d16e1dba2"
-    },
-    {
-      "fileName": "SEED-071_process-hafez-prs-nov21-23.json",
-      "identity": "SEED-071#process-hafez-prs-nov21-23",
-      "completedAt": "2026-11-23T01:48:35.243Z",
-      "blob": "3dfd320aeaa1dc483f311bb10f2c3a45bda7ecbc"
     }
   ],
   "unreadable": []

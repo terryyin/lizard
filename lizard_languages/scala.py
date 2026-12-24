@@ -10,6 +10,9 @@ from . import code_reader
 from .scala_states import (
     ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
     _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
+from .scala_tokens import (
+    INTERPOLATION_CLOSE, INTERPOLATION_OPEN, RAW_QUOTES, STRING_DELIMITERS,
+    SUBSTITUTION, tokens_with_interpolation, tokens_with_nested_comments)
 __author__ = 'David Baum'
 
 # A type operator can contain '='. An identifier can end in an operator
@@ -18,9 +21,6 @@ _SIGNATURE_TOKENS = (
     r'|=:=|<:<|=>>|\?=>'
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
-_COMMENT_BRACKETS = re.compile(r'/\*|\*/')
-
-
 _COMMENT_STARTS = ('//', '/*')
 
 
@@ -29,6 +29,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     ext = ['scala']
     language_names = ['scala']
+    interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
 
     # Separated condition categories
@@ -38,8 +39,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     _ternary_operators = set()
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
-
-    named_infix = True
 
     @staticmethod
     def starts_statement(token, _previous_line):
@@ -61,15 +60,21 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         custom = token_class is not None or addition
         # Quoted macro arguments such as `'input` do not start character literals.
-        if '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
+        substitution = SUBSTITUTION.search(source_code)
+        if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
         addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
             # Match common separators before trying the signature patterns.
-            addition = r'|[^\S\n]+|[\n(){}\[\],;]' + addition
+            # A name ending in an underscore or followed by a dollar sign
+            # can still be part of an operator definition.
+            addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
+                        r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
+            if substitution or RAW_QUOTES.search(source_code):
+                return tokens_with_interpolation(compiled_token_pattern(addition + STRING_DELIMITERS), source_code)
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
         if not custom and source_code.count('/*') > 1:
-            return _tokens_with_nested_comments(pattern, source_code)
+            return tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
         return tokens_in_span(pattern, source_code, 0, len(source_code),
                               token_class, macros=False)
@@ -147,32 +152,3 @@ def _symbolic_suffix(token):
 
     first = token[0]
     return first in '!#%&*+-/:<=>?@\\^|~' or category(first) in ('Sm', 'So')
-
-
-def _tokens_with_nested_comments(pattern, source):
-    """The shared pattern stops at the first closing delimiter."""
-    pos = 0
-    while True:
-        for match in pattern.finditer(source, pos):
-            text = match[0]
-            if text.startswith('/*') and text.find('/*', 2) != -1:
-                pos = _nested_comment_end(source, match.start())
-                if pos is None:
-                    # No outer close. Keep the original boundary and scan the rest only once.
-                    yield text
-                    yield from tokens_in_span(pattern, source, match.end(), len(source), macros=False)
-                    return
-                yield source[match.start():pos]
-                break
-            yield text
-        else:
-            return
-
-
-def _nested_comment_end(source, start):
-    depth = 1
-    for marker in _COMMENT_BRACKETS.finditer(source, start + 2):
-        depth += 1 if marker.group() == '/*' else -1
-        if not depth:
-            return marker.end()
-    return None

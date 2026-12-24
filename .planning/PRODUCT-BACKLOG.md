@@ -12,6 +12,5 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
-- [Count Scala code inside string interpolation](seeds/SEED-091-deferred-pr-corrections.md#pr-750-scala-interpolation) — SEED-091#pr-750-scala-interpolation
 - [Tell optional recursion from a call to a parameter of the same name in JavaScript](seeds/SEED-091-deferred-pr-corrections.md#pr-774-optional-recursion) — SEED-091#pr-774-optional-recursion
 - [Give Go `for` headers, `case` clauses and index literals their own nesting depth](seeds/SEED-091-deferred-pr-corrections.md#go-nesting-depth-remainders) — SEED-091#go-nesting-depth-remainders

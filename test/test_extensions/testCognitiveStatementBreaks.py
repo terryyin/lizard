@@ -169,3 +169,35 @@ class TestLogicalStatementBoundaries(unittest.TestCase):
               log(ready)
               ready && enabled
             }"""))
+
+    def test_scala_counts_statement_breaks_and_substitutions_together(self):
+        self.assertEqual([4], cogc("Permissions.scala", """
+            def visible(enabled: Boolean, verified: Boolean): Boolean = {
+              val ready = enabled && verified
+              log(s"${if (ready) 1 else 0}")
+              ready && enabled
+            }"""))
+
+    def test_scala_wrapped_infix_operator_after_a_substitution_continues_the_sequence(self):
+        self.assertEqual([1], cogc("Permissions.scala", """
+            def visible(a: Boolean, n: Int, b: String, c: Boolean, d: Boolean): Boolean = {
+              a && s"${n}" == b xor
+                c && d
+            }"""))
+
+    def test_scala_interpolated_string_ends_the_first_of_two_statements(self):
+        self.assertEqual([2], cogc("Permissions.scala", """
+            def visible(a: Boolean, b: String, n: Int, c: Boolean, d: Boolean): Boolean = {
+              a && b == s"${n}"
+              c && d
+            }"""))
+
+    def test_scala_statements_in_a_substitution_keep_the_surrounding_sequence(self):
+        self.assertEqual([3], cogc("Permissions.scala", """
+            def visible(a: Boolean, b: Boolean, c: Boolean, d: Boolean): Boolean = {
+              a && s"${
+                a && b
+                c && d
+              }".isEmpty &&
+                d
+            }"""))
