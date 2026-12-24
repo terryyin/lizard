@@ -94,7 +94,7 @@ The merge edits three files that are already over 250 lines.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: On the story branch, before the merge, move `ScalaStates` and
 `_NameContinuation` from `scala.py` to `scala_states.py`. This leaves room
@@ -103,6 +103,9 @@ the moved lines, so the merge stays free of conflicts.
 
 Proof: `nix develop -c python -m pytest test/test_languages/testScala.py test/test_languages/test_scala_multiline_strings.py test/test_extensions`
 passes before and after. Both Scala modules are at most 250 lines.
+
+Accepted: 87 Scala and 532 extension tests passed before and after. The moved
+classes are byte-identical. `scala.py` has 144 lines, `scala_states.py` 223.
 
 ### 2. End a logical sequence where the next statement starts
 
