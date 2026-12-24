@@ -1,14 +1,10 @@
 __author__ = 'David Baum'
 
 import unittest
-from lizard import analyze_file, FileAnalyzer, get_extensions
+from lizard import FileAnalyzer, get_extensions
 from lizard_core.file_info_builder import FileInfoBuilder
 from lizard_languages.scala import ScalaReader
-
-
-def get_scala_function_list(source_code):
-    return analyze_file.analyze_source_code(
-        "a.scala", source_code).function_list
+from .scala_helpers import get_scala_function_list, status_metrics
 
 
 class TestScala(unittest.TestCase):
@@ -502,6 +498,13 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual(["x", ".", "##", "#::", "xs", "// Bus#Event", "Bus", "#", "Event"],
                          [t for t in tokens if not t.isspace()])
 
+    def test_common_separators_keep_longer_operators_together(self):
+        source = ":: := =:= =>> => ... == === . : ="
+
+        tokens = ScalaReader.generate_tokens(source)
+
+        self.assertEqual(source.split(), [token for token in tokens if not token.isspace()])
+
     def test_signature_tokens_take_priority_over_custom_separators(self):
         source = "def is_<:() = x.##"
 
@@ -566,6 +569,56 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
             ''')
         self.assertEqual([("send", 3), ("stop", 5)],
                          [(f.name, f.end_line) for f in result])
+
+    def test_unclosed_outer_comment_keeps_the_following_interpolation(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def label(ok: Boolean) = s"${if (ok) "ready" else "missing"}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("label", 3, 2), ("after", 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_nested_comment_after_an_unclosed_outer_comment_keeps_both_methods(self):
+        source = '''\
+            object Files {
+              /** Reads dir/*.scala files. */
+              def count() = s"${/* outer /* example */ if */ 1}"
+              def after() = 0
+            }
+            '''
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("count", 3), ("after", 4)],
+                         [(f.name, f.end_line) for f in result])
+
+    def test_scala3_macro_quotes_keep_their_ranges(self):
+        result = get_scala_function_list('''
+            import scala.quoted.*
+
+            inline def example: Int = ${ exampleImpl }
+            def exampleImpl(using Quotes): Expr[Int] =
+              val ignored = '{ 1 }
+
+              '{ 2 }
+            ''')
+        self.assertEqual([("exampleImpl", 5, 8)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_multiline_literal_starting_on_the_next_line(self):
+        expression = '''
+            """status:
+            ready"""'''
+
+        result = status_metrics(expression)
+
+        self.assertEqual((1, 0, 0, 0), result)
 
     def test_expression_body_that_continues_after_else(self):
         result = get_scala_function_list('''
@@ -805,6 +858,19 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual([("usage", 3, 4), ("next", 5, 6)],
                          [(f.name, f.start_line, f.end_line) for f in result])
 
+    def test_quotes_in_a_multi_line_string(self):
+        result = get_scala_function_list('''
+            object Users {
+              def query(): String =
+                """SELECT "if" FROM users
+                  |WHERE name = "guest"""".stripMargin
+              def next(): Int = 1
+            }
+            ''')
+        self.assertEqual([("query", 5, 1), ("next", 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity)
+                          for f in result])
+
     def test_call_of_a_function_with_the_backtick_name_def(self):
         result = get_scala_function_list('''
             object C {
@@ -849,6 +915,13 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
         self.assertEqual([("f", 3, 2)],
                          [(f.name, f.start_line, f.cyclomatic_complexity)
                           for f in result])
+
+    def test_dollar_in_a_name_before_an_operator_suffix(self):
+        source = "def x$_+(a: Int) = if (a > 0) 1 else 2"
+
+        result = get_scala_function_list(source)
+
+        self.assertEqual([("x$_+", 2)], [(f.name, f.cyclomatic_complexity) for f in result])
 
     def test_type_operator_in_a_name_keeps_the_next_method(self):
         result = get_scala_function_list('''
