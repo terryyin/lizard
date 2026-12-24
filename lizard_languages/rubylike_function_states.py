@@ -11,6 +11,9 @@ from .code_reader import CodeStateMachine
 _EXPRESSION_KEYWORDS = frozenset((
     'and', 'or', 'not', 'then', 'else', 'elsif', 'do', 'begin', 'ensure',
     'case', 'when', 'in', 'if', 'unless', 'while', 'until', 'for'))
+# A default with one of these can hold statements on lines of their own.
+_STATEMENT_OPENERS = frozenset((
+    '{', 'begin', 'do', 'case', 'if', 'unless', 'while', 'until', 'for', 'def', 'class', 'module'))
 
 
 def _ends_value(token):
@@ -33,6 +36,7 @@ class RubylikeFunctionStates(CodeStateMachine):
         super().__init__(context)
         self.name_on_def_line = True
         self.enclosing_nesting = None
+        self.parameter_slot = []
 
     def _start_function(self, name):
         self.context.push_new_function(name)
@@ -78,9 +82,10 @@ class RubylikeFunctionStates(CodeStateMachine):
         if token == ".":
             self.context.add_to_function_name(token)
             self.next(self._def_class_method)
-        elif token == "(" and not (
+        elif token == "(" and self.last_token != ")" and not (
                 self.PARAMETERS_ON_DEF_LINE and self.is_newline()):
-            # On the next line, `(a || b) if c` starts the body.
+            # On the next line, `(a || b) if c` starts the body.  So does a
+            # bracket after the parameters: `def next_id(id) (id + 1) end`.
             self.next(self._parameters_with_nesting if self.nesting else self._def_parameters)
         elif token == "=" and self.name_on_def_line and (
                 self.last_token == ")" or not self._touches_name(token)):
@@ -91,9 +96,9 @@ class RubylikeFunctionStates(CodeStateMachine):
     def _parameters_with_nesting(self, token):
         # A default can contain a whole block. Keep its depth local to
         # the expression while the parameter parser reads every token.
-        if not self.br_count and token in (',', ')'):
+        if not self.br_count and token in (',', ')') or self._starts_body(token):
             self.nesting = self.nesting.end_default()
-        elif not getattr(token, 'is_member_name', False):
+        elif not getattr(token, 'is_member_name', False) and not self._opens_block(token):
             if self.context.newline or token in self.nesting.tokens:
                 self.nesting.read(self, token)
             if token == 'end':
@@ -171,9 +176,64 @@ class RubylikeFunctionStates(CodeStateMachine):
         self.next(self._def_continue)
 
     def _def_parameters(self, token):
+        """A comma separates slots outside the brackets of a default or a
+        destructured slot.  `br_count` counts those brackets."""
+        if self.context.current_function.name == '(anonymous)':
+            self._plain_parameters(token)
+            return
+        if self._starts_body(token):
+            self.br_count = 0
+            self._finish_parameter()
+            self.next(self._def_body, token)
+            return
+        if self.br_count:
+            self.br_count += (token in ('(', '[', '{', '${')) - (token in (')', ']', '}'))
+        elif token in (',', ')'):
+            self._finish_parameter()
+            if token == ')':
+                self._plain_parameters(token)
+            return
+        elif token == 'end' and not self._slot_takes_an_expression():
+            # An end outside a default can come from a generated method
+            # whose header was cut short by a comment.
+            self._finish_parameter()
+            self.next(self._plain_parameters, token)
+            return
+        self.parameter_slot.append(token)
+        if self._opens_block(token):
+            self.sub_state(self._block(token))
+            return
+        if not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
+            self.br_count = 1
+
+    def _opens_block(self, token):
+        """A `do` in a default. Its block can hold commas and an `end`."""
+        return token == 'do' and not getattr(token, 'is_member_name', False) and (
+            self.br_count or self._slot_takes_an_expression())
+
+    def _starts_body(self, token):
+        """In a header, only a comma, a bracket or a call can follow a value
+        on the next line.  Any other token there shows that the lexer hid the
+        closing bracket, `x ||  ?()`, so the body has begun."""
+        return self.context.newline and self.parameter_slot and _ends_value(self.last_token) and (
+            token not in (',', '.', '&', ')', ']', '}')) and _STATEMENT_OPENERS.isdisjoint(self.parameter_slot)
+
+    def _slot_takes_an_expression(self):
+        """Only a destructured slot or a default can hold brackets."""
+        start, *rest = self.parameter_slot or ('',)
+        return start == '(' or start[:-1].isidentifier() and start[-1] == ':' or (
+            start.isidentifier() and rest[:1] == ['='])
+
+    def _finish_parameter(self):
+        slot, self.parameter_slot = self.parameter_slot, []
+        if slot:
+            names = () if slot[0] == '(' else (token.rstrip(':') for token in slot)
+            name = next(filter(str.isidentifier, names), '')
+            self.context.parameter(' '.join(slot), name=name)
+
+    def _plain_parameters(self, token):
+        """The text of a receiver, `def (registry).fetch`, or of a header
+        that was cut short declares no slot."""
+        self.context.add_to_long_function_name(" " + token)
         if token == ')':
             self.next(self._def_continue)
-        else:
-            self.context.parameter(token)
-            return
-        self.context.add_to_long_function_name(" " + token)

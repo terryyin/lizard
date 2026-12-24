@@ -107,3 +107,16 @@ def test_nesting_depth_counts_a_while_loop_in_a_default_argument():
     functions = analyzer.analyze_source_code('jobs.rb', source).function_list
 
     assert [(f.name, f.max_nesting_depth) for f in functions] == [('wait', 1)]
+
+
+def test_a_comma_in_a_call_does_not_end_the_default_around_it():
+    source = '''
+def retry_limit(limit = busy? ? delay(item, urgent? ? 1 : 2) : 3,
+                pause = busy? ? 4 : 5)
+  limit
+end
+'''
+
+    function, = createTestContext().analyze_source_code('jobs.rb', source).function_list
+
+    assert (function.max_nesting_depth, function.parameters) == (2, ['limit', 'pause'])

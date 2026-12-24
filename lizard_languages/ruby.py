@@ -66,9 +66,14 @@ def _any_delimited(one_line, name, excluded=''):
     return "(?:" + pairs + "|" + other + ")"
 
 
+# Without this, `//` hides the rest of its line, as a comment in C does.
+_EMPTY_REGEXP = r"//[imxounes]*(?=[ \t]*[,)\]}#])|//(?<!://)[imxounes]*(?=\.\w)"
+# `?(` as a value. In a condition, `ready ?(a) : b`, a name comes first.
+_BRACKET_CHARACTER = r"\?(?:(?<=[=,(\[{:]\?)|(?<=[=,(\[{:] \?))[(\[{)\]}]"
 # A `%` right after an operand, as in `n%i==0`, is modulo. So is a bare
-# `%=`, as in `a %= 2`.
-_PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
+# `%=`, as in `a %= 2`. The two literals above go with each use of this. Each
+# starts with a plain character, so that the lexer can skip it fast.
+_PERCENT_LITERAL = (_EMPTY_REGEXP + "|" + _BRACKET_CHARACTER + r"|\%(?<![\w)\]}]\%)(?:[qQwWiIsx]" +
                     _any_delimited(True, 'percent_typed') +
                     r"|" + _any_delimited(True, 'percent_bare', '=') +
                     r"|r" + _any_delimited(False, 'percent_regex') +
