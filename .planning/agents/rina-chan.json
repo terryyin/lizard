@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Rina-chan",
+  "email": "rina-chan@example.org",
+  "activity": "preparation",
+  "identity": "SEED-091#pr-774-optional-recursion",
+  "host": "claude",
+  "model": "fable"
+}
