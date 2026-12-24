@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sessionId": "4baf0a15-910f-431a-8343-e37edc801559",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-21T17:19:05.070Z",
+  "story": "SEED-091#pr-752-php-word-operators",
+  "ranges": [
+    {
+      "base": "286e5427bdc46317cfd9a0056b624c4f09406b58",
+      "candidate": "59faea204ebdfd38b0e67a58c4c4f54ed6c72714"
+    },
+    {
+      "base": "59faea204ebdfd38b0e67a58c4c4f54ed6c72714",
+      "candidate": "ab0b337a0c4b9547976e6ae0389bdaedf69ad75a"
+    },
+    {
+      "base": "ab0b337a0c4b9547976e6ae0389bdaedf69ad75a",
+      "candidate": "a3d0a0a953295c002df38338f6dd299eef7a9877"
+    },
+    {
+      "base": "a3d0a0a953295c002df38338f6dd299eef7a9877",
+      "candidate": "3e0e04adb937cdf1ff435f1759c130dc3057f37d"
+    },
+    {
+      "base": "3e0e04adb937cdf1ff435f1759c130dc3057f37d",
+      "candidate": "a884f93000da8ba0a05630379dbad4df4caabc07"
+    }
+  ]
+}

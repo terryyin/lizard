@@ -106,15 +106,58 @@ class _IndentCounter(_Counter):
         self.state.frames.append(_Frame(kind, BODY, pdepth=self.state.pdepth))
 
 
-class _GoCounter(_BraceCounter):
-    """End a logical sequence where Go inserts a semicolon."""
+class _StatementCounter(_BraceCounter):
+    """End a logical sequence at an implicit statement boundary."""
 
-    _NON_TERMINATING_KEYWORDS = frozenset((
+    _CONTINUATIONS = frozenset((
+        'as', 'as?', 'as!', 'in', 'is', 'match', 'with', 'yield'))
+    _PREFIXES = _CONTINUATIONS | {
+        'await', 'case', 'do', 'else', 'new', 'return', 'then', 'throw',
+        'try', 'try?', 'try!'}
+
+    def _ends_logical_sequence(self, token):
+        state = self.state
+        return (self._ends_operand(state.prev)
+                and not state.pending_logical_word
+                and token not in self._CONTINUATIONS
+                and self.reader.starts_statement(token, state.line))
+
+    @classmethod
+    def _ends_operand(cls, token):
+        return (token and token not in cls._PREFIXES
+                and (token[0].isalnum() or token[0] in "_'\"`"
+                     or token in (')', ']', '}', '++', '--')))
+
+
+class _InfixCounter(_StatementCounter):
+    """A named infix operator can continue on the next line."""
+
+    def _logical_operator(self, token):
+        super()._logical_operator(token)
+        if not self.state.pdepth:
+            self.state.pending_logical = self._track_infix
+
+    def _track_infix(self, token):
+        """After a left operand, a name needs a right operand: b xor c."""
+        state = self.state
+        if not state.logical:
+            state.pending_logical = None
+            state.pending_logical_word = False
+            return False
+        state.pending_logical_word = (
+            not state.pending_logical_word and not state.pdepth
+            and (_is_word(token) or token.startswith('`'))
+            and self._ends_operand(state.prev))
+        return False
+
+
+class _GoCounter(_StatementCounter):
+    """Go inserts a semicolon independently of the following token."""
+
+    _PREFIXES = frozenset((
         'case', 'chan', 'const', 'default', 'defer', 'else', 'for', 'func',
         'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range',
         'select', 'struct', 'switch', 'type', 'var'))
-    _STATEMENT_ENDS = frozenset((
-        'break', 'continue', 'fallthrough', 'return', '++', '--', ')', ']', '}'))
 
     def _switch_function(self, function):
         previous_state = self.state
@@ -125,22 +168,60 @@ class _GoCounter(_BraceCounter):
             state.prev2, state.prev = state.prev, '}'
             state.line = previous_state.line
 
-    def _new_line(self, line):
+    def _new_line(self, line, token):
         state = self.state
-        if state.logical and self._inserts_semicolon(state.prev, state.prev2):
+        if state.logical and self._inserts_semicolon():
             state.logical.pop(state.pdepth, None)
-        super()._new_line(line)
+        super()._new_line(line, token)
 
-    @classmethod
-    def _inserts_semicolon(cls, token, previous):
-        if not token or token in cls._NON_TERMINATING_KEYWORDS:
-            return False
-        if token == '.':
+    def _ends_logical_sequence(self, token):
+        return False  # Go also inserts semicolons inside brackets.
+
+    def _inserts_semicolon(self):
+        previous = self.state.prev
+        if previous == '.':
             # The shared tokenizer splits a float such as 0. into two tokens.
-            return bool(previous) and previous[0].isdigit()
-        first = token[0]
-        return (first.isalnum() or first in "_'\"`"
-                or token in cls._STATEMENT_ENDS)
+            number = self.state.prev2
+            return bool(number) and number[0].isdigit()
+        return self._ends_operand(previous)
+
+
+class _InterpolationCounter(_InfixCounter):
+    """Count decisions in substitutions without ending the surrounding statement."""
+
+    def __init__(self, reader, profile, gated):
+        super().__init__(reader, profile, gated)
+        self._opening, self._closing = reader.interpolation_braces
+        self._interpolations = []
+
+    def _process(self, token):
+        state = self.state
+        if token is self._opening:
+            self._interpolations.append(
+                (state, state.frames, state.depth, state.pdepth, state.logical,
+                 state.pending_logical))
+            # Only bodies add nesting. The outer condition cannot consume
+            # keywords or suppress statement boundaries in the substitution.
+            state.frames = [frame for frame in state.frames if frame.phase == BODY]
+            state.pdepth = 0
+            state.logical = {}
+            self._open_block()
+        elif token is self._closing:
+            if state.pending:
+                self._resolve_pending(token)
+            outer, frames, depth, pdepth, logical, tracking = self._interpolations.pop()
+            outer.frames = frames
+            outer.depth = depth
+            outer.pdepth = pdepth
+            outer.logical = logical
+            outer.pending_logical = tracking
+            outer.line = self.line
+        else:
+            if state.line != self.line and '\n' in token:
+                # A line break inside literal text continues the string.
+                if self.line - token.count('\n') == state.line:
+                    state.line = self.line
+            _BraceCounter._process(self, token)
 
 
 def _counter_for(reader):
@@ -150,5 +231,12 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
-    counter = _CFamilyCounter if name in ('cpp', 'objectivec') else _BraceCounter
+    if name in ('cpp', 'objectivec'):
+        counter = _CFamilyCounter
+    elif getattr(reader, 'interpolation_braces', None):
+        counter = _InterpolationCounter
+    elif hasattr(reader, 'starts_statement'):
+        counter = _InfixCounter if reader.named_infix else _StatementCounter
+    else:
+        counter = _BraceCounter
     return counter(reader, profile, gated=name in _GATED_LANGUAGES)
