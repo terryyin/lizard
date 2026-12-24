@@ -5,6 +5,11 @@ The reader offers the next significant token before the counters charge it.
 """
 
 from .kotlin_states import KotlinStates
+from .swift_states import is_identifier
+
+_DECLARATIONS = frozenset(('fun', 'val', 'var', 'class', 'interface', 'object', 'typealias'))
+_MODIFIERS = KotlinStates._DECLARATION_STARTS - _DECLARATIONS - {
+    '@', 'init', 'constructor', 'get', 'set', 'context', 'import', 'package'}
 
 
 class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
@@ -212,6 +217,35 @@ def _code_tokens(tokens, start):
         token = tokens[index]
         if token != '\n' and not token.startswith(('//', '/*')):
             yield index, token
+
+
+def starts_declaration(tokens, start):
+    """Most declaration words are also names: `get(2)` and `open(file)` are
+    calls. A modifier needs a declaration after it."""
+    parts = _code_tokens(tokens, start)
+
+    def read():
+        return next(parts, (-1, ''))[1]
+
+    token = read()
+    if token == '@':
+        token = _after_annotations(parts)[1]
+    modified = token in _MODIFIERS
+    while token in _MODIFIERS:
+        token = read()
+    if token in _DECLARATIONS:
+        return True
+    if token in ('init', 'constructor'):
+        return read() == ('{' if token == 'init' else '(')
+    if token not in ('get', 'set') or modified:
+        return token in ('get', 'set')
+    # An accessor has a body: `get() = 1` or `set(v) { }`.
+    if read() != '(':
+        return False
+    argument = read()
+    if token == 'set' and is_identifier(argument):
+        argument = read()
+    return argument == ')' and read() in ('=', '{', ':')
 
 
 def _after_annotations(parts):
