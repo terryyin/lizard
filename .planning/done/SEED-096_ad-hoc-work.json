@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-096#ad-hoc-work",
+  "title": "There are two stories that is in the taken state. I guess they were executed using Grok Build in the cloud. They are, one of them seems to have all the slides done. The other one stuck at the middle. Please make sure they all make progress and push to done. Help them to go through what is being stuck, and then you facilitate everything to make sure they are successfully wrap up and land on the main, and the branch are removed.",
+  "completedAt": "2026-12-22T16:24:04.201Z",
+  "developer": "Terry Yin",
+  "agent": "Airi-chan",
+  "host": "cursor"
+}
