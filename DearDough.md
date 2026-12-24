@@ -542,9 +542,23 @@ Other. Two plans that ran at the same time both edited `lizard_ext/cognitive_bra
   - Observed effect: #733 landed first. The merge conflicted in `cognitive_brace.py`, and this story's split was dropped because master's already met the limit. The full suite, `make` and the corpus comparison were run again on the merged tree.
   - Inference: The second run of the checks was due anyway, because master had moved. The avoidable cost was one split and one conflict.
 
+## DD-510 — Python 3.8 runs for the first time after the landing
+
+Other. Hosted runs on a branch use only Python 3.13, and `nix develop` has 3.9. Master's run adds 3.8, 3.14 and Windows. A defect that shows only on 3.8 passes every check before the landing and turns master red.
+
+### Occurrences
+- Execution: SEED-091#pr-845-modified-ccn at `afca855e`
+  - Timestamp: 2026-12-24T19:20:55+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: cause `6dd3a697`; [run 51574202954](https://github.com/terryyin/lizard/actions/runs/51574202954); `.github/workflows/python-app.yml`.
+  - Observed effect: 11 tests failed on 3.8 after the landing. `[*generator(tokens), next(tokens)]` reads in another order before 3.9. The branch runs, the full suite on 3.9 and the refactor pass had all passed.
+  - Inference: One full suite on 3.8 before the landing takes about 30 seconds and would have caught it.
+
 ## Retention
 
-- Highest allocated local number: 509
+- Highest allocated local number: 510
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
