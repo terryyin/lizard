@@ -6,7 +6,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Give Go `for` headers, `case` clauses and index literals their own nesting depth](seeds/SEED-091-deferred-pr-corrections.md#go-nesting-depth-remainders) — SEED-091#go-nesting-depth-remainders ([plan](slice-plans/084-go-nesting-depth-remainders/PLAN.md))
 - [Use the process pr and process issue skills to process the new or updated issues and PRs in the past week that are open and not draft](seeds/SEED-099-ad-hoc-work.md#ad-hoc-work) — SEED-099#ad-hoc-work
 - [Tell optional recursion from a call to a parameter of the same name in JavaScript](seeds/SEED-091-deferred-pr-corrections.md#pr-774-optional-recursion) — SEED-091#pr-774-optional-recursion ([plan](slice-plans/083-optional-call-recursion/PLAN.md))
 
