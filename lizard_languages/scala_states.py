@@ -3,7 +3,7 @@ Function state machine for Scala
 '''
 from . import code_reader
 from .golike import GoLikeStates
-from .scala_tokens import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
+from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 
 # A line break inside a body does not end it before a token that cannot
 # start a statement, or after an operator that needs a right operand.

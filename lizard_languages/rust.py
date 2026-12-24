@@ -7,6 +7,7 @@ import re
 
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
+from .condition_nesting import RustConditionNesting
 from .rust_comments import CHAR_LITERAL, flatten_nested_comments
 from .rust_states import RustStates
 from .token_pattern import compiled_token_pattern, tokens_from_matches
@@ -54,6 +55,9 @@ class RustReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super().__init__(context)
         self.parallel_states = [RustStates(context)]
+
+    def condition_nesting(self, depth_tokens):
+        return RustConditionNesting(self.context, depth_tokens)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

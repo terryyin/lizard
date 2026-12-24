@@ -60,6 +60,7 @@ class ImpliedSemicolons:
         last_line = 0
         head_starts = False     # the next "(" opens a structure head
         body_starts = False     # a structure waits for its body
+        nested_if = False       # the last "if" is the unbraced body of a structure
         label_starts = False    # the body may start with a label
         postfix = False         # the last "!", "++" or "--" is postfix
         object_ended = False    # the last "}" closed an object literal
@@ -96,8 +97,8 @@ class ImpliedSemicolons:
                         found = token not in ('else', ';')
                     elif (previous != '}' or object_ended or (
                             _function_closed(context, last_closed_body)
-                            # A matching clause continues the structure.
-                            and token != 'else'
+                            # A matching clause continues the structure around its "if".
+                            and not (token == 'else' and nested_if)
                             and not (token == 'while' and open_loops))):
                         if token == '}':
                             found = expression_ended(
@@ -143,13 +144,13 @@ class ImpliedSemicolons:
                         object_ended = bool(blocks) and is_object
                         if blocks:
                             (groups, head, open_loops, loop_ends,
-                             is_object) = blocks.pop()
+                             is_object, nested_if) = blocks.pop()
                         if not (groups or object_ended):
                             last_closed_body = context.last_closed_function_body
                             busy = True
                     elif token in ('{', '${'):
                         blocks.append(
-                            (groups, head, open_loops, loop_ends, is_object))
+                            (groups, head, open_loops, loop_ends, is_object, nested_if))
                         is_object = _object_starts(
                             token, previous, before_previous, groups,
                             line == last_line)
@@ -174,6 +175,8 @@ class ImpliedSemicolons:
                     elif tracked and previous not in MEMBER_ACCESS:
                         if token in HEADED:
                             head_starts = busy = True
+                            if token == 'if' and previous != 'else':
+                                nested_if = body_started
                             # In `do while (a) run(); while (b)` the first
                             # "while" is the body.
                             if token == 'while':

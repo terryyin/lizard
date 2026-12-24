@@ -3,6 +3,7 @@ Source tokenizing for Scala string interpolation and nested comments
 '''
 import re
 
+from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .token_pattern import tokens_in_span
 
 _COMMENT_BRACKETS = re.compile(r'/\*|\*/')
@@ -16,14 +17,6 @@ RAW_QUOTES = re.compile('"""')
 _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 # Without a closing triple quote, any quote or line break ends the text.
 _UNCLOSED_RAW = re.compile(r'\\[\\"]|\$\$|\$\{|"|\n')
-
-
-class _InterpolationBrace(str):
-    pass
-
-
-INTERPOLATION_OPEN = _InterpolationBrace('{')
-INTERPOLATION_CLOSE = _InterpolationBrace('}')
 
 
 def tokens_with_interpolation(pattern, source):

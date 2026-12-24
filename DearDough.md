@@ -394,6 +394,14 @@ Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
   - Observed effect: The passes for slices 1 and 2, two verbatim moves already compared line by line, made no edits and used about 63,000 and 54,000 tokens. The passes for slices 3 and 4, which changed behavior, each made small useful edits.
   - Inference: A verbatim move with an accepted text comparison could be a stated reason to skip the pass.
 
+- Execution: SEED-091#go-nesting-depth-remainders at `4b184176`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: unknown
+  - Evidence: event date 2026-12-24; plan 084 at this log's revision, slice 1; commits `4b184176` to `85172517`.
+  - Observed effect: The pass for slice 1, a two-line product change with one new test file, made no edits and used about 59,000 tokens. The passes for slices 2, 3, 4 and 7 used about 71,000 to 90,000 tokens each, and each made a small useful edit.
+
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
 <a id="dd-501"></a>
@@ -556,9 +564,23 @@ Other. Hosted runs on a branch use only Python 3.13, and `nix develop` has 3.9. 
   - Observed effect: 11 tests failed on 3.8 after the landing. `[*generator(tokens), next(tokens)]` reads in another order before 3.9. The branch runs, the full suite on 3.9 and the refactor pass had all passed.
   - Inference: One full suite on 3.8 before the landing takes about 30 seconds and would have caught it.
 
+## DD-511 — A proof run passed on code that the edit had not reached
+
+Other. Agents edited files with a script and started the proof in the same step. When the script changed nothing, the proof ran on the old code. A renaming edit is the risky case, because the old code passes too.
+
+### Occurrences
+- Execution: SEED-091#go-nesting-depth-remainders at `4b184176`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: unknown
+  - Evidence: event date 2026-12-24; plan 084 at this log's revision, slices 2 and 4; commits `fdcfc920` and `f5333304`; the agents' reports.
+  - Observed effect: In slice 2 a run meant as the green proof failed, because the product edit had not been applied. In the refactor pass of slice 4 the first rename had no effect, and its proof passed on the unedited code. Both agents noticed, applied the edit and ran the proof again.
+  - Inference: Checking the diff before the proof starts would have shown both. The cost here was two short runs.
+
 ## Retention
 
-- Highest allocated local number: 510
+- Highest allocated local number: 511
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).

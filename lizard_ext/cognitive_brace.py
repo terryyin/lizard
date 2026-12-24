@@ -55,6 +55,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _BraceStatements,  # pylint: dis
             if getattr(token, 'is_type_argument', False):
                 state.line = line   # A line break in a type ends no statement.
                 return
+            if (getattr(token, 'is_class_field_boundary', False)
+                    and (line != state.line or token == ';')):
+                self._end_class_field()
         if line != state.line:
             self._new_line(line, token)
         if state.pending:

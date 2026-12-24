@@ -133,6 +133,21 @@ _NAMED_KEYWORDS = frozenset(('function',))
 # `<T>` as one token.
 _NAME_FOLLOWERS = frozenset((':', '='))
 _PARAMETER_STARTS = frozenset(('(', '<'))
+# Prefixes of named and namespace exports, including type-only exports.
+_EXPORT_FOLLOWERS = {
+    'export': ('{', '*', 'type'),
+    'type': ('{', '*'),
+    '*': ('as',),
+}
+
+
+def read_export_name(prefix, token, keywords):
+    """Mark a keyword that names an export. Return the next prefix and the token."""
+    if prefix in ('{', 'as') and token in keywords:
+        token = _MemberName(token)
+    if prefix != '{' or token == '}':
+        prefix = token if token in _EXPORT_FOLLOWERS.get(prefix, ()) else ''
+    return prefix, token
 
 
 def _ends_a_number(token):

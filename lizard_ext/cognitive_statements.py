@@ -43,6 +43,15 @@ class _BraceStatements(object):
             frame.phase = BODY
             frame.closing = True
 
+    def _end_class_field(self):
+        state = self.state
+        state.logical.pop(state.pdepth, None)
+        frames = state.frames
+        while (frames and frames[-1].kind == 'ternary'
+               and frames[-1].depth == state.depth
+               and frames[-1].pdepth == state.pdepth):
+            frames.pop()
+
     def _semicolon(self):
         if self.state.frames:
             self._statement_end()
