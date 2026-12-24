@@ -26,6 +26,10 @@ class FunctionCallParen(str):
 
     starts_function = False
 
+    def calls(self, _):
+        """The reader has now decided between a call and a declaration."""
+        return not self.starts_function
+
 
 class JSXChildBrace(str):
     """The '{' of a JSX child expression, `<p>{x && <a/>}</p>`: an

@@ -217,6 +217,24 @@ def _read_async_angle(tokens, state, member_access):
     return tokens, [], confirmed
 
 
+def starts_using_declaration(tokens, state):
+    """Whether tokens after `using` name a resource on the same line."""
+    for binding in tokens:
+        if any(line_break in binding for line_break in ('\n', '\r', '\u2028', '\u2029')):
+            return False
+        if not binding.isspace() and not binding.startswith(_COMMENT_STARTS):
+            break
+    else:
+        return False
+    if not binding.replace('$', '_').isidentifier():
+        return False
+    follower = next((token for token in tokens
+                     if not token.isspace() and not token.startswith(_COMMENT_STARTS)), '')
+    if follower != 'of' or binding == 'of':
+        return follower in ('=', ':')
+    return state.starts_for_binding()
+
+
 def _mapped_type_modifier(tokens):
     # A ternary must have an operand before its colon or closing delimiter.
     for token in tokens:

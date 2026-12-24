@@ -16,6 +16,8 @@ _CONDITIONAL_COLON = _ConditionalColon(':')
 
 
 class TypeScriptDeclarationMarkersMixin:
+    _case_body_start = False
+
     def _read_declaration_or_marker(self, token):
         """Read a declaration or marker. Return whether dispatch is finished."""
         if self._ts_declare or token in _SPECIAL_TOKENS:
@@ -44,6 +46,9 @@ class TypeScriptDeclarationMarkersMixin:
                     self._prev_token = token
                     return True
                 if token == 'async':
+                    if getattr(self.context, 'bare_recursive_functions', None) is not None:
+                        self._async_declaration_start = (
+                            not self.holds_members and self._at_function_declaration_start())
                     if not self._async_seen:
                         self._async_named_prefix = False
                     if self.as_class:
@@ -82,6 +87,7 @@ class TypeScriptDeclarationMarkersMixin:
                             previous = _CONDITIONAL_COLON
                         self._ternary_depth -= 1
                     self.last_tokens = token
+                    self._case_body_start = not self.as_object and previous is not _CONDITIONAL_COLON
                     self._prev_token = previous
                     return True
         return False

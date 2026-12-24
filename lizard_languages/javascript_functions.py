@@ -21,6 +21,8 @@ __all__ = (
 class JavaScriptFunctionsMixin(
         JavaScriptConditionalColonsMixin, JavaScriptEndedSignaturesMixin,
         JavaScriptAsyncParametersMixin):
+    _explicit_function = False
+    _local_function_declaration = False
     _arrow_only_signature = False
 
     def _read_parenthesis_group(self):
@@ -104,6 +106,9 @@ class JavaScriptFunctionsMixin(
             # Single-token generic from TSX tokenizer (e.g., <T>, <Props>)
             return
         if token != '(':
+            if self._local_function_declaration:
+                self._local_function_declaration = False
+                self._record_recursive_local(token, 'function', self.context.current_function)
             # Only set function_name for valid identifiers
             if token and (token[0].isalpha() or token[0] in ('_', '$', '#')):
                 self.function_name = token
@@ -113,6 +118,10 @@ class JavaScriptFunctionsMixin(
             self._static_seen = False
             self._async_seen = False
         else:
+            recursive_name = ''
+            if self._explicit_function:
+                recursive_name = self.function_name
+                self._explicit_function = self._local_function_declaration = False
             if self._expression_body:
                 function = self.context.current_function
                 self._arrow_signature = (
@@ -129,7 +138,7 @@ class JavaScriptFunctionsMixin(
                 self._parameter_bindings = JavaScriptBindings(')', parameters=[])
             else:
                 self._parameter_bindings = JavaScriptBindings(
-                    ')', self.context.current_function)
+                    ')', self.context.current_function, recursive_name=recursive_name)
             self._decorated_parameters = False
             self._grouped_object_member = None
             self._state = self._dec
@@ -189,6 +198,8 @@ class JavaScriptFunctionsMixin(
             return
         event = self._read_parameter_binding(token)
         if event.ended:
+            if self._parameter_bindings.recursive_name and not self._parameter_bindings.shadowed:
+                self.context.bare_recursive_functions.add(self.context.current_function)
             if (self.started_function and not self._expression_body
                     and hasattr(self.context, 'cognitive_formals_end')):
                 self.context.cognitive_formals_end = self.context.current_function

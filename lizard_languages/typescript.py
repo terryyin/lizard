@@ -53,6 +53,7 @@ class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin)
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
+        self.context.bare_recursive_functions = None
         self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None
         self._implied_semicolons = None

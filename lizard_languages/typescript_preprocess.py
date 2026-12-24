@@ -2,6 +2,7 @@
 
 from itertools import tee
 
+from .javascript_bindings import UsingDeclaration
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body,
     end_before_line_token)
@@ -18,7 +19,7 @@ from .typescript_type_alias import TypeAliasContext, TypeAliasName
 from .typescript_type_arguments import followed_by_new_statement
 from .typescript_type_lookahead import (
     _mapped_type_modifier, _read_type_arguments, confirmed_call_type_list,
-    generic_arrow_markup, read_call_angle)
+    generic_arrow_markup, read_call_angle, starts_using_declaration)
 
 
 class TypeScriptPreprocessMixin:
@@ -56,7 +57,8 @@ class TypeScriptPreprocessMixin:
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
         type_arguments, mark_call_commas = None, False
-        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export', 'using'}
+        # A processor can read ahead before the cognitive counter starts.
         while True:
             for token in tokens:
                 call_type_open = False
@@ -167,6 +169,16 @@ class TypeScriptPreprocessMixin:
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                            if token == '?.' and self.context.bare_recursive_functions:
+                                token = state.optional_call_binding(token)
+                    elif (token == 'using' and not member_access
+                          and self.context.bare_recursive_functions is not None):
+                        tokens, lookahead = tee(tokens)
+                        if starts_using_declaration(lookahead, state):
+                            token = UsingDeclaration(token)
+                        del lookahead
+                        yield token
+                        break
                     elif (token == '<' and self.context.class_field_annotations
                           and active_js_state(state)._prev_token == 'new'):
                         if call_type_open and state.property_value_context():
