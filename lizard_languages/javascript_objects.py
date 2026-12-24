@@ -19,6 +19,12 @@ class JavaScriptObjectsMixin(JavaScriptClassMembersMixin):
     # In an object: a default value is open, `{ a = async function () {} }`.
     _default_value = False
 
+    def property_value_context(self):
+        """Whether the next token continues the value of an object property."""
+        state = active_js_state(self)
+        return (state.holds_members and not state.as_class and state._in_prop_value
+                and state._state == state._state_global)
+
     def pending_property_arrow(self):
         """Find the property reader waiting for an arrow or grouped value."""
         state = active_js_state(self)

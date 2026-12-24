@@ -96,7 +96,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
             name = self.last_tokens
             if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
                 self.function_name = name
-        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)):
+        elif token == '<' and (self._class_body_pending or getattr(token, 'is_constructor_type', False)
+                               or getattr(token, 'is_type_argument', False)):
             self._consume_generic_type_params()
         elif token == "(":
             self._async_signature = (
@@ -229,7 +230,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
             return False
         if previous == '!':
             return getattr(self, '_postfix_operand', False)
-        return can_take_type_arguments(previous)
+        return can_take_type_arguments(previous) or previous and (
+            self.last_tokens.endswith(('.' + previous)))   # `api.default<K, V>()`
 
     def _starts_function_operand(self):
         """Check whether the explicit function is in expression position."""

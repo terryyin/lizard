@@ -404,6 +404,7 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self._argument = TypeScriptTypeAnnotationStates(None)
         self._previous = '<'
         self.simple = True
+        self.several = False
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
@@ -430,12 +431,15 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         if argument is None:
             if token == '>':  # An optional trailing comma.
                 return None, True
+            if token == '...':  # `{ low: a < b, ...rest }`
+                return None, False
             argument = self._argument = TypeScriptTypeAnnotationStates(None)
         if argument.mismatched_closer(token):
             return None, False
         if argument(token):
             if token == ',' and argument.has_complete_type():
                 self._argument = None
+                self.several = True
             else:
                 return None, token == '>' and argument.has_complete_type()
         return self, False
