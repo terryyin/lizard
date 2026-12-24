@@ -406,7 +406,7 @@ class Test_TypeScript_template_literal_types_in_declarations(unittest.TestCase):
                 functions = analyzer.analyze_source_code(
                     'a.ts', source).function_list
                 self.assertEqual(
-                    [('choose', 4, 1), ('run', 3, 2), ('*global*', 1, 0)],
+                    [('choose', 4, 3), ('run', 3, 2), ('*global*', 1, 0)],
                     [(f.name, f.cyclomatic_complexity,
                       f.cognitive_complexity) for f in functions])
 
@@ -425,6 +425,56 @@ function last<T>(array: readonly T[], fallback?: T): T | undefined {
                 self.assertEqual([('last', 3, 5, 2, 2)], [
                     (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
                     for f in functions])
+
+    def test_semicolonless_abstract_method_keeps_the_following_method(self):
+        code = """abstract class Box {
+  abstract read(): number
+  static create(n: number): number {
+    return n ? n : 0;
+  }
+  protected echo(n: number): number {
+    return n ? n : 0;
+  }
+}
+"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+                self.assertEqual([('create', 3, 5, 1, 2), ('echo', 6, 8, 1, 2)], [
+                    (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_abstract_field_without_semicolon_keeps_the_following_method(self):
+        code = """abstract class Base {
+  abstract name: string
+  static create(n: number) { return n ? n : 0 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([('create', 2)], [
+                    (f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_abstract_method_returning_constructor_type_has_no_row(self):
+        code = """abstract class Base {
+  abstract make(): %s () => Base%s
+  static create(n: number): number {
+    return n ? n : 0
+  }
+  new(n: number) { return Base.create(n); }
+}
+"""
+        for suffix in ('ts', 'tsx'):
+            for prefix in ('new', 'abstract new', 'abstract\n    new'):
+                line = 3 + prefix.count('\n')
+                for separator in (';', ''):
+                    with self.subTest(suffix=suffix, prefix=prefix, separator=separator):
+                        functions = analyze_file.analyze_source_code(
+                            'example.' + suffix, code % (prefix, separator)).function_list
+                        self.assertEqual([('create', line, line + 2, 1, 2), ('new', line + 3, line + 3, 1, 1)], [
+                            (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
+                            for f in functions])
 
     def test_semicolonless_method_overloads_keep_only_body_parameters(self):
         code = """class Registry {

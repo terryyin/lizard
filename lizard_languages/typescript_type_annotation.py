@@ -1,55 +1,7 @@
 """Consume type-owned brackets and return enclosing runtime delimiters."""
 
 from .code_reader import CodeStateMachine
-from .javascript_expression import JSXMarkup, OPERAND_WORDS, is_identifier, starts_statement
-
-
-# These words introduce an expression. A following '<' starts an angle
-# assertion or a generic arrow rather than specializing that word.
-_EXPRESSION_PREFIXES = OPERAND_WORDS | frozenset((
-    'return', 'throw', 'case', 'default', 'else', 'do', 'function',
-    'const', 'let', 'var', 'export', 'async', 'extends'))
-_NON_TYPE_OPERATORS = frozenset((
-    '+', '*', '/', '%', '**', '&&', '||', '??', '++', '--', '!',
-    '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^'))
-_TYPE_SEPARATORS = frozenset(('<', '>', ',', '|', '&'))
-_TYPE_PREFIXES = frozenset(('<', ',', '.', '|', '&', 'keyof', 'readonly'))
-# These tokens cannot be operands of a greater-than comparison.
-_STATEMENTS_ONLY = frozenset((
-    'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'try',
-    'catch', 'finally', 'break', 'continue', 'return', 'throw', 'debugger',
-    'const', 'var', 'export', ')', ']', '}'))
-
-
-def can_take_type_arguments(previous):
-    """Whether '<' can specialize the value or type before it."""
-    return previous and (previous in (')', ']', '!') or
-                         (previous not in _EXPRESSION_PREFIXES
-                          and (previous[0].isalpha() or previous[0] in '_$#')
-                          and not isinstance(previous, JSXMarkup)))
-
-
-def packed_type_arguments(token):
-    """TSX can supply a simple '<Name>' as one token."""
-    return (len(token) > 2 and token[1].isalpha() and token.endswith('>')
-            and not isinstance(token, JSXMarkup))
-
-
-def followed_by_new_statement(tokens, simple_type_arguments):
-    """Check only the gap after '>', plus the first following code token."""
-    newline = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            newline |= '\n' in token
-        else:
-            if not newline:
-                return False
-            # A balanced group may look like a type to the annotation
-            # reader. Require a real statement boundary in that case.
-            if not simple_type_arguments:
-                return token in _STATEMENTS_ONLY
-            return starts_statement(token)
-    return False
+from .javascript_expression import starts_statement
 
 
 class TypeScriptTypeAnnotationStates(CodeStateMachine):
@@ -57,8 +9,6 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
-
-    abstract_member = False
 
     @property
     def in_type_literal(self):
@@ -103,6 +53,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def owns_return_type_question(self):
         return self._property_arrow_return and (self._brackets or self._conditional_type)
 
+    @property
+    def owns_colon(self):
+        return bool(self._brackets or self._conditional_questions)
+
     def statemachine_before_return(self):
         if self.discard_signature and self.saved_token not in ('{', '=>'):
             self.discard_signature(self)
@@ -117,8 +71,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._assertion_predicate = True
             self._expect_type = False
             return True
-        if (newline and self.class_member and not self._expect_type
-                and not self._conditional_type and not self._conditional_questions
+        if (newline and self.class_member and self.has_complete_type()
                 and (token in ('[', 'as', 'extends', '\\')
                      or token == 'is' and not self._assertion_predicate
                      or not token[0].isascii())):
@@ -150,10 +103,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         brackets = self._brackets
         if (token == 'new' and not brackets and self.last_token == 'abstract'
                 and self.abstract_constructor_prefix):
-            # For a bodyless declaration, use the same parameter handling
-            # as a bare new signature. A field initializer owns the arrow.
             self.abstract_constructor_prefix = False
-            self._expect_type = not self.abstract_member
+            self._expect_type = True
             return
         if (token == '?' and self.context is not None
                 and (getattr(token, 'is_optional', False)
@@ -243,7 +194,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 self._constructor_field = True
             self._reference_parenthesis = (
                 token == '(' and not self._expect_type and not self._closed_type
-                and (self._return_annotation or self.last_token != 'new'))
+                and (self.last_token != 'new' or self._return_annotation and not self.class_member))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
             self._parenthesis_parameter_type = False
@@ -267,12 +218,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         return not self._brackets and (self._expect_type or not self._closed_type)
 
     def ends_before_line(self, token):
-        if self._brackets or self._expect_type:
+        if self._brackets or self._expect_type or self._qualified_type:
             return False
         if token == 'extends' or not self.runtime_assertion and token in ('is', 'as'):
             return self.can_end_class_field
-        if self.runtime_assertion and (
-                self._qualified_type or self.last_token == 'abstract' and token == 'new'):
+        if self.runtime_assertion and self.last_token == 'abstract' and token == 'new':
             return False
         return starts_statement(token)
 
@@ -288,104 +238,3 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def mismatched_closer(self, token):
         return (self._brackets and token in self.CLOSERS
                 and token != self._brackets[-1])
-
-
-class TypeAliasContext(TypeScriptTypeAnnotationStates):
-    """Recognize an alias in the stream without changing function parsing."""
-
-    def __init__(self):
-        super().__init__(None)
-        self.in_body = False
-        self.next(self._name)
-
-    def _name(self, token):
-        if token.isspace():
-            if '\n' in token:
-                self.statemachine_return()
-        elif token == '\\' or is_identifier(token):
-            self.next(self._name_parts)
-        else:
-            self.statemachine_return()
-
-    def _name_parts(self, token):
-        # The lexer can split Unicode names and escapes such as F\u{61}ctory.
-        # Only the name boundary matters here. The '=' confirms the alias.
-        if token[0].isdigit() or token in ('\\', '{', '}') or is_identifier(token):
-            return
-        self.next(self._after_name)
-        self._after_name(token)
-
-    def _after_name(self, token):
-        if token == '=':
-            self.in_body = True
-            self.next(self._state_global)
-        elif token == '<':
-            self.br_count = 1
-            self.next(self._type_parameters)
-        elif not token.isspace() and not (
-                token[0] == '<' and packed_type_arguments(token)):
-            self.statemachine_return()
-
-    def _type_parameters(self, token):
-        if token == '<':
-            self.br_count += 1
-        elif token == '>':
-            self.br_count -= 1
-            if not self.br_count:
-                self.next(self._after_name)
-
-
-class TypeArguments:  # pylint: disable=too-few-public-methods
-    """Follow a possible '<...>' while its tokens pass through the reader."""
-
-    def __init__(self):
-        self._argument = TypeScriptTypeAnnotationStates(None)
-        self._previous = '<'
-        self.simple = True
-
-    def __call__(self, token):
-        """Return the next state and whether this token closes the list."""
-        if token.startswith(('//', '/*')):
-            return self, False
-        if token in _NON_TYPE_OPERATORS or isinstance(token, JSXMarkup):
-            return None, False
-        if self.simple:
-            self.simple = _simple_type_token(self._previous, token)
-        self._previous = token
-        argument = self._argument
-        if argument is None:
-            if token == '>':  # An optional trailing comma.
-                return None, True
-            argument = self._argument = TypeScriptTypeAnnotationStates(None)
-        if argument.mismatched_closer(token):
-            return None, False
-        if argument(token):
-            if token == ',' and argument.has_complete_type():
-                self._argument = None
-            else:
-                return None, token == '>' and argument.has_complete_type()
-        return self, False
-
-
-def _simple_type_token(previous, token):
-    """Recognize reference types without ambiguous expression groups."""
-    if token == 'super':
-        return False
-    if previous == '[':
-        return token == ']'  # An array suffix, but not a value subscript.
-    if token in _TYPE_SEPARATORS or token == '[':
-        return True
-    if token == '.':
-        return (previous.replace('$', '_').isidentifier()
-                and previous not in TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES)
-    first = token[0]
-    if first == '<' and packed_type_arguments(token):
-        return True
-    if previous == 'typeof':
-        return token not in _EXPRESSION_PREFIXES and token.replace('$', '_').isidentifier()
-    # TSX keeps a whole template in one token, including any expressions.
-    return (previous == '-' and first.isdigit()
-            or previous in _TYPE_PREFIXES
-            and (first in "'\"-" or first.isdigit()
-                 or first == '`' and '${' not in token
-                 or token.replace('$', '_').isidentifier()))
