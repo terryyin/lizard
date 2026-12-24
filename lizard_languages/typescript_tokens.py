@@ -133,6 +133,12 @@ _NAMED_KEYWORDS = frozenset(('function',))
 # `<T>` as one token.
 _NAME_FOLLOWERS = frozenset((':', '='))
 _PARAMETER_STARTS = frozenset(('(', '<'))
+# Prefixes of named and namespace exports, including type-only exports.
+_EXPORT_FOLLOWERS = {
+    'export': ('{', '*', 'type'),
+    'type': ('{', '*'),
+    '*': ('as',),
+}
 
 
 def _ends_a_number(token):

@@ -10,7 +10,7 @@ from .typescript_signatures import (
     is_arrow_parameter_group, is_generator_method,
     is_grouped_property_value, return_type_colon)
 from .typescript_tokens import (
-    _COMMENT_STARTS, _ConstructorTypeOpen, _MAPPED_TYPE_QUESTION,
+    _COMMENT_STARTS, _ConstructorTypeOpen, _EXPORT_FOLLOWERS, _MAPPED_TYPE_QUESTION,
     _MARKED_PUNCTUATION, _MEMBER_ACCESS, _MemberName, _NAMED_KEYWORDS,
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
     _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
@@ -48,6 +48,7 @@ class TypeScriptPreprocessMixin:
                               | self.case_keywords)
         # `{ function: f }` also needs the mark: the state reads `function`.
         name_keywords = structure_keywords | _NAMED_KEYWORDS
+        export_prefix = ''
         member_access = False
         before_dot = ''
         # Mark operators after . or ?. without delaying a bare `new` for lookahead.
@@ -90,6 +91,12 @@ class TypeScriptPreprocessMixin:
                     if line_start and not token.startswith(_COMMENT_STARTS):
                         line_start = False
                         end_before_line_token(state, arrows, token)
+                    if export_prefix and not token.startswith(_COMMENT_STARTS):
+                        if export_prefix in ('{', 'as') and token in structure_keywords:
+                            token = _MemberName(token)
+                        if export_prefix != '{' or token == '}':
+                            export_prefix = (
+                                token if token in _EXPORT_FOLLOWERS.get(export_prefix, ()) else '')
                     if signatures and not token.startswith(('//', '/*')):
                         if token == '?' and self.context.class_field_annotations:
                             signature = state.pending_async_parameter()
@@ -214,7 +221,10 @@ class TypeScriptPreprocessMixin:
                         if member_access and not token.startswith(
                                 _COMMENT_STARTS):   # `p./* note */catch`
                             member_access = False
-                        if token in name_keywords:
+                        elif (not export_prefix and token == 'export'
+                              and not getattr(token, 'is_jsx_markup', False)):
+                            export_prefix = token
+                        if token in name_keywords and not isinstance(token, _MemberName):
                             keyword = token
                             continue
                         if token == '<' and self.context.class_field_annotations:
