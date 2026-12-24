@@ -3,7 +3,7 @@
 from .code_reader import CodeReader
 from .python_token_syntax import (
     FSTRING_PREFIXES, PYTHON_TOKEN_ADDITION, STRING_PREFIXES,
-    FStringExpressionToken, FStringLiteralToken, PrefixedStringToken,
+    FStringLiteralToken, PrefixedStringToken, mark_field,
 )
 
 
@@ -57,9 +57,8 @@ def _legacy_fstring_body(token, token_class):
             # The interpolation is Python code: tokenize it as such, which
             # also expands any nested f-string (recursion terminates on the
             # ever-shorter interpolation body).
-            produced.extend(
-                FStringExpressionToken(tok)
-                for tok in generate_legacy_tokens(body[i + 1:j - 1], '', token_class))
+            produced.extend(mark_field(
+                generate_legacy_tokens(body[i + 1:j - 1], '', token_class)))
             i = j
             continue
         literal.append(body[i])
