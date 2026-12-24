@@ -5,7 +5,8 @@
 //   fragment  converts one job's test report into one fragment per proof
 //             entry it ran, in the report's unit (ci-proof-fragments.mjs),
 //             and with `--by-file` breaks each down by test file
-//             (ci-proof-figures.mjs, "File breakdown").
+//             (ci-proof-figures.mjs, "File breakdown"), with `--by-case`
+//             each file by case line (ci-proof-cases.mjs).
 //   summarize collects the current attempt's fragments against the
 //             declared entries, parts and units into the attempt's summary
 //             (ci-proof-collect.mjs).
@@ -49,15 +50,23 @@ export * from "./ci-proof-fragments.mjs";
 // What the command line says when given no command it knows.
 const USAGE = `usage: ci-proof-summary.mjs fragment
          (--outcomes <report> --unit case|file [--times <times>] | --playwright-record <record>)
-         [--by-file] --entry <entry>... --part <part> --of <parts>
+         [--by-file | --by-case [--case-file-suffix <suffix>]] --entry <entry>... [--source-root <path>] --part <part> --of <parts>
          (--attempt <run attempt> | --attempt-id <attempt id>) --revision <revision> --out <dir>
        ci-proof-summary.mjs summarize --fragments <dir> --expect <entry>=<parts>:case|file...
          --repository <owner/repo> (--run-id <run id> --attempt <run attempt> | --attempt-id <attempt id>)
          --revision <revision> --out <summary file>
-A Playwright record's tests are test cases. --unit file counts each outcomes line as one
+An outcomes report has one <status><TAB><path> line per result (passed, failed, anything else
+is other); --times one <seconds><TAB><path> line per result. Each result counts toward the
+longest --entry containing its path. A Playwright record is JSON {"schemaVersion":1,
+"phase":"completed","run":{"cwd"},"tests":[{"location":{"file","line"},"executions":[{"outcome"}],
+"attempts":[{"durationMs"}]}]}; a test passes when every outcome is expected and fails when any
+is unexpected or flaky. A Playwright record's tests are test cases. --unit file counts each outcomes line as one
 test file's aggregate outcome, however many cases the file holds; --unit case as one test
-case. Outcomes reports require --unit. Every --expect declares one entry, its part count
-and its unit. Repeat --expect for an entry that reports both units.`;
+case. Outcomes reports require --unit. --by-case implies --by-file and names each case by its
+line: a record test's location.line, an outcomes label's <path>:<line>. With --playwright-record
+and --by-case, --case-file-suffix limits case lines to paths ending with that literal suffix.
+Every --expect declares one entry, its part count and its unit. Repeat --expect for an entry
+that reports both units.`;
 
 function jsonFiles(directory) {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -88,11 +97,30 @@ function runFragment(argv) {
       "outcomes",
       "times",
       "unit",
+      "case-file-suffix",
+      "source-root",
     ],
     multiple: ["entry"],
-    flags: ["by-file"],
+    flags: ["by-file", "by-case"],
   });
-  const byFile = { byFile: values["by-file"] === true };
+  const byFile = {
+    byFile: values["by-file"] === true,
+    byCase: values["by-case"] === true,
+  };
+  const caseFileSuffix = values["case-file-suffix"];
+  if (caseFileSuffix === "") {
+    throw new Error("--case-file-suffix cannot be empty");
+  }
+  if (
+    caseFileSuffix !== undefined &&
+    (!byFile.byCase ||
+      values["playwright-record"] === undefined ||
+      values.outcomes !== undefined)
+  ) {
+    throw new Error(
+      "--case-file-suffix requires --playwright-record and --by-case",
+    );
+  }
   const identity = {
     entries: values.entry,
     part: positive("part", values.part),
@@ -100,6 +128,13 @@ function runFragment(argv) {
     ...attemptIdentity("fragment", values, { attempt: "attempt" }),
     revision: values.revision,
   };
+  const sourceRoot = values["source-root"];
+  if (
+    sourceRoot !== undefined &&
+    (values.outcomes === undefined || identity.entries.length !== 1)
+  ) {
+    throw new Error("--source-root requires --outcomes and one --entry");
+  }
   let fragments;
   if (values["playwright-record"] !== undefined) {
     for (const name of ["times", "unit"]) {
@@ -110,7 +145,10 @@ function runFragment(argv) {
     const record = JSON.parse(
       readFileSync(values["playwright-record"], "utf8"),
     );
-    fragments = fragmentFromPlaywrightRecord(record, identity, byFile);
+    fragments = fragmentFromPlaywrightRecord(record, identity, {
+      ...byFile,
+      caseFileSuffix,
+    });
   } else if (values.outcomes !== undefined) {
     if (values.unit === undefined) {
       throw new Error("--unit is required with --outcomes");
@@ -121,10 +159,18 @@ function runFragment(argv) {
       values.times === undefined
         ? undefined
         : readFileSync(values.times, "utf8");
-    fragments = fragmentsFromOutcomes(text, identity, times, {
+    const outcomesIdentity =
+      sourceRoot === undefined
+        ? identity
+        : { ...identity, entries: [sourceRoot] };
+    fragments = fragmentsFromOutcomes(text, outcomesIdentity, times, {
       ...byFile,
       unit,
     });
+    if (sourceRoot !== undefined) {
+      const [entry] = identity.entries;
+      fragments = fragments.map((value) => ({ ...value, entry, sourceRoot }));
+    }
   } else {
     throw new Error("--playwright-record or --outcomes is required");
   }

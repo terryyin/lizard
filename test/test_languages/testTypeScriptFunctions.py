@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, analyze_file, get_extensions
+
 from .testTypeScript import get_ts_function_list
 
 
@@ -128,6 +130,141 @@ class Test_TypeScript_generic_arrow_functions(unittest.TestCase):
         functions = get_ts_function_list(code)
         self.assertEqual(["identity"], [f.name for f in functions])
 
+    def test_mapped_constraint_can_end_its_member_with_a_semicolon(self):
+        code = """function dual<F>(callback: F): F { return callback }
+const handlers = dual(
+  <E extends { tag: string }, Cases extends {
+    [K in E["tag"]]?: (error: E) => string;
+  }>(error: E, cases: Cases) => {
+    return cases[error.tag as E["tag"]]?.(error) ?? "missing"
+  },
+)
+if (handlers({ tag: "ready" }, { ready: () => "ok" }) !== "ok") throw new Error("mapped control")
+"""
+
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+                self.assertEqual([
+                    ('dual', 1, 1, 1, 1), ('(anonymous)', 5, 7, 2, 2), ('ready', 9, 9, 0, 1),
+                ], [
+                    (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_mapped_constraint_does_not_create_a_function(self):
+        code = """declare function dual<F>(_arity: number, callback: F): F
+const handlers = dual(
+  2,
+  <
+    E extends { _tag: string },
+    Cases extends
+      & {
+        [K in E["_tag"]]+?: (
+          error: Extract<E, { _tag: K }>
+        ) => string
+      }
+  >(error: E, cases: Cases) => {
+    const lookup = () => Object.keys(cases).includes(error._tag)
+    return lookup()
+  },
+)
+function close() { return handlers }
+"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('handlers.' + suffix, code).function_list
+                self.assertEqual([('lookup', 13, 13, 0), ('(anonymous)', 12, 15, 2), ('close', 17, 17, 0)], [
+                    (f.name, f.start_line, f.end_line, f.parameter_count) for f in functions])
+
+    def test_function_and_method_constraints_only_describe_types(self):
+        code = """declare function dual<F>(arity: number, callback: F): F
+const handle = dual(2, async <E, C extends {
+  [K in keyof E]: (error: E) => string
+}>(error: E, cases: C) => { if (cases) return error });
+const serialize = <T extends { format: () => string }>(item: T) => item.format();
+const invoke = <T extends (value: number) => void>(callback: T) => callback(1);
+const display = dual(1, <T extends { toString(): string }>(item: T) => item.toString());
+function after() {}
+"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = analyze_file.analyze_source_code('example.' + suffix, code).function_list
+
+                self.assertEqual([
+                    ('(anonymous)', 4, 4, ['error', 'cases'], 2),
+                    ('serialize', 5, 5, ['item'], 1),
+                    ('invoke', 6, 6, ['callback'], 1),
+                    ('(anonymous)', 7, 7, ['item'], 1),
+                    ('after', 8, 8, [], 1),
+                ], [(f.name, f.start_line, f.end_line, f.parameters, f.cyclomatic_complexity)
+                    for f in functions])
+
+    def test_generic_arrow_constraints_do_not_create_method_rows(self):
+        code = """const items = [<T extends { f(): void }>(x: T) => x];
+function make() { return <T extends { f(): void }>(x: T) => x; }
+const left = flag ? <T extends { f(): void }>(x: T) => x : null;
+const right = flag ? null : <T extends { f(): void }>(x: T) => x;
+use(<T = { m(): void }>(x: T) => x);
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([1, 2, 3, 4, 5],
+                         [f.start_line for f in functions if f.parameters == ['x']])
+        self.assertEqual(['make'], [f.name for f in functions if not f.parameters])
+
+    def test_generic_arrows_in_defaults_and_conditionals_stay_anonymous(self):
+        code = """declare const enabled: boolean;
+const read = enabled ? <T,>(value: T) => value : undefined;
+function run(log = <T extends { print(): void }>(item: T) => item.print()) {
+  return log;
+}
+export default <T extends { label: () => string }>(item: T) => item.label();
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', 2, ['value']), ('(anonymous)', 3, ['item']),
+                          ('run', 3, ['log']), ('(anonymous)', 6, ['item'])],
+                         [(f.name, f.start_line, f.parameters) for f in functions])
+
+    def test_template_constraint_keeps_callback_and_next_function(self):
+        code = """declare function dual<F>(arity: number, callback: F): F
+const parseValue = dual(2, <T extends `${number}`, F extends () => void>(text: T, done: F) => {
+  if (text) done()
+});
+function after() {}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', 2, 4, ['text', 'done']), ('after', 5, 5, [])],
+                         [(f.name, f.start_line, f.end_line, f.parameters) for f in functions])
+
+    def test_template_constraint_keeps_method_and_next_function(self):
+        code = """class Route {
+  match<T extends `a${string}b`>(path: T) { if (path) return path }
+}
+function after() {}
+"""
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('match', 2, 2, ['path']), ('after', 4, 4, [])],
+                         [(f.name, f.start_line, f.end_line, f.parameters) for f in functions])
+
+    def test_template_constraint_and_comparison_keep_runtime_arrows(self):
+        code = """const format = <T extends `${number}`>(value: T) => value;
+function below(value: number, limit: number) {
+  return value
+    < (() => limit)();
+}
+function preserve(ready: boolean) {
+  return ready ? (value: number) => value : (value: number) => -value;
+}
+"""
+        expected = [
+            ('format', 1, 1, 1), ('(anonymous)', 4, 4, 0), ('below', 2, 5, 2),
+            ('(anonymous)', 7, 7, 1), ('(anonymous)', 7, 7, 1), ('preserve', 6, 8, 1)]
+        self.assertEqual(expected, [(f.name, f.start_line, f.end_line, f.parameter_count)
+                                    for f in get_ts_function_list(code)])
+
     def test_generic_function_declaration(self):
         """function first<T>(list: T[]) {} keeps its parameters after <T>"""
         code = '''
@@ -142,6 +279,36 @@ class Test_TypeScript_generic_arrow_functions(unittest.TestCase):
         self.assertEqual([("first", 2, 4, ["list"]), ("pair", 5, 7, ["a", "b"])],
                          [(f.name, f.start_line, f.end_line, f.parameters)
                           for f in functions])
+
+    def test_return_annotation_before_a_generic_call_in_a_conditional(self):
+        for signature, parameters in (('(value: string)', ['value']),
+                                      ('<T extends Readonly<Array<string>>>()', [])):
+            with self.subTest(signature=signature):
+                code = """function create(ready: boolean) {
+                    return ready
+                      ? %s: number => map<string, number>("1", Number)
+                      : () => 0;
+                }
+                function after() {}""" % signature
+
+                functions = get_ts_function_list(code)
+
+                self.assertEqual([
+                    ('(anonymous)', 3, parameters), ('(anonymous)', 4, []),
+                    ('create', 1, ['ready']), ('after', 6, [])],
+                    [(f.name, f.start_line, f.parameters) for f in functions])
+
+    def test_comparison_before_a_declarator_comma_ends_the_arrow(self):
+        code = """function choose(ready: boolean, limit: number) {
+            const predicate: Predicate = ready ? load<Predicate>() : x => x < limit,
+                  next: number = 1;
+            return predicate(next);
+        }"""
+
+        functions = get_ts_function_list(code)
+
+        self.assertEqual([('(anonymous)', ['x']), ('choose', ['ready', 'limit'])],
+                         [(f.name, f.parameters) for f in functions])
 
     def test_generic_call_is_not_a_generic_arrow(self):
         # `f<S>(...)` after a callee is a call, not `= <S>(...) =>`.
@@ -222,6 +389,104 @@ class Test_TypeScript_function_scopes(unittest.TestCase):
         functions = get_ts_function_list(code)
         names = [f.name for f in functions]
         self.assertIn("helper", names)
+
+    def test_namespace_class_methods_named_like_keywords(self):
+        code = '''
+namespace Network {
+  export class Retry {
+    catch(error: Error) {
+      if (error.name === "TimeoutError") return null;
+      return error;
+    }
+  }
+}
+
+function retry() { return new Network.Retry(); }
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('catch', 2), ('retry', 1)],
+            [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_abstract_namespace_keyword_method_leaves_global_parameters_empty(self):
+        code = '''
+namespace Network {
+  export abstract class Retry {
+    abstract catch(error: Error): void;
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        for filename in ('retry.ts', 'retry.tsx'):
+            with self.subTest(filename=filename):
+                functions = analyzer.analyze_source_code(filename, code).function_list
+
+                self.assertEqual([('*global*', 1, [])], [
+                    (f.name, f.cyclomatic_complexity, f.parameters) for f in functions
+                ])
+
+    def test_abstract_namespace_keyword_method_retains_qualified_parameter_type(self):
+        code = '''namespace Network {
+  export namespace Protocol {
+    export interface Failure { code: number }
+  }
+  export abstract class Retry {
+    abstract catch(error: Protocol.Failure): void;
+    close(): boolean { return true; }
+  }
+}
+'''
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+
+        functions = analyzer.analyze_source_code('retry.ts', code).function_list
+
+        self.assertEqual([('close', 1), ('*global*', 10)],
+                         [(f.name, f.nloc) for f in functions])
+
+    def test_namespace_identifier_in_expression_keeps_the_object_method(self):
+        code = '''
+const namespace = "name";
+namespace in {
+  name: "listen",
+  catch(error: Error) { return error; }
+};
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('catch', 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_nested_namespaces_keep_class_methods(self):
+        code = '''
+namespace Network.Retry {
+  export namespace Transports {
+    export class Http {
+      catch(error: Error) { return error; }
+    }
+  }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual([('catch', 1)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_namespace_keyword_methods_require_an_implementation(self):
+        code = '''
+namespace Network {
+  export declare class Deferred {
+    catch(error: Error): void;
+  }
+
+  export class Retry {
+    catch(error: Error): void;
+    catch(error: Error, reset = false): void {
+      if (reset) console.log(error.message);
+    }
+  }
+}
+'''
+        functions = get_ts_function_list(code)
+        self.assertEqual(
+            [('catch', 9, 3)],
+            [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
 
     def test_iife(self):
         """Immediately invoked function expressions should be detected"""
