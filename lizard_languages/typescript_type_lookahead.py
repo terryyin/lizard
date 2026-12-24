@@ -1,21 +1,13 @@
-"""Look ahead after '<' and step through type arguments while preprocessing."""
+"""Look ahead after '<', `using` and a mapped type's '?' while preprocessing."""
 
 from itertools import islice, tee
 
 from .javascript_expression import active_js_state
+from .javascript_optional_recursion import UsingDeclaration
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
-from .typescript_type_arguments import TypeArguments, packed_type_arguments
-
-
-def _read_type_arguments(arguments, token, state):
-    if arguments is not None:
-        remaining, closed = arguments(token)
-        return remaining, closed, arguments.simple
-    if token == '<':
-        return (TypeArguments() if state.type_argument_context() else None), False, False
-    return None, packed_type_arguments(token) and state.type_argument_context(), True
+from .typescript_type_arguments import TypeArguments, _read_type_arguments
 
 
 _GENERIC_ARROW_PREFIXES = frozenset((
@@ -233,6 +225,15 @@ def starts_using_declaration(tokens, state):
     if follower != 'of' or binding == 'of':
         return follower in ('=', ':')
     return state.starts_for_binding()
+
+
+def using_declaration(token, tokens, state):
+    """Mark a `using` that declares a resource, and keep the tokens after it."""
+    tokens, lookahead = tee(tokens)
+    if starts_using_declaration(lookahead, state):
+        token = UsingDeclaration(token)
+    del lookahead
+    return token, tokens
 
 
 def _mapped_type_modifier(tokens):

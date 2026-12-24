@@ -143,3 +143,12 @@ def _simple_type_token(previous, token):
             and (first in "'\"-" or first.isdigit()
                  or first == '`' and '${' not in token
                  or token.replace('$', '_').isidentifier()))
+
+
+def _read_type_arguments(arguments, token, state):
+    if arguments is not None:
+        remaining, closed = arguments(token)
+        return remaining, closed, arguments.simple
+    if token == '<':
+        return (TypeArguments() if state.type_argument_context() else None), False, False
+    return None, packed_type_arguments(token) and state.type_argument_context(), True

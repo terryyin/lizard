@@ -2,7 +2,6 @@
 
 from itertools import tee
 
-from .javascript_bindings import UsingDeclaration
 from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_function_body,
     end_before_line_token)
@@ -16,10 +15,10 @@ from .typescript_tokens import (
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
     _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
 from .typescript_type_alias import TypeAliasContext, TypeAliasName
-from .typescript_type_arguments import followed_by_new_statement
+from .typescript_type_arguments import _read_type_arguments, followed_by_new_statement
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_type_arguments, confirmed_call_type_list,
-    generic_arrow_markup, read_call_angle, starts_using_declaration)
+    _mapped_type_modifier, confirmed_call_type_list,
+    generic_arrow_markup, read_call_angle, using_declaration)
 
 
 class TypeScriptPreprocessMixin:
@@ -173,10 +172,7 @@ class TypeScriptPreprocessMixin:
                                 token = state.optional_call_binding(token)
                     elif (token == 'using' and not member_access
                           and self.context.bare_recursive_functions is not None):
-                        tokens, lookahead = tee(tokens)
-                        if starts_using_declaration(lookahead, state):
-                            token = UsingDeclaration(token)
-                        del lookahead
+                        token, tokens = using_declaration(token, tokens, state)
                         yield token
                         break
                     elif (token == '<' and self.context.class_field_annotations

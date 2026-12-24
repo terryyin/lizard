@@ -105,9 +105,15 @@ whether slice 5 runs.
   owns this. `typescript_states.py`, `typescript_declarations.py` and
   `typescript_type_lookahead.py` are expected at 239, 225 and 243. If one of
   these four is over 250 after that, stop and refine slice 3.
+  Refined December 24: the merge left `typescript_preprocess.py` at 254, and
+  the function for `using` brings `typescript_type_lookahead.py` to 253.
+  `_read_type_arguments` moves from there to `typescript_type_arguments.py`,
+  which already owns type argument lists.
 - `test/test_extensions/testCognitiveComplexity.py`, 2175 lines. Move the
   PR's `TestCognitiveOptionalRecursion` to
   `test/test_extensions/testCognitiveOptionalRecursion.py`. Leave the rest.
+  The tests of where a hiding binding ends are in
+  `testCognitiveOptionalRecursionScopes.py`, to keep both files small.
   Slice 3 owns this.
 
 ## Ordered slices
@@ -153,7 +159,7 @@ class line, which now names the mixins. Slice 3 keeps both.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a function declared or expressed with `function`, when its
 body calls `name?.()` and Lizard analyzes the JavaScript, TypeScript or TSX
@@ -171,6 +177,13 @@ After it,
 `nix develop -c python -m pytest test/test_extensions test/test_languages`
 passes, the five examples give the results above, and every product file
 this slice edits is at most 250 lines.
+
+Result: the merge is `202f31f3`, with one conflict each in
+`javascript_functions.py`, `typescript_declarations.py` and
+`typescript_preprocess.py`, in imports and the class line only. Before it, 12
+of the PR's 23 tests failed. After it and the moves, 4706 passed and 4 skipped,
+with one new test for the five examples, which the CLI also reports as 2, 2,
+1, 1 and 0. The hidden name code is in `javascript_optional_recursion.py`.
 
 ### 4. Show unchanged results elsewhere and the cost of each workload
 
