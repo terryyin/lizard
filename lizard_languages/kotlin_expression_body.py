@@ -5,11 +5,10 @@ The reader offers the next significant token before the counters charge it.
 """
 
 from .kotlin_states import KotlinStates
-from .swift_states import is_identifier
 
-_DECLARATIONS = frozenset(('fun', 'val', 'var', 'class', 'interface', 'object', 'typealias'))
-_MODIFIERS = KotlinStates._DECLARATION_STARTS - _DECLARATIONS - {
-    '@', 'init', 'constructor', 'get', 'set', 'context', 'import', 'package'}
+_DECLARATIONS = {'fun', 'val', 'var', 'class', 'interface', 'object', 'typealias'}
+_MEMBERS = {'init', 'constructor', 'get', 'set'}
+_MODIFIERS = KotlinStates._DECLARATION_STARTS - _DECLARATIONS - _MEMBERS - {'@', 'context', 'import', 'package'}
 
 
 class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
@@ -87,6 +86,18 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
 
     def _is_name(self, token):
         return (token[0].isalpha() or token[0] in '_`') and token not in self._NON_OPERANDS
+
+    def starts_declaration(self, tokens, start):
+        """Most declaration words are also names, as in `open(file)`, so a
+        modifier needs a declaration after it. `get`, `set`, `init` and
+        `constructor` declare something only directly in a class."""
+        parts = _code_tokens(tokens, start)
+        _, token = next(parts, (-1, None))
+        while token == '@' or token in _MODIFIERS:
+            _, token = _after_annotations(parts) if token == '@' else next(parts, (-1, None))
+        if token in _MEMBERS:
+            return self.context.stacked_functions[-1] is self._parent._accessor_declaration_scope
+        return token in _DECLARATIONS
 
     def end_body_before(self, tokens, index, line_start):
         """Close this body before the reader counts a new statement or delimiter."""
@@ -217,35 +228,6 @@ def _code_tokens(tokens, start):
         token = tokens[index]
         if token != '\n' and not token.startswith(('//', '/*')):
             yield index, token
-
-
-def starts_declaration(tokens, start):
-    """Most declaration words are also names: `get(2)` and `open(file)` are
-    calls. A modifier needs a declaration after it."""
-    parts = _code_tokens(tokens, start)
-
-    def read():
-        return next(parts, (-1, ''))[1]
-
-    token = read()
-    if token == '@':
-        token = _after_annotations(parts)[1]
-    modified = token in _MODIFIERS
-    while token in _MODIFIERS:
-        token = read()
-    if token in _DECLARATIONS:
-        return True
-    if token in ('init', 'constructor'):
-        return read() == ('{' if token == 'init' else '(')
-    if token not in ('get', 'set') or modified:
-        return token in ('get', 'set')
-    # An accessor has a body: `get() = 1` or `set(v) { }`.
-    if read() != '(':
-        return False
-    argument = read()
-    if token == 'set' and is_identifier(argument):
-        argument = read()
-    return argument == ')' and read() in ('=', '{', ':')
 
 
 def _after_annotations(parts):

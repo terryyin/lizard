@@ -8,7 +8,7 @@ from operator import itemgetter
 from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
-from .kotlin_expression_body import ExpressionBodyEnds, _code_tokens, starts_declaration
+from .kotlin_expression_body import ExpressionBodyEnds, _code_tokens
 from .kotlin_literals import TemplateTokens, string_tokens
 from .kotlin_states import KotlinStates
 from .kotlin_templates import TemplateStates
@@ -213,7 +213,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                 # body ends before the comment counter reads the directive.
                 # Scan a run of comments once, even at the end of the file.
                 next_code, _ = next(_code_tokens(tokens, index + 1), (len(tokens), None))
-                if starts_declaration(tokens, next_code):
+                if bodies[-1].starts_declaration(tokens, next_code):
                     while bodies and bodies[-1].end_body_before(tokens, next_code, line_start):
                         ended_statement = True
             yield token
