@@ -19,6 +19,8 @@ class TypeScriptDeclarationMarkersMixin:
     def _read_declaration_or_marker(self, token):
         """Read a declaration or marker. Return whether dispatch is finished."""
         if self._ts_declare or token in _SPECIAL_TOKENS:
+            if self._in_prop_value:
+                self._end_field_before_member(token)
             if ((self._ts_declare or token in DECLARATION_WORDS)
                     and self._handle_type_declaration(token)):
                 return True
@@ -40,6 +42,8 @@ class TypeScriptDeclarationMarkersMixin:
                     # open field value; avoid the helper call overhead there.
                     if self._in_prop_value:
                         self._end_field_before_modifier()
+                    if self.as_class and not self._in_prop_value:
+                        self.last_tokens = token    # It can name a method, `static() {}`.
                     self._static_seen = True
                     self._prev_token = token
                     return True
@@ -52,6 +56,8 @@ class TypeScriptDeclarationMarkersMixin:
                             self._class_async_modifier = not self._in_prop_value
                         else:
                             self._class_async_modifier = self._starts_class_member()
+                        if not self._in_prop_value:
+                            self.last_tokens = token
                     self._async_seen = True
                     self._async_function_operand = self._starts_function_operand()
                     self._prev_token = token

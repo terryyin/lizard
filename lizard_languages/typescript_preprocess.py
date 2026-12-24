@@ -6,19 +6,19 @@ from .javascript_expression import (
     TypeArgumentEnd, active_js_state, awaiting_line_token,
     end_before_line_token, mark_class_field_semicolon, mark_class_field_start)
 from .typescript_signatures import (
-    ArrowParameterOpen, ReturnTypeColon, constructor_has_function_type,
-    is_arrow_parameter_group, is_generator_method,
-    is_grouped_property_value, return_type_colon)
+    ReturnTypeColon, constructor_has_function_type, is_generator_method,
+    read_parameter_group, return_type_colon)
 from .typescript_tokens import (
-    _COMMENT_STARTS, _ConstructorTypeOpen, _EXPORT_FOLLOWERS, _MAPPED_TYPE_QUESTION,
+    _COMMENT_STARTS, _ConstructorTypeOpen, _MAPPED_TYPE_QUESTION,
     _MARKED_PUNCTUATION, _MEMBER_ACCESS, _MemberName, _NAMED_KEYWORDS,
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
-    _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
+    _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number,
+    read_export_name)
 from .typescript_type_alias import TypeAliasContext, TypeAliasName
 from .typescript_type_arguments import followed_by_new_statement
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_type_arguments, confirmed_call_type_list,
-    generic_arrow_markup, read_call_angle)
+    _mapped_type_modifier, _read_type_arguments, generic_arrow_markup,
+    read_call_angle)
 
 
 class TypeScriptPreprocessMixin:
@@ -95,11 +95,7 @@ class TypeScriptPreprocessMixin:
                         line_start = False
                         end_before_line_token(state, arrows, token)
                     if export_prefix and not token.startswith(_COMMENT_STARTS):
-                        if export_prefix in ('{', 'as') and token in structure_keywords:
-                            token = _MemberName(token)
-                        if export_prefix != '{' or token == '}':
-                            export_prefix = (
-                                token if token in _EXPORT_FOLLOWERS.get(export_prefix, ()) else '')
+                        export_prefix, token = read_export_name(export_prefix, token, structure_keywords)
                     if signatures and not token.startswith(('//', '/*')):
                         if token == '?' and self.context.class_field_annotations:
                             signature = state.pending_async_parameter()
@@ -179,11 +175,12 @@ class TypeScriptPreprocessMixin:
                             before_dot = token == '.' and state.last_token
                     elif (token == '<' and self.context.class_field_annotations
                           and active_js_state(state)._prev_token == 'new'):
-                        if call_type_open and state.property_value_context():
-                            tokens, _, marked = confirmed_call_type_list(tokens, state)
-                            if marked is not None:
-                                type_arguments = None
-                                yield from marked
+                        if call_type_open:
+                            tokens, type_arguments, confirmed, marked = read_call_angle(
+                                tokens, state, type_arguments, member_access)
+                            if confirmed or marked is not None:
+                                mark_call_commas = mark_call_commas or confirmed
+                                yield from marked or (token,)
                                 break
                         tokens, lookahead = tee(tokens)
                         if constructor_has_function_type(lookahead):
@@ -191,11 +188,12 @@ class TypeScriptPreprocessMixin:
                         del lookahead
                         yield token
                         break
-                    elif (call_type_open and not member_access
+                    elif (call_type_open    # Also in `read?.<K, V>(key)`.
                           or token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
                         tokens, type_arguments, confirmed, marked = read_call_angle(
                             tokens, state, type_arguments, member_access)
+                        member_access = False
                         mark_call_commas = mark_call_commas or confirmed
                         yield from marked or (token,)
                         break
@@ -207,17 +205,8 @@ class TypeScriptPreprocessMixin:
                         if arrow_state is None and previous != ':':
                             arrow_state = state.parameter_initializer_arrow(previous)
                         if arrow_state is not None:
-                            tokens, lookahead = tee(tokens)
-                            if previous == ':':
-                                if is_grouped_property_value(lookahead):
-                                    property_state.function_name = ''
-                            elif is_arrow_parameter_group(
-                                    lookahead, self.context.class_field_annotations,
-                                    arrow_state._ternary_depth):
-                                token = ArrowParameterOpen(token)
-                            elif property_state is not None:
-                                property_state.function_name = ''
-                            del lookahead
+                            tokens, token = read_parameter_group(
+                                tokens, token, state, property_state, arrow_state)
                             yield token
                             break
                     else:

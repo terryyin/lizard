@@ -44,6 +44,66 @@ class TestCallTypeArgumentsAfterOpenAngles(unittest.TestCase):
                 self.assertEqual([3], cogc(filename, inferred))
                 self.assertEqual([3], cogc(filename, generic))
 
+    def test_returned_generic_arrow_keeps_the_array_separator(self):
+        source = """
+            function select(primary: boolean, fallback: boolean) {
+                return <Key, Value>() => [primary ? 1 : 2, fallback ? 3 : 4];
+            }
+        """
+        for filename in ("report.ts", "report.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2, 0], cogc(filename, source))
+
+
+class TestConstructorAndOptionalCallTypeArguments(unittest.TestCase):
+    """`new Map<K, V>(x)` and `read?.<K, V>(x)` match their inferred forms."""
+
+    def test_constructor_keeps_the_outer_conditional_open(self):
+        source = """
+            function select(primary: boolean, fallback: boolean, entries: any) {
+                return primary ? CALL(entries) : fallback ? 1 : 2;
+            }
+        """
+        self._assert_same_score(
+            3, source, "new Map", "new Map<string, number>",
+            "new Map<string, ReadonlyArray<number>>", "new cache.Map<string, number>")
+
+    def test_optional_call_keeps_the_outer_conditional_open(self):
+        source = """
+            function select(primary: boolean, fallback: boolean, read: any) {
+                return primary ? CALL("total") : fallback ? 1 : 2;
+            }
+        """
+        self._assert_same_score(
+            3, source, "read?.", "read?.<string, number>",
+            "store.read?.<string, number>")
+
+    def test_property_value_keeps_its_logical_sequences_apart(self):
+        source = """
+            function build(entries: any, fallback: any, read: any) {
+                return { cache: entries || CALL(fallback || []) };
+            }
+        """
+        self._assert_same_score(
+            2, source, "new Map", "new Map<string, number>",
+            "read?.", "read?.<string, number>")
+
+    def test_constructor_comparison_keeps_the_array_separator(self):
+        source = """
+            function select(primary: boolean, low: number, high: number) {
+                return [primary ? 1 : new Date < low + 1, high > (low) ? 2 : 3];
+            }
+        """
+        for filename in ("report.ts", "report.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
+    def _assert_same_score(self, expected, source, *calls):
+        for filename in ("report.ts", "report.tsx"):
+            for call in calls:
+                with self.subTest(filename=filename, call=call):
+                    self.assertEqual([expected], cogc(filename, source.replace("CALL", call)))
+
 
 class TestTypeofImportInCallsAndComparisons(unittest.TestCase):
     """typeof import.meta is a value; typeof import(\"./m\") is a type query."""
@@ -55,6 +115,21 @@ class TestTypeofImportInCallsAndComparisons(unittest.TestCase):
                 within(preferDefault: boolean) {
                     return [preferDefault ? false : this.score < typeof import.meta.url,
                         typeof import.meta.url > (this.score) ? 1 : 0];
+                }
+            }
+        """
+        for filename in ("limits.ts", "limits.tsx"):
+            with self.subTest(filename=filename):
+                self.assertEqual([2], cogc(filename, source))
+
+    def test_comparison_with_super_members_keeps_the_array_separator(self):
+        source = """
+            declare class Bounds { get min(): number; get max(): number }
+            class Limits extends Bounds {
+                score: any = 1;
+                within(preferDefault: boolean) {
+                    return [preferDefault ? false : this.score < super.min,
+                        super.max > (this.score) ? 1 : 0];
                 }
             }
         """
@@ -101,3 +176,11 @@ class TestTypeofImportInCallsAndComparisons(unittest.TestCase):
         for filename in ("order.ts", "order.tsx"):
             with self.subTest(filename=filename):
                 self.assertEqual([2], cogc(filename, source))
+
+    def test_type_arguments_after_a_member_named_default_match_inferred_forms(self):
+        for call in ('new api.default{}()', 'api.default{}("total")', 'api?.default{}("total")'):
+            source = "function select(p, q) { return { text: p ? " + call + " : q ? 1 : 2 }; }"
+            for filename in ("report.ts", "report.tsx"):
+                with self.subTest(filename=filename, call=call):
+                    self.assertEqual([3], cogc(filename, source.replace("{}", "", 1)))
+                    self.assertEqual([3], cogc(filename, source.replace("{}", "<string, number>", 1)))

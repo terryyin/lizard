@@ -141,6 +141,15 @@ _EXPORT_FOLLOWERS = {
 }
 
 
+def read_export_name(prefix, token, keywords):
+    """Mark a keyword that names an export. Return the next prefix and the token."""
+    if prefix in ('{', 'as') and token in keywords:
+        token = _MemberName(token)
+    if prefix != '{' or token == '}':
+        prefix = token if token in _EXPORT_FOLLOWERS.get(prefix, ()) else ''
+    return prefix, token
+
+
 def _ends_a_number(token):
     """Whether a '.' after this token is a decimal point, `1_000.`."""
     return bool(token) and token[0].isdigit() and token.replace(
