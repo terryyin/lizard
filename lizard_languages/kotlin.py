@@ -140,7 +140,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if token == ',':
             return self.context.in_argument_group()
         return ((self.context.newline or token == 'while') and not needs_operand
-                and self._starts_statement(previous, token))
+                and self._breaks_statement_between(previous, token))
 
     @staticmethod
     def _is_infix_receiver(token):
@@ -150,7 +150,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
                      or token[0] in '"\'0123456789`'))
 
     @staticmethod
-    def _starts_statement(previous, token):
+    def _breaks_statement_between(previous, token):
         return (previous not in ('if', 'while', 'for', 'catch', 'else', '=', '+=', '-=', '.', '?:', '&&', '||',
                                  '+', '-', '*', '/', '%', '==', '!=', '===', '!==', '<', '>', '<=',
                                  '>=', 'in', 'is', 'as', 'as?', '->', 'throw', ',', ':', '@')

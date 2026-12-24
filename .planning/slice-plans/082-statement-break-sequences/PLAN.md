@@ -111,7 +111,7 @@ classes are byte-identical. `scala.py` has 144 lines, `scala_states.py` 223.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given two statements on successive lines that each hold a logical
 sequence, when Lizard analyzes Kotlin, Swift or Scala with `cognitive`, each
@@ -128,6 +128,11 @@ controls pass. After it,
 `nix develop -c python -m pytest test/test_extensions test/test_languages`
 passes, and `scala.py`, `scala_states.py`, `cognitive_brace.py`, the new
 mixin module, `cognitive_indent.py` and `kotlin.py` are at most 250 lines.
+
+Accepted: merge commit `3e65c889` without conflict. Before it 7 failed and
+5 passed. After the reorganization 4598 passed and 4 skipped, the Scala
+example gives 2 and the Swift example 3. The mixin is
+`lizard_ext/cognitive_statements.py`, and the largest file has 231 lines.
 
 ### 3. Show unchanged results elsewhere and the cost of each workload
 

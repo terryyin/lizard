@@ -10,10 +10,11 @@ from .cognitive_frames import (
     BODY, BODY_PENDING, BRACE_HEAD, PAREN_HEAD, _Frame, _IF_LIKE)
 from .cognitive_heads import _BraceHeads
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
+from .cognitive_statements import _BraceStatements
 
 
-class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: disable=R0904
-                    _Counter):
+class _BraceCounter(_BraceActions, _BraceHeads, _BraceStatements,  # pylint: disable=R0904
+                    _ExpressionFrames, _Counter):
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
     A structure is a frame: its *head* (``if (...)``) is followed by a body
@@ -122,34 +123,6 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     def _operator_punctuation(self, token):
         return False
 
-    # -- statement boundaries ---------------------------------------------------
-
-    def _new_line(self, line, token):
-        state = self.state
-        if state.logical and not state.pdepth and self._ends_logical_sequence(token):
-            state.logical.pop(0, None)
-        state.line = line
-        if not self.profile.newline_ends_statement or state.pdepth or \
-                state.prev == ',':
-            return
-        if (state.logical and self.profile.nested_functions
-                and self.reader.starts_statement_after_operand(token, state.prev, state.prev2)):
-            state.logical.pop(0, None)
-        if state.frames and not state.frames[-1].closing:
-            top = state.frames[-1]
-            if top.phase == BODY and not top.braced:
-                if top.kind == 'ternary' and self._head_phase(BRACE_HEAD):
-                    return
-                if self.profile.nested_functions and self.reader.continues_conditional(
-                        state.prev, token, top.kind == 'ternary'):
-                    return
-                self._statement_end()
-
-    def _ends_logical_sequence(self, token):
-        """True if the first token of a new line starts another expression."""
-        starts = getattr(self.reader, 'starts_new_logical_sequence', None)
-        return starts and starts(self.state.prev, token)
-
     def _top_structure(self):
         for frame in reversed(self.state.frames):
             if frame.kind != 'ternary':
@@ -163,17 +136,6 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     def _at_statement_depth(self, frame):
         state = self.state
         return frame.depth == state.depth and frame.pdepth == state.pdepth
-
-    def _statement_end(self):
-        """Finish the braceless bodies around a statement boundary."""
-        self._pop_ternaries(same_statement=True)
-        frames = self.state.frames
-        for frame in reversed(frames):
-            if frame.braced or not self._at_statement_depth(frame) or \
-                    frame.phase not in (BODY_PENDING, BODY):
-                break
-            frame.phase = BODY
-            frame.closing = True
 
     def _block_closed(self):
         """A '}' has just brought the brace depth down to state.depth."""
@@ -258,7 +220,3 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
     def _close_block(self):
         self.state.depth = max(0, self.state.depth - 1)
         self._block_closed()
-
-    def _semicolon(self):
-        if self.state.frames:
-            self._statement_end()
