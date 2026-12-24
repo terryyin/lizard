@@ -120,7 +120,10 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
             if token == '<' and closers and closers[-1] != '>':
                 # A heritage expression inside parentheses can compare values.
                 return
-            if token in brackets:
+            if (shorthand_module and not closers and token != '{' and self.context.newline
+                    and self.last_token[:1] in ('"', "'")):
+                self.next(self._state_global, token)
+            elif token in brackets:
                 closers.append(brackets[token])
             elif closers:
                 if token == closers[-1]:
@@ -129,8 +132,7 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
                         # A directive inside the block ends with it.
                         self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
-            elif (token in (';', '}') or shorthand_module and self.context.newline
-                  and self.last_token[:1] in ('"', "'")):
+            elif token in (';', '}'):
                 self.next(self._state_global, token)
 
         self.next(consume)
