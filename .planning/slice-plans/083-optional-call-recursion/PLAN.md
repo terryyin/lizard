@@ -189,7 +189,7 @@ with one new test for the five examples, which the CLI also reports as 2, 2,
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given master and the story branch, the only result that differs
 is one more cognitive point where a function calls itself with `?.`, and the
@@ -218,6 +218,29 @@ stories use this host for timing. On December 24 the load average was 4 to
 10 with other sessions running. On a busy host, defer the timing and keep
 the comparison of results.
 
+Result, for `738c25c4` against `2baabd4f`:
+
+- API results of 861 files (`js`, `jsx`, `ts` and `vue`; 1471 functions), with
+  `cognitive` and without it: no difference. The corpora hold no bare
+  `name?.()`, so this shows only that other code keeps its results. A control
+  file with `return run?.(n)` differs by one cognitive point and nothing else.
+- Twelve launches of each comparison, one at a time, each started at a load
+  below 5:
+
+  | Workload | Change | 95% interval | Verdict |
+  | --- | ---: | ---: | --- |
+  | `js` | +0.82% | -0.35% to +2.01% | `passes` |
+  | `js`, `cognitive` | +2.25% | +0.45% to +4.08% | `confirmed-slowdown` |
+  | `ts` | -0.57% | -1.71% to +0.58% | `passes` |
+  | `ts`, `cognitive` | +0.70% | +0.07% to +1.33% | `passes` |
+
+- Three first launches overlapped test suites of another session. They were set
+  aside before the later launches ended and replaced at the end.
+- One launch of `js` with `cognitive` gave +10.14% while the load rose from
+  3.4 to 6.2. It stays in the result, because the load at the end of a launch
+  was looked at only after its value was known. The other eleven average +1.6%,
+  so slice 5 runs either way.
+
 ### 5. Correct what the review or the measurement found
 
 Type: Behavior
@@ -232,10 +255,21 @@ before its correction and passes after it, the comparison of slice 4 has no
 unexplained difference, and each slowed comparison measured again with 12
 fresh launches has an upper bound below 3%.
 
-For a slowdown, start with `cProfile` on the slowed corpus for master and
-the story branch, sorted by own time, and name the functions that gained
-calls. The first candidates are the reader checks that run without the
-counter's gate. If the findings are more than one defect or one slowed
+Slice 4 confirmed a slowdown of `js` with `cognitive`, and it has one owner.
+`cProfile` shows 0.5% more calls and no function with more own time. The cost
+is in garbage collection: the counter makes a `WeakSet` for every file, and
+each one leaves reference cycles. Thirteen passes over `corpus/js` run 805 young
+collections on master and 856 on the branch, which frees 50,000 more objects.
+With plain sets they run 812. A context lives for one file, so a plain set
+keeps a discarded function no longer than that. Use plain sets in
+`cognitive_counter.py` and in `recursive_var_scope`.
+
+This changes the production bytes of all four workloads. Measure the slowed
+one again with 12 fresh launches. The other three keep their results: the
+change replaces the container only, adds no work, and `js` and `ts` without
+`cognitive` make neither set.
+
+If the findings are more than one defect or one slowed
 owner, stop and refine this slice first.
 
 Proof: the tests of slice 3 pass, the result comparison of slice 4 is
