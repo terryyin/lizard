@@ -1,8 +1,8 @@
 """Bracket routing and shared cognitive increments."""
 
 from .cognitive_candidates import _FunctionCandidates
-from .cognitive_profile import (
-    _MEMBER_ACCESS, _SELF_REFERENCES, _UNARY_OR_COALESCING, _is_word)
+from .cognitive_lookahead import _NextTokenJudgments
+from .cognitive_profile import _UNARY_OR_COALESCING, _is_word
 from lizard_languages.javascript_expression import FunctionCallParen
 
 _CLOSER_OF = {'(': ')', '[': ']', '{': '}', '${': '}'}
@@ -11,18 +11,10 @@ _JSX_ATTRIBUTE = 'jsx attribute'
 
 
 class _GroupedObjectDelimiter(str):
-    """Delimiters of a group recovered from a provisional parameter list."""
+    """Route object properties at their own expression depth."""
 
 
-_GROUPED_OBJECT_PAREN = _GroupedObjectDelimiter('(')
 _GROUPED_OBJECT_BRACE = _GroupedObjectDelimiter('{')
-
-
-class _InterpolationEnd(str):
-    """A template close that still acts as a logical separator."""
-
-
-_INTERPOLATION_END = _InterpolationEnd(',')
 
 
 class _AttributeEnd(str):
@@ -43,7 +35,7 @@ def _markup_opens_jsx_attribute(markup):
     return markup.endswith('{')
 
 
-class _Counter(_FunctionCandidates):
+class _Counter(_NextTokenJudgments, _FunctionCandidates):
     """Route tokens and apply the rules shared by all cognitive counters."""
 
     def __init__(self, reader, profile, gated):
@@ -53,6 +45,7 @@ class _Counter(_FunctionCandidates):
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
+            self.context.bare_recursive_functions = set()
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -69,6 +62,8 @@ class _Counter(_FunctionCandidates):
             context = self.context
             line, function = context.current_line, context.current_function
             if self.profile.nested_functions:
+                if token == ';' and getattr(token, 'ends_class_arrow_field', False):
+                    function = context.stacked_functions[-1]
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
@@ -123,6 +118,20 @@ class _Counter(_FunctionCandidates):
             state.prev2, state.prev = state.prev, token
         return source_token
 
+    def process_interpolation(self, tokens):
+        """Count grouped decisions in the function that owns the opaque token."""
+        function = self.context.current_function
+        held = self.candidates and self._involved(function)
+        for token in tokens:
+            # Keep only operators and their grouping. Names in the opaque
+            # expression cannot start a call or a statement in this function.
+            if token not in self.logical_ops and token not in ('?', ':', '(', ')', '[', ']', ','):
+                token = ''
+            if held:
+                self._hold(function, token)
+            else:
+                self.process(token, self.context.current_line, function)
+
     def finish(self):
         """The end of the file: count what is still held."""
         if self.held:
@@ -130,7 +139,7 @@ class _Counter(_FunctionCandidates):
             del self.candidates[:]
             self._release(*list(self.held))
         for function, state, candidate in self.possible_recursions:
-            if not (state.recursed or candidate.starts_function):
+            if not state.recursed and candidate.calls(function):
                 state.recursed = True
                 function.cognitive_complexity += 1
 
@@ -142,19 +151,20 @@ class _Counter(_FunctionCandidates):
         two (``if (list.some(item => item.ok))``); the enclosing function
         would otherwise never see its bracket close.
 
-        The ``}`` of a template interpolation acts like a comma outside a
-        control header. Inside a header it closes just that interpolation."""
+        Group an interpolation so its decisions cannot end the logical
+        sequence or ternary that contains the template."""
         openers = self.openers
         if _is_markup(token):
             if _markup_opens_jsx_attribute(token):
                 openers.append((_JSX_ATTRIBUTE, function))
         elif token in _CLOSER_OF:
-            if (token == '{' and self.previous in self.logical_ops
-                    and self._grouped_object_operand(function)):
+            if token == '{' and (self.previous == '?' or self.previous in self.logical_ops):
                 # Keep the outer sequence at its current expression depth.
                 openers.append((_GROUPED_OBJECT_BRACE, function))
                 return function, '['
             openers.append((token, function))
+            if token == '${':
+                token = '('
         elif openers and openers[-1][0] == _JSX_ATTRIBUTE:
             if token == ';':
                 _, function = openers.pop()
@@ -162,25 +172,10 @@ class _Counter(_FunctionCandidates):
         elif openers and _CLOSER_OF[openers[-1][0]] == token:
             opener, function = openers.pop()
             if opener == '${':
-                token = _INTERPOLATION_END
+                token = ')'
             elif opener is _GROUPED_OBJECT_BRACE:
                 token = ']'
         return function, token
-
-    def _grouped_object_operand(self, function):
-        openers = self.openers
-        if not openers or openers[-1][0] != '(':
-            return False
-        delimiter, owner = openers[-1]
-        if delimiter is _GROUPED_OBJECT_PAREN:
-            return owner is function
-        if self.candidates:
-            grouped_owner = getattr(self.reader, 'grouped_logical_object_owner', None)
-            if grouped_owner and grouped_owner() is owner:
-                # Keep the group marked until its matching ')' pops it.
-                openers[-1] = (_GROUPED_OBJECT_PAREN, owner)
-                return True
-        return False
 
     def _process(self, token):
         raise NotImplementedError
@@ -217,53 +212,3 @@ class _Counter(_FunctionCandidates):
         state.pdepth = max(0, state.pdepth - 1)
         for depth in [d for d in state.logical if d > state.pdepth]:
             del state.logical[depth]
-
-    def _arm_word(self, token):
-        """Remember identifiers that may need the next token to be judged:
-        a call to the function itself and a ``break``/``continue`` label."""
-        state = self.state
-        function = self.function
-        # The reader may still be appending to the name (``A`` -> ``A::f``),
-        # so it is compared on every candidate token.
-        if token in function.name and token == function.unqualified_name:
-            previous = state.prev
-            # A grouped or type-asserted optional receiver could be `this`.
-            if previous in _MEMBER_ACCESS or (
-                    previous == '?.' and self.profile.optional_chaining
-                    and state.prev2 not in (')', '!')):
-                calls = previous != '::' and state.prev2 in _SELF_REFERENCES
-            else:
-                calls = getattr(token, 'is_member_name', False) or not (
-                    self.profile.reserved_structures
-                    and self._is_structure(token))
-            if calls:
-                state.pending_call = True
-                state.pending += 1
-        if token in self.profile.jumps and \
-                not getattr(token, 'is_member_name', False):
-            state.pending_jump_line = self.line
-            state.pending += 1
-
-    def _is_structure(self, token):
-        profile = self.profile
-        return (token in profile.ifs or token in profile.loops
-                or token in profile.switches or token in profile.catches
-                or token in getattr(self.reader, 'reserved_operators', ()))
-
-    def _resolve_pending(self, token):
-        state = self.state
-        if state.pending_call:
-            state.pending_call = False
-            state.pending -= 1
-            if token == '(' and not state.recursed:
-                if isinstance(token, FunctionCallParen):
-                    self.possible_recursions.append((self.function, state, token))
-                else:
-                    state.recursed = True
-                    self._fundamental()
-        if state.pending_jump_line is not None:
-            if token not in (';', '}') and \
-                    self.line == state.pending_jump_line:
-                self._fundamental()
-            state.pending_jump_line = None
-            state.pending -= 1

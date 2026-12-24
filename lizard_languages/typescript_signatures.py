@@ -1,9 +1,13 @@
 """Distinguish possible signatures and return annotations from expressions."""
 
+from itertools import tee
+
 from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
+from .typescript_tokens import _COMMENT_STARTS, _NON_RUNTIME_QUESTION
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
+from .typescript_type_arguments import TypeArguments, can_take_type_arguments
 
 
 class ReturnTypeColon(str):
@@ -124,6 +128,43 @@ def _signature_tokens(tokens):
                     or getattr(token, 'is_jsx_markup', False)))
 
 
+def _branch_punctuation(tokens):
+    """Yield top-level questions and colons up to the expression boundary."""
+    closing = JavaScriptBindings.BRACKETS
+    stack = []
+    arguments = None
+    type_comma = False
+    previous = ''
+    line_start = False
+    for token in tokens:
+        if token.isspace() or token.startswith(('//', '/*')):
+            line_start |= '\n' in token
+            continue
+        if arguments is not None:
+            arguments, closed = arguments(token)
+            if arguments is None and not closed and type_comma:
+                # A comparison followed by a declarator comma, not map<A, B>.
+                return
+        elif not stack and token == '<' and can_take_type_arguments(previous):
+            arguments = TypeArguments()
+            type_comma = False
+        if not stack:
+            if line_start and ends_expression(previous) and starts_statement(token):
+                return
+            if token in (';', ')', ']', '}') or token == ',' and arguments is None:
+                return
+            if token == ',':
+                type_comma = True
+            elif token in ('?', ':'):
+                yield token
+        if token in closing:
+            stack.append(closing[token])
+        elif stack and token == stack[-1]:
+            stack.pop()
+        previous = token
+        line_start = False
+
+
 def _parenthesis_follower(first, code):
     if first == ')':
         return next(code, None)
@@ -153,34 +194,41 @@ def return_type_colon(tokens, depth):
 
 
 def _has_branch_separators(tokens, required):
-    closing = JavaScriptBindings.BRACKETS
-    stack = []
     questions = 0
-    previous = ''
-    line_start = False
-    for token in tokens:
-        if token.isspace() or token.startswith(('//', '/*')):
-            line_start |= '\n' in token
-            continue
-        if not stack:
-            if (line_start and ends_expression(previous)
-                    and starts_statement(token)):
-                return False
-            if token in (';', ',', ')', ']', '}'):
-                return False
-            if token == '?':
-                questions += 1
-            elif token == ':':
-                if not questions:
-                    required -= 1
-                    if not required:
-                        return True
-                else:
-                    questions -= 1
-        if token in closing:
-            stack.append(closing[token])
-        elif stack and token == stack[-1]:
-            stack.pop()
-        previous = token
-        line_start = False
+    for token in _branch_punctuation(tokens):
+        if token == '?':
+            questions += 1
+        elif questions:
+            questions -= 1
+        else:
+            required -= 1
+            if not required:
+                return True
     return False
+
+
+def read_parameter_group(tokens, token, state, property_state, arrow_state):
+    """Look ahead from '(' for an arrow. Any other value has no function name."""
+    tokens, lookahead = tee(tokens)
+    if state.last_token == ':':
+        unnamed = is_grouped_property_value(lookahead)
+    elif is_arrow_parameter_group(
+            lookahead, state.context.class_field_annotations, arrow_state._ternary_depth):
+        token = ArrowParameterOpen(token)
+        unnamed = False
+    else:
+        unnamed = property_state is not None
+    if unnamed:
+        property_state.function_name = ''
+    return tokens, token
+
+
+def read_async_question(tokens, token, state):
+    """Look ahead from the '?' after a parameter named async."""
+    tokens, lookahead = tee(tokens)
+    follower = next((item for item in lookahead if not (
+        item.isspace() or item.startswith(_COMMENT_STARTS))), None)
+    if follower in (':', ',', ')'):
+        return tokens, _NON_RUNTIME_QUESTION
+    state._begin_grouped_async_expression()
+    return tokens, token
