@@ -126,11 +126,9 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
 
     def _new_line(self, line, token):
         state = self.state
+        if state.logical and not state.pdepth and self._ends_logical_sequence(token):
+            state.logical.pop(0, None)
         state.line = line
-        if state.logical and not state.pdepth:
-            starts = getattr(self.reader, 'starts_new_logical_sequence', None)
-            if starts and starts(state.prev, token):
-                state.logical.pop(0, None)
         if not self.profile.newline_ends_statement or state.pdepth or \
                 state.prev == ',':
             return
@@ -146,6 +144,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _ExpressionFrames,  # pylint: di
                         state.prev, token, top.kind == 'ternary'):
                     return
                 self._statement_end()
+
+    def _ends_logical_sequence(self, token):
+        """True if the first token of a new line starts another expression."""
+        starts = getattr(self.reader, 'starts_new_logical_sequence', None)
+        return starts and starts(self.state.prev, token)
 
     def _top_structure(self):
         for frame in reversed(self.state.frames):
