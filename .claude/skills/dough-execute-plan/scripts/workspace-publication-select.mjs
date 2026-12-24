@@ -9,9 +9,8 @@ import {
 import { git, revParse } from "./publication-git.mjs";
 import {
   createdForRef,
+  fetchTrunk,
   isAncestor,
-  remoteOf,
-  remoteRef,
   stopped,
   trailers,
 } from "./workspace-publication-ownership.mjs";
@@ -116,11 +115,8 @@ export async function selectOwnedWorkspace(request) {
           error,
         },
       });
-    let { base } = request;
-    if (!base) {
-      await git(request.repository, "fetch", remoteOf(request));
-      base = await revParse(request.repository, remoteRef(request));
-    }
+    const base =
+      request.base ?? (await fetchTrunk(request, request.repository));
     if (existsSync(request.workspace)) {
       const actual = await revParse(request.workspace, "--show-toplevel");
       // A reused workspace continues on fetched trunk only through refresh's

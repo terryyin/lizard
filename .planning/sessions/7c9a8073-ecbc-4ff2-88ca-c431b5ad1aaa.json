@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "7c9a8073-ecbc-4ff2-88ca-c431b5ad1aaa",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-24T01:47:26.691Z",
+  "story": "SEED-091#pr-733-statement-breaks",
+  "ranges": [
+    {
+      "base": "4db893aa82801bcd5c28afb713864195579927a0",
+      "candidate": "5b3e0822e1481dec61bbbd6fa6547e88fc5e88f3"
+    }
+  ]
+}

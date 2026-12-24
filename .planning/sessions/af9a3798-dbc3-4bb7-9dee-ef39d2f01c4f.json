@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "sessionId": "af9a3798-dbc3-4bb7-9dee-ef39d2f01c4f",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-11-30T23:57:33.819Z",
+  "story": "SEED-082#forgive-bodyless-declarations",
+  "ranges": [
+    {
+      "base": "4d49f0aa5be9ce4c77bf6d955513362e2fc886a2",
+      "candidate": "e309575b182c31767680d43f85491695f2080e75"
+    },
+    {
+      "base": "e309575b182c31767680d43f85491695f2080e75",
+      "candidate": "8047c8beae4b62c8947ff04a04cea48ce909ea64"
+    },
+    {
+      "base": "8047c8beae4b62c8947ff04a04cea48ce909ea64",
+      "candidate": "a47a6d0b90d542661ac4437ab5b7c833de3de058"
+    },
+    {
+      "base": "a47a6d0b90d542661ac4437ab5b7c833de3de058",
+      "candidate": "72455e6af95b5532b6a6ed3b76db260189918a20"
+    },
+    {
+      "base": "72455e6af95b5532b6a6ed3b76db260189918a20",
+      "candidate": "fdb9aefe3bcac3b15e29afe5716a67ce19141b21"
+    },
+    {
+      "base": "fdb9aefe3bcac3b15e29afe5716a67ce19141b21",
+      "candidate": "403cffeffb5df3e6b2be40867e6e452d1b3c9a8c"
+    },
+    {
+      "base": "6097e831fa79825e76cc4c9902c54a4c417c601e",
+      "candidate": "da4060b00695e1a55eaee26d3fe9093a4d078462"
+    }
+  ]
+}
