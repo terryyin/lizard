@@ -35,9 +35,13 @@ malformed comment, as on master.
   5 restores one only when a bound needs it. The Scala separator patterns
   stay, because their tests name the operators they keep.
 - [#733](../../seeds/SEED-091-deferred-pr-corrections.md#pr-733-statement-breaks)
-  is open and in preparation. If its Scala counter is on master at Take,
-  slice 4 applies. If not, slice 4 is skipped and #733's story keeps the
-  duty, as both stories record.
+  is in execution on its own branch. Its Scala counter was not on master at
+  slice 1, nor at `fff629c4` after slice 5's timing. So slice 4, which would
+  have joined the two counters, was removed without being executed. #733's
+  story keeps the duty: whichever lands second gives Scala one counter that
+  does both. The combined example is #733's Scala example with one of its
+  statements changed to `log(s"${if (ready) 1 else 0}")`, which has
+  cognitive 4.
 - Land so that GitHub shows #750 as merged: keep the contributor's commits in
   the history that reaches master. If the landing path cannot keep them, land
   a replacement that credits the contributor with a `Co-authored-by` trailer.
@@ -85,14 +89,9 @@ from `python lizard.py -Ecognitive -End -Ens`.
 | The merged tree with master's `lizard_ext/` and `token_pattern.py`, and `(` `)` as the marks | Key examples keep CCN, cognitive and depth. Structures: `fmt` 3, `nested` 7, `block` 8, `arms` 5. Six PR tests fail. |
 | `gh pr view 750` | Open, `maintainerCanModify` true, hosted checks green, no comments or reviews. |
 
-**Open: the cost.** The PR reports -0.56% to -3.02% on a 60-file Scala
+**The cost, before slice 5.** The PR reports -0.56% to -3.02% on a 60-file Scala
 library against master `aec7743f`. Those are the contributor's figures, for
-code with both speed-only parts. No Scala corpus is retained on this host
-under `.planning/evidence/`. Slice 5 freezes one and measures the candidate.
-
-**#733 at Take.** Its code was not on master `dc76a016` when slice 1 ran on
-December 24, so slice 4 does not apply. #733's story keeps the duty. Check
-once more before the work lands.
+code with both speed-only parts. Slice 5 has our own measurement.
 
 ## Ordered slices
 
@@ -172,28 +171,11 @@ before the change, plain and with `cognitive`, `nd` and `ns`. The class
 patching helpers are now in `lizard_ext/context_patching.py`, and the
 suspended scopes of a substitution are in `structure_scopes.py`.
 
-### 4. Keep statement breaks and substitutions together
-
-Type: Behavior
-
-Status: planned
-
-Applies only when slice 1 found #733's Scala counter on master.
-
-Behavior: Given #733's Scala example with one of its statements changed to
-`log(s"${if (ready) 1 else 0}")`, Lizard reports cognitive 4: the 2 of #733
-plus the `if` and its `else`. The story's `label` keeps cognitive 2.
-
-Give Scala one counter that does both. Do not select between two.
-
-Proof: that case in `testScalaInterpolation.py`, failing before the change,
-and #733's own Scala tests still passing.
-
 ### 5. Show an acceptable cost
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the candidate and current master, the paired 95% upper
 slowdown bound is below 3% for Scala through the API, plain and with
@@ -218,6 +200,19 @@ Condition: a quiet host on AC power with nothing else running, for 48
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because sibling stories time on this host. On a busy host,
 defer the timing and continue with the rest.
+
+Learnings: every bound passes and no speed-only part came back. Baseline
+master `98ab5404`, candidate `52dc5902`, 75 files of sbt v1.10.7
+(`3529e202`), 25 of them with substitutions, 12 launches each, all kept.
+
+| API workload | Change | 95% interval |
+| --- | --- | --- |
+| plain | -5.05% | -5.52% to -4.58% |
+| `cognitive` | +1.37% | +0.02% to +2.74% |
+| `nd` | -4.17% | -4.93% to -3.40% |
+| `ns` | -3.60% | -4.48% to -2.72% |
+
+The `cognitive` bound is near the limit. One launch gave +7.56% and stays in.
 
 ## Story obligations
 
@@ -246,7 +241,6 @@ and thanks the contributor, when that action is authorized. Delete
 | Text, `$name` and plain strings add no decision | 1 | The `plain` and `simple` controls |
 | The `else if` arm and following methods keep their boundaries | 1 | The `arms` example with `after` |
 | Other readers' token streams do not move | 3 | The empty diff of `token_pattern.py`, or slice 5's comparison if it returns |
-| #733's statement breaks and substitutions hold together | 4 | The combined case, when #733 is on master |
 | Each Scala workload's upper bound is below 3% | 5 | Four combined launch reports |
 | #750 is resolved | Verification | The examples on master and the PR's final state |
 
