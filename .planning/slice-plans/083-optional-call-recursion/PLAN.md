@@ -19,11 +19,9 @@ self-calls in arrow functions, a local class of the same name, and
 
 ## Current decisions
 
-- The story waits for
-  #845 at
-  `3eb8844b6e470bb641b5677e5b09a5b82c09ba3c:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn`,
-  as its recorded dependency says. Every slice starts from a master that
-  contains it.
+- Master contains the #845 story since `0bc0ea1e`. Its record is at
+  `3eb8844b6e470bb641b5677e5b09a5b82c09ba3c:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn`.
+  Every slice starts from a master that contains it.
 - At the start, read the PR head again. If it is not `b7af4392`, review the
   new commits before slice 3.
 - Before slice 3, review the PR's own changes to `lizard_ext/` and
@@ -54,7 +52,7 @@ extracted outside the checkout.
 | Consuming operation | Result |
 | --- | --- |
 | `git merge-tree --write-tree dc76a016 b7af4392` | No conflict. |
-| `git merge-tree --write-tree 36f99a89 b7af4392`, where `36f99a89` is the #845 story branch | Conflicts in `typescript_declarations.py` and `typescript_preprocess.py` only. **Open:** the branch has not landed and can still change. Slice 3 repeats this on the master it starts from. |
+| `git merge-tree --write-tree 0bc0ea1e b7af4392`, where `0bc0ea1e` is master with #845 | Conflicts in `typescript_declarations.py` and `typescript_preprocess.py` only. Slice 3 repeats this on the master it starts from. |
 | `python -m pytest -q` on the candidate | 5417 passed, 6 skipped. |
 | `python -m pytest -q test/test_extensions/testCognitiveComplexity.py -k TestCognitiveOptionalRecursion` with the PR's test file over master's tree | 12 failed, 11 passed. On the candidate, 23 passed. |
 | `FileAnalyzer(get_extensions([cognitive])).analyze_source_code` on the story's five examples | Master: 1, 1, 1, 1, 0. Candidate: 2, 2, 1, 1, 0. |
@@ -62,7 +60,7 @@ extracted outside the checkout.
 | `paired_benchmark.py --workload api` on `corpus/js` and `corpus/ts`, master against candidate, one launch each | `bound-not-met` with intervals of +0.67% to +9.61% and -7.42% to +5.99%. The load average rose from 4.1 to 9.8 during them, so they say nothing. |
 | `gh pr view 774` | Head `b7af4392`, merge state clean, hosted checks green, maintainer can modify. |
 | `wc -l` on master and on the candidate | `javascript_functions.py` 509 and 520. `javascript_bindings.py` 216 and 320. `typescript_states.py` 249 and 254. `typescript_preprocess.py` 253 and 266. `typescript_declarations.py` 265 and 270. `typescript_type_lookahead.py` 200 and 218. `testCognitiveComplexity.py` 2175 and 2487. |
-| `wc -l` on the #845 branch at `36f99a89` | `javascript_functions.py` 509, untouched. `typescript_states.py` 234, `typescript_preprocess.py` 242, `typescript_declarations.py` 220, `typescript_type_lookahead.py` 225. |
+| `wc -l` on master with #845 at `0bc0ea1e` | `javascript_functions.py` 509, untouched. `typescript_states.py` 234, `typescript_preprocess.py` 242, `typescript_declarations.py` 220, `typescript_type_lookahead.py` 225. |
 
 **Open: the cost.** No usable measurement of ours exists. The contributor
 reports -0.68% (-1.65% to +0.31%) without the extension and +0.07% (-0.50%
@@ -250,7 +248,7 @@ wrap-up.
 Slice-plan refinement was not needed: five slices, each with one proof loop.
 Slices 1 and 2 are two Structure slices before one Behavior, split only to
 keep each within its time. Two concerns remain and both are bounded. The
-conflicts of slice 3 are known only against the unlanded #845 branch; the
-slice repeats the check and names its stop. Whether slice 5 runs, and how
+conflicts of slice 3 are known against `0bc0ea1e`; the slice repeats the
+check and names its stop. Whether slice 5 runs, and how
 large it is, depends on the review and on slice 4; slice 5 names the stop
 for a larger correction.
