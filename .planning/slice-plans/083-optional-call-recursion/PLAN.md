@@ -245,7 +245,7 @@ Result, for `738c25c4` against `2baabd4f`:
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Applies only when the review before slice 3 found a defect, slice 4 found an
 unexplained difference, or slice 4 confirmed a slowdown.
@@ -280,6 +280,24 @@ Proof: the tests of slice 3 pass, the result comparison of slice 4 is
 repeated without a new difference, and `combine_launches.py` reports
 `passes` for each comparison that had missed. The same host condition
 applies.
+
+Result: plain sets are in `8f75a4cb`. Master at `9898146b`, with the 19 pull
+requests, is merged into the story branch. It conflicted in one file,
+`typescript_preprocess.py`, and brought it to 258 lines, so the lookahead after
+`async ?` moved to `read_async_question` in `typescript_signatures.py`.
+API results of the 861 files equal those of that master. Twelve launches of
+each workload on December 25, all kept, against that master's product code:
+
+| Workload | Change | 95% interval | Verdict |
+| --- | ---: | ---: | --- |
+| `js` | -0.02% | -1.24% to +1.22% | `passes` |
+| `js`, `cognitive` | +1.20% | +0.23% to +2.19% | `passes` |
+| `ts` | -0.22% | -1.02% to +0.58% | `passes` |
+| `ts`, `cognitive` | +0.24% | -0.78% to +1.27% | `passes` |
+
+The merged tree has the code that was measured; one comment moved up a line
+afterwards. On it the full suite gives 5679 passed and 6 skipped, on Python
+3.9 and 3.8, and `make` passes.
 
 ## Review of the PR head
 
