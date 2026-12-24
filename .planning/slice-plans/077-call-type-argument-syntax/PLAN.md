@@ -212,10 +212,11 @@ Accepted December 24 for `36f99a89` against `fac94bb2`, on Python 3.9:
 - CLI: 0.16% [-0.69%, 1.01%]
 
 The first 60 launches also pass all five, with upper bounds from 0.79% to
-2.54%. A sibling session timed on the same host, so 14 of them met the
-replacement rule written before the first launch and were replaced once,
-passing or not. The replacement `nd-06` overlapped again and was kept; `nd`
-passes with either.
+2.54%. Sibling sessions worked on the same host, so 14 of them were replaced
+once, passing or not. Of these, 13 met the replacement rule written before the
+first launch. `cli-03` had started at load 12.7, over the limit of 5 written
+there, which the rule did not name as a reason. The replacement `nd-06`
+overlapped again and was kept; `nd` passes with either.
 
 Master gained the stories of #750 and #733 before landing. The merge keeps
 master's `cognitive_statements.py`, which had already brought
@@ -224,6 +225,14 @@ master's `cognitive_statements.py`, which had already brought
 `make` passes, and the slice 5 comparison against master `dcffc49a` gives the
 same 10 files. The timing stands: what this story adds to the loops is
 unchanged, and master's additions run only for Scala, Kotlin and Swift.
+
+## Execution complete
+
+Product advice: no change. The result matches the story and the maintenance
+direction. A generic call outside a property value, such as
+`return g<{ focus: () => void }, T>(x)`, still lists `focus` as a function, as
+it did before this story. The story excludes that position, and no user has
+reported it.
 
 ## Verification and PR disposition
 
