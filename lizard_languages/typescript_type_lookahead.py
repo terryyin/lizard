@@ -1,4 +1,4 @@
-"""Step through type arguments and aliases while preprocessing tokens."""
+"""Look ahead after '<' and step through type arguments while preprocessing."""
 
 from itertools import islice, tee
 
@@ -22,20 +22,15 @@ _GENERIC_ARROW_PREFIXES = frozenset((
     None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 
 
-def _arrow_type_parameter_tokens(tokens, bounds, initializer):
-    """Tokens through a confirmed generic arrow's formal list."""
-    type_close, formal_open = bounds
-    marked = []
-    for index, item in enumerate(islice(tokens, formal_open)):
-        if item == '\n' or item.startswith(_COMMENT_STARTS):
-            marked.append(item)
-        elif not item.isspace():
-            marked.append(
-                ArrowTypeParameter(item) if index < type_close else item)
-    # Only parameter initializers need an explicit formal-list marker.
-    if initializer is not None:
-        marked.append(ArrowParameterOpen(next(tokens)))
-    return tokens, marked
+def _marked_type_list(tokens, length, mark):
+    """Mark the '<' already read and the next tokens, without their spaces.
+    Line breaks and comments pass unmarked to their counters."""
+    yield mark('<')
+    for token in islice(tokens, length):
+        if token == '\n' or token.startswith(_COMMENT_STARTS):
+            yield token
+        elif not token.isspace():
+            yield mark(token)
 
 
 def generic_arrow_markup(tokens, state):
@@ -58,8 +53,14 @@ def generic_arrow_markup(tokens, state):
     del lookahead
     if bounds is None:
         return tokens, ['<']
-    tokens, rest = _arrow_type_parameter_tokens(tokens, bounds, initializer)
-    return tokens, [ArrowTypeParameter('<'), *rest]
+    type_close, formal_open = bounds
+    marked = [*_marked_type_list(tokens, type_close, ArrowTypeParameter)]
+    marked.extend(token for token in islice(tokens, formal_open - type_close)
+                  if token == '\n' or not token.isspace())
+    # Only parameter initializers need an explicit formal-list marker.
+    if initializer is not None:
+        marked.append(ArrowParameterOpen(next(tokens)))
+    return tokens, marked
 
 
 def confirmed_call_type_list(tokens, state):
@@ -76,16 +77,7 @@ def confirmed_call_type_list(tokens, state):
     del lookahead
     if not length or simple:
         return tokens, bool(length), None
-    return tokens, False, _marked_call_types(tokens, length)
-
-
-def _marked_call_types(tokens, length):
-    yield CallTypeArgument('<')
-    for token in islice(tokens, length):
-        if token == '\n' or token.startswith(_COMMENT_STARTS):
-            yield token
-        elif not token.isspace():
-            yield CallTypeArgument(token)
+    return tokens, False, _marked_type_list(tokens, length, CallTypeArgument)
 
 
 def call_type_argument_list(tokens, state, property_value=False):
@@ -206,13 +198,8 @@ def _read_async_angle(tokens, state, member_access):
         # through the formal list. A return annotation may sit between
         # ')' and '=>', so this does not wait for an immediate arrow.
         _, formal_open = bounds
-        marked = [ArrowTypeParameter('<')]
-        for item in islice(tokens, formal_open):
-            if item == '\n' or item.startswith(_COMMENT_STARTS):
-                marked.append(item)
-            elif not item.isspace():
-                marked.append(ArrowTypeParameter(item))
-        marked.append(ArrowParameterOpen(next(tokens)))
+        marked = [*_marked_type_list(tokens, formal_open, ArrowTypeParameter),
+                  ArrowParameterOpen(next(tokens))]
         return tokens, marked, False
     if bounds is not None:
         # Depth 0 can accept a later '=>' as an arrow return. A call's

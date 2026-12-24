@@ -134,7 +134,7 @@ needed a new import and went to 220 with its alias handling moved out.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Move one cohesive concept out of each of `cognitive_brace.py`,
 `javascript_objects.py` and `javascript_statements.py`, so that each is at
@@ -142,6 +142,12 @@ most 250 lines. The loops that pass every token keep their shape and cost.
 
 Proof: the same command passes before and after, and the three files are at
 most 250 lines.
+
+Accepted December 24: body endings left `cognitive_brace.py` (186 lines),
+the entry of object and class braces left `javascript_objects.py` (188), and
+expression ending left `javascript_statements.py` (242). The independent
+refactor pass over the merge and both splits then folded three copies of the
+type list marking into one. 5443 passed, 6 skipped on the result.
 
 ### 5. Show unchanged results elsewhere
 

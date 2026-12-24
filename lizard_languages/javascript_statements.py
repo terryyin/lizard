@@ -1,6 +1,8 @@
 """Where JavaScript ends a statement without a ';'."""
 
-from .javascript_expression import JSXChildBrace, ends_expression, starts_statement
+from .javascript_expression import (
+    JSXChildBrace, MEMBER_ACCESS, POSTFIX, RESTRICTED, ends_expression,
+    expression_ended, starts_statement, value_ended)
 
 # Structures with a head in parentheses before their body.
 HEADED = frozenset(('if', 'for', 'while', 'with', 'switch', 'catch'))
@@ -8,28 +10,13 @@ HEADED = frozenset(('if', 'for', 'while', 'with', 'switch', 'catch'))
 UNHEADED = frozenset(('else', 'do', 'try', 'finally'))
 OPENERS = frozenset(('(', '['))
 CLOSERS = frozenset((')', ']'))
-# Operators that can come after their operand: `count++`, `item!`.
-POSTFIX = frozenset(('++', '--', '!'))
 TRACKED = (HEADED | UNHEADED | OPENERS | CLOSERS | POSTFIX
            | {'{', '${', '}', 'await'})
-# Words that a line break after them always ends: `return` + line break.
-RESTRICTED = frozenset(('return', 'break', 'continue', 'yield'))
-# Words that need more after them, so a line break after them continues.
-UNFINISHED = frozenset((
-    'var', 'let', 'const', 'case', 'function', 'class', 'extends'))
-# Words that are not a value, so a "!" or a "++" after them is a prefix.
-NOT_VALUES = RESTRICTED | UNFINISHED | {'throw'}
-MEMBER_ACCESS = frozenset(('.', '?.'))
 # Words with a value after them, so a "{" after them opens an object.
 VALUE_WORDS = frozenset(('return', 'throw', 'default', 'var', 'let', 'const'))
 # A "{" after these opens a block, although they do not end an expression.
 # So does a "{" after a ">": `() => {`, `Promise<void> {`.
 BLOCK_PREFIXES = frozenset((';', '{', 'void'))
-# TypeScript: these words are a complete type after `as`, `pair as const`.
-ASSERTIONS = frozenset(('as', 'satisfies'))
-ASSERTED_TYPES = frozenset(('const', 'void'))
-# The tokens with their own rule for the end of an expression.
-_SPECIAL_ENDS = POSTFIX | ASSERTED_TYPES | UNFINISHED
 
 
 def opens_object(previous):
@@ -113,7 +100,7 @@ class ImpliedSemicolons:
                             and token != 'else'
                             and not (token == 'while' and open_loops))):
                         if token == '}':
-                            found = _expression_ended(
+                            found = expression_ended(
                                 previous, before_previous, postfix)
                         elif line == last_line:
                             pass
@@ -123,7 +110,7 @@ class ImpliedSemicolons:
                                 token, line, last_line)
                         else:
                             found = (
-                                _expression_ended(
+                                expression_ended(
                                     previous, before_previous, postfix)
                                 and starts_statement(token)
                                 and _starts_line(token, line, last_line))
@@ -179,7 +166,7 @@ class ImpliedSemicolons:
                     elif token in POSTFIX:
                         postfix = (
                             line == last_line
-                            and (_value_ended(previous, before_previous, postfix)
+                            and (value_ended(previous, before_previous, postfix)
                                  or (previous == '}' and token == '!'
                                      and context.last_closed_function_operand
                                      is not last_closed_operand))
@@ -218,7 +205,7 @@ class ImpliedSemicolons:
 def starts_statement_after_operand(token, previous, before_previous):
     """Check a line break after an expression without scanning intervening tokens."""
     return (starts_statement(token)
-            and _expression_ended(previous, before_previous, ends_expression(before_previous or '')))
+            and expression_ended(previous, before_previous, ends_expression(before_previous or '')))
 
 
 def _starts_line(token, line, last_line):
@@ -240,28 +227,6 @@ def _braceless_declaration_closed(context, last_closed_body):
     function = context.last_closed_function_body
     return (function is not last_closed_body
             and getattr(function, 'is_braceless_declaration', False))
-
-
-def _expression_ended(previous, before_previous, postfix):
-    if before_previous in MEMBER_ACCESS:    # a property name: `token.in`
-        return True
-    if previous in _SPECIAL_ENDS:
-        if previous in POSTFIX:
-            return postfix
-        if previous in ASSERTED_TYPES and before_previous in ASSERTIONS:
-            return True
-        if previous in UNFINISHED:
-            return False
-    return ends_expression(previous)
-
-
-def _value_ended(previous, before_previous, postfix):
-    """Whether an operator after the previous token is a postfix one."""
-    if previous in POSTFIX:             # TypeScript: `item.owner!!`
-        return postfix
-    return before_previous in MEMBER_ACCESS or (
-        previous != '}' and previous not in NOT_VALUES
-        and ends_expression(previous))
 
 
 def _object_starts(token, previous, before_previous, groups, same_line):
