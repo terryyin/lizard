@@ -6,10 +6,11 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
+- [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn ([plan](slice-plans/077-call-type-argument-syntax/PLAN.md))
+
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
-- [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn
 - [End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala](seeds/SEED-091-deferred-pr-corrections.md#pr-733-statement-breaks) — SEED-091#pr-733-statement-breaks
 - [Count Scala code inside string interpolation](seeds/SEED-091-deferred-pr-corrections.md#pr-750-scala-interpolation) — SEED-091#pr-750-scala-interpolation
 - [Tell optional recursion from a call to a parameter of the same name in JavaScript](seeds/SEED-091-deferred-pr-corrections.md#pr-774-optional-recursion) — SEED-091#pr-774-optional-recursion
