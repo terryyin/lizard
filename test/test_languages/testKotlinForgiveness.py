@@ -227,7 +227,8 @@ fun build(): Counter {
         self.assertEqual(["get", "next", "build"], [f.name for f in result])
 
     def test_directive_before_a_getter_like_call_in_an_initializer_stays_with_the_expression_body(self):
-        for call in ('get("/health") { ready() }', 'get(route) { ready() }', 'get(2)'):
+        for call in ('get("/health") { ready() }', 'get(route) { ready() }', 'get(2)',
+                     'get<Audit>("audit").log(ready())', 'get()', 'get { ready() }'):
             with self.subTest(call=call):
                 result = get_kotlin_function_list(f'''\
 class Router {{
