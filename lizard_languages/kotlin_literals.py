@@ -3,6 +3,7 @@
 import re
 from itertools import chain
 
+from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .token_pattern import tokens_from_matches, tokens_in_span
 
 
@@ -32,14 +33,6 @@ class TemplateText(str):
         token = super().__new__(cls, text)
         token.literal = literal
         return token
-
-
-class _InterpolationBrace(str):
-    pass
-
-
-INTERPOLATION_OPEN = _InterpolationBrace('{')
-INTERPOLATION_CLOSE = _InterpolationBrace('}')
 
 
 class _NullableQuestion(str):

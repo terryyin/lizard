@@ -513,6 +513,26 @@ class Test_ES6_multiple_arrow_patterns(unittest.TestCase):
         self.assertGreater(functions[0].cyclomatic_complexity, 1)
 
 
+class Test_ES6_method_after_a_class_field(unittest.TestCase):
+
+    def test_method_after_a_field_without_a_semicolon(self):
+        for field in ("pattern = /ok/", "kind = other.as", "value = 1",
+                      "handler = () => 1", "#seen = false"):
+            for filename in ("a.js", "a.jsx"):
+                with self.subTest(field=field, filename=filename):
+                    code = ("class Matcher {\n"
+                            "  " + field + "\n"
+                            "  test(text) { if (text) return 1; return 0; }\n"
+                            "}\n"
+                            "function after(ok) { if (ok) return 1; return 0; }\n")
+                    functions = analyze_file.analyze_source_code(
+                        filename, code).function_list
+                    self.assertEqual(
+                        [("test", 3, 2), ("after", 5, 2)],
+                        [(f.name, f.start_line, f.cyclomatic_complexity)
+                         for f in functions if f.name != "handler"])
+
+
 class Test_ES6_arrow_function_after_a_member_access(unittest.TestCase):
 
     def summary(self, code):
