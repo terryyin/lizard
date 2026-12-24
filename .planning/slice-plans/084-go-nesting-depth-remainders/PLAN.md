@@ -308,7 +308,7 @@ in the fourth `nd` launch (+4.65%). Both are kept. Slice 7 runs for `nd`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Applies only when slice 6 confirms a slowdown.
 
@@ -345,6 +345,14 @@ type's braces now belong to the header too.
 
 The tokenizer changed for every Go file, so 12 new launches of both
 comparisons are declared here before the first one, not only of `nd`.
+
+Result, December 24, 2026, 20:13 to 20:56, `d2350048` against `85172517` on the
+corpus of slice 6, each launch started at a load below 5:
+
+| Workload | Combined change | 95% interval | Verdict |
+| --- | --- | --- | --- |
+| `api` | -1.25% | [-1.82%, -0.67%] | `passes` |
+| `api --extension nd` | +0.61% | [-0.08%, 1.30%] | `passes` |
 
 ## Verification
 
