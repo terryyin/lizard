@@ -7,6 +7,7 @@ from .nesting_depth_context import open_expression_brace
 from .nd_python import python_depth
 
 DEFAULT_ND_THRESHOLD = 7
+_DEF_KEYWORD_LANGUAGES = frozenset(('ruby', 'scala'))
 
 
 class LizardExtension(object):  # pylint: disable=R0903
@@ -48,7 +49,9 @@ class LizardExtension(object):  # pylint: disable=R0903
         if hasattr(reader, "loops"):
             loops = reader.loops
         else:
-            loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try', 'def'}
+            loops = {'if', 'foreach', 'for', 'while', 'catch', 'case', 'try'}
+            if not _DEF_KEYWORD_LANGUAGES.isdisjoint(getattr(reader, 'language_names', ())):
+                loops.add('def')
             if '?' in getattr(reader, 'ternary_operators', ('?',)):
                 loops.add('?')
         handle_boundary = getattr(reader, 'handle_nesting_boundary', None)
