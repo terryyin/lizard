@@ -22,20 +22,19 @@ from .js_style_regex_context import (
     _word_before,
 )
 from .ruby_documentation import match_opaque_span, may_have_documentation
+from . import ruby_regexp
 
 
 _WORD = re.compile(r'[\w$]+')
 
 
 _RUBY_APPEND = re.compile(r"<<[^\S\r\n]*/")
-_RUBY_HEREDOC = re.compile(
-    r"""<<(?P<indent>[-~])?(?P<quote>['"`]?)(?P<label>[A-Za-z_]\w*)\b(?P=quote)""")
 
 
 def _ruby_append_literal(source, start):
     append = _RUBY_APPEND.match(source, start)
     if append:
-        literal = _REGEX_LITERAL_RE.match(source, append.end() - 1)
+        literal = ruby_regexp.LITERAL.match(source, append.end() - 1)
         # A slash inside executable interpolation can end this match early,
         # leaving an interpolation unclosed.
         if literal and ('#{' not in literal[0]
@@ -66,6 +65,8 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS
     whitespace = _JS_WHITESPACE if js_family and not jsx else _BASIC_WHITESPACE
     line_ends = _LINE_ENDS
+    if not js_family:
+        match_literal = ruby_regexp.LITERAL.match
 
     def after_operand(next_can_regex=False, next_expect_property=False):
         nonlocal can_regex, expect_property, pending_async
@@ -210,8 +211,17 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             while i < n and source[i] not in '\r\n':
                 i += 1
             return
-        if ch == '/' and can_regex:
-            matched = match_literal(source, i)
+        if ch == '/' and (can_regex or not js_family):
+            matched = None
+            if can_regex:
+                matched = match_literal(source, i)
+            elif ruby_regexp.starts_statement(source, i):
+                matched = ruby_regexp.statement_literal(source, i)
+            elif source.startswith('//', i):
+                # Division can touch the opening slash of its right operand.
+                i += 1
+                after_operand(next_can_regex=True)
+                return
             if matched:
                 marks.append(i)
                 i = matched.end()
@@ -307,45 +317,57 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
             after_operand(next_can_regex=True)
             return
         i += 1
-        after_operand()
+        if js_family or ch != '\\' or not source.startswith(('\n', '\r\n'), i):
+            after_operand()
 
     ruby_append = not js_family and _RUBY_APPEND.search(source) is not None
-    if not js_family and (ruby_append or may_have_documentation(source)):
-        from .ruby import _PERCENT_LITERAL
+    ruby_heredocs = not js_family and '<<' in source
+    ruby_documentation = not js_family and (ruby_append or may_have_documentation(source))
+    if ruby_heredocs or ruby_documentation:
+        from .ruby import HEREDOC_OPENER, Heredocs, _PERCENT_LITERAL
         percent_literal = re.compile(_PERCENT_LITERAL, re.S)
-        heredoc_start = heredoc_end = 0
+        match_opener = re.compile(HEREDOC_OPENER).match
+        heredocs = Heredocs(source)
+        # The text of the heredocs on this line starts at `text_start`.
+        text_start, text_end = n, 0
+        special = '<' + '=%_' * ruby_documentation + ':' * ruby_append
         while i < n:
+            if i >= text_start:
+                i, text_start, text_end = text_end, n, 0
+                continue
             char = source[i]
-            if char in '=%_':
+            if char in whitespace:
+                i += 1
+                continue
+            if char not in special:
+                advance()
+                continue
+            if char == '<':
+                if opener := match_opener(source, i):
+                    line_end = source.find('\n', i)
+                    closing = heredocs.end_of_text(opener[0], source[max(0, i - 100):i], source, text_end or line_end)
+                    if closing is not None:
+                        after_operand()
+                        # The rest of the opener's line is code.
+                        i, text_start, text_end = opener.end(), line_end, closing
+                        continue
+                if ruby_append and not expect_property and (matched := _ruby_append_literal(source, i)):
+                    marks.append(matched.start())
+                    i = matched.end()
+                    after_operand()
+                    continue
+            elif char in '=%_':
                 span = match_opaque_span(source, i, percent_literal)
                 if span:
                     if char == '%':
                         after_operand()
                     i = span.end()
                     continue
-            elif char == ':' and ruby_append and source.startswith('::', i):
+            elif char == ':' and source.startswith('::', i):
                 # Like obj.<<, obj::<< calls a method before a division.
                 i += 2
                 after_operand(next_expect_property=True)
                 continue
-            elif char == '\\' and ruby_append and expect_property and source.startswith(('\n', '\r\n'), i + 1):
-                i += 1
-                continue
-            elif char == '<' and ruby_append and not expect_property and not heredoc_start <= i < heredoc_end:
-                # Keep keyword marks in generated code, but leave append
-                # examples in a possible heredoc body as text.
-                if heredoc := _RUBY_HEREDOC.match(source, i):
-                    # Bodies start on the next line, in opening order.
-                    body = source.find('\n', heredoc.end()) + 1
-                    indent = r'[ \t]*' if heredoc['indent'] else ''
-                    terminator = re.compile('^' + indent + heredoc['label'] + r'\r?$', re.M)
-                    if body and (end := terminator.search(source, max(body, heredoc_end))):
-                        heredoc_start, heredoc_end = body, end.end()
-                elif matched := _ruby_append_literal(source, i):
-                    marks.append(matched.start())
-                    i = matched.end()
-                    after_operand()
-                    continue
             advance()
     else:
         while i < n:
