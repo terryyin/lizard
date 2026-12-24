@@ -53,10 +53,14 @@ def variable_declaration(matches):
     return '', tokens.count
 
 
-class HeaderBrace(str):
-    """A brace that cannot open the body of an if or for header around it."""
-
-    is_header_brace = True
+def signature_token(token, match):
+    if token == 'func':
+        if starts_declaration(match.string, match.end()):
+            return token
+        signature = function_signature(match.re.finditer(match.string, match.end()))
+    else:
+        signature = variable_declaration(match.re.finditer(match.string, match.end()))
+    return GoToken(token, signature)
 
 
 def composite_literal_braces(matches):

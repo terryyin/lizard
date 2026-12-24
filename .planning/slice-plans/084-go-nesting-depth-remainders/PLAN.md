@@ -19,15 +19,17 @@ plain `else`, and the same names in other languages.
 ## Current decisions
 
 - Extend the design that #820 landed. Do not replace it. It has three
-  parts, all in `lizard_languages/go.py`:
+  parts:
   - `GoReader.handle_nesting_boundary`, the hook that
     `lizard_ext/lizardnd.py` calls for every token that can change the
     depth;
   - `function.go_header_braces` (`go_if_braces` before slice 2), which is a
     count while a header is open and `None` otherwise;
-  - `_mark_header_braces` (`_literal_tokens` before slice 3), which the
-    tokenizer runs only inside an open header
-    to mark the braces that belong to it.
+  - `mark_header_braces` (`_literal_tokens` before slice 3), which the
+    tokenizer runs only inside an open header to mark the braces that belong
+    to it.
+
+  Slice 4 moved the three to `lizard_languages/go_nesting.py`.
 - One rule for headers: an `if` or `for` header keeps its level until its
   body brace. A brace in the header belongs to the header when it follows
   an explicit type or sits inside parentheses or brackets. Slices 2 and 3
@@ -181,7 +183,7 @@ only when the nearest open bracket or brace around it is a `[`.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a `switch` or `select`, when Lizard analyzes the function
 with `nd`, each `case` is one level inside the statement and ends at the
@@ -198,6 +200,15 @@ hold the promise that a clause ends with its `switch`.
 Proof: new tests in `testGoSwitchNestingDepth.py` fail before and pass
 after. `nix develop -c python -m pytest -q test/test_languages/testGo*.py`
 passes, and `go.py` and any module split from it are at most 250 lines.
+
+Result: 16 of the 23 tests in the file fail before, and all pass after. The Go
+test files pass (128). `go.py` passed 250 lines, so the nesting depth part is
+now `lizard_languages/go_nesting.py`: the hook, `mark_header_braces` and their
+tables. `go.py` has 150 lines.
+
+Learning: the entry on top of `block_levels` at a clause is always the plain
+number of its switch block. The features that push other objects there are
+ones that the Go reader does not use.
 
 ### 5. Show that only nesting depth moves on the standard library
 
@@ -271,7 +282,7 @@ run for every token or every loop:
 
 - the tokenizer's test for a header keyword, which the scratch change
   wrote as two comparisons per token;
-- `_mark_header_braces` for a `for` header with no brace before its body, which
+- `mark_header_braces` for a `for` header with no brace before its body, which
   is most of them.
 
 If the profile names another owner, or the correction needs a different
