@@ -14,6 +14,16 @@ class TestRubyReaderConfiguration:
         assert [(f.name, f.cyclomatic_complexity) for f in functions] == [
             ('render', 3), ('finish', 1)]
 
+    def test_an_independent_first_state_keeps_an_interpolated_default_in_the_signature(self):
+        reader = self.createTestContext()
+        reader.parallel_states.insert(0, FallbackDecision(reader.context))
+        source = 'def greet(label = %(Hello #{format_name(user)}), loud = false)\n  log if loud\nend\n'
+
+        functions = self.read(reader, [], source)
+
+        assert [(f.name, f.parameters, f.cyclomatic_complexity) for f in functions] == [
+            ('greet', ['label', 'loud'], 2)]
+
     def test_depth_counts_top_level_decisions_before_the_first_method(self):
         reader = self.createTestContext()
 
