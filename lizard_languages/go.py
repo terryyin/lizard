@@ -13,14 +13,17 @@ from .go_function import (
 from .token_pattern import compiled_token_pattern
 
 
+# An if or for header keeps its nesting level until its body brace.
+_HEADER_KEYWORDS = ('if', 'for')
 # A bracket after an operand can index it. After these tokens a new
 # operand can start with an explicit array, slice, map or struct type.
 # The shared pattern splits '&^', '<<', '>>' and '<-'. A custom tokenizer
 # can add them as single tokens.
 _OPERAND_STARTS = frozenset((
-    'if', ';', '(', '[', '{', ',', ':', '=', ':=',
+    'if', 'for', 'range', ';', '(', '[', '{', ',', ':', '=', ':=',
     '&&', '||', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
+    '+=', '-=', '&=', '|=', '^=', '<<=', '>>=',
 ))
 _LOOKAHEAD_TOKENS = frozenset(('func', 'var', '[', 'map', 'struct'))
 
@@ -38,8 +41,8 @@ class GoReader(CodeReader, CCppCommentsMixin):
         state = GoStates(context)
         self.parallel_states = [state]
         state.reading_tokens = False
-        # The analyzer consumes tokens lazily. It can tell us when an if
-        # header needs literal braces. Standalone tokenizers mark all of them.
+        # The analyzer consumes tokens lazily. It can tell us when a header
+        # needs literal braces. Standalone tokenizers mark all of them.
         if self.generate_tokens is GoReader.generate_tokens:
             self.generate_tokens = partial(self.generate_tokens, state=state)
 
@@ -54,15 +57,15 @@ class GoReader(CodeReader, CCppCommentsMixin):
 
         for match in matches:
             token = match[0]
-            if token == 'if':
+            if token in _HEADER_KEYWORDS:
                 yield token
-                # A processor that reads ahead has not passed this if to
-                # the depth counter yet. Keep marking the remaining stream.
+                # A processor that reads ahead has not passed this keyword
+                # to the depth counter yet. Keep marking the remaining stream.
                 if state.last_token is not token:
                     yield from _literal_tokens(matches, None, token)
                     return
                 function = state.context.current_function
-                if getattr(function, 'go_if_braces', None) is not None:
+                if getattr(function, 'go_header_braces', None) is not None:
                     yield from _literal_tokens(matches, None, token, function)
                 continue
             if token in ('func', 'var'):
@@ -70,12 +73,12 @@ class GoReader(CodeReader, CCppCommentsMixin):
             yield token
 
     def handle_nesting_boundary(self, token):
-        """Keep initializer semicolons and literal braces inside the if header."""
+        """Keep initializer semicolons and literal braces inside an if or for header."""
         function = self.context.current_function
-        if token == 'if':
-            function.go_if_braces = 0
+        if token in _HEADER_KEYWORDS:
+            function.go_header_braces = 0
         elif token in ('{', '}', ';'):
-            braces = getattr(function, 'go_if_braces', None)
+            braces = getattr(function, 'go_header_braces', None)
             if braces is None:
                 # A case can end at a closing brace without a semicolon.
                 if token == '}' and function.levels_awaiting_body and not function.condition_depth:
@@ -83,14 +86,14 @@ class GoReader(CodeReader, CCppCommentsMixin):
             elif token == ';':
                 return True
             elif token == '}':
-                function.go_if_braces -= 1
+                function.go_header_braces -= 1
                 return True
             elif braces or function.condition_depth or getattr(token, 'is_composite_literal_brace', False):
-                function.go_if_braces += 1
+                function.go_header_braces += 1
                 return True
             else:
-                # The body brace takes ownership of the pending if level.
-                function.go_if_braces = None
+                # The body brace takes ownership of the pending level of the header.
+                function.go_header_braces = None
         return False
 
     def __call__(self, tokens, reader):
@@ -111,7 +114,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
 def _literal_tokens(matches, token_class, last_token=None, header=None):
     """Mark the braces of composite literals in the tokens that follow.
 
-    With a header, stop after the brace that takes its if level. Function
+    With a header, stop after the brace that takes its level. Function
     literals nested in the header are read through. Without one, read the
     rest of the source.
     """
@@ -140,7 +143,7 @@ def _literal_tokens(matches, token_class, last_token=None, header=None):
             token = CompositeLiteralBrace(token)
         last_token = token
         yield token
-        if header is not None and header.go_if_braces is None:
+        if header is not None and header.go_header_braces is None:
             return
 
 

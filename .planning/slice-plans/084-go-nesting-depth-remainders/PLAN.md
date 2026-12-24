@@ -23,8 +23,8 @@ plain `else`, and the same names in other languages.
   - `GoReader.handle_nesting_boundary`, the hook that
     `lizard_ext/lizardnd.py` calls for every token that can change the
     depth;
-  - `function.go_if_braces`, which is a count while a header is open and
-    `None` otherwise;
+  - `function.go_header_braces` (`go_if_braces` before slice 2), which is a
+    count while a header is open and `None` otherwise;
   - `_literal_tokens`, which the tokenizer runs only inside an open header
     to mark the braces that belong to it.
 - One rule for headers: an `if` or `for` header keeps its level until its
@@ -128,7 +128,7 @@ Result: each of the five names fails before as a variable (3) and as a label
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given a `for` whose header holds two semicolons, a literal with an
 explicit type, or braces inside parentheses, when Lizard analyzes the
@@ -144,6 +144,14 @@ function literal, inside the header and outside it.
 Proof: new tests in `test/test_languages/testGoForNestingDepth.py` fail
 before and pass after. The Go test files pass with that one expected value
 changed.
+
+Result: the new tests fail before and pass after, and that one expected value
+changed. The full suite passes (5,437). The state is now `go_header_braces`.
+
+Learning: a literal after a compound assignment, as in
+`for i := 0; i < n; i += []int{1}[0] {`, was not recognized, because
+`_OPERAND_STARTS` lacked `+=`, `-=`, `&=`, `|=`, `^=`, `<<=` and `>>=`. They are
+in it now, which also corrects an `if` header with such a literal.
 
 ### 3. Leave a brace inside brackets to its header
 
