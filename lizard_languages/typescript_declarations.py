@@ -112,6 +112,7 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
 
     def _skip_ambient_block(self, shorthand_module=False):
         self._ts_declare = False
+        self.context.abandon_declaration(begun=False)
         brackets = TypeScriptTypeAnnotationStates.BRACKETS
         closers = []
 
@@ -125,6 +126,8 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
                 if token == closers[-1]:
                     closers.pop()
                     if not closers and token == '}':
+                        # A directive inside the block ends with it.
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
             elif (token in (';', '}') or shorthand_module and self.context.newline
                   and self.last_token[:1] in ('"', "'")):
