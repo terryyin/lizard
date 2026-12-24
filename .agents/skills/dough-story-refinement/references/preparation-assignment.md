@@ -38,8 +38,14 @@ node <installed>/scripts/preparation-assignment.mjs start \
   [--repository <owned worktree or common Git directory>] \
   --workspace <owned workspace> [--branch <new workspace branch>] \
   --identity <queued story identity> --remote <remote> --target <trunk branch> \
-  --push-authorized [--host claude|codex|cursor] [--model <model>]
+  --push-authorized [--host claude|codex|cursor] [--model <model>] \
+  [--hosted-start '<hosted start input>']
 ```
+
+When your launch supplied a hosted start input, pass that JSON verbatim as
+`--hosted-start` on every `start`, under
+[Start preparation from a hosted launch](preparation-hosted-start.md), which
+adds the statuses such a start can stop with.
 
 Use the recorded paths and target. Supply `--integration` when this project
 has an integration checkout; without one, the owned workspace supplies

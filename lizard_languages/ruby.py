@@ -4,9 +4,10 @@ Language parser for Ruby
 
 import re
 
-from .rubylike import RubylikeReader
+from .rubylike import RubylikeReader, RubylikeStateMachine
 from .js_style_regex_expression import js_style_regex_expression
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
+from .ruby_nesting import RubyNesting
 from .source_documentation import tokens_ignoring_documentation
 
 
@@ -72,11 +73,13 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
                     r"|" + _any_delimited(True, 'percent_bare', '=') +
                     r"|r" + _any_delimited(False, 'percent_regex') +
                     r"[a-z]*)")
+_UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
 class RubyReader(RubylikeReader):
     # pylint: disable=R0903
 
+    _control_flow_keywords = RubylikeReader._control_flow_keywords | {'unless'}
     ext = ['rb']
     language_names = ['ruby']
 
@@ -108,6 +111,11 @@ class RubyReader(RubylikeReader):
         if context.at_line_end is not None:
             context.at_line_end()
 
+    def track_nesting_depth(self):
+        parser = self.parallel_states[0]
+        if isinstance(parser, RubylikeStateMachine):
+            parser.track_nesting_depth(RubyNesting(self.context.current_function))
+
     def _after_line_end(self, tokens):
         """Find the next token after blank and comment lines.  Unless it
         goes on with the expression, `.map` or `&.map`, call
@@ -135,6 +143,8 @@ class RubyReader(RubylikeReader):
     @js_style_regex_expression(language='ruby')
     def generate_tokens(source_code, addition='', token_class=None):
         addition = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
+                    # Keep the colon in ?:, ?\: and $: separate from multiplication.
+                    r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
                     r"|" + _PERCENT_LITERAL + addition)
         bracket_stack = []
         source = source_code
@@ -152,12 +162,15 @@ class RubyReader(RubylikeReader):
                             yield token
                             break
                 elif token.startswith('"'):
-                    first, sep, _ = token.partition('#{')
-                    if sep:
-                        yield first + '"'
+                    marker = token.find('#{')
+                    if marker > 0 and token[marker - 1] == '\\':
+                        match = _UNESCAPED_INTERPOLATION.search(token)
+                        marker = match.end() - 2 if match else -1
+                    if marker != -1:
+                        yield token[:marker] + '"'
                         yield '${'  # because #will be regarded as comments
-                        bracket_stack.append(sep)
-                        source = source[token.begin + token.find(sep)+2:]
+                        bracket_stack.append('#{')
+                        source = source[token.begin + marker + 2:]
                         break
                 yield token
             else:

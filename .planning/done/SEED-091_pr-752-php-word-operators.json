@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-752-php-word-operators",
+  "title": "Count PHP `and` / `or` with less tokenizer machinery",
+  "completedAt": "2026-12-21T17:13:34.800Z",
+  "developer": "Terry Yin",
+  "agent": "Tsukasa-chan",
+  "host": "claude",
+  "model": "fable"
+}
