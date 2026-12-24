@@ -53,6 +53,7 @@ class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin)
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
+        self.context.bare_recursive_functions = None
         self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None
         self._implied_semicolons = None
@@ -97,6 +98,8 @@ class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin)
         return previous and previous.endswith('`') and starts_statement(token)
 
     def _count_interpolation_conditions(self, token, in_expression):
+        if getattr(token, 'is_type_argument', False):
+            return  # A template literal type has no runtime conditions.
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions

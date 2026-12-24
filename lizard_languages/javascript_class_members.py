@@ -1,6 +1,9 @@
 """Class member context, field endings, modifiers, and class new handling."""
 
-from .javascript_expression import active_js_state, ends_expression
+from .javascript_expression import active_js_state, ends_expression, is_identifier
+
+# These words continue a class field value or, like `new`, end it themselves.
+_VALUE_CONTINUATIONS = frozenset(('in', 'instanceof', 'as', 'satisfies', 'new'))
 
 
 def completed_field_value(token, previous, postfix_operand=False):
@@ -65,6 +68,12 @@ class JavaScriptClassMembersMixin:
         field value written without ';' ends before it, as before a name."""
         if self.as_class and self._in_prop_value and self._ends_field_value():
             self._end_statement()
+
+    def _end_field_before_member(self, token):
+        """The next member can be named like a keyword, `const(e) {}`."""
+        if (self.context.newline and is_identifier(token)
+                and token not in _VALUE_CONTINUATIONS):
+            self._end_field_before_modifier()
 
     def _ends_field_value(self):
         if not self.context.newline:

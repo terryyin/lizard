@@ -1,5 +1,7 @@
 """Tokenizers and marked tokens for the TypeScript reader."""
 
+from .code_reader import MemberName
+
 # Match whitespace and single delimiters before trying names and operators.
 # Custom patterns and regex literals can include spaces, so they go first.
 _SIMPLE_TOKENS = r"|[(){}\[\],;\n]|[^\S\n]+"
@@ -98,6 +100,15 @@ class _TypeArgumentComma(str):
 _TYPE_ARGUMENT_COMMA = _TypeArgumentComma(',')
 
 
+class CallTypeArgument(MemberName):
+    """A token of a confirmed call type list that is not a plain list of names.
+
+    Its keywords, question marks and brackets have no runtime meaning."""
+
+    is_optional = True
+    is_type_argument = True
+
+
 class _MemberName(str):
     """A keyword that names a member, `promise.catch(f)`, `{ if: a }` or
     `catch(e) {}` in a class, which no metric counts as a structure."""
@@ -122,6 +133,21 @@ _NAMED_KEYWORDS = frozenset(('function',))
 # `<T>` as one token.
 _NAME_FOLLOWERS = frozenset((':', '='))
 _PARAMETER_STARTS = frozenset(('(', '<'))
+# Prefixes of named and namespace exports, including type-only exports.
+_EXPORT_FOLLOWERS = {
+    'export': ('{', '*', 'type'),
+    'type': ('{', '*'),
+    '*': ('as',),
+}
+
+
+def read_export_name(prefix, token, keywords):
+    """Mark a keyword that names an export. Return the next prefix and the token."""
+    if prefix in ('{', 'as') and token in keywords:
+        token = _MemberName(token)
+    if prefix != '{' or token == '}':
+        prefix = token if token in _EXPORT_FOLLOWERS.get(prefix, ()) else ''
+    return prefix, token
 
 
 def _ends_a_number(token):

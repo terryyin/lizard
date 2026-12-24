@@ -76,6 +76,8 @@ class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
 
     def test_keyword_method_after_a_generic_field_value_without_semicolon(self):
         values = (
+            'new Map<string, number>()',
+            'new Map<string, number>().get("retries")!',
             'load<string, number>().of',
             'load<string, number>()?.of',
             'read<string, number>() ?? /abc/',
@@ -101,3 +103,75 @@ class Test_keyword_method_after_a_completed_class_field(unittest.TestCase):
                             'handler.' + suffix,
                             _handler_with_keyword_method(
                                 'load<string, number>().of', name)))
+
+    def test_keyword_member_after_a_generic_constructor_field_without_semicolon(self):
+        names = ('do', 'else', 'try', 'const', 'let', 'var', 'final')
+        members = [(name, name) for name in names]
+        members += [(name, name + '?') for name in names + ('catch', 'if')]
+        expected_next = ("next", 4, [], 1, 6)
+        for suffix in ('ts', 'tsx'):
+            for name, member in members:
+                with self.subTest(suffix=suffix, member=member):
+                    functions = _class_member_metrics(
+                        'handler.' + suffix,
+                        _handler_with_keyword_method('new Map<string, number>()', member))
+                    self.assertEqual((name, 3, ["e"], 2), functions[0][:4])
+                    self.assertEqual([expected_next], functions[1:])
+
+    def test_arrow_field_named_class_after_a_generic_constructor_field(self):
+        source = """class Handler {
+  retries = new Map<string, number>()
+  class = (e: boolean) => e ? 1 : 0
+  next() { return 1 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                functions = _class_member_metrics('handler.' + suffix, source)
+                self.assertEqual(("class", 3, ["e"], 2), functions[0][:4])
+                self.assertEqual([("next", 4, [], 1, 6)], functions[1:])
+
+    def test_keyword_member_after_a_field_value_without_semicolon(self):
+        members = ('const', 'let', 'var', 'final', 'catch?', 'do?', 'if?')
+        for suffix in ('ts', 'tsx'):
+            for value in ('load<string, number>()', 'new Map()', '1'):
+                for member in members:
+                    with self.subTest(suffix=suffix, value=value, member=member):
+                        self.assertEqual(
+                            [(member.rstrip('?'), 3, ["e"], 2), ("next", 4, [], 1)],
+                            [metrics[:4] for metrics in _class_member_metrics(
+                                'handler.' + suffix,
+                                _handler_with_keyword_method(value, member))])
+
+    def test_declaration_word_method_after_a_field_value_in_javascript(self):
+        for name in ('const', 'let', 'var', 'final'):
+            with self.subTest(name=name):
+                source = f"class Handler {{\n retries = 1\n {name}(e) {{ if (e) {{}} }}\n next() {{}} }}"
+                self.assertEqual(
+                    [(name, 3, ["e"], 2), ("next", 4, [], 1)],
+                    [metrics[:4] for metrics in _class_member_metrics('handler.js', source)])
+
+    def test_type_operator_continues_a_field_value_on_the_next_line(self):
+        source = """class Handler {
+  retries = load()
+    as Map<string, number>
+  next(e: boolean) { return e ? 1 : 0 }
+}"""
+        for suffix in ('ts', 'tsx'):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(
+                    [("next", 4, ["e"], 2)],
+                    [metrics[:4] for metrics in _class_member_metrics('handler.' + suffix, source)])
+
+    def test_method_named_like_a_modifier_after_an_arrow_field_without_semicolon(self):
+        for name in ('static', 'async'):
+            for value in ('ready ? new Map<string, number>() : null', 'null'):
+                source = f"""class Registry {{
+  create = (ready: boolean) => {value}
+  {name}() {{}}
+  next() {{ return 1 }}
+}}"""
+                for suffix in ('ts', 'tsx'):
+                    with self.subTest(suffix=suffix, name=name, value=value):
+                        self.assertEqual(
+                            [("create", 2), (name, 3), ("next", 4)],
+                            [metrics[:2] for metrics in _class_member_metrics('registry.' + suffix, source)])

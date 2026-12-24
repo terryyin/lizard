@@ -1,17 +1,6 @@
 import unittest
 
-from .go_helpers import functions_with_nesting_depth, nesting_depths
-
-
-def depth_under(header):
-    code = """
-    func work(queue []string, m map[string]bool, k string, a, online bool) {
-        %s
-            if online { println(k) }
-        }
-    }
-    """ % header
-    return nesting_depths(code)
+from .go_helpers import depth_under, functions_with_nesting_depth, nesting_depths
 
 
 class TestGoIfHeaderNestingDepth(unittest.TestCase):
@@ -209,7 +198,7 @@ class TestGoFunctionLiteralInIfHeader(unittest.TestCase):
         literal = 'func(n int) { for i := 0; i < n; i++ { if i > 1 { println(i) } } }'
         outside = nesting_depths('func work() { err := do(%s); println(err) }' % literal)
         inside = nesting_depths('func work() { if err := do(%s); err != nil { println(err) } }' % literal)
-        self.assertEqual({'work': 0, 'anonymous__0': 1}, outside)
+        self.assertEqual({'work': 0, 'anonymous__0': 2}, outside)
         self.assertEqual(outside['anonymous__0'], inside['anonymous__0'])
         self.assertEqual(1, inside['work'])
 
