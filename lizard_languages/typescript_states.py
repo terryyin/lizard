@@ -10,8 +10,7 @@ from .typescript_declaration_markers import (
 from .typescript_declarations import TypeScriptDeclarationsMixin
 from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter
 from .typescript_state_lifecycle import TypeScriptStateLifecycleMixin
-from .typescript_type_annotation import (
-    TypeScriptTypeAnnotationStates, can_take_type_arguments)
+from .typescript_type_arguments import TypeArgumentContextMixin
 
 _TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/'))
 _BODY_AND_TAIL_TOKENS = _TAIL_TOKENS | {'{'}
@@ -22,7 +21,8 @@ _FUNCTION_OPERAND_PREFIXES = frozenset(('=', '||', '&&', '??', '?'))
 class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                        JavaScriptFunctionsMixin, JavaScriptObjectsMixin,
                        TypeScriptDeclarationMarkersMixin,
-                       TypeScriptDeclarationsMixin, CodeStateMachine):
+                       TypeScriptDeclarationsMixin, TypeArgumentContextMixin,
+                       CodeStateMachine):
     _async_function_operand = False
     _case_colon_depth = 0
     _function_operand = False
@@ -215,23 +215,6 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':
             self._prev_token = token
-
-    def type_argument_context(self):
-        if isinstance(self._state, TypeScriptStates):
-            return self._state.type_argument_context()
-        previous = self.last_token
-        if self._class_body_pending or self.started_function and not self._expression_body:
-            return False
-        if self.as_object and not self.holds_members:
-            return False
-        if self._state != self._state_global and not (
-                isinstance(self._state, TypeScriptTypeAnnotationStates)
-                and self._state.runtime_assertion and self._state.accepts_type_arguments()):
-            return False
-        if previous == '!':
-            return getattr(self, '_postfix_operand', False)
-        return can_take_type_arguments(previous) or previous and (
-            self.last_tokens.endswith(('.' + previous)))   # `api.default<K, V>()`
 
     def _starts_function_operand(self):
         """Check whether the explicit function is in expression position."""

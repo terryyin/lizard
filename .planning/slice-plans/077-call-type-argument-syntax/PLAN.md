@@ -110,7 +110,7 @@ and 4, before slice 5, because those two slices are its known size findings.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Split `typescript_type_annotation.py` along its concepts: the
 annotation states stay, the alias classes and the type argument list code
@@ -123,6 +123,12 @@ size correction the merge owes, before slice 6 measures the result.
 Proof: `nix develop -c python -m pytest test/test_languages test/test_extensions`
 passes before and after. Every TypeScript file the story touches is at most
 250 lines.
+
+Accepted December 24: 5443 passed, 6 skipped, and equal function records and
+marked tokens against `82ff5aeb` in 7192 analyses of the tests' sources and
+43008 generated call type lists. The largest of the files is
+`typescript_preprocess.py` with 242 lines. `typescript_declarations.py` (265)
+needed a new import and went to 220 with its alias handling moved out.
 
 ### 4. Bring the shared files the merge edits under the size limit
 

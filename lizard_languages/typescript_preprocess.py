@@ -14,11 +14,11 @@ from .typescript_tokens import (
     _MARKED_PUNCTUATION, _MEMBER_ACCESS, _MemberName, _NAMED_KEYWORDS,
     _NAME_FOLLOWERS, _NON_RUNTIME_QUESTION, _PARAMETER_STARTS,
     _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number)
-from .typescript_type_annotation import (
-    TypeAliasContext, TypeAliasName, TypeArguments, followed_by_new_statement)
+from .typescript_type_alias import TypeAliasContext, TypeAliasName
+from .typescript_type_arguments import followed_by_new_statement
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_async_angle,
-    _read_type_arguments, confirmed_call_type_list, generic_arrow_markup)
+    _mapped_type_modifier, _read_type_arguments, confirmed_call_type_list,
+    generic_arrow_markup, read_call_angle)
 
 
 class TypeScriptPreprocessMixin:
@@ -181,34 +181,13 @@ class TypeScriptPreprocessMixin:
                         del lookahead
                         yield token
                         break
-                    elif (token == '<' and state.last_token == 'async'
+                    elif (call_type_open and not member_access
+                          or token == '<' and state.last_token == 'async'
                           and self.context.class_field_annotations):
-                        # A member named async is a call, not a generic arrow.
-                        arrow_state = (None if getattr(
-                            state.last_token, 'is_member_name', False)
-                            else state.generic_async_arrow())
-                        tokens, marked, confirmed = _read_async_angle(
-                            tokens, state, arrow_state, member_access)
-                        if confirmed:
-                            type_arguments = TypeArguments(
-                                qualify_query_operand=True)
-                            mark_call_commas = True
-                        if marked:
-                            yield from marked
-                        else:
-                            yield token
-                        break
-                    elif call_type_open and not member_access:
-                        tokens, confirmed, marked = confirmed_call_type_list(tokens, state)
-                        if marked is not None:
-                            type_arguments = None
-                            yield from marked
-                            break
-                        if confirmed:
-                            type_arguments = TypeArguments(
-                                qualify_query_operand=True)
-                            mark_call_commas = True
-                        yield token
+                        tokens, type_arguments, confirmed, marked = read_call_angle(
+                            tokens, state, type_arguments, member_access)
+                        mark_call_commas = mark_call_commas or confirmed
+                        yield from marked or (token,)
                         break
                     elif token == '(' and state.last_token in (':', '=', 'async', '>'):
                         previous = state.last_token

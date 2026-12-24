@@ -6,8 +6,7 @@ from .javascript_expression import active_js_state
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
-from .typescript_type_annotation import (
-    TypeArguments, packed_type_arguments)
+from .typescript_type_arguments import TypeArguments, packed_type_arguments
 
 
 def _read_type_arguments(arguments, token, state):
@@ -168,12 +167,31 @@ def _closes_with_call(tokens):
     return False
 
 
-def _read_async_angle(tokens, state, arrow_state, member_access):
+def read_call_angle(tokens, state, arguments, member_access):
+    """Read '<' after async or where a call's type list can open.
+
+    Return the iterator to resume, the type arguments to follow, whether
+    their commas should be marked, and any marked tokens that replace '<'."""
+    if state.last_token == 'async':
+        tokens, marked, confirmed = _read_async_angle(tokens, state, member_access)
+    else:
+        tokens, confirmed, marked = confirmed_call_type_list(tokens, state)
+        if marked is not None:
+            arguments = None
+    if confirmed:
+        arguments = TypeArguments(qualify_query_operand=True)
+    return tokens, arguments, confirmed, marked
+
+
+def _read_async_angle(tokens, state, member_access):
     """Read '<' after async: a generic arrow first, otherwise a named call.
 
     Return the iterator to resume, tokens that follow '<' inside a confirmed
     arrow, and whether a call's type-argument commas should be marked.
     """
+    # A member named async is a call, not a generic arrow.
+    arrow_state = (None if getattr(state.last_token, 'is_member_name', False)
+                   else state.generic_async_arrow())
     depth_state = arrow_state or active_js_state(state)
     if arrow_state is None:
         # The open ternary is on the parameter initializer, not its owner.
