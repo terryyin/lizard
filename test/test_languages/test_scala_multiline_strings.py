@@ -1,4 +1,5 @@
 from lizard import analyze_file
+from lizard_languages.scala import ScalaReader
 
 
 def test_multiline_string_keeps_embedded_quotes_and_definitions_as_text():
@@ -12,3 +13,16 @@ def test_quote_before_multiline_terminator_does_not_swallow_following_function()
     code = 'def real() = """quoted""""\ndef after() = if (ok) 1 else 0'
     functions = analyze_file.analyze_source_code('sample.scala', code).function_list
     assert [(f.name, f.cyclomatic_complexity) for f in functions] == [('real', 1), ('after', 2)]
+
+
+def test_custom_token_callback_receives_whole_raw_string_before_caller_pattern():
+    literal = '"""\nquoted""""'
+    source = literal + ' <@>'
+
+    def span(match):
+        assert match.string is source
+        return match.group(), match.span()
+
+    tokens = list(ScalaReader.generate_tokens(source, r'|"""(?=\n)|<@>', span))
+
+    assert tokens == [(literal, (0, 14)), (' ', (14, 15)), ('<@>', (15, 18))]
