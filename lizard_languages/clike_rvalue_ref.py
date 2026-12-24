@@ -38,9 +38,11 @@ class CppRValueRefStates(CodeStateMachine):
         filename = context.fileinfo.filename.lower() if context is not None else ""
         self._recognize_references = context is not None and not filename.endswith(".c")
         self._cpp_source = filename.endswith((".cpp", ".cc", ".cxx", ".hh", ".hpp"))
-        self._qualified_operator = False
+        # The first use of a declared type name can start a reference declaration.
+        self._watched = {"&&"} | self._TYPE_DECLARATIONS if self._cpp_source else ()
         self._unused_type_names = set()
         self._statement_type_name = None
+        self._after_type_name = None
         self._grouped_type = None
         # Track whether a counted && can still be deducted at an initializer.
         self._initializer_deduction = None
@@ -59,25 +61,40 @@ class CppRValueRefStates(CodeStateMachine):
             self._prefix_macros = self._macro_definitions.read(directive, definition)
 
     def __call__(self, token, reader=None):
-        if token == "&&":
-            self._grouped_type = self._statement_type_name
-        if token == "operator":
-            self._qualified_operator = self.last_token == "::"
-        if self._cpp_source:
-            self._statement_type_name = None
-            if self.last_token in self._TYPE_DECLARATIONS and token.isidentifier():
-                self._unused_type_names.add(token)
-            elif token in self._unused_type_names:
-                # A prior use can introduce a name that shadows the class.
-                self._unused_type_names.remove(token)
-                if self.last_token in self._STATEMENT_BOUNDARIES:
-                    self._statement_type_name = token
         events = self._events
         if events is None or token in events:
             self._state(token)
+        if token in self._watched:
+            self._track_type_name(token)
         if self._prefix_macros:
             self._track_macro_prefix(token)
         self._before_last, self.last_token = self.last_token, token
+
+    def _track_type_name(self, token):
+        if token == "&&":
+            self._grouped_type = None
+            if self.last_token == self._statement_type_name and self._before_last in self._STATEMENT_BOUNDARIES:
+                self._grouped_type = self.last_token
+        elif token in self._TYPE_DECLARATIONS:
+            self._after_type_name = self._state, self._events
+            self._set_state(self._read_type_name)
+        elif self.last_token not in self._TYPE_DECLARATIONS:
+            if token in self._unused_type_names:
+                # A prior use can introduce a name that shadows the class.
+                self._unused_type_names.remove(token)
+                self._statement_type_name = token
+            else:
+                self._watched.remove(token)
+                if self._statement_type_name == token:
+                    self._statement_type_name = None
+
+    def _read_type_name(self, token):
+        self._set_state(*self._after_type_name)
+        if token.isidentifier():
+            self._unused_type_names.add(token)
+            self._watched.add(token)
+        if self._events is None or token in self._events:
+            self._state(token)
 
     def _track_macro_prefix(self, token):
         if self._macro_prefix_depth:
@@ -115,7 +132,7 @@ class CppRValueRefStates(CodeStateMachine):
         if not self._counts_and(token):
             return
         previous = self.last_token
-        if previous == "operator" and (self._cpp_source or self._qualified_operator):
+        if previous == "operator" and (self._cpp_source or self._before_last == "::"):
             self.context.add_condition(-1)
             self._end_reference_scan()
             return
