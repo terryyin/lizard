@@ -183,7 +183,7 @@ No Axios, Mongoose or VS Code file moves. Only
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the slice 5 candidate and master, the paired 95% upper
 slowdown bound is strictly below 3% for every workload.
@@ -202,6 +202,28 @@ Condition: a quiet host on AC power with nothing else running, for 60
 launches of a minute or more. Check `uptime`, `pmset -g batt` and other
 Lizard sessions, because sibling stories use this host for timing. On a busy
 host, defer the timing.
+
+Accepted December 24 for `36f99a89` against `fac94bb2`, on Python 3.9:
+
+- API: -0.06%, 95% interval [-0.93%, 0.82%]
+- API with `ns`: 0.75% [-0.42%, 1.93%]
+- API with `nd`: 0.54% [-0.14%, 1.23%]
+- API with `cognitive`: 0.61% [-0.17%, 1.39%]
+- CLI: 0.16% [-0.69%, 1.01%]
+
+The first 60 launches also pass all five, with upper bounds from 0.79% to
+2.54%. A sibling session timed on the same host, so 14 of them met the
+replacement rule written before the first launch and were replaced once,
+passing or not. The replacement `nd-06` overlapped again and was kept; `nd`
+passes with either.
+
+Master gained the stories of #750 and #733 before landing. The merge keeps
+master's `cognitive_statements.py`, which had already brought
+`cognitive_brace.py` under the limit, and drops slice 4's
+`cognitive_body_endings.py`. On the merged tree 5491 passed, 6 skipped,
+`make` passes, and the slice 5 comparison against master `dcffc49a` gives the
+same 10 files. The timing stands: what this story adds to the loops is
+unchanged, and master's additions run only for Scala, Kotlin and Swift.
 
 ## Verification and PR disposition
 
