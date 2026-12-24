@@ -375,3 +375,11 @@ No slice-specific concern remains for slices 1 to 5. The cost is not known
 before slice 6. That is the outcome slices 6 and 7 own, not a premise of the
 earlier slices, and slice 7 stops for refinement if the decided design
 cannot meet the bound.
+
+## Execution complete
+
+Product advice: no change to the backlog or its order. The story delivers its
+four corrections, and its review found nothing to correct. Two sibling pull
+requests meet this change: #846 adds to `lizard_languages/go.py` and lands on
+top of it, and #756 changes the default level words in `lizardnd.py`, which Go
+no longer reads.
