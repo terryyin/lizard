@@ -3,7 +3,7 @@
 Rust blocks and Swift closures can precede the statement body. The body must
 own the level, so the condition suspends it at each of those braces.
 """
-from .swift_conditions import _brace_is_body
+from .swift_conditions import _EXPRESSION_CONTINUATIONS, _brace_is_body
 
 _STARTS = frozenset(('if', 'while'))
 _CLOSERS = {')': '(', ']': '[', '}': '{'}
@@ -12,6 +12,13 @@ _RUST_BLOCK_PREFIX = _STARTS | frozenset((
     'else', '&&', '||', '!', '=', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '|', '&', '^', ':',
     'unsafe', 'const', 'async', 'loop'))
+_SWIFT_OPERATORS = _EXPRESSION_CONTINUATIONS | {'&', '|', '^', '~', '===', '!==', ':', 'as', 'as?', 'as!', 'is'}
+_SWIFT_TAIL_PREFIX = _SWIFT_OPERATORS | {'while', 'try', 'try!', 'try?', 'await'}
+# At the start of a line, an infix operator or a trailing closure continues the expression.
+_SWIFT_INFIX = _SWIFT_OPERATORS - {'(', '[', '!'}
+_SWIFT_STATEMENT_STARTS = frozenset((
+    'if', 'while', 'repeat', 'let', 'var', 'guard', 'switch', 'return', 'throw',
+    'for', 'do', 'defer', 'break', 'continue'))
 
 
 class _Header:  # pylint: disable=too-few-public-methods
@@ -21,6 +28,7 @@ class _Header:  # pylint: disable=too-few-public-methods
     pattern = False
     match = False
     closing_line = None
+    tail_line = None    # the last line read of a "while" after a Swift "repeat" body
 
     def __init__(self, nested):
         self.nested = nested
@@ -76,7 +84,7 @@ class RustConditionNesting:
             self.context.end_statement()
             return self._outside
         if token in self._condition_reads or self._pending:
-            if not (self._pending and self._read_pending(token)):
+            if not (self._pending and self._read_pending(token, previous)):
                 self.closing = self._read(token, previous)
         return self.next_tokens()
 
@@ -92,7 +100,7 @@ class RustConditionNesting:
             return self._outside
         return _EVERY_TOKEN if self._pending else self._inside
 
-    def _read_pending(self, token):
+    def _read_pending(self, token, previous):
         """Return whether the token has no other meaning."""
         raise NotImplementedError
 
@@ -166,41 +174,65 @@ class RustConditionNesting:
 class SwiftConditionNesting(RustConditionNesting):
     """The token after a closing brace tells a trailing closure from the body.
 
-    The "while" after a "repeat" body has no body of its own.
+    A "repeat" body owns a level. The "while" after it has no body, so its
+    level ends with the expression.
     """
 
     reads = _STARTS | {'repeat'}
     _condition_reads = _STARTS | _BRACKETS | {'repeat', ';'}
     _repeated = False
 
-    def _read_pending(self, token):
+    def _read_pending(self, token, previous):
         self._pending = False
         header = self._header()
-        if header and header.closing_line is not None:
-            if header.closing_line != self.context.current_line or _brace_is_body('if', token):
-                self.opened.pop()
-                self.context.end_statement()
-            header.closing_line = None
+        if header and self._ends_condition(header, token, previous):
+            self.opened.pop()
+            self.context.end_statement()
         repeated, self._repeated = self._repeated, False
         if self.opened and self.opened[-1] is _REPEAT:
             self.opened.pop()
             if token == '{':
+                self.context.open_level()
                 self.opened.append(_REPEAT_BODY)
                 return True
-        return repeated and token == 'while'
+        if repeated and token == 'while':
+            self._read(token, previous)
+            self.opened[-1].tail_line = self.context.current_line
+            self._pending = True
+            return True
+        return False
+
+    def _ends_condition(self, header, token, previous):
+        line = self.context.current_line
+        if header.tail_line is not None:
+            starts_statement = token in _SWIFT_STATEMENT_STARTS and not getattr(token, 'is_member_name', False)
+            # A comma at the depth of the condition can separate generic arguments.
+            ends = token in (';', '}', ')', ']') or line != header.tail_line and (
+                starts_statement or previous not in _SWIFT_TAIL_PREFIX and token not in _SWIFT_INFIX)
+            header.tail_line = line
+            self._pending = not ends
+            return ends
+        closing_line, header.closing_line = header.closing_line, None
+        return closing_line is not None and (closing_line != line or _brace_is_body('if', token))
 
     def _in_condition(self, header, previous):
         return True
 
     def _close(self, group):
         super()._close(group)
-        if group.opener != '{':
-            return
-        self._repeated = self._pending = group.repeats
+        closes_brace = group.opener == '{'
+        if closes_brace:
+            self._repeated = self._pending = group.repeats
         header = self._header()
-        if header:
-            header.closing_line = self.context.current_line
+        if not header:
+            return
+        if header.tail_line is not None:
             self._pending = True
+            if closes_brace:
+                header.tail_line = self.context.current_line
+        elif closes_brace:
+            self._pending = True
+            header.closing_line = self.context.current_line
 
     def _read_word(self, header, token):
         if token == 'repeat':
