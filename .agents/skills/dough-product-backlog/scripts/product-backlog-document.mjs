@@ -64,12 +64,6 @@ function readEntry(line, index, list) {
   };
 }
 
-// Reads one established entry bullet, for callers that hold a written line
-// rather than its separate fields.
-export function parseEntryLine(line) {
-  return readEntry(line, 0, queueHeading);
-}
-
 // Where each "## <name>" section sits: its own heading line, the first line
 // after it, and the line it stops before, which is the next heading or the end
 // of the file. The two required lists and the optional direction section are

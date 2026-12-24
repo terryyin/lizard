@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#pr-774-optional-recursion",
+  "title": "Tell optional recursion from a call to a parameter of the same name in JavaScript",
+  "completedAt": "2026-12-24T20:19:52.745Z",
+  "developer": "Terry Yin",
+  "agent": "Sola-chan",
+  "host": "claude"
+}

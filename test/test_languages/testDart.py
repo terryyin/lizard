@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import lizard
+from lizard_languages.dart import DartReader
 
 from .dart_helpers import get_dart_function_list
 
@@ -27,6 +28,24 @@ String greet(String name, {required int times, bool shout = false}) {
         self.assertEqual(3, result[0].cyclomatic_complexity)
         self.assertEqual(3, result[0].parameter_count)
         self.assertEqual(7, result[0].nloc)
+
+    def test_template_identifier_does_not_change_method_boundaries(self):
+        functions = get_dart_function_list('''
+class Renderer {
+  static List<String> formats(String template) {
+    return [template];
+  }
+  static bool needsPadding(int template, int width) {
+    return template < width;
+  }
+  static int count() { return 1; }
+}
+''')
+        self.assertEqual([
+            ('Renderer::formats', 3, 5),
+            ('Renderer::needsPadding', 6, 8),
+            ('Renderer::count', 9, 9),
+        ], [(f.name, f.start_line, f.end_line) for f in functions])
 
     def test_simple_add(self):
         result = get_dart_function_list('''
@@ -134,6 +153,155 @@ int f() {
         self.assertEqual(1, len(result))
         self.assertEqual(1, result[0].cyclomatic_complexity)
 
+    def test_nullable_generic_parameters_add_no_decisions(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'counts.dart', """
+int? countItems(List<int>? items) => items?.length;
+
+bool hasCachedRows({Map<String, List<int?>?> /* cached */ ? rows}) {
+  return rows?.isNotEmpty == true;
+}
+
+bool hasDefaultItems([List<int>? items = const [1]]) {
+  return items?.isNotEmpty ?? false;
+}
+""")
+        self.assertEqual(
+            [('countItems', 1, 0, 0), ('hasCachedRows', 1, 0, 0), ('hasDefaultItems', 2, 0, 0)],
+            [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
+             for f in result.function_list])
+
+    def test_nullable_generic_local_does_not_increase_cyclomatic_complexity(self):
+        result = get_dart_function_list("""
+int cachedCount(Map<String, List<int>> cache, String key) {
+  final List<int>? items = cache[key];
+  return items?.length ?? 0;
+}
+""")
+        function, = result
+        self.assertEqual(2, function.cyclomatic_complexity)
+
+    def test_ternaries_after_a_generic_type_still_count(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd'])).analyze_source_code(
+            'counts.dart', """
+int chooseCount(Object value, int cached, int fallback) {
+  return value is List<int>? cached : fallback;
+}
+
+int chooseAndCache(Object value, int cached, int fallback) {
+  return value is! List<List<int?>?> ? cached = fallback : cached;
+}
+""")
+        self.assertEqual(
+            [('chooseCount', 2, 1), ('chooseAndCache', 2, 1)],
+            [(f.name, f.cyclomatic_complexity, f.max_nesting_depth)
+             for f in result.function_list])
+
+    def test_assignment_ternaries_after_generic_comparisons(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'cache.dart', """int pick(Type type, int cached, int fallback) {
+  return type == List<int> ? cached = fallback : cached;
+}
+
+int refresh(Function callback, int cached, int fallback) {
+  return callback != identity<int?> ? cached = fallback : cached;
+}
+
+int update(List<Codec> codecs, Function callback, int cached, int fallback) {
+  return callback == codecs[0].decode<int> ? cached = fallback : cached;
+}
+
+int optional(List<Codec?> codecs, Function callback, int cached, int fallback) {
+  return callback == codecs[0]?.decode<int> ? cached = fallback : cached;
+}
+
+int? itemCount(List<int>? items) => items?.length;
+""")
+        self.assertEqual(
+            [('pick', 1, 3, 2, 1, 1), ('refresh', 5, 7, 2, 1, 1),
+             ('update', 9, 11, 2, 1, 1), ('optional', 13, 15, 2, 1, 1), ('itemCount', 17, 17, 1, 0, 0)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.max_nesting_depth, f.cognitive_complexity) for f in result.function_list])
+
+    def test_generic_operands_after_relational_operators(self):
+        for operator in ('<', '<=', '>', '>='):
+            with self.subTest(operator=operator):
+                source = """
+int pick(Version current, int cached, int fallback) {
+  return current %s revision<int> ? cached = fallback : cached;
+}
+int? size(List<List<int>>? items) => items?.length;
+""" % operator
+                result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+                    'version.dart', source)
+                self.assertEqual(
+                    [('pick', 2, 1, 1), ('size', 1, 0, 0)],
+                    [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
+                     for f in result.function_list])
+
+    def test_generic_operands_in_separate_statements(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'version.dart', """
+int select(Version x, int b, int c, bool expected) {
+  final same = expected == b < c;
+  print(x < revision<int> ? b = c : b);
+  return b;
+}
+
+int guarded(Version x, int b, int c, bool expected) {
+  if (expected == b < c) {
+    return x < revision<int> ? b = c : b;
+  }
+  return 0;
+}
+
+int logged(Version x, int b, int c, bool expected) {
+  if (expected == b < c) {
+    print(x < revision<int> ? b = c : b);
+  }
+  return b;
+}
+
+int generated(Version x, int b, int c) {
+  return x < $revision<int> ? b = c : b;
+}
+""")
+        self.assertEqual(
+            [('select', 2, 1, 1), ('guarded', 3, 3, 2), ('logged', 3, 3, 2), ('generated', 2, 1, 1)],
+            [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+             for f in result.function_list])
+
+    def test_assignment_ternary_after_a_named_record_type(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'record.dart', """
+int read(Object x, int cached, int fallback) {
+  return x is Map<String, ({int a})> ? cached = fallback : cached;
+}
+""")
+        function, = result.function_list
+        self.assertEqual(
+            (2, 1, 1),
+            (function.cyclomatic_complexity, function.cognitive_complexity, function.max_nesting_depth))
+
+    def test_comparison_does_not_hide_later_nullable_declarations(self):
+        result = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive'])).analyze_source_code(
+            'limits.dart', """
+int? countIfSmall(bool expected, int size) {
+  if (expected == size < 10) {
+    List<int>? items = loadItems();
+    return items?.length;
+  }
+  return null;
+}
+
+bool matches(bool expected, int size) => expected == size < 10;
+int? itemCount(List<int>? items) => items?.length;
+""")
+        self.assertEqual(
+            [('countIfSmall', 2, 1, 1), ('matches', 1, 0, 0), ('itemCount', 1, 0, 0)],
+            [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
+             for f in result.function_list])
+
     def test_spaced_ternary_still_counts(self):
         result = get_dart_function_list('''
 int f(x, y, z, w) {
@@ -154,6 +322,46 @@ int f(int? x, [int fallback = 0]) {
         self.assertEqual('f', result[0].name)
         self.assertEqual(2, result[0].cyclomatic_complexity)
         self.assertEqual(2, result[0].parameter_count)
+
+
+class TestDartTokenFactory(unittest.TestCase):
+
+    def test_hashbang_remains_one_token_before_a_nullable_declaration(self):
+        source = '#!/usr/bin/env dart\nList<int>? values;'
+
+        tokens = list(DartReader.generate_tokens(source))
+
+        self.assertEqual('#!/usr/bin/env dart', tokens[0])
+        self.assertTrue(next(token for token in tokens if token == '?').is_optional)
+
+    def test_custom_pattern_can_group_separators(self):
+        tokens = list(DartReader.generate_tokens('read();', addition=r'|\(\);'))
+
+        self.assertEqual(['read', '();'], tokens)
+
+    def test_nullable_question_keeps_caller_class_and_span(self):
+        class LocatedToken(str):
+            def __new__(cls, match):
+                token = super().__new__(cls, match.group())
+                token.span = match.span()
+                return token
+
+        source = 'List<int>? items;'
+        tokens = list(DartReader.generate_tokens(source, token_class=LocatedToken))
+
+        self.assertTrue(all(type(token) is LocatedToken for token in tokens))
+        self.assertEqual((9, 10), next(token.span for token in tokens if token == '?'))
+
+    def test_nullable_declaration_accepts_non_string_factory(self):
+        source = 'List<int> /* cached */ ? items;'
+
+        def located_token(match):
+            return match.group(), match.span()
+
+        tokens = list(DartReader.generate_tokens(source, token_class=located_token))
+
+        self.assertEqual(source, ''.join(token for token, _ in tokens))
+        self.assertIn(('?', (23, 24)), tokens)
 
 
 class TestDartStringsAndCommentsInert(unittest.TestCase):

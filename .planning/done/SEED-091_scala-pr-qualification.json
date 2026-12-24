@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-091#scala-pr-qualification",
+  "title": "Qualify the Scala backtick and signature fixes together",
+  "completedAt": "2026-12-18T16:40:35.299Z",
+  "developer": "Terry Yin",
+  "agent": "Eimi-chan",
+  "host": "codex",
+  "model": "gpt-6.3-astra",
+  "intentCoverage": {
+    "report": "**Caught.** For SEED-091#scala-pr-qualification at `f6eda63243740627eb67c7029337ac15288870ee`, both maintained assertions caught truncation of backtick names at the first space.\n\nIn a clean detached worktree, I changed only `ScalaStates._function_name` in `lizard_languages/scala.py:137` to use `token[1:-1].split(\" \")[0]`. I ran `python -m pytest test/test_languages/testScala.py -k 'test_function_with_a_backtick_name or test_hash_in_a_backtick_name_keeps_the_next_method'` under Nix before, during and after the fault. Both passed, both failed, then both passed again.\n\nI independently passed each test’s source literal to `analyze_file.analyze_source_code`. In Matcher, `set asScala` became `set` on line 7. In Requests, `request#42 keeps the default status` became `request#42` on line 3, with `timeout` still on line 4. Removing the leading blank line reproduced the story’s lines 2 and 3. The two `assertEqual` calls comparing name and line tuples at test lines 530 and 541 failed on those exact names. Restoration recovered both complete names, the original reader and test blob hashes, and clean Git status. I removed the scratch worktree.\n\n**Next proof action.** Retain both checks. This fault preserved the hash and following method, so the verdict covers truncation at spaces only.\n\n**Prior disposition.** The result supports the existing #823 test rewrite. It identifies no new repair.\n\n- **Test runtime.** 0.33 s measured by pytest across the baseline (0.17 s), fault (0.09 s) and restoration (0.07 s).\n- **Human effort.** Unavailable. No human time was recorded.\n- **Agent effort.** Unavailable. No separate active effort measurement was available.\n\n\n- **Invocation-to-report elapsed.** 71432 ms (measured), from 1797611853000 to 1797611924432 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n\nWrap-up disposition for `f6eda63243740627eb67c7029337ac15288870ee` — Caught. Retain both checks. No follow-up.\n"
+  }
+}

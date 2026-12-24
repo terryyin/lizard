@@ -57,9 +57,8 @@ through them. For each candidate, identify:
 
 Trace the concept through its representations and orchestration, including
 untouched code that repeats its knowledge or must change for coherence. Apply
-[consumer and old-reference tracing](../dough-story-refinement/references/executable-proof.md)
-to meaningful cross-file changes in both the incoming change and your refactor
-edits. Apply [delivery scope versus implementation reach](../dough-story-refinement/references/planning.md#examples-and-constraints):
+[choose proof from the changed effect](../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect)
+to meaningful cross-file changes your refactor edits make. Apply [delivery scope versus implementation reach](../dough-story-refinement/references/planning.md#examples-and-constraints):
 story membership cannot exclude a necessary edit. Dependency adjacency alone
 does not establish scope. Do not initiate unrelated cleanup discovered during
 tracing.
@@ -128,12 +127,10 @@ the caller; do not claim success.
 
 On completion, return a targeted report with the refactor outcome, every path
 and conceptual or product boundary changed by refactoring, and checks that
-changed code. Include the
-[consumer-trace record](../dough-story-refinement/references/executable-proof.md#record-the-consumer-trace)
-for your refactor edits, produced by the installed
-[`consumer-trace.mjs`](../dough-execute-plan/scripts/consumer-trace.mjs) script, with
-each affected purpose's boundary, proof type and observation or gap under that
-common rule, including applicable reuse and supported exclusions. For each relevant accepted proof,
+changed code. For your refactor edits, include each changed effect with its
+proof type and observation or gap under
+[choose proof from the changed effect](../dough-story-refinement/references/executable-proof.md#choose-proof-from-the-changed-effect),
+including applicable reuse. For each relevant accepted proof,
 name whether its boundary and inspected locations stayed unchanged or which
 edit invalidated them. For invalidated or replacement proof, report the literal
 command, result, and concrete setup and assertion or signal locations. Also

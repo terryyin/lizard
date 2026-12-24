@@ -4,6 +4,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { queueHeading } from "../../dough-product-backlog/scripts/product-backlog-document.mjs";
 import {
+  fetchBranch,
   git,
   revParse,
 } from "../../dough-execute-plan/scripts/publication-git.mjs";
@@ -12,6 +13,10 @@ import {
   mainWorktreeError,
   selectOwnedWorkspace,
 } from "../../dough-execute-plan/scripts/workspace-publication-select.mjs";
+import {
+  refuseMissingInput,
+  refuseMovedRevision,
+} from "./preparation-hosted-start.mjs";
 import {
   errorText,
   stop,
@@ -25,7 +30,7 @@ export async function fetchQueuedTrunk(cwd, request) {
   const ref = remoteRef(request);
   let fetched;
   try {
-    await git(cwd, "fetch", "--quiet", remote);
+    await fetchBranch(cwd, remote, request.target);
     fetched = await revParse(cwd, ref);
   } catch (error) {
     return stop("source-refused", { workspace, error: errorText(error) });
@@ -120,9 +125,14 @@ export async function selectPreparationWorkspace(request) {
   const located = preparationRepository(request);
   if (!located.ok) return located;
   if (located.exists) return { ok: true };
+  // Nothing here can hold an assignment a hosted start could continue.
+  const missing = refuseMissingInput(request);
+  if (missing) return missing;
   const { repository } = located;
   const trunk = await fetchQueuedTrunk(repository, request);
   if (!trunk.ok) return trunk;
+  const moved = refuseMovedRevision(request, trunk.fetched);
+  if (moved) return moved;
   const selected = await selectAtFetchedTrunk(
     request,
     repository,
