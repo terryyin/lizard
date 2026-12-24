@@ -103,7 +103,7 @@ _COMMAND_NAME = re.compile(
 _HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\}")
 # A parameter or an assigned name. `NAME` stands for it.
 _VARIABLE = (
-    r"(?<![\w@$.:~<'\"`-])NAME\b(?:\s*,\s*\*?\w+)*\s*(?:[-+*/%|&^]{1,2}|<<|>>)?=(?![=~>])"
+    r"(?<![\w@$.:~<'\"`-])NAME\b(?:\s*,\s*\*?\w+)*(?:\s*,)?\s*(?:[-+*/%|&^]{1,2}|<<|>>)?=(?![=~>])"
     r"|\bdef\s+[^\s(;]+(?:[^\n]*|\s*\([^()]*)(?<![\w@$.~<'\"`-])NAME\b"
     r"|\|[^|\n]*\bNAME\b[^|\n]*\||(?:=>|\bfor\b)\s*NAME\b")
 
@@ -164,7 +164,6 @@ class RubyReader(RubylikeReader):
     def _code(self, tokens):
         keywords, name_before = _KEYWORDS, _NAME_BEFORE
         context = self.context
-        parser = self.parallel_states[0]
         name_follows = False
         for token in tokens:
             if token.isspace():
@@ -188,8 +187,8 @@ class RubyReader(RubylikeReader):
                 continue
             name_follows = token in name_before
             if token[0] in '%/' and '#{' in token and (
-                    token.startswith(('%(', '%Q(')) or token[0] == '/' and _has_code(token)) and not (
-                        isinstance(parser, RubylikeStateMachine) and parser.reads_signature()):
+                    token.startswith(('%(', '%Q(')) or token[0] == '/' and _has_code(token)) and not any(
+                        isinstance(p, RubylikeStateMachine) and p.reads_signature() for p in self.parallel_states):
                 parts = _interpolation_tokens(token)
                 if parts:
                     yield from self._code(_yield_unmarked(parts))

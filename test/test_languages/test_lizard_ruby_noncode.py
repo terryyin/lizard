@@ -461,9 +461,10 @@ def test_an_example_keeps_its_percent_string_description(description):
     assert (function.name, function.end_line, function.cyclomatic_complexity) == (description, 3, 2)
 
 
-def test_an_append_of_a_negated_method_result_is_not_a_heredoc():
-    source = '''class Payment
-  def refund(ledger)
+@pytest.mark.parametrize('ledger', ['(ledger)\n', '\n    ledger, = accounts', '\n    ledger, status = account'])
+def test_an_append_of_a_negated_method_result_is_not_a_heredoc(ledger):
+    source = f'''class Payment
+  def refund{ledger}
     ledger <<-amount
     audit if approved
   end
@@ -475,4 +476,4 @@ end
 '''
     functions = analyze_file.analyze_source_code('payment.rb', source).function_list
 
-    assert [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions] == [('refund', 5, 2), ('total', 9, 1)]
+    assert [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions] == [('refund', 6, 2), ('total', 10, 1)]
