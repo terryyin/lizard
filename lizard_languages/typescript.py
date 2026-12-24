@@ -2,141 +2,58 @@
 Language parser for TypeScript
 '''
 
-from itertools import tee
-
-from .code_reader import CodeReader, CodeStateMachine, MemberName
+from .code_reader import CodeReader, CodeStateMachine
 from .clike import CCppCommentsMixin
+from .javascript_functions import starts_statement
 from .js_style_regex_expression import js_style_regex_expression
-from .javascript_bindings import JavaScriptBindings
-from .typescript_type_annotation import TypeScriptTypeAnnotationStates
-from .typescript_states import TypeScriptStates
-from .typescript_signatures import ReturnTypeColon, return_type_colon
+from .javascript_expression import TypeArgumentEnd, active_js_state
+from .javascript_statements import ImpliedSemicolons, starts_statement_after_operand
 from .javascript_templates import LINE_COMMENT, interpolation_code, template_tokens
-from .javascript_expression import awaiting_function_body, end_before_line_token
-from .javascript_statements import ImpliedSemicolons
-
-# One token, so each ? in ?? is not its own ternary decision.
-NULLISH_COALESCING = r"|(?:\?\?)"
-OPTIONAL_ACCESS = r"|(?:\?\.(?!\d))"
-# An optional member or parameter, "name?: T", "'a-b'?: T" or "f(a?)"; in
-# "x?y:0" the "?" opens a ternary.
-OPTIONAL_NAME = (r"|(?:(?:\w+|\"(?:\\.|[^\"\\])*\"|\'(?:\\.|[^\'\\])*\')"
-                 r"\?(?=\s*(?:[:,)]|\Z)))")
-# JavaScript identifiers can contain dollar signs as well as word characters.
-JS_IDENTIFIER = r"|(?:[\w$]+)"
+from .typescript_preprocess import TypeScriptPreprocessMixin
+from .typescript_states import TypeScriptStates
+from .typescript_tokens import (
+    JS_IDENTIFIER, JSTokenizer, NULLISH_COALESCING, OPTIONAL_ACCESS,
+    OPTIONAL_NAME, Tokenizer, _COMMENT_STARTS, _MEMBER_ACCESS,
+    _SIMPLE_TOKENS, _ends_a_number)
 
 
-class Tokenizer(object):
-    def __init__(self):
-        self.sub_tokenizer = None
-        self._ended = False
-        self._aborted = False
-
-    def __call__(self, token):
-        if self.sub_tokenizer:
-            yield from self._sub_tokens(token)
-            if self.sub_tokenizer._ended:
-                self.sub_tokenizer = None
-            return
-        for tok in self.process_token(token):
-            yield tok
-
-    def _sub_tokens(self, token):
-        yield from self.sub_tokenizer(token)
-
-    def stop(self):
-        self._ended = True
-
-    def process_token(self, token):
-        pass
-
-
-class JSTokenizer(Tokenizer):
-    def __init__(self):
-        super().__init__()
-        self.depth = 1
-
-    def _sub_tokens(self, token):
-        for tok in self.sub_tokenizer(token):
-            if self.sub_tokenizer._aborted:
-                # An aborted JSX candidate is ordinary JavaScript. Its
-                # emitted braces still belong to this tokenizer.
-                yield from JSTokenizer.process_token(self, tok)
-            else:
-                yield tok
-
-    def process_token(self, token):
-        if token == "{":
-            self.depth += 1
-        elif token == "}":
-            self.depth -= 1
-            if self.depth == 0:
-                self.stop()
-                return
-        yield token
-
-
-class _OptionalMemberQuestion(str):
-    """A class member marker excluded by optional-aware metric consumers."""
-
-    is_optional = True
-
-
-_OPTIONAL_MEMBER_QUESTION = _OptionalMemberQuestion('?')
-_ANNOTATION_PUNCTUATION = frozenset(('?', ':'))
-
-
-class _MemberName(str):
-    """A keyword that names a member, `promise.catch(f)`, `{ if: a }` or
-    `catch(e) {}` in a class, which no metric counts as a structure."""
-
-    is_member_name = True
-
-
-_MEMBER_ACCESS = ('.', '?.')
-_COMMENT_STARTS = ('//', '/*')
-# The tokens that preprocess looks at, in one set for the hot loop.
-_MARKED_PUNCTUATION = _ANNOTATION_PUNCTUATION | frozenset(_MEMBER_ACCESS)
-# With the reader's conditions: the keywords that a metric counts as a
-# structure or a jump.
-_STRUCTURE_KEYWORDS = frozenset((
-    'else', 'do', 'switch', 'try', 'finally', 'break', 'continue', 'with'))
-
-
-_NAMED_KEYWORDS = frozenset(('function',))
-# After a keyword, these show that it names a member: `{ if: a }`,
-# `catch = (e) => e`.  The start of a method's parameters, `catch(e)` or
-# `catch<T>(e: T)`, shows it only at the start of a member.  TSX reads
-# `<T>` as one token.
-_NAME_FOLLOWERS = frozenset((':', '='))
-_PARAMETER_STARTS = frozenset(('(', '<'))
-
-
-def _ends_a_number(token):
-    """Whether a '.' after this token is a decimal point, `1_000.`."""
-    return bool(token) and token[0].isdigit() and token.replace(
-        '_', '').isdigit()
-
-
-class TypeScriptReader(CodeReader, CCppCommentsMixin):
+class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin):
     # pylint: disable=R0903
 
+    has_do_while = True
     ext = ['ts']
     language_names = ['typescript', 'ts']
+    semicolon_terminated_branches = True  # Includes implied semicolons.
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
     _class_field_annotations = True
+    _interpolation_observer = None
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}
     _logical_operators = {'&&', '||', '??'}
     _case_keywords = {'case'}
     _ternary_operators = {'?'}
+    reserved_operators = frozenset(('new',))
+
+    _infix_continuations = frozenset((
+        '&&', '||', '??', '==', '!=', '===', '!==', '<=', '>=', '<', '>',
+        '+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '>>>'))
+
+    @classmethod
+    def continues_conditional(cls, previous, token, in_ternary):
+        """A comparison needs its operand. A type argument list can end a statement."""
+        if token in ('?', ':') or previous in ('?', ':'):
+            return True
+        return in_ternary and (
+            token in cls._infix_continuations or
+            previous in cls._infix_continuations and not isinstance(previous, TypeArgumentEnd))
 
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
+        self.context.bare_recursive_functions = None
         self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None
         self._implied_semicolons = None
@@ -152,16 +69,49 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             tokens = self._implied_semicolons.read(tokens, self.context)
         return tokens, self._implied_semicolons
 
+    starts_statement_after_operand = staticmethod(starts_statement_after_operand)
+
+    def grouped_logical_object_owner(self):
+        """Return the enclosing function when this brace ends a provisional signature."""
+        context = self.context
+        if not getattr(context.current_function, 'optimistic', False):
+            return None
+        states = self.parallel_states
+        if not states or not isinstance(states[0], TypeScriptStates):
+            return None
+        state = active_js_state(states[0])
+        if (context.stacked_functions and state._state == state._dec
+                and state._expression_operand('{')):
+            return context.stacked_functions[-1]
+        return None
+
     def script_tokens(self, code):
         """Tokens of a piece of code; Vue tokenizes its files as markup."""
         return self.generate_tokens(code)
 
+    def observe_interpolations(self, observer):
+        """Share the CCN scan without exposing the inner tokens to other metrics."""
+        self._interpolation_observer = observer
+
+    @staticmethod
+    def starts_new_logical_sequence(previous, token):
+        return previous and previous.endswith('`') and starts_statement(token)
+
     def _count_interpolation_conditions(self, token, in_expression):
+        if getattr(token, 'is_type_argument', False):
+            return  # A template literal type has no runtime conditions.
         # Re-tokenize opaque interpolation spans; keyword members stay non-
         # conditions the same way as on the outer token stream (#546).
         conditions = self.conditions
         earlier = previous = None
-        for start, end in interpolation_code(token, in_expression):
+        observe = self._interpolation_observer
+        emit = observe is not None and ('?' in token or '&&' in token or '||' in token)
+        expression = [] if emit else None
+        for part in interpolation_code(token, in_expression, delimiters=emit):
+            if isinstance(part, str):
+                expression.append(part)
+                continue
+            start, end = part
             for inner in self.script_tokens(token[start:end]):
                 # A word after a dot names a member; `1. ? a : b` is a ternary.
                 if (inner in conditions and (previous not in _MEMBER_ACCESS
@@ -173,6 +123,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
                 elif not (inner.isspace()
                           or inner.startswith(_COMMENT_STARTS)):
                     earlier, previous = previous, inner
+                    if emit:
+                        expression.append(inner)
+        if emit:
+            observe(TypeScriptStates.interpolation_tokens(self.context, expression))
 
     def _count_conditions_from_token(self, previous, token):
         # Split JS/TS exposes '${' then the expression; atomic TSX/JSX
@@ -218,6 +172,9 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
         after_interpolation = previous == '${'
         scan_atomic = type(self)._scan_atomic_templates
         for token in tokens:
+            # A template can start an arrow body. Enter the callback
+            # before charging it for conditions in the template.
+            consume(token)
             if after_interpolation:
                 self._count_interpolation_conditions(token, True)
                 after_interpolation = False
@@ -226,102 +183,10 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
             elif scan_atomic and token[:1] == '`' and '${' in token:
                 self._count_interpolation_conditions(token, False)
             previous = token
-            consume(token)
             yield token
         self._previous_token = previous
         state.statemachine_before_return()
         self.eof()
-
-    def preprocess(self, tokens):
-        """Drop spaces, and offer each line's first code token to the
-        innermost open expression arrow (or optimistic signature) before
-        any counter charges it.  Offer the code token after a signature to
-        its state in the same way.  Mark a keyword after '.' or '?.' as the
-        name of a member, and a keyword that the next token shows to be one.
-
-        A '\n' is consumed by line_counter, and comments by comment_counter,
-        before the state machine sees them, so expression_arrows cannot
-        change between a newline and the next code token."""
-        arrows = self.context.expression_arrows = []
-        signatures = self.context.ended_signatures = []
-        line_start = False
-        state = self.parallel_states[0]
-        marked_punctuation = _MARKED_PUNCTUATION
-        member_access_tokens = _MEMBER_ACCESS
-        structure_keywords = (_STRUCTURE_KEYWORDS | self.control_flow_keywords
-                              | self.case_keywords)
-        # `{ function: f }` also needs the mark: the state reads `function`.
-        name_keywords = structure_keywords | _NAMED_KEYWORDS
-        member_access = False
-        before_dot = ''
-        keyword = None      # waits for the next token: `{ if: a }`
-        tokens = iter(self.code_tokens(tokens))
-        while True:
-            for token in tokens:
-                if not token.isspace():
-                    if keyword is not None:
-                        # `{ if: a }`, `catch = f`, `catch(e) {}` in a class
-                        if token in _NAME_FOLLOWERS or (
-                                token[0] in _PARAMETER_STARTS
-                                and state.member_name_context()):
-                            keyword = _MemberName(keyword)
-                        yield keyword
-                        keyword = None
-                    if line_start and not token.startswith(_COMMENT_STARTS):
-                        line_start = False
-                        end_before_line_token(state, arrows, token)
-                    if signatures and not token.startswith(('//', '/*')):
-                        signatures.pop().end_signature_before(token)
-                    if member_access and token in structure_keywords:
-                        token = _MemberName(token)
-                        member_access = False
-                    elif token in marked_punctuation:
-                        # `1..catch`: the number and each dot are tokens.
-                        member_access = token in member_access_tokens
-                        if token == '?':
-
-                            if (self.context.class_field_annotations
-                                    and state.optional_member_context()):
-                                token = _OPTIONAL_MEMBER_QUESTION
-                        elif token == ':' and state.last_token == ')':
-                            annotation = state.return_annotation_context()
-                            if annotation is not None:
-                                depth, unambiguous_signature = annotation
-                                if unambiguous_signature:
-                                    token = ReturnTypeColon(token)
-                                else:
-                                    tokens, lookahead = tee(tokens)
-                                    if return_type_colon(lookahead, depth):
-                                        token = ReturnTypeColon(token)
-                                    del lookahead
-                                    yield token
-                                    # Resume with the buffered iterator.
-                                    break
-                        elif member_access:
-                            before_dot = token == '.' and state.last_token
-                    else:
-                        if member_access and not token.startswith(
-                                _COMMENT_STARTS):   # `p./* note */catch`
-                            member_access = False
-                        if token in name_keywords:
-                            keyword = token
-                            continue
-                    yield token
-                elif token == '\n':
-                    if keyword is not None:
-                        yield keyword
-                        keyword = None
-                    if member_access and _ends_a_number(before_dot):
-                        # `1.` before a line break ends a number. On one
-                        # line, `1 .if` and `1.5.if` name a member.
-                        member_access = False
-                    if arrows or awaiting_function_body(state):
-                        line_start = True
-                    yield token
-            else:
-                if keyword is not None:
-                    yield keyword
-                return
 
     @staticmethod
     def code_tokens(tokens):
@@ -333,7 +198,7 @@ class TypeScriptReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         # Line comment, private method (#), optional name (?), dollar
         # identifiers, nullish (??).
-        addition = (addition + "|" + LINE_COMMENT + r"|(?:#\w+)"
+        addition = (addition + _SIMPLE_TOKENS + "|" + LINE_COMMENT + r"|(?:#\w+)"
                     + OPTIONAL_NAME + JS_IDENTIFIER + NULLISH_COALESCING
                     + OPTIONAL_ACCESS)
-        yield from template_tokens(source_code, addition, token_class)
+        return template_tokens(source_code, addition, token_class)

@@ -3,8 +3,15 @@ Language parser for Fortran.
 '''
 
 import re
+from itertools import product
 from .code_reader import CodeReader
 from .fortran_states import FortranStates, FORTRAN_BLOCKS, FORTRAN_BLOCK_ENDINGS
+
+
+def _spellings(*keywords):
+    """Keep source spelling for identifiers, including names like Case."""
+    return {''.join(letters) for word in keywords
+            for letters in product(*zip(word.lower(), word.upper()))}
 
 
 class FortranCommentsMixin:
@@ -17,13 +24,14 @@ class FortranCommentsMixin:
 class FortranReader(CodeReader, FortranCommentsMixin):
     '''This is the reader for Fortran.'''
 
-    ext = ['f70', 'f90', 'f95', 'f03', 'f08', 'f', 'for', 'ftn', 'fpp']
+    _free_form = ['f90', 'f95', 'f03', 'f08']
+    ext = ['f70', *_free_form, 'f', 'for', 'ftn', 'fpp']
     language_names = ['fortran']
 
     # Separated condition categories (case-insensitive language)
-    _control_flow_keywords = {'IF', 'DO', 'if', 'do'}
-    _logical_operators = {'.AND.', '.OR.', '.and.', '.or.'}
-    _case_keywords = {'CASE', 'case'}
+    _control_flow_keywords = _spellings('if', 'do')
+    _logical_operators = _spellings('.and.', '.or.')
+    _case_keywords = _spellings('case')
     _ternary_operators = set()
     _blocks = FORTRAN_BLOCKS
 
@@ -31,6 +39,14 @@ class FortranReader(CodeReader, FortranCommentsMixin):
         super().__init__(context)
         self.macro_disabled = False
         self.parallel_states = [FortranStates(context, self)]
+        if context and context.fileinfo.filename.rsplit('.', 1)[-1].lower() not in self._free_form:
+            self.generate_tokens = self._fixed_form_tokens
+
+    @staticmethod
+    def _fixed_form_tokens(source_code, addition='', token_class=None):
+        # Recognize column-one comments before quotes in them can start strings.
+        source_code = re.sub(r'^[Cc*]', '!', source_code, flags=re.M)
+        return FortranReader.generate_tokens(source_code, addition, token_class)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -38,14 +54,15 @@ class FortranReader(CodeReader, FortranCommentsMixin):
         # Include all patterns and the (?i) flag in addition
         addition = (
             r'(?i)|'
+            r"'(?:''|[^'])*'|"
+            r'"(?:""|[^"])*"|'
             r'\/\/|'
             r'\#' + _until_end + r'|'
             r'\!' + _until_end + r'|'
-            r'^\*' + _until_end + r'|'
             r'\.OR\.|'
             r'\.AND\.|'
-            r'ELSE\s+IF|'
-            r'MODULE\s+PROCEDURE|'
+            r'ELSE[ \t]+IF\b|'
+            r'MODULE[ \t]+PROCEDURE\b|'
             + FORTRAN_BLOCK_ENDINGS + addition
         )
         return CodeReader.generate_tokens(
@@ -53,12 +70,8 @@ class FortranReader(CodeReader, FortranCommentsMixin):
 
     def preprocess(self, tokens):
         macro_depth = 0
-        new_line = True
         for token in tokens:
-            if new_line and token[0].upper() in ('C', '*'):
-                token = '!' + token[1:]
-            new_line = token == '\n'
-            macro_match = re.match(r'#\s*(\w+)', token)
+            macro_match = token.startswith('#') and re.match(r'#\s*(\w+)', token)
             if macro_match:
                 macro = macro_match.group(1).lower()
                 if macro in ('if', 'ifdef', 'ifndef', 'elif'):

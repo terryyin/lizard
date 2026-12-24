@@ -1,10 +1,11 @@
 import {
-  git,
+  fetchRemoteWith,
   lsRemoteSha,
   observePublicationTarget,
   originTrackingRef,
   pushExactRef,
   readTrackingTip,
+  targetBranchName,
   tryPushExactRef,
 } from "./publication-git.mjs";
 
@@ -23,7 +24,6 @@ export async function publishExactCandidate({
   recoverPushFailure,
   acceptsFetchedCandidate,
   acceptsLiveCandidate,
-  confirmationRemote,
   retryRejected = false,
   fetchAfterPush = false,
 }) {
@@ -49,13 +49,11 @@ export async function publishExactCandidate({
     }
   };
   const fetch = (stage) =>
-    transport(stage, () => git(workspace, "fetch", remote));
-  const liveTip = (stage) =>
     transport(stage, () =>
-      confirmationRemote === undefined
-        ? lsRemoteSha(remote, targetRef, workspace)
-        : lsRemoteSha(confirmationRemote, targetRef),
+      fetchRemoteWith(workspace, remote, targetBranchName(targetRef)),
     );
+  const liveTip = (stage) =>
+    transport(stage, () => lsRemoteSha(remote, targetRef, workspace));
   const push = retryRejected ? tryPushExactRef : pushExactRef;
   const retries = retryRejected || recoverPushFailure ? 1 : 0;
   const prepare = async (attempt, failedPush) => {
