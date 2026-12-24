@@ -1,14 +1,28 @@
 // Git repository operations shared by the installed publication commands.
 import { existsSync } from "node:fs";
 import { git } from "./publication-git-process.mjs";
+import {
+  originTrackingRef,
+  recordAcceptedPush,
+} from "./publication-tracking.mjs";
 
 export {
+  configuredValues,
   exec,
   execWithInput,
   git,
   transportBoundMs,
   transportBoundSetting,
 } from "./publication-git-process.mjs";
+export {
+  fetchBranch,
+  fetchedTarget,
+  fetchRemoteWith,
+  observePublicationTarget,
+  originTrackingRef,
+  readTrackingTip,
+  targetBranchName,
+} from "./publication-tracking.mjs";
 
 export async function revParse(cwd, ref) {
   return (await git(cwd, "rev-parse", ref)).stdout.trim();
@@ -64,19 +78,6 @@ export async function lsRemoteSha(remote, ref, cwd) {
   return stdout.trim().split(/\s+/)[0];
 }
 
-// Branch name from an authorized heads ref (refs/heads/NAME → NAME).
-export function targetBranchName(targetRef) {
-  if (!targetRef.startsWith("refs/heads/")) {
-    throw new Error(`authorized target must be a branch ref: ${targetRef}`);
-  }
-  return targetRef.slice("refs/heads/".length);
-}
-
-// Authorized publication target as the workspace's remote-tracking ref.
-export function originTrackingRef(targetRef, remote = "origin") {
-  return `${remote}/${targetBranchName(targetRef)}`;
-}
-
 // The repository management context: its shared Git directory, read from a
 // worktree that still exists. Retirement runs from there, so removing the
 // repository's last worktree leaves fetch, containment, and branch deletion
@@ -100,6 +101,7 @@ export async function resolveManagementContext(repository, worktree) {
 
 export async function pushExactRef(workspace, sha, remote, targetRef) {
   await git(workspace, "push", remote, `${sha}:${targetRef}`);
+  await recordAcceptedPush(workspace, sha, remote, targetRef);
 }
 
 // The checkout facts maintenance decisions use: HEAD and porcelain status.
@@ -112,32 +114,6 @@ export async function inspectCheckout(checkout, head, statusOptions = []) {
     status: (await git(checkout, "status", "--porcelain", ...statusOptions))
       .stdout,
   };
-}
-
-// Read the authorized remote-tracking tip, or null when it is absent.
-export async function fetchedTarget(workspace, targetRef, remote = "origin") {
-  return readTrackingTip(workspace, originTrackingRef(targetRef, remote));
-}
-
-// Fetch and pin the observed tip of an authorized tracking ref for a decision.
-export async function observePublicationTarget(workspace, remote, tracking) {
-  await git(workspace, "fetch", remote);
-  return readTrackingTip(workspace, tracking);
-}
-
-export async function readTrackingTip(workspace, tracking) {
-  try {
-    return await revParse(workspace, tracking);
-  } catch (error) {
-    const text = `${error.stderr ?? ""}\n${error.message ?? ""}`;
-    if (
-      error.code === 128 ||
-      /unknown revision|Needed a single revision|ambiguous argument/.test(text)
-    ) {
-      return null;
-    }
-    throw error;
-  }
 }
 
 // Whether any fetched ref of `remote` already contains `sha`. A revision the

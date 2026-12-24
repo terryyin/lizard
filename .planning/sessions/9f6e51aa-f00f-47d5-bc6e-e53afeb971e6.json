@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "9f6e51aa-f00f-47d5-bc6e-e53afeb971e6",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-20T05:06:04.104Z",
+  "story": "SEED-091#pr-752-php-word-operators",
+  "ranges": [
+    {
+      "base": "5b1faeec6c8663095343207ac53cc1a3e66c2dc2",
+      "candidate": "55f5778b7b0651d6b28c82cbd4db0c84b6d7dd81"
+    }
+  ]
+}

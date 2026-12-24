@@ -7,7 +7,9 @@ import {
   reportedMaintenance,
 } from "./execution-start-maintenance.mjs";
 import { readPublishedExecutionSource } from "./execution-source.mjs";
-import { claimMode } from "./execution-start-agent.mjs";
+import { claimMode, claimProfile } from "./execution-start-agent.mjs";
+import { hostedStanding, withRetainedTake } from "./execution-hosted-start.mjs";
+import { git } from "./publication-git.mjs";
 import { requireOneShotStart } from "./one-shot-ownership.mjs";
 import {
   defaultCheckoutReceipt,
@@ -17,13 +19,19 @@ import {
 } from "./execution-start-receipt.mjs";
 import { sameSelectedSource } from "./execution-start-recovery.mjs";
 import { sessionPolicy, withSelectedLanding } from "./session-policy.mjs";
+import { publishStoryBranch } from "./workspace-publication-push.mjs";
 import {
+  mainWorktreeError,
   selectDefaultCheckout,
   selectOwnedWorkspace,
 } from "./workspace-publication-select.mjs";
 import {
   backlogPath,
   claimProvenance,
+  fetchTrunk,
+  remoteOf,
+  remoteRef,
+  sourceStopped,
   stopped,
 } from "./workspace-publication-ownership.mjs";
 
@@ -117,6 +125,15 @@ export async function selectedMode(request, source) {
   return { ...request, mode, planSelected: true };
 }
 
+// Publishes the story branch a claim recorded when its own push was lost.
+async function recoverStoryBranch(request, sha) {
+  const { repository: workspace, identity } = request;
+  const profile = await claimProfile(workspace, sha, identity, backlogPath);
+  if (!profile) return;
+  const { mode, branch } = profile;
+  await publishStoryBranch({ ...request, workspace, mode, branch }, sha);
+}
+
 // Work already Taken continues under the claim this publisher already holds:
 // an admission of it, or an ordinary start once its published preparation
 // supports execution. Any other claim is refused. No second claim is published;
@@ -138,6 +155,16 @@ export async function existingClaim(request, ref, source = {}) {
       provenance,
       error: "selected identity is already Taken under another claim",
     });
+  if (request.hosted) {
+    try {
+      await recoverStoryBranch(request, provenance.sha);
+    } catch (error) {
+      return stopped("unpublished", {
+        publishedSha: provenance.sha,
+        error: `the claim's story branch is unconfirmed: ${error.stderr || error.message}`,
+      });
+    }
+  }
   return {
     ok: true,
     status: "existing",
@@ -148,4 +175,37 @@ export async function existingClaim(request, ref, source = {}) {
     ...reviewChangeReceipt(source),
     ...reportedMaintenance(await acceptedMaintenance(request, provenance.sha)),
   };
+}
+
+// Reads what a start stands on: the fetched target `fetched`, its revision or
+// ref `at` to read from, and the selected source there, with the request's
+// concrete mode; or `{ stop }`.
+export async function openStart(requested) {
+  let request = requested;
+  if (!request.retained && !request.defaultMain) {
+    const error = await mainWorktreeError(request.workspace);
+    if (error) return { stop: stopped("invalid-request", { error }) };
+  }
+  request = await withRetainedTake(request);
+  const source = startSource(request);
+  let fetched;
+  try {
+    const { repository } = request;
+    const remote = remoteOf(request);
+    const origin = (
+      await git(repository, "remote", "get-url", remote)
+    ).stdout.trim();
+    fetched = await fetchTrunk(request, repository);
+    const { stop, revisions } = await hostedStanding(request, fetched);
+    if (stop) return { stop, fetched };
+    // A hosted start reads only the revision it checked.
+    const at = request.hosted ? fetched : remoteRef(request);
+    const selectedSource = await source.read(request, at);
+    if (request.retained) await source.retainedBasis?.(request, selectedSource);
+    request = await selectedMode(request, selectedSource);
+    return { request, source, selectedSource, origin, fetched, at, revisions };
+  } catch (error) {
+    const message = error.stderr || error.message;
+    return { stop: sourceStopped(error, { error: message }), fetched };
+  }
 }
