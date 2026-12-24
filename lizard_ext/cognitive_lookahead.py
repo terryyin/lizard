@@ -28,6 +28,8 @@ class _NextTokenJudgments(object):
                          and state.prev2 in profile.self_references
                          and (not profile.self_is_parameter
                               or function.parameters[:1] == [state.prev2]))
+            elif profile.methods_need_receiver and '::' in function.name:
+                calls = False
             else:
                 calls = getattr(token, 'is_member_name', False) or not (
                     profile.reserved_structures
@@ -50,19 +52,15 @@ class _NextTokenJudgments(object):
         state = self.state
         optional_call = state.pending_optional_call
         if optional_call is not None:
-            if token == '(' and not state.recursed:
+            # Only a call can have type arguments after `?.`.
+            if token.startswith(('(', '<')) and not state.recursed:
                 self.possible_recursions.append((self.function, state, optional_call))
             state.pending_optional_call = None
             state.pending -= 1
         if (state.pending_call and token == '?.' and state.prev2 not in ('.', '?.')
                 and getattr(token, 'function', None) is self.function):
             state.pending_call = False
-            if token.has_type_arguments:
-                if not state.recursed:
-                    self.possible_recursions.append((self.function, state, token))
-                state.pending -= 1
-            else:
-                state.pending_optional_call = token
+            state.pending_optional_call = token
         if state.pending_call:
             state.pending_call = False
             state.pending -= 1

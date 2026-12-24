@@ -1,7 +1,5 @@
 """Bracket routing and shared cognitive increments."""
 
-from weakref import WeakSet
-
 from .cognitive_candidates import _FunctionCandidates
 from .cognitive_lookahead import _NextTokenJudgments
 from .cognitive_profile import _UNARY_OR_COALESCING, _is_word
@@ -47,7 +45,7 @@ class _Counter(_NextTokenJudgments, _FunctionCandidates):
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
-            self.context.bare_recursive_functions = WeakSet()
+            self.context.bare_recursive_functions = set()
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -64,6 +62,8 @@ class _Counter(_NextTokenJudgments, _FunctionCandidates):
             context = self.context
             line, function = context.current_line, context.current_function
             if self.profile.nested_functions:
+                if token == ';' and getattr(token, 'ends_class_arrow_field', False):
+                    function = context.stacked_functions[-1]
                 candidates = self.candidates
                 if candidates or self.previous == '(':
                     self._settle()
