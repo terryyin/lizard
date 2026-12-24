@@ -78,7 +78,7 @@ Proof: the premise rows above and the developer's decision of December 24.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given the story branch with the PR head merged in, when Lizard
 analyzes a property value whose generic call has a type literal, a
@@ -97,6 +97,14 @@ TS, TSX and Vue. Modified CCN ignores members named `case` and `switch`.
 Proof: `nix develop -c python -m pytest test/test_languages/testTypeScriptCallTypeArguments.py`
 passes on the merged tree and has the 30 failures above without the merge,
 then the full suite. The merge commit keeps the PR head as its second parent.
+
+Accepted December 24 on merge `afca855e`: 49 passed in the new module, and
+the full suite gave 5443 passed, 6 skipped. The review compared 31 more
+sources with master in ts, tsx, vue and js: comparisons, generic methods and
+spreads beside a comparison keep master's values, js does not move, and only
+`typescript_type_lookahead.py` creates the mark. No correction was needed.
+The independent refactor pass runs once over the merged change and slices 3
+and 4, before slice 5, because those two slices are its known size findings.
 
 ### 3. Give type aliases and type argument lists their own modules
 
@@ -182,6 +190,13 @@ After the branch is on master and its hosted checks pass, confirm that GitHub
 shows #845 merged and the story's key examples hold through the CLI on
 updated master. Landing is Story Wrap Up's. Delete
 `.planning/evidence/pr-845/` at wrap-up.
+
+## Story obligations
+
+### G1. Calls inside parentheses, call arguments or arrays of a property value
+Reported: slice 2 — "found in review: `{ a: use(g<{ focus: () => void }, T>(o)) }` still lists `focus`, as on master and on the PR's earlier head"
+Story clause: "Other positions of a generic call, single type arguments and general type parsing are not promised here."
+Disposition: excluded "Other positions of a generic call, single type arguments and general type parsing are not promised here."
 
 ## Proof map
 
