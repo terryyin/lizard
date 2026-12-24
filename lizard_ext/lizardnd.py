@@ -4,6 +4,7 @@ in every function.
 """
 # Importing this module also adds the nesting-depth state to the analysis context.
 from .nesting_depth_context import open_expression_brace
+from .nd_python import python_depth
 
 DEFAULT_ND_THRESHOLD = 7
 
@@ -28,6 +29,8 @@ class LizardExtension(object):  # pylint: disable=R0903
             default=DEFAULT_ND_THRESHOLD)
 
     def __call__(self, tokens, reader, l_depth=0):
+        if 'python' in getattr(reader, 'language_names', ()):
+            return python_depth(tokens, reader)
         use_reader_nesting = getattr(reader, "use_reader_nesting", None)
         if use_reader_nesting is not None:
             use_reader_nesting("max_nesting_depth")
@@ -87,7 +90,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                 context.clear_prev_was_else()
                 if context.get_condition_depth() == 0:
                     l_depth = context.end_statement()
-            if token in depth_tokens and not (handle_boundary and handle_boundary(token)):
+            if token in depth_tokens \
+                    and (type(token) is str or not getattr(token, 'is_type_argument', False)) \
+                    and not (handle_boundary and handle_boundary(token)):
                 if track_lines and token == 'if':
                     function = context.current_function
                     if function.prev_was_else is not False and not function.levels_awaiting_body:

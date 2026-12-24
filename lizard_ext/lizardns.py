@@ -124,7 +124,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         yield from count_indented_structures(tokens, reader, self.context, self.structures)
 
     def _state_global(self, token):
-        if token not in self._global_tokens:
+        if token not in self._global_tokens or getattr(token, 'is_type_argument', False):
             return
         # Necessary to prevent functions without nested blocks to fail
         if not hasattr(self.context.current_function, "max_nested_structures"):

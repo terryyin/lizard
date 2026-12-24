@@ -56,6 +56,12 @@ def test_a_block_if_in_a_modifier_condition_nests():
     assert statement_depth('x if y = if z then 1 else 2 end') == 2
 
 
+def test_a_block_over_lines_in_a_modifier_condition_nests():
+    statement = 'return if jobs.any? do |job|\n    log job\n    job.late? ? job.urgent? : job.ready?\n  end'
+
+    assert statement_depth(statement) == 2
+
+
 def test_brackets_in_an_endless_method_end_their_conditions():
     assert nesting_depth('def pair(a, b) = [f(a ? 1 : 2), (b ? 3 : 4)]\n') == 1
 

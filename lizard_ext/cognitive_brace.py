@@ -44,15 +44,17 @@ class _BraceCounter(_BraceActions, _BraceHeads, _BraceStatements,  # pylint: dis
             if top is not None and top.phase in (PAREN_HEAD, BRACE_HEAD):
                 self._in_head_expression(top, token)
             return
-        if token == '?' and getattr(token, 'is_optional', False):
-            return
-        # A plain comma is a str. Asking the instance for the mark on every
-        # comma missed the paired bound. Other subclasses can spell ','.
-        if (token == ',' and type(token) is not str
-                and getattr(type(token), 'is_type_argument_comma', False)):
-            return
         state = self.state
         line = self.line
+        # A plain token is a str. Asking the instance for a mark on every
+        # comma missed the paired bound. Other subclasses can spell ','.
+        if type(token) is not str:
+            if (token == '?' and getattr(token, 'is_optional', False)
+                    or token == ',' and getattr(type(token), 'is_type_argument_comma', False)):
+                return
+            if getattr(token, 'is_type_argument', False):
+                state.line = line   # A line break in a type ends no statement.
+                return
         if line != state.line:
             self._new_line(line, token)
         if state.pending:
