@@ -98,6 +98,7 @@ class PerlStates(CodeStateMachine):
             self._start_function(self.function_name or '<anonymous>')
             self.context.current_function.start_line = self.declaration_line
             self.next(self._state_function_body)
+            self._apply_explicit_name()
         elif token == ':':
             self.in_attribute = True
         elif token == ';':
@@ -106,6 +107,7 @@ class PerlStates(CodeStateMachine):
                 self._start_function(self.function_name)
                 self.context.current_function.start_line = self.declaration_line
                 # Empty function body
+                self._apply_explicit_name()
                 self.context.end_of_function()
             self.next(self._state_global)
         elif token == '(':
@@ -119,11 +121,21 @@ class PerlStates(CodeStateMachine):
             self._start_function('<anonymous>')
             self.next(self._state_anon_brace_search)
         elif not token.isspace():
-            if not self.in_attribute:
-                self.function_name = token
-            else:
+            if self.in_attribute:
                 # Skip attribute name
                 self.in_attribute = False
+            elif token == '::' or self.function_name.endswith('::'):
+                self.function_name += token
+            else:
+                self.function_name = token
+
+    def _apply_explicit_name(self):
+        name = self.function_name
+        if '::' in name:
+            if name.startswith('::'):
+                name = 'main' + name
+            function = self.context.current_function
+            function.name = function.long_name = self.context.with_namespace(name)
 
     def _state_function_prototype(self, token):
         # Handle parameter prototypes after function name: sub fetch($) { ... }
