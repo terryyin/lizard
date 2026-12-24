@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Maki-chan",
-  "email": "maki-chan@example.org",
-  "identity": "SEED-091#pr-845-modified-ccn",
-  "mode": "story-branch",
-  "branch": "claude/keep-type-only-syntax-in-call-type-arguments-out",
-  "host": "claude"
-}

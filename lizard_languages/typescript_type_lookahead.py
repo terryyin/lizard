@@ -1,13 +1,12 @@
-"""Step through type arguments and aliases while preprocessing tokens."""
+"""Look ahead after '<' and step through type arguments while preprocessing."""
 
 from itertools import islice, tee
 
 from .javascript_expression import active_js_state
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
-from .typescript_tokens import _COMMENT_STARTS
-from .typescript_type_annotation import (
-    TypeArguments, packed_type_arguments)
+from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
+from .typescript_type_arguments import TypeArguments, packed_type_arguments
 
 
 def _read_type_arguments(arguments, token, state):
@@ -23,20 +22,15 @@ _GENERIC_ARROW_PREFIXES = frozenset((
     None, '(', '[', ',', '=', 'async', 'return', 'default', '?', ':'))
 
 
-def _arrow_type_parameter_tokens(tokens, bounds, initializer):
-    """Tokens through a confirmed generic arrow's formal list."""
-    type_close, formal_open = bounds
-    marked = []
-    for index, item in enumerate(islice(tokens, formal_open)):
-        if item == '\n' or item.startswith(_COMMENT_STARTS):
-            marked.append(item)
-        elif not item.isspace():
-            marked.append(
-                ArrowTypeParameter(item) if index < type_close else item)
-    # Only parameter initializers need an explicit formal-list marker.
-    if initializer is not None:
-        marked.append(ArrowParameterOpen(next(tokens)))
-    return tokens, marked
+def _marked_type_list(tokens, length, mark):
+    """Mark the '<' already read and the next tokens, without their spaces.
+    Line breaks and comments pass unmarked to their counters."""
+    yield mark('<')
+    for token in islice(tokens, length):
+        if token == '\n' or token.startswith(_COMMENT_STARTS):
+            yield token
+        elif not token.isspace():
+            yield mark(token)
 
 
 def generic_arrow_markup(tokens, state):
@@ -59,26 +53,42 @@ def generic_arrow_markup(tokens, state):
     del lookahead
     if bounds is None:
         return tokens, ['<']
-    tokens, rest = _arrow_type_parameter_tokens(tokens, bounds, initializer)
-    return tokens, [ArrowTypeParameter('<'), *rest]
+    type_close, formal_open = bounds
+    marked = [*_marked_type_list(tokens, type_close, ArrowTypeParameter)]
+    marked.extend(token for token in islice(tokens, formal_open - type_close)
+                  if token == '\n' or not token.isspace())
+    # Only parameter initializers need an explicit formal-list marker.
+    if initializer is not None:
+        marked.append(ArrowParameterOpen(next(tokens)))
+    return tokens, marked
 
 
 def confirmed_call_type_list(tokens, state):
-    """Look ahead after '<' and report whether a call type list follows."""
+    """Look ahead after '<' for a call type list.
+
+    Return the iterator to resume, whether a list of plain references
+    follows, and the marked tokens of any other list."""
     if not state.type_argument_context():
-        return tokens, False
+        return tokens, False, None
     tokens, lookahead = tee(tokens)
-    confirmed = call_type_argument_list(lookahead, state)
+    # A comma cannot continue a comparison in a property value.
+    property_value = state.property_value_context()
+    length, simple = call_type_argument_list(lookahead, state, property_value)
     del lookahead
-    return tokens, confirmed
+    if not length or simple:
+        return tokens, bool(length), None
+    return tokens, False, _marked_type_list(tokens, length, CallTypeArgument)
 
 
-def call_type_argument_list(tokens, state):
-    """Whether tokens after an accepted '<' are type arguments and then '('."""
+def call_type_argument_list(tokens, state, property_value=False):
+    """The length of the type arguments after an accepted '<' and before '(',
+    or 0, and whether they are plain references. Only a property value
+    accepts other types."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
     import_specifier_depth = 0
-    for token in tokens:
+    tokens = enumerate(tokens, 1)
+    for length, token in tokens:
         if token.isspace():
             continue
         if import_specifier_depth:
@@ -90,25 +100,26 @@ def call_type_argument_list(tokens, state):
         if not token.startswith(_COMMENT_STARTS):
             # `typeof import.meta` is a value; `typeof import("./m")` is a type.
             if previous == 'import' and token == '.':
-                return False
+                return 0, False
             if before == 'typeof' and previous == 'import' and token == '(':
                 import_specifier_depth = 1
                 continue
+        several = arguments.several
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.
-            if not simple:
-                return False
-            for follower in tokens:
+            if not simple and not (property_value and several):
+                break
+            for _, follower in tokens:
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
-                return follower == '('
-            return False
+                return (length if follower == '(' else 0), simple
+            break
         if arguments is None:
-            return False
+            break
         if not token.startswith(_COMMENT_STARTS):
             before, previous = previous, token
-    return False
+    return 0, False
 
 
 def _closes_with_call(tokens):
@@ -148,12 +159,31 @@ def _closes_with_call(tokens):
     return False
 
 
-def _read_async_angle(tokens, state, arrow_state, member_access):
+def read_call_angle(tokens, state, arguments, member_access):
+    """Read '<' after async or where a call's type list can open.
+
+    Return the iterator to resume, the type arguments to follow, whether
+    their commas should be marked, and any marked tokens that replace '<'."""
+    if state.last_token == 'async':
+        tokens, marked, confirmed = _read_async_angle(tokens, state, member_access)
+    else:
+        tokens, confirmed, marked = confirmed_call_type_list(tokens, state)
+        if marked is not None:
+            arguments = None
+    if confirmed:
+        arguments = TypeArguments(qualify_query_operand=True)
+    return tokens, arguments, confirmed, marked
+
+
+def _read_async_angle(tokens, state, member_access):
     """Read '<' after async: a generic arrow first, otherwise a named call.
 
     Return the iterator to resume, tokens that follow '<' inside a confirmed
     arrow, and whether a call's type-argument commas should be marked.
     """
+    # A member named async is a call, not a generic arrow.
+    arrow_state = (None if getattr(state.last_token, 'is_member_name', False)
+                   else state.generic_async_arrow())
     depth_state = arrow_state or active_js_state(state)
     if arrow_state is None:
         # The open ternary is on the parameter initializer, not its owner.
@@ -168,12 +198,7 @@ def _read_async_angle(tokens, state, arrow_state, member_access):
         # through the formal list. A return annotation may sit between
         # ')' and '=>', so this does not wait for an immediate arrow.
         _, formal_open = bounds
-        marked = [ArrowTypeParameter('<')]
-        for item in islice(tokens, formal_open):
-            if item == '\n' or item.startswith(_COMMENT_STARTS):
-                marked.append(item)
-            elif not item.isspace():
-                marked.append(ArrowTypeParameter(item))
+        marked = [*_marked_type_list(tokens, formal_open, ArrowTypeParameter)]
         marked.append(ArrowParameterOpen(next(tokens)))
         return tokens, marked, False
     if bounds is not None:
@@ -187,7 +212,7 @@ def _read_async_angle(tokens, state, arrow_state, member_access):
     confirmed = False
     if not member_access:
         tokens, lookahead = tee(tokens)
-        confirmed = call_type_argument_list(lookahead, state)
+        confirmed = bool(call_type_argument_list(lookahead, state)[0])
         del lookahead
     return tokens, [], confirmed
 
