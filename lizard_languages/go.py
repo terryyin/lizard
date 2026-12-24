@@ -8,7 +8,7 @@ from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
 from .go_function import (
-    CompositeLiteralBrace, GoToken, composite_literal_braces,
+    GoToken, HeaderBrace, composite_literal_braces,
     function_signature, starts_declaration, variable_declaration)
 from .token_pattern import compiled_token_pattern
 
@@ -42,7 +42,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [state]
         state.reading_tokens = False
         # The analyzer consumes tokens lazily. It can tell us when a header
-        # needs literal braces. Standalone tokenizers mark all of them.
+        # needs its braces marked. Standalone tokenizers mark all of them.
         if self.generate_tokens is GoReader.generate_tokens:
             self.generate_tokens = partial(self.generate_tokens, state=state)
 
@@ -52,7 +52,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
         pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
         matches = pattern.finditer(source_code)
         if state is None or not state.reading_tokens or addition or token_class is not None:
-            yield from _literal_tokens(matches, token_class)
+            yield from _mark_header_braces(matches, token_class)
             return
 
         for match in matches:
@@ -62,11 +62,11 @@ class GoReader(CodeReader, CCppCommentsMixin):
                 # A processor that reads ahead has not passed this keyword
                 # to the depth counter yet. Keep marking the remaining stream.
                 if state.last_token is not token:
-                    yield from _literal_tokens(matches, None, token)
+                    yield from _mark_header_braces(matches, None, token)
                     return
                 function = state.context.current_function
                 if getattr(function, 'go_header_braces', None) is not None:
-                    yield from _literal_tokens(matches, None, token, function)
+                    yield from _mark_header_braces(matches, None, token, function)
                 continue
             if token in ('func', 'var'):
                 token = _signature_token(token, match)
@@ -88,7 +88,7 @@ class GoReader(CodeReader, CCppCommentsMixin):
             elif token == '}':
                 function.go_header_braces -= 1
                 return True
-            elif braces or function.condition_depth or getattr(token, 'is_composite_literal_brace', False):
+            elif braces or function.condition_depth or getattr(token, 'is_header_brace', False):
                 function.go_header_braces += 1
                 return True
             else:
@@ -111,14 +111,17 @@ class GoReader(CodeReader, CCppCommentsMixin):
         self.eof()
 
 
-def _literal_tokens(matches, token_class, last_token=None, header=None):
-    """Mark the braces of composite literals in the tokens that follow.
+def _mark_header_braces(matches, token_class, last_token=None, header=None):
+    """Mark the braces of explicit types, and those directly inside brackets.
 
     With a header, stop after the brace that takes its level. Function
     literals nested in the header are read through. Without one, read the
     rest of the source.
     """
     literal_braces = set()
+    # The open brackets and braces around the token. Only the nearest counts:
+    # a function literal inside brackets has blocks of its own.
+    enclosing = []
     for match in matches:
         token = token_class(match) if token_class else match[0]
         if token.isspace():
@@ -135,12 +138,19 @@ def _literal_tokens(matches, token_class, last_token=None, header=None):
         if token in _LOOKAHEAD_TOKENS:
             if token in ('func', 'var'):
                 token = _signature_token(token, match)
-            elif last_token in _OPERAND_STARTS:
-                literal_braces.update(composite_literal_braces(
-                    match.re.finditer(match.string, match.start())))
-        elif literal_braces and token == '{' and match.start() in literal_braces:
-            literal_braces.remove(match.start())
-            token = CompositeLiteralBrace(token)
+            else:
+                if last_token in _OPERAND_STARTS:
+                    literal_braces.update(composite_literal_braces(
+                        match.re.finditer(match.string, match.start())))
+                if token == '[':
+                    enclosing.append(token)
+        elif token == '{':
+            if match.start() in literal_braces or enclosing[-1:] == ['[']:
+                literal_braces.discard(match.start())
+                token = HeaderBrace(token)
+            enclosing.append(token)
+        elif token in (']', '}') and enclosing:
+            enclosing.pop()
         last_token = token
         yield token
         if header is not None and header.go_header_braces is None:

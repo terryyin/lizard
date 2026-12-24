@@ -1,3 +1,5 @@
+import unittest
+
 from lizard import FileAnalyzer, get_extensions
 
 
@@ -20,3 +22,11 @@ def depth_under(header):
     }
     """ % header
     return nesting_depths(code)
+
+
+class HeaderDepthTestCase(unittest.TestCase):
+
+    def assert_depths_under(self, expected, *headers):
+        for header in headers:
+            with self.subTest(header=header):
+                self.assertEqual(expected, depth_under(header))

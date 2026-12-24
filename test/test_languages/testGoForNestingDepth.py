@@ -1,14 +1,7 @@
-import unittest
-
-from .go_helpers import depth_under, nesting_depths
+from .go_helpers import HeaderDepthTestCase, nesting_depths
 
 
-class TestGoForHeaderNestingDepth(unittest.TestCase):
-
-    def assert_depths_under(self, expected, *headers):
-        for header in headers:
-            with self.subTest(header=header):
-                self.assertEqual(expected, depth_under(header))
+class TestGoForHeaderNestingDepth(HeaderDepthTestCase):
 
     def test_header_without_semicolon_or_brace_keeps_its_depth(self):
         self.assert_depths_under({'work': 2}, 'for {', 'for y {', 'for _, x := range q {', 'for range q {')

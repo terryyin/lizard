@@ -53,10 +53,10 @@ def variable_declaration(matches):
     return '', tokens.count
 
 
-class CompositeLiteralBrace(str):
-    """A brace that belongs to an explicit composite literal type."""
+class HeaderBrace(str):
+    """A brace that cannot open the body of an if or for header around it."""
 
-    is_composite_literal_brace = True
+    is_header_brace = True
 
 
 def composite_literal_braces(matches):

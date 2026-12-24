@@ -25,7 +25,8 @@ plain `else`, and the same names in other languages.
     depth;
   - `function.go_header_braces` (`go_if_braces` before slice 2), which is a
     count while a header is open and `None` otherwise;
-  - `_literal_tokens`, which the tokenizer runs only inside an open header
+  - `_mark_header_braces` (`_literal_tokens` before slice 3), which the
+    tokenizer runs only inside an open header
     to mark the braces that belong to it.
 - One rule for headers: an `if` or `for` header keeps its level until its
   body brace. A brace in the header belongs to the header when it follows
@@ -45,7 +46,7 @@ plain `else`, and the same names in other languages.
 - `lizard_languages/go.py` has 233 lines, and the scratch change took it to
   247 without comments. The slice that takes it past 250 moves the nesting
   depth part to a module of its own: `handle_nesting_boundary`'s logic,
-  `_literal_tokens`, `_OPERAND_STARTS` and `_LOOKAHEAD_TOKENS`. Only
+  `_mark_header_braces`, `_OPERAND_STARTS` and `_LOOKAHEAD_TOKENS`. Only
   `lizard_languages/__init__.py` and `test/test_languages/testGo.py` import
   from `go.py`, and both import `GoReader` only.
 - `test/test_languages/testGoNestingDepth.py` has 224 lines. Tests for
@@ -157,7 +158,7 @@ in it now, which also corrects an `if` header with such a literal.
 
 Type: Behavior
 
-Status: planned
+Status: done
 
 Behavior: Given an `if` or `for` header with a brace inside brackets after a
 name, when Lizard analyzes the function with `nd`, the body brace still takes
@@ -168,6 +169,13 @@ master gives 1. `v := m[key{1, 2}]` before `if v { if y {…} }` keeps 2.
 Proof: new tests, in `testGoNestingDepth.py` if it stays within 250 lines
 and otherwise in a file of their own, fail before and pass after. The Go
 test files pass.
+
+Result: new tests in `testGoBracketNestingDepth.py` fail before and pass
+after. The Go test files pass (111).
+
+Learning: counting brackets is not enough. The body of a function literal
+inside brackets holds blocks of its own, so `_mark_header_braces` marks a brace
+only when the nearest open bracket or brace around it is a `[`.
 
 ### 4. Run a `case` clause to the next clause
 
@@ -263,7 +271,7 @@ run for every token or every loop:
 
 - the tokenizer's test for a header keyword, which the scratch change
   wrote as two comparisons per token;
-- `_literal_tokens` for a `for` header with no brace before its body, which
+- `_mark_header_braces` for a `for` header with no brace before its body, which
   is most of them.
 
 If the profile names another owner, or the correction needs a different
