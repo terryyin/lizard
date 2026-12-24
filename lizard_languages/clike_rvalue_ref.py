@@ -29,11 +29,21 @@ class CppRValueRefStates(CodeStateMachine):
     _POSSIBLE_CALL = "possible logical call"
     _GROUPED_OPERAND = "grouped operand"
     _GROUPED_SUBSCRIPT = "grouped subscript"
+    _TYPE_DECLARATIONS = {"class", "struct", "union", "enum"}
+    _STATEMENT_BOUNDARIES = {"{", "}", ";"}
 
     def __init__(self, context, conditions):
         super().__init__(context)
         self._conditions = conditions
-        self._recognize_references = context is not None and not context.fileinfo.filename.lower().endswith(".c")
+        filename = context.fileinfo.filename.lower() if context is not None else ""
+        self._recognize_references = context is not None and not filename.endswith(".c")
+        self._cpp_source = filename.endswith((".cpp", ".cc", ".cxx", ".hh", ".hpp"))
+        # The first use of a declared type name can start a reference declaration.
+        self._watched = {"&&"} | self._TYPE_DECLARATIONS if self._cpp_source else ()
+        self._unused_type_names = set()
+        self._statement_type_name = None
+        self._after_type_name = None
+        self._grouped_type = None
         # Track whether a counted && can still be deducted at an initializer.
         self._initializer_deduction = None
         self._before_last = None
@@ -54,9 +64,37 @@ class CppRValueRefStates(CodeStateMachine):
         events = self._events
         if events is None or token in events:
             self._state(token)
+        if token in self._watched:
+            self._track_type_name(token)
         if self._prefix_macros:
             self._track_macro_prefix(token)
         self._before_last, self.last_token = self.last_token, token
+
+    def _track_type_name(self, token):
+        if token == "&&":
+            self._grouped_type = None
+            if self.last_token == self._statement_type_name and self._before_last in self._STATEMENT_BOUNDARIES:
+                self._grouped_type = self.last_token
+        elif token in self._TYPE_DECLARATIONS:
+            self._after_type_name = self._state, self._events
+            self._set_state(self._read_type_name)
+        elif self.last_token not in self._TYPE_DECLARATIONS:
+            if token in self._unused_type_names:
+                # A prior use can introduce a name that shadows the class.
+                self._unused_type_names.remove(token)
+                self._statement_type_name = token
+            else:
+                self._watched.remove(token)
+                if self._statement_type_name == token:
+                    self._statement_type_name = None
+
+    def _read_type_name(self, token):
+        self._set_state(*self._after_type_name)
+        if token.isidentifier():
+            self._unused_type_names.add(token)
+            self._watched.add(token)
+        if self._events is None or token in self._events:
+            self._state(token)
 
     def _track_macro_prefix(self, token):
         if self._macro_prefix_depth:
@@ -94,6 +132,10 @@ class CppRValueRefStates(CodeStateMachine):
         if not self._counts_and(token):
             return
         previous = self.last_token
+        if previous == "operator" and (self._cpp_source or self._before_last == "::"):
+            self.context.add_condition(-1)
+            self._end_reference_scan()
+            return
         if self._initializer_deduction is None:
             self._initializer_deduction = True
             if self._before_last in ("return", "=", "(") or (previous and previous.isdecimal()):
@@ -122,7 +164,7 @@ class CppRValueRefStates(CodeStateMachine):
     def _read_label_operand(self, token):
         if token.isidentifier():
             self.context.add_condition(-1)
-            self._set_state(self._state_global, self._IDLE_TOKENS)
+            self._end_reference_scan()
         else:
             self._label_probe_fallback(token)
 
@@ -163,7 +205,7 @@ class CppRValueRefStates(CodeStateMachine):
             return
         if token in ("!", "not"):
             if self.last_token == "&&":
-                self._set_state(self._state_global, self._IDLE_TOKENS)
+                self._end_reference_scan()
             return
         if token in (".", "->"):
             if self._initializer_deduction == self._GROUPED_SUBSCRIPT and self.last_token == "]":
@@ -191,8 +233,13 @@ class CppRValueRefStates(CodeStateMachine):
         self._set_state(self._state_global, self._IDLE_TOKENS)
 
     def _read_grouped_argument(self, token):
+        if token == "=" and self._grouped_type == self.last_token:
+            # T &&(name(T = value)) can declare a function returning T&&.
+            self.context.add_condition(-1)
+            self._end_reference_scan()
+            return
         if self.last_token == "(" and token.isdecimal():
-            self._set_state(self._state_global, self._IDLE_TOKENS)
+            self._end_reference_scan()
             return
         # A default argument includes a parameter declaration before '='.
         if self.last_token == "(" and token.isidentifier() and token not in self._PARAMETER_TYPE_KEYWORDS:
@@ -212,8 +259,28 @@ class CppRValueRefStates(CodeStateMachine):
             # GNU C and C++ use unary && to take a label's address.
             if self._counts_and(token):
                 self.context.add_condition(-1)
+        elif token == "(":
+            self._set_state(self._read_parenthesized_assignment_rhs)
         else:
             self._state_global(token)
+
+    def _read_parenthesized_assignment_rhs(self, token):
+        if token != "(":
+            if token.isidentifier():
+                self._set_state(self._read_assignment_cast)
+            else:
+                self._read_grouped_assignment_rhs(token)
+
+    def _read_assignment_cast(self, token):
+        if token == ")" and self.last_token == "*":
+            # A parenthesized pointer type cannot be a logical left operand.
+            self._set_state(self._read_grouped_assignment_rhs)
+        elif token not in ("*", "::") and not token.isidentifier():
+            self._end_reference_scan()
+            self._state_global(token)
+
+    def _end_reference_scan(self):
+        self._set_state(self._state_global, self._IDLE_TOKENS)
 
     def _lambda_head(self, token):
         # A header owns delimiter tracking, while the reference scan runs once per token.
