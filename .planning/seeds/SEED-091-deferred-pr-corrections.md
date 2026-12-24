@@ -22,15 +22,16 @@ on the contributor's branch or as a replacement.
 
 **Identity:** SEED-091#pr-845-modified-ccn
 ```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c3503d038d24a9187c929fc73eaa67b9c472cf4218823b6ed50de08bb3f212e2","plan":"c43c741ec9ddebd5d1d7cd856a503ce175d13c8b64fd47adfa70fae17edd98a6"}}
+{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"79a69deaf7f30c3ba2558b4afbfec487cb2a0b86d646632c707c0cb2e0c88afc","plan":"18eec99c40ba8dd65f9c83612519c7fd03c7e8f5e60c541edc4d19f502a9c06b"}}
 ```
 ```json dough-story-dependencies
 {"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"satisfied","resolution":{"revision":"40f0eb6b922d2ba0a408cb3836e5abd459d70a94","path":".planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments","summary":"Directly satisfied. Master at dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb contains the #800 replacement recovered from 40f0eb6b922d2ba0a408cb3836e5abd459d70a94. On that tip, FileAnalyzer analysis of TS and TSX confirmed call type lists: make<string, number>(a) and lookup<KEY, string>(...) marked the type-argument comma as _TypeArgumentComma, while parameter commas, array separators, and a comparison stayed unmarked. Seed examples still held: catch after a semicolonless field or Map kept CCN 2; the generic call scored cognitive 3 like the inferred call; the array comparison scored 2.\nCondition satisfied: Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.\nAccepted integration: dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb on origin/refs/heads/master."}}]}
 ```
 
 **Source:** [PR #845](https://github.com/terryyin/lizard/pull/845) at
-`c0b1a8cd`. The contributor fixed the modified CCN defect of the December 15
-review there on December 19.
+`965ac261`. The contributor fixed the modified CCN defect of the December 15
+review on December 19 and rebuilt the PR on the landed #800 reader on
+December 22.
 
 **Goal** — TypeScript users get the same metrics for a function whatever
 types a generic call in a property value spells out. Syntax inside the call's
@@ -41,8 +42,7 @@ and ends no expression. The contributor gets #845 resolved.
 the #800 story at `40f0eb6b922d2ba0a408cb3836e5abd459d70a94:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments`, on the call type list its
 reader confirms. The maintainer decided this order on December 21. #845 and #800
 recognize the same lists in the same reader code, and one reader must own
-them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
-ported.
+them. #845 at `965ac261` does so: it extends the confirmation of #800.
 
 - Cover CCN, cognitive complexity, nesting depth, nested structures and the
   function list in TS, TSX and Vue for the cases of #845 that #800 leaves
@@ -59,8 +59,9 @@ ported.
   [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md):
   12 fresh launches each for `api`, `api` with `ns`, `nd` and `cognitive`, and
   `cli`, each upper bound below 3%. This needs a quiet host.
-- Land as a replacement that credits the contributor. Closing #845 and
-  commenting need authority when execution starts.
+- Land the PR's own commits by a merge, with corrections after it. The
+  developer chose this on December 24 over the replacement planned before.
+  Commenting on #845 needs authority.
 
 **Key examples**
 
