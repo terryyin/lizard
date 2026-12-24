@@ -40,6 +40,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     # Keep the operator or wildcard as an expression token.
     _question_mark = code_reader.MemberName('?')
 
+    @staticmethod
+    def starts_statement(token, _previous_line):
+        return ((token[0].isalnum() or token[0] == '_')
+                and not isinstance(token, _LeadingInfixName))
+
     branch_headers = _CONDITION_KEYWORDS
 
     @staticmethod
@@ -87,7 +92,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 must be adjacent.
         name_part = None
+        pending = None
         for token in tokens:
+            if pending is not None:
+                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                pending = None
             if name_part is not None:
                 if name_part == '':
                     if not token.isspace() and not token.startswith(_COMMENT_STARTS):
@@ -110,6 +119,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
+                        if '_' in token and line_start != 2:
+                            # The tokenizer keeps ASCII operator suffixes with the name.
+                            if _symbolic_suffix(token.rpartition('_')[2]):
+                                token = _LeadingInfixName(token)
+                            elif token.endswith('_') and token.isidentifier():
+                                pending = token
+                                line_start = 0
+                                continue
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
@@ -120,3 +137,18 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 yield token
+        if pending is not None:
+            yield pending
+
+
+class _LeadingInfixName(str):
+    """The identifier part of a Scala 3 operator such as ``and_+``."""
+
+
+def _symbolic_suffix(token):
+    if not token or token.startswith(('//', '/*')):
+        return False
+    from unicodedata import category  # pylint: disable=import-outside-toplevel
+
+    first = token[0]
+    return first in '!#%&*+-/:<=>?@\\^|~' or category(first) in ('Sm', 'So')

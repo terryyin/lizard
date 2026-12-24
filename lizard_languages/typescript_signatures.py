@@ -4,7 +4,7 @@ from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
-from .typescript_type_annotation import TypeArguments, can_take_type_arguments
+from .typescript_type_arguments import TypeArguments, can_take_type_arguments
 
 
 class ReturnTypeColon(str):

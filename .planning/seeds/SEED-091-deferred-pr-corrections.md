@@ -16,82 +16,13 @@ contributor, who needs a merged or closed outcome for the PR. Each outcome
 can be evaluated through `analyze_file` or the CLI. The correction may land
 on the contributor's branch or as a replacement.
 
-<a id="pr-845-modified-ccn"></a>
-
-### Keep type-only syntax in call type arguments out of TypeScript metrics
-
-**Identity:** SEED-091#pr-845-modified-ccn
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/077-call-type-argument-syntax/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"c3503d038d24a9187c929fc73eaa67b9c472cf4218823b6ed50de08bb3f212e2","plan":"c43c741ec9ddebd5d1d7cd856a503ce175d13c8b64fd47adfa70fae17edd98a6"}}
-```
-```json dough-story-dependencies
-{"schemaVersion":1,"identity":"SEED-091#pr-845-modified-ccn","dependencies":[{"supplier":{"identity":"SEED-091#pr-800-ts-call-type-arguments","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments"},"implementation":"The TypeScript reader's confirmed call type list and its marked commas, built on branch cursor/typescript-call-type-arguments-279d.","rationale":"PR #845 and the #800 replacement recognize the same call type lists in the same reader code. The #800 branch moves that code out of typescript.py and typescript_states.py, where #845 conflicts. Building first on master would create a second lookahead and a second mark for the same brackets, and reconciliation would redo this story.","condition":"Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.","state":"satisfied","resolution":{"revision":"40f0eb6b922d2ba0a408cb3836e5abd459d70a94","path":".planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments","summary":"Directly satisfied. Master at dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb contains the #800 replacement recovered from 40f0eb6b922d2ba0a408cb3836e5abd459d70a94. On that tip, FileAnalyzer analysis of TS and TSX confirmed call type lists: make<string, number>(a) and lookup<KEY, string>(...) marked the type-argument comma as _TypeArgumentComma, while parameter commas, array separators, and a comparison stayed unmarked. Seed examples still held: catch after a semicolonless field or Map kept CCN 2; the generic call scored cognitive 3 like the inferred call; the array comparison scored 2.\nCondition satisfied: Master contains the #800 replacement: the TypeScript reader confirms a call's type argument list and marks its commas.\nAccepted integration: dcb52b0c83e8e85af4ab5d5c3ccf324906b6abcb on origin/refs/heads/master."}}]}
-```
-
-**Source:** [PR #845](https://github.com/terryyin/lizard/pull/845) at
-`c0b1a8cd`. The contributor fixed the modified CCN defect of the December 15
-review there on December 19.
-
-**Goal** — TypeScript users get the same metrics for a function whatever
-types a generic call in a property value spells out. Syntax inside the call's
-type arguments is not runtime code. It adds no decision, nesting or function
-and ends no expression. The contributor gets #845 resolved.
-
-**Scope** — Deliver after
-the #800 story at `40f0eb6b922d2ba0a408cb3836e5abd459d70a94:.planning/seeds/SEED-091-deferred-pr-corrections.md#pr-800-ts-call-type-arguments`, on the call type list its
-reader confirms. The maintainer decided this order on December 21. #845 and #800
-recognize the same lists in the same reader code, and one reader must own
-them. #845 at `c0b1a8cd` is the reference for results. Its lookahead is not
-ported.
-
-- Cover CCN, cognitive complexity, nesting depth, nested structures and the
-  function list in TS, TSX and Vue for the cases of #845 that #800 leaves
-  wrong. These are conditional types, method signatures, keyword-named
-  members, braces and line breaks between type members.
-- Keep modified CCN unchanged for a type member named `case` or `switch`,
-  and keep counting a real `switch`.
-- The mark on these tokens is consumed by counters every language shares.
-  Only the TypeScript family may set it. Show that other readers' results do
-  not move.
-- Other positions of a generic call, single type arguments and general type
-  parsing are not promised here.
-- Measure against master with #800 by the
-  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md):
-  12 fresh launches each for `api`, `api` with `ns`, `nd` and `cognitive`, and
-  `cli`, each upper bound below 3%. This needs a quiet host.
-- Land as a replacement that credits the contributor. Closing #845 and
-  commenting need authority when execution starts.
-
-**Key examples**
-
-```ts
-function label(title: string, fallback: string) {
-  return { text: title || lookup<KEY, string>(options, fallback || "Untitled") };
-}
-function after(flag: boolean) { return flag ? 1 : 0; }
-```
-
-- With `{ focus: () => void; if: boolean; for: number }` as `KEY`, report
-  `label` on lines 1–3 with CCN 3, cognitive 2, nesting depth 0 and nested
-  structures 0, then `after` on line 4 with CCN 2 and cognitive 1. The #800
-  branch at `c1167acb` reports an extra function `focus` and gives `label`
-  cognitive 1.
-- With `number extends string ? never : number` as `KEY`, the same values.
-  The conditional type is not a decision.
-- `active ? lookup<() => { label: string }, string>(load, fallback ? "Yes" : "No") : ""`
-  as the property value gives `label` nesting depth 2, also when the type
-  literal spreads over three lines without separators.
-- With `-m`, `return { text: lookup<{ case: boolean }, string>(x, y) };`
-  gives its function CCN 1, also for a member named `switch`. A following
-  `switch (n) { case 1: ...; case 2: ...; }` function keeps CCN 2.
-
 <a id="pr-774-optional-recursion"></a>
 
 ### Tell optional recursion from a call to a parameter of the same name in JavaScript
 
 **Identity:** SEED-091#pr-774-optional-recursion
 ```json dough-story-dependencies
-{"schemaVersion":1,"identity":"SEED-091#pr-774-optional-recursion","dependencies":[{"supplier":{"identity":"SEED-091#pr-845-modified-ccn","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn"},"implementation":"The #845 story's reorganization of the TypeScript reader on branch claude/keep-type-only-syntax-in-call-type-arguments-out: type aliases and type argument lists in their own modules, which brings typescript_declarations.py and typescript_preprocess.py under 250 lines.","rationale":"PR #774 edits typescript_declarations.py (265 lines on master) and typescript_preprocess.py (253). Both are over the file-size limit, so merging #774 first would oblige this story to reorganize them. The #845 story is Taken and has already reorganized both, with different seams. A second reorganization of the same files would conflict with it, and one of the two would be redone. At 36f99a89 the #845 branch and #774 conflict only in these two files.","condition":"Master contains the #845 story's result: typescript_declarations.py and typescript_preprocess.py are each at most 250 lines.","state":"waiting"}]}
+{"schemaVersion":1,"identity":"SEED-091#pr-774-optional-recursion","dependencies":[{"supplier":{"identity":"SEED-091#pr-845-modified-ccn","href":"seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn"},"implementation":"The #845 story's reorganization of the TypeScript reader on branch claude/keep-type-only-syntax-in-call-type-arguments-out: type aliases and type argument lists in their own modules, which brings typescript_declarations.py and typescript_preprocess.py under 250 lines.","rationale":"PR #774 edits typescript_declarations.py (265 lines on master) and typescript_preprocess.py (253). Both are over the file-size limit, so merging #774 first would oblige this story to reorganize them. The #845 story is Taken and has already reorganized both, with different seams. A second reorganization of the same files would conflict with it, and one of the two would be redone. At 36f99a89 the #845 branch and #774 conflict only in these two files.","condition":"Master contains the #845 story's result: typescript_declarations.py and typescript_preprocess.py are each at most 250 lines.","state":"satisfied","resolution":{"revision":"3eb8844b6e470bb641b5677e5b09a5b82c09ba3c","path":".planning/seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn","summary":"Master 0bc0ea1e contains the #845 story. typescript_declarations.py has 220 lines and typescript_preprocess.py 242, with type aliases in typescript_type_alias.py and type argument lists in typescript_type_arguments.py. The full suite and make pass on that tree. PR #774 at b7af4392 conflicts with it only in these two files, as the plan expects.\nCondition satisfied: Master contains the #845 story's result: typescript_declarations.py and typescript_preprocess.py are each at most 250 lines.\nAccepted integration: 0bc0ea1e42fd762633730740ea161e78cb11f318 on origin/refs/heads/master."}}]}
 ```
 ```json dough-story-state
 {"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/083-optional-call-recursion/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"d62f759595110c105f83a7111b74ce7f9fb0faf1a38528076fc11800bc304cc5","plan":"6c205a49d76bdd321c33358944a122f03f620cc8dcb685d041aaefe70d9aeeb8"}}
@@ -160,95 +91,6 @@ The full suite passed there, and the key examples gave the results below.
   later `let` binds `run` for the whole block.
 - In TypeScript, `using recover = lease; recover?.(id);` inside `recover`
   adds nothing.
-
-<a id="pr-733-statement-breaks"></a>
-
-### End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala
-
-**Identity:** SEED-091#pr-733-statement-breaks
-```json dough-story-state
-{"schemaVersion":1,"refinement":"refined","approach":"planned","plan":"../slice-plans/082-statement-break-sequences/PLAN.md","assessment":"ready","reasons":[],"basis":{"document":"40c105d60b4bf423d5db6bf3e60a6e5d0909ea31b99434458b4e56e476f64ff4","plan":"6b2191e11bd9ec9976a98d8e1e41927f4b7f8a8fd496b14d8c8b47defb30a635"}}
-```
-
-**Source:** [PR #733](https://github.com/terryyin/lizard/pull/733). The
-December 22 review under SEED-098 held it at `d7562889` for its cost. On
-December 23 the contributor merged master `aec7743f` and added a commit that
-checks statement boundaries only while a sequence is open. The head is now
-`f45c4e11`.
-
-**Goal** — Kotlin, Swift and Scala users get one cognitive point for each
-separate logical sequence when two statements follow each other. Today Lizard
-joins them. The contributor gets #733 merged or replaced.
-
-**Scope** — The behavior is accepted and only the cost held the PR back. At
-`d7562889`, 12 fresh launches with `cognitive` through the API gave Scala
-+2.70% with a 95% interval of +1.84% to +3.58%. The contributor reports
-+0.62% (-0.07% to +1.32%) for the same workload at `f45c4e11`. That is the
-contributor's measurement, not ours.
-
-- Deliver the behavior of the head that is current when the story starts. If
-  the head moved past `f45c4e11`, review what changed first.
-- Qualify that head merged with current master by the
-  [paired protocol](../../.agents/skills/lizard-process-pr/references/performance.md),
-  12 fresh launches each, on a quiet host. Every 95% upper bound must be
-  below 3%: Scala, Kotlin, Swift and Go through the API with `cognitive`,
-  and Scala through the API without it. The PR adds work to every Scala line
-  start, which runs without the extension too.
-- If a bound fails, correct the cost on the contributor's branch or in a
-  replacement, and measure again. If all pass, merge the PR as it is.
-- The PR's 12 new tests and the full suite pass on the merged result.
-
-Scope limits:
-
-- The statement endings that the PR names as unchanged stay as they are. A
-  Kotlin statement that ends in `(ready)!!` or in a variable named `match`
-  can still join the next sequence.
-- [#750](https://github.com/terryyin/lizard/pull/750) landed first and selects
-  its own cognitive counter, `_InterpolationCounter`, for Scala. This story
-  lands second, so it gives Scala one counter that does both and keeps both
-  sets of tests. With one statement of the Scala key example below changed to
-  `log(s"${if (ready) 1 else 0}")`, the method has cognitive complexity 4.
-  The story and plan of #750 are at
-  `9e290ac9302aacd470899eb432b608e8e4393cee:.planning/slice-plans/078-scala-interpolation-code/PLAN.md`.
-
-On December 24, `f45c4e11` merged into master `bc2ecdd5` without conflict.
-The full suite passed there, and both key examples gave the results below.
-
-**Key examples**
-
-- This Scala method has cognitive complexity 2. Today it has 1.
-
-  ```scala
-  def visible(enabled: Boolean, verified: Boolean): Boolean = {
-    val ready = enabled && verified
-    log(ready)
-    ready && enabled
-  }
-  ```
-
-- This Swift function has 3: one `if` and two AND sequences. Today it has 2.
-
-  ```swift
-  func visible(_ enabled: Bool, _ verified: Bool) -> Bool {
-      let ready = enabled && verified
-      if ready && enabled {
-          return true
-      }
-      return false
-  }
-  ```
-
-- A named operator at the end of a line continues the sequence. This Kotlin
-  function has 1.
-
-  ```kotlin
-  fun visible(a: Boolean, b: Boolean, c: Boolean, d: Boolean): Boolean =
-      a && b xor
-          c && d
-  ```
-
-- Go keeps its results. Its counter now shares the statement boundary check
-  with the three languages.
 
 <a id="go-nesting-depth-remainders"></a>
 
