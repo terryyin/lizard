@@ -44,6 +44,7 @@ class FunctionSignature(SwiftLikeStates):
     def __init__(self, context):
         super().__init__(context)
         self._parameters = None
+        self._trailing_comma = False
         self._type_depth = 0
         self._type_annotated = False
         self._accessor_name = None
@@ -83,8 +84,27 @@ class FunctionSignature(SwiftLikeStates):
             self._state = self._function_name
         return token in ('.', '?') or token[:1] == '<' and token[-1:] == '>' and len(token) > 1
 
-    def _receiver_annotation(self, _):
-        self._state = self._function_name
+    def _receiver_annotation(self, token):
+        if token == "[":
+            self.next(self._receiver_annotation_group, token)
+        else:
+            self._state = self._after_receiver_annotation_name
+
+    def _after_receiver_annotation_name(self, token):
+        if token == ".":
+            self._state = self._receiver_annotation
+        elif token == "(":
+            self.next(self._receiver_annotation_arguments, token)
+        else:
+            self.next(self._function_name, token)
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_function_name")
+    def _receiver_annotation_arguments(self, _):
+        pass
+
+    @CodeStateMachine.read_inside_brackets_then("[]", "_function_name")
+    def _receiver_annotation_group(self, _):
+        pass
 
     def _function_name(self, token):
         if token == "<":
@@ -94,8 +114,29 @@ class FunctionSignature(SwiftLikeStates):
             self.next(self._state_global, token)
         elif token == "@":
             self._state = self._receiver_annotation
+        elif token == "(":
+            self.next(self._anonymous_parameters, token)
         elif not self._receiver_type_end(token):
             return super()._function_name(token)
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_after_anonymous_parameters")
+    def _anonymous_parameters(self, token):
+        if self.br_count == 0:
+            self._trailing_comma = self.last_token == ','
+        elif self._parameters is None:
+            self._parameters = self.parameter_list(self.context)
+        elif token not in ('(', ')'):
+            self._parameters.read(token, self.last_token, self.br_count == 1)
+
+    def _after_anonymous_parameters(self, token):
+        # In `fun ((Int) -> Int)?.apply()`, only the list after the dot
+        # declares parameters. Let the name reader handle the dot after `?`.
+        parameters, self._parameters = self._parameters, None
+        if self._receiver_type_end(token):
+            self._state = self._function_name
+        else:
+            parameters.finish(self._trailing_comma)
+            self.next(self._expect_function_impl, token)
 
     @CodeStateMachine.read_inside_brackets_then("<>", "_function_name")
     def _template(self, tokens):

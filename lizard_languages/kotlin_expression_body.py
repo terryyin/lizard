@@ -43,8 +43,7 @@ class KotlinExpressionBody(KotlinStates):  # pylint: disable=R0902,R0903
             self._depth += self._BRACKETS.get(token, 0)
         else:
             self._read_operand(token)
-        # As in a block, a comma puts the reader in a name position.
-        if token in ('when', 'object', '{') or token == 'fun' and self.last_token != ',':
+        if token in ('when', 'object', '{', 'fun'):
             super()._state_global(token)
 
     def _read_operand(self, token):
