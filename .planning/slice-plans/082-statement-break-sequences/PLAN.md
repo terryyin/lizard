@@ -37,8 +37,7 @@ beyond the PR's.
 - The merged result has three reader hooks that end a sequence at a line
   start: `starts_new_logical_sequence` (TypeScript),
   `starts_statement_after_operand` (JavaScript family) and the PR's
-  `starts_statement`. This plan does not unify them. Slice 4 may, if its
-  correction rewrites that check anyway.
+  `starts_statement`. This plan does not unify them.
 - Corrections after the merge are commits on the story branch. The PR's
   branch accepts maintainer pushes, but the merge already carries its history.
 - Follow the [PR process](../../../.agents/skills/lizard-process-pr/SKILL.md).
@@ -64,8 +63,7 @@ candidate is a detached worktree of `bc2ecdd5` with `f45c4e11` merged in.
 
 **Open: the cost.** One launch cannot judge the bound. The two screening
 launches suggest that the cost is in the counter and not in the Scala
-reader. Slice 3 measures it with 12 launches each and decides whether
-slice 4 runs.
+reader. Slice 4 measures it with 12 launches each.
 
 ## Reorganization of oversized files
 
@@ -134,7 +132,34 @@ Accepted: merge commit `3e65c889` without conflict. Before it 7 failed and
 example gives 2 and the Swift example 3. The mixin is
 `lizard_ext/cognitive_statements.py`, and the largest file has 231 lines.
 
-### 3. Show unchanged results elsewhere and the cost of each workload
+### 3. Give Scala one counter for statement breaks and substitutions
+
+Type: Behavior
+
+Status: done
+
+Behavior: Given the story's Scala example with one statement changed to
+`log(s"${if (ready) 1 else 0}")`, when Lizard analyzes it with `cognitive`,
+the method has 4: two sequences, the `if` and its `else`. A sequence that
+continues around a string with a substitution stays one. The results of
+slice 2 and of #750 stand.
+
+#750 landed on master while slice 3 was measured. Merge master into the story
+branch. Take master's `scala_states.py`, which holds this plan's slice 1 split
+and #750's additions. Let `_InterpolationCounter` extend `_InfixCounter`, and
+keep the infix tracking of the outer sequence through a substitution.
+
+Proof: the combined example fails on master (3) and on slice 2 (2), and passes
+after the merge. Both sets of Scala tests and
+`nix develop -c python -m pytest test/test_extensions test/test_languages`
+pass. `cognitive_indent.py` and the Scala modules are at most 250 lines.
+
+Accepted: the combined example gives 4, against 3 on master and 2 on slice 2.
+The infix case after a substitution failed until the tracking was restored.
+4633 passed and 4 skipped, and the full suite and `make` pass on the merge.
+`cognitive_indent.py` has 242 lines.
+
+### 4. Show unchanged results elsewhere and the cost of each workload
 
 Type: Behavior
 
@@ -142,56 +167,35 @@ Status: planned
 
 Behavior: Given master and the story branch, sources without a statement
 break between two sequences get identical results, and the paired 95% upper
-slowdown bound of each workload is known.
+slowdown bound of each workload is below 3%.
 
-1. Record `shasum -c corpus.sha256` for the four corpus directories.
-2. Compare API results with `cognitive` loaded on all four. Explain every
-   difference by a second sequence after a statement break. Go has none.
-3. Run 12 fresh launches each of `api --extension cognitive` on `scala`,
-   `kt`, `swift` and `go`, and of `api` on `scala`, in rotation, with a new
-   `--out` each under `.planning/evidence/pr-733/`. Baseline: a detached
-   worktree of the master commit the story branch started from.
-4. Combine each comparison with `combine_launches.py`.
+Measured before #750 landed, `1d2afae0` against `d83635ec`, 12 launches each
+in rotation, none in parallel with another benchmark:
 
-Proof: the comparison shows no unexplained difference, and five combined
-reports exist. If all five say `passes`, skip slice 4. If one says
-`confirmed-slowdown`, slice 4 runs. If one says `inconclusive`, its gate
-stays pending under the
-[performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md):
-decide a quieter rerun of that whole comparison before it starts.
+- Kotlin with `cognitive`: +0.10%, -0.54% to +0.75%, `passes`.
+- Swift with `cognitive`: +0.50%, -0.68% to +1.68%, `passes`.
+- Go with `cognitive`: +0.07%, -0.76% to +0.91%, `passes`.
+- Scala with `cognitive`: +0.58%, -0.39% to +1.56%, `passes`.
+- Scala without extension: +0.39%, -0.12% to +0.90%, `passes`.
 
-Condition: a quiet host on AC power, for 60 launches of a minute or more.
-Check `uptime`, `pmset -g batt` and other Lizard sessions, because sibling
-stories use this host for timing. On December 24 the load average was 2.3 to
-3.1 with another preparation running. On a busy host, defer the timing and
-keep the comparison of results.
+The four corpora, 360 files with matching checksums and 672 functions, gave
+identical results. Kotlin, Swift and Go run none of the code that #750 or
+slice 3 changes, so their timings stand. Scala's do not.
 
-### 4. Bring a slowed workload below 3%
+1. Repeat the result comparison on all four corpora, with the merged master as
+   the baseline. Explain every difference by a second sequence after a
+   statement break.
+2. Repeat the two Scala comparisons, 12 fresh launches each in rotation,
+   the merged master against the story branch.
+3. Combine each with `combine_launches.py`.
 
-Type: Behavior
+Proof: no unexplained difference, and `passes` for both. If one says
+`confirmed-slowdown`, refine this plan with a correction, starting from
+`_InfixCounter._track_infix`. If one says `inconclusive`, decide a quieter
+rerun of that whole comparison before it starts, under the
+[performance rules](../../../.agents/skills/lizard-process-pr/references/performance.md).
 
-Status: planned
-
-Applies only when slice 3 confirms a slowdown.
-
-Behavior: Given the story branch, when the slowed comparison of slice 3 is
-measured again with 12 fresh launches, its upper bound is below 3%, and the
-results of slice 2 and the comparison of slice 3 are unchanged.
-
-Start with `cProfile` on the slowed corpus for master and the story branch,
-sorted by own time, and name the functions that gained calls. The first
-candidate is `_InfixCounter._track_infix` in `cognitive_indent.py`: after a
-logical operator it runs on every token until the sequence ends, and it only
-feeds the check at the next line start. That check can read `state.prev` and
-`state.prev2` when the line starts, as `starts_statement_after_operand`
-does for JavaScript. If the profile names another owner, or the correction
-needs more than this one check, stop and refine this slice first.
-
-Proof: the tests of slice 2 pass, the result comparison of slice 3 is
-repeated without a new difference, and `combine_launches.py` reports
-`passes` for each comparison that had missed. Measure the other comparisons
-again only if the correction touches code they run. The same host condition
-applies.
+Condition: AC power, and no other benchmark or heavy load during a launch.
 
 ## Verification and PR disposition
 
@@ -202,8 +206,7 @@ and `nix develop -c make`. Serialize every Nix entry in one checkout.
 After master has the merge and its hosted checks pass, confirm both key
 examples through the CLI on updated master, and confirm that #733 shows as
 merged. If GitHub left it open, close it with a comment that names the merge
-commit, when that action is authorized. Acknowledge any correction from
-slice 4 on the PR, when authorized. Delete `.planning/evidence/pr-733/` at
+commit, when that action is authorized. Delete `.planning/evidence/pr-733/` at
 wrap-up.
 
 ## Proof map
@@ -212,13 +215,13 @@ wrap-up.
 | --- | --- | --- |
 | Two statements give two sequences in Kotlin, Swift and Scala | 2 | The 7 tests that fail on master, and both key examples |
 | A continued sequence stays one | 2 | The 5 controls |
-| Go and sources without such breaks keep their results | 3 | The result comparison on four corpora |
-| Each of the five workloads has an upper bound below 3% | 3, 4 | Five combined launch reports |
+| Scala counts breaks and substitutions together | 3 | The combined example, and both sets of Scala tests |
+| Go and sources without such breaks keep their results | 4 | The result comparison on four corpora |
+| Each of the five workloads has an upper bound below 3% | 4 | Five combined launch reports |
 | #733 is merged or replaced | Verification | The PR's final state and the examples on master |
 
 ## Plan review
 
 Slice-plan refinement was not needed: four slices, each with one proof loop.
-One concern remains and it is bounded. Whether slice 4 runs, and how large it
-is, depends on the measurement in slice 3 and on the profile that opens
-slice 4. Slice 4 names the stop for a larger correction.
+During execution #750 landed, so slice 3 became the combined counter. The
+former slice 4 was dropped: no workload was slowed.
