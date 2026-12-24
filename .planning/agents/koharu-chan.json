@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Koharu-chan",
-  "email": "koharu-chan@example.org",
-  "identity": "SEED-091#pr-750-scala-interpolation",
-  "mode": "story-branch",
-  "branch": "claude/count-scala-code-inside-string-interpolation",
-  "host": "claude"
-}
