@@ -2,8 +2,8 @@
 // needs, resolved paths, the session choices a start may take, and the
 // publication authority and separate workspace that publishing requires.
 import { basename, dirname, join, resolve } from "node:path";
+import { agentProfileDirectory } from "../../dough-product-backlog/scripts/product-backlog-agent-identity.mjs";
 import {
-  agentProfileDirectory,
   agentReportError,
   profileAgentName,
 } from "../../dough-product-backlog/scripts/product-backlog-agent-profile.mjs";

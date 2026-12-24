@@ -21,6 +21,8 @@ review, its recording, and that publication never undo or block the run:
 report unavailable history, an unresolved log location, a refused write, or a
 stopped findings publication as attention with its next action under
 [completion attention](../../dough-land/references/completion-attention.md).
-With no supported findings, change no log and add no commit, publication, or
-wording. With supported findings, record and publish them as required, then apply
-that same completion-attention rule; their recorded IDs alone require no message.
+With supported findings, record and publish them as required. Otherwise change
+no log and add no commit or publication. Retain review context under
+[Report](../SKILL.md#report) and apply that same completion-attention rule
+whether or not findings exist; routine success and recorded IDs alone require
+no message.

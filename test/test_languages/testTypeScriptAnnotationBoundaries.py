@@ -3,8 +3,11 @@ import csv
 import io
 import subprocess
 import sys
+import unittest
 
 import pytest
+
+from lizard import FileAnalyzer, get_extensions
 
 from .testJavaScriptBindingBoundaries import SUFFIXES, functions, summaries
 
@@ -21,6 +24,27 @@ def test_labels_keep_actual_body_and_successor(suffix, statement):
     assert summaries(functions(source, suffix)) == [
         ('(anonymous)', 2 + ('if(' in statement or 'while(' in statement),
          1, 4, []), ('after', 2, 5, 5, ['tail'])]
+
+
+@pytest.mark.parametrize('suffix', ['ts', 'tsx', 'vue'])
+@pytest.mark.parametrize('assertion', [
+    'as number',
+    'satisfies number',
+    'as unknown as ReadonlyArray<number>',
+    'as unknown as Intl.\n    NumberFormat',
+    'as unknown as {\n    value: number\n  }',
+])
+def test_expression_arrow_ends_after_type_assertion(suffix, assertion):
+    source = """function build(value: number, cached: boolean) {
+  const evaluate = () => value %s
+  if (cached) return undefined
+  return evaluate
+}
+""" % assertion
+    arrow_end = 2 + assertion.count('\n')
+    assert summaries(functions(source, suffix)) == [
+        ('evaluate', 1, 2, arrow_end, []),
+        ('build', 2, 1, arrow_end + 3, ['value', 'cached'])]
 
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
@@ -79,7 +103,7 @@ def test_assertion_returns_runtime_delimiters(suffix, type_, container):
     ('number[]', 3), ('(n: number) => number', 3),
     ('Map<string, number[]>', 3),
     ('[number, { callback: () => number }]', 3),
-    ('T extends number ? {v: T} : string[]', 5), ('`p${string}`', 3)])
+    ('T extends number ? {v: T} : string[]', 4), ('`p${string}`', 3)])
 def test_nested_annotation_types_preserve_formals_and_runtime_arrows(suffix, type_, ccn):
     source = ('const f = (x: ' + type_ + ', y = flag ? 1 : 0): '
               + type_ + ' => x;\n' + AFTER)
@@ -239,3 +263,30 @@ def test_optional_member_marker_is_not_an_enclosing_runtime_decision(suffix, ext
     if extension == 'complextags':
         assert result[2].complex_tags == [['?', 1], ['?', 1]]
         assert result[3].complex_tags == [['?', 2]]
+
+class TestTypeLiteralKeywordMetrics(unittest.TestCase):
+    def test_parameter_literal_signature_has_no_control_flow(self):
+        code = 'function inspect(handler: { catch(): void }) { return handler; }'
+        self.assertEqual([('inspect', 1, 0, 0, 0)], self.metrics(code))
+
+    def test_return_literal_signature_has_no_control_flow(self):
+        code = 'function inspect(): { catch(): void } { throw new Error(); }'
+        self.assertEqual([('inspect', 1, 0, 0, 0)], self.metrics(code))
+
+    def test_catch_in_a_typed_parameter_default_still_counts(self):
+        code = """\
+function inspect(handler: { catch(): void } = (() => {
+  try { return getHandler(); } catch { return fallback; }
+})()) {
+  return handler;
+}
+"""
+        self.assertEqual([('(anonymous)', 2, 1, 1, 1), ('inspect', 2, 0, 0, 0)],
+                         self.metrics(code))
+
+    @staticmethod
+    def metrics(code):
+        analyzer = FileAnalyzer(get_extensions(['cognitive', 'nd', 'ns']))
+        functions = analyzer.analyze_source_code('handler.ts', code).function_list
+        return [(f.name, f.cyclomatic_complexity, f.cognitive_complexity,
+                 f.max_nesting_depth, f.max_nested_structures) for f in functions]

@@ -1,7 +1,9 @@
 """TypeScript declarations and type syntax excluded from runtime functions."""
 
+from .typescript_type_alias import TypeAliasDeclarationsMixin
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .javascript_expression import OPERAND_WORDS, ends_expression
+from .javascript_optional_recursion import UsingDeclaration
 from .js_style_regex_context import _EXPRESSION_KEYWORDS
 
 
@@ -9,33 +11,46 @@ from .js_style_regex_context import _EXPRESSION_KEYWORDS
 # it also handles the next token.
 DECLARATION_WORDS = frozenset((
     'declare', 'type', 'interface', 'abstract', 'class', 'const', 'let', 'var',
-    'as', 'satisfies'))
+    'as', 'satisfies', 'namespace', 'using'))
 # Type-only contextual words can be identifiers in runtime operand position.
 _EXPRESSION_PREFIXES = (
     _EXPRESSION_KEYWORDS | OPERAND_WORDS | {'default'}
 ) - {'as', 'satisfies', 'keyof'}
 
 
-class TypeScriptDeclarationsMixin:
+class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
+    _annotating_class_field = False
+
     def _handle_type_declaration(self, token):
-        if token in ('const', 'let', 'var'):
+        if token in ('const', 'let', 'var') or isinstance(token, UsingDeclaration):
             self._declaration_binding = True
+            if getattr(self.context, 'bare_recursive_functions', None):
+                self._recursive_declaration_kind = token
+                self._recursive_declaration_owner = self.context.current_function
+                self.next(self._read_declarator)
             self.last_tokens = self._prev_token = token
             return True
         elif token == 'class' and (not self.as_object or self._in_prop_value):
-            self._class_body_pending = True
+            self._class_body_pending += 1
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)
               and self._assertion_operand()):
-            self._consume_type_annotation()
+            self._consume_type_annotation(runtime_assertion=True)
             return True
         if token == 'declare':
             self._ts_declare = True
             return True
+        if token == 'class' and self.as_namespace and not (self._in_prop_value or self._ts_declare):
+            self._class_body_pending += 1
+        if token == 'namespace':
+            if not self._ts_declare:
+                self._maybe_read_namespace()
+            self._ts_declare = False
+            return False
         if token == 'function' and getattr(self, '_ts_declare', False):
             # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
+            self.context.abandon_declaration(begun=False)
 
             def skip_declared_function(t):
                 if t == ';' or self.context.newline:
@@ -49,66 +64,7 @@ class TypeScriptDeclarationsMixin:
         # Skip type alias declarations: type Name = { ... }
         # These contain arrow signatures that are not runtime functions.
         if token == 'type' and not self.as_object:
-            phase = [0]        # 0=expect name, 1=expect =, 2=after =
-            brace_count = [0]
-            generic_depth = [0]
-            name = ['']
-
-            def handle_type_alias(t):
-                if phase[0] == 0:
-                    if t and t[0].isalpha():
-                        name[0] = t
-                        phase[0] = 1
-                    else:
-                        self.last_tokens = 'type'
-                        self.next(self._state_global)
-                        self._state_global(t)
-                        return True
-                elif phase[0] == 1:
-                    if t == '<':
-                        generic_depth[0] = 1
-                        phase[0] = 3
-                    elif t == '=':
-                        phase[0] = 2
-                    elif t == ';':
-                        self.next(self._state_global)
-                        return True
-                    else:
-                        # `type` was a value, e.g. `f(type as string)`:
-                        # an alias name is followed only by '<' or '='.
-                        self.last_tokens = 'type'
-                        self.next(self._state_global)
-                        self._state_global(name[0])
-                        self._state_global(t)
-                        return True
-                elif phase[0] == 2:
-                    if t == '{':
-                        brace_count[0] = 1
-                        phase[0] = 4
-                    elif t == ';' or self.context.newline:
-                        self.next(self._state_global)
-                        if t != ';':
-                            self._state_global(t)
-                        return True
-                elif phase[0] == 3:
-                    if t == '<':
-                        generic_depth[0] += 1
-                    elif t == '>':
-                        generic_depth[0] -= 1
-                        if generic_depth[0] == 0:
-                            phase[0] = 1
-                elif phase[0] == 4:
-                    # A template literal type's '${' closes with '}' too.
-                    if t in ('{', '${'):
-                        brace_count[0] += 1
-                    elif t == '}':
-                        brace_count[0] -= 1
-                        if brace_count[0] == 0:
-                            self.next(self._state_global)
-                            return True
-                return False
-
-            self.next(handle_type_alias)
+            self._read_type_alias()
             return True
 
         # Skip interface declarations — method signatures are not runtime functions
@@ -125,6 +81,7 @@ class TypeScriptDeclarationsMixin:
                 elif t == '}' and brace_count:
                     brace_count -= 1
                     if brace_count == 0 and interface_started:
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
                         return True
                 return False
@@ -135,7 +92,10 @@ class TypeScriptDeclarationsMixin:
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
             self._in_abstract_context = True
+            self.context.abandon_declaration(begun=False)
             return True
+        if token == 'class' and self._class_body_pending:
+            self._remember_class_role()
         return False
 
     def _assertion_operand(self):
@@ -158,7 +118,7 @@ class TypeScriptDeclarationsMixin:
 
         def consume(token):
             nonlocal depth, braces
-            if token == '{':
+            if token in ('{', '${'):
                 braces += 1
             elif token == '}' and braces:
                 braces -= 1
@@ -175,13 +135,82 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self):
-        typeStates = TypeScriptTypeAnnotationStates(self.context)
+    def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
+                                 property_arrow_return=False, return_annotation=False):
+        typeStates = TypeScriptTypeAnnotationStates(
+            self.context, chained_assertions=chained_assertions,
+            runtime_assertion=runtime_assertion,
+            property_arrow_return=property_arrow_return, return_annotation=return_annotation)
+
+        if (return_annotation and self.started_function and not self._arrow_only_signature
+                and not self._expression_body and self.context.class_field_annotations):
+            typeStates.discard_signature = self._discard_typed_signature
+            typeStates.class_member = self.as_class
+        elif self._in_abstract_context and self.as_class:
+            # An abstract member has no function record to discard at the next member.
+            typeStates.class_member = True
+            self._in_abstract_context = False
 
         def callback():
-            if typeStates.saved_token:
-                self._replay_token(typeStates.saved_token)
+            class_field = self._annotating_class_field
+            self._annotating_class_field = False
+            token = typeStates.saved_token
+            if (token == 'new' and self.context.newline
+                    and (class_field or self.as_class and self._in_prop_value)):
+                self._read_class_new(token, after_field_type=True)
+            elif token:
+                self._replay_token(token)
+
+        # The keyword counter sees the next method before the field type ends.
+        if self._annotating_class_field or (self.as_class and self._in_prop_value and not return_annotation):
+            typeStates.class_member = True
         self.sub_state(typeStates, callback)
+
+    def _discard_typed_signature(self, annotation):
+        # A declaration contributes lines and tokens, but no runtime decisions.
+        function = self.context.current_function
+        function.abandoned = True
+        self.context.abandon_declaration()
+        if annotation.forgiven and not function.defined_in_function:
+            self.context.forgive = False
+        self.fold_into_enclosing_function()
+        # The enclosing function already counted the opening parenthesis.
+        self.context.current_function.nloc -= 1
+        self.context.current_function.token_count -= 1
+        self.started_function = None
+        self._in_prop_value = False
+
+    def _maybe_read_namespace(self):
+        if (not self.context.class_field_annotations
+                or self.context.fileinfo.filename.lower().endswith('.d.ts')):
+            return
+        if (self.as_object or self._binding_candidate) and not self.as_namespace:
+            return
+        if self._call_group or self._in_condition or self._open_groups:
+            return
+        previous = self.last_token
+        if previous in (None, ';', '}', 'export') or (
+                self.context.newline and ends_expression(previous)):
+            self.next(self._read_namespace_name)
+
+    def _read_namespace_name(self, token):
+        first = token[0]
+        if (token in ('in', 'instanceof')
+                or self.context.newline and self.last_token != '.'
+                or first.isascii() and not (first.isalpha() or first in '_$\\')):
+            self.next(self._state_global, token)
+        else:
+            self.next(lambda follower: self._read_namespace_body(token, follower))
+
+    def _read_namespace_body(self, name, token):
+        if token == '{':
+            self.read_object().as_namespace = True
+            self.last_tokens = self._prev_token = token
+        elif token == '.':
+            self.next(self._read_namespace_name)
+        else:
+            self.next(self._state_global, name)
+            self._replay_token(token)
 
     def _read_runtime_colon(self):
         binding = self._binding_candidate
