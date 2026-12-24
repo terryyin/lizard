@@ -113,6 +113,18 @@ class TestCognitiveOptionalRecursionScopes(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual([5, 3], cogc(filename, source))
 
+    def test_typed_call_through_a_loop_binding_in_a_braceless_body(self):
+        source = """
+            function dispatch<T>(handlers: Handler[], active: boolean) {
+              for (const dispatch of handlers)
+                if (active)
+                  dispatch?.<T>();
+            }
+        """
+        for filename in ('workflow.ts', 'workflow.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual([3], cogc(filename, source))
+
     def test_catch_binding_ends_before_the_optional_call(self):
         source = 'function run(n) { try {} catch (run) {} return run?.(n); }'
         self.assertEqual([2], cogc('retry.js', source))
