@@ -440,3 +440,39 @@ def test_only_the_unquoted_heredoc_of_a_line_has_code(openers, first, second):
     function, = analyze_file.analyze_source_code('banner.rb', source).function_list
 
     assert (function.end_line, function.nloc, function.cyclomatic_complexity) == (7, 7, 2)
+
+
+@pytest.mark.parametrize('default', [
+    '%(Hello #{format_name(user)})', '%(Hello #{names.join(", ")})', '/^#{names.join(", ")}/'])
+def test_an_interpolated_default_keeps_the_rest_of_the_method(default):
+    source = f'def greet(label = {default}, loud = false)\n  log if loud\nend\n'
+
+    function, = analyze_file.analyze_source_code('greet.rb', source).function_list
+
+    assert (function.parameter_count, function.end_line, function.cyclomatic_complexity) == (2, 3, 2)
+
+
+@pytest.mark.parametrize('description', ['%(shows #{role})', '%Q(shows #{roles.map { |r| r }})'])
+def test_an_example_keeps_its_percent_string_description(description):
+    source = f'it {description} do\n  visit if ready\nend\n'
+
+    function, = analyze_file.analyze_source_code('role_spec.rb', source).function_list
+
+    assert (function.name, function.end_line, function.cyclomatic_complexity) == (description, 3, 2)
+
+
+def test_an_append_of_a_negated_method_result_is_not_a_heredoc():
+    source = '''class Payment
+  def refund(ledger)
+    ledger <<-amount
+    audit if approved
+  end
+
+  def total
+    amount
+  end
+end
+'''
+    functions = analyze_file.analyze_source_code('payment.rb', source).function_list
+
+    assert [(f.name, f.end_line, f.cyclomatic_complexity) for f in functions] == [('refund', 5, 2), ('total', 9, 1)]

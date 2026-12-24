@@ -113,7 +113,7 @@ class Heredocs:
 
     def __init__(self, source):
         self.source = source
-        # Openers without a label line, and whether a label names a variable.
+        # Openers without a label line, and whether a name is a variable.
         # Each answer holds for the rest of the file.
         self.unclosed = set()
         self.variables = {}
@@ -123,19 +123,24 @@ class Heredocs:
         `source` from `start`, or -1 if no line follows. None if `<<` is an
         operator."""
         name = _COMMAND_NAME.search(before)
-        if start < 0 or opener in self.unclosed or name and self.variables.get(opener) or not (
+        label = opener.lstrip('<-~')
+        if start < 0 or opener in self.unclosed or name and self.variables.get(label) or not (
                 name or _EXPRESSION_START.search(before)):
             return None
-        label = opener.lstrip('<-~')
         indent = '[ \\t]*' if opener[2] in '-~' else ''
         closing = re.compile('^' + indent + label.strip('\'"`') + r'(?=\r?$)', re.M).search(source, start)
         if not closing or name and _DATA_MARKER.search(source, start, closing.start()):
             self.unclosed.add(opener)
             return None
-        if name and opener not in self.variables:
-            self.variables[opener] = (label[0].islower() or label[0] == '_') and bool(
-                re.search(_VARIABLE.replace('NAME', label), self.source))
-        return None if name and self.variables[opener] else closing.end()
+        if name and (label[0].islower() or label[0] == '_') and (
+                self._is_variable(label) or self._is_variable(name[0].split()[0])):
+            return None
+        return closing.end()
+
+    def _is_variable(self, name):
+        if name not in self.variables:
+            self.variables[name] = bool(re.search(_VARIABLE.replace('NAME', re.escape(name)), self.source))
+        return self.variables[name]
 
 
 _DATA_MARKER = re.compile(r"^__END__\r?$", re.M)
@@ -159,6 +164,7 @@ class RubyReader(RubylikeReader):
     def _code(self, tokens):
         keywords, name_before = _KEYWORDS, _NAME_BEFORE
         context = self.context
+        parser = self.parallel_states[0]
         name_follows = False
         for token in tokens:
             if token.isspace():
@@ -182,7 +188,8 @@ class RubyReader(RubylikeReader):
                 continue
             name_follows = token in name_before
             if token[0] in '%/' and '#{' in token and (
-                    token.startswith(('%(', '%Q(')) or token[0] == '/' and _has_code(token)):
+                    token.startswith(('%(', '%Q(')) or token[0] == '/' and _has_code(token)) and not (
+                        isinstance(parser, RubylikeStateMachine) and parser.reads_signature()):
                 parts = _interpolation_tokens(token)
                 if parts:
                     yield from self._code(_yield_unmarked(parts))

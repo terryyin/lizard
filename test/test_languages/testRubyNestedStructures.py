@@ -33,6 +33,7 @@ def test_conditions_in_separate_arguments_or_statements_are_siblings(statement):
     ('return if jobs.any? do _1.ready? end', 2),
     ('return if jobs.any? do |job| job.ready? end', 2),
     ('x if jobs.any? do _1.ready? end; y if b', 2),
+    ('return if users.any? { |u| u.jobs.any? do |j| j.active? end }', 2),
     ('x if jobs.any? do _1.ready? end && b\n  jobs.each do y end', 2),
     ('x ? y : z', 0),
 ])
