@@ -116,7 +116,7 @@ whether slice 5 runs.
 
 Type: Structure
 
-Status: planned
+Status: done
 
 Structure: Move the conditional and case label colon code out of
 `javascript_functions.py`, as decided above. Results do not change. Together
@@ -124,6 +124,10 @@ with slice 2 this leaves room for the lines the merge adds in slice 3.
 
 Proof: `nix develop -c python -m pytest test/test_languages test/test_extensions`
 passes before and after.
+
+Result: 4682 passed and 4 skipped on the untouched tree and after the move.
+The code is in `javascript_conditional_colons.py`, 99 lines.
+`javascript_functions.py` has 418.
 
 ### 2. Give ended signatures and async parameters their own modules
 
@@ -218,6 +222,37 @@ Proof: the tests of slice 3 pass, the result comparison of slice 4 is
 repeated without a new difference, and `combine_launches.py` reports
 `passes` for each comparison that had missed. The same host condition
 applies.
+
+## Review of the PR head
+
+Done December 24 before slice 3, on the diff of `b7af4392` against its merge
+base `dcb52b0c`. No defect was found, so the review gives slice 5 no work.
+
+- 122 forms of declarations, patterns, loops, `catch`, `switch`, parameters
+  and type annotations were scored in `.js`, `.jsx`, `.ts` and `.tsx`, each
+  against the same source with a call to another name. No form gets a wrong
+  point. Two miss it: G1 below, and TypeScript's `run!?.(n)`, where the bare
+  `run!(n)` gets none either. 21 more forms compared with the bare call
+  added G2.
+- The rewritten `JavaScriptBindings.read_token` returns the same events as
+  master's. Its early return covers exactly the tokens that master sent to
+  the expression branches.
+- 38 uses of `using` as a plain name, a declaration or a loop binding give the same
+  functions, CCN, tokens and lines with `cognitive` and without it. One
+  differs: with `cognitive`, the arrow in `using x: T = () => 1` is named
+  `x`, as it is after `const`. Without it the name stays `T`, as on master.
+
+## Story obligations
+
+### G1. A braceless loop body hides the name until its enclosing block ends
+Reported: slice 3 — "for (const run of n) run(); return run?.(n) gets no point"
+Story clause: "only when the call reaches the function itself"
+Disposition: no user cost "Today no optional call gets that point": the function keeps the score that it has today, and no wrong point is added. The PR states this limit in a comment, because no token ends such a body. The loop variable must carry the function's own name.
+
+### G2. An optional call in a parameter default gets no point
+Reported: slice 3 — "function run(n = run?.(1)) gets no point"
+Story clause: "only when the call reaches the function itself"
+Disposition: no user cost "Today no optional call gets that point": the function keeps the score that it has today. The plan's slice promises calls in the function's body.
 
 ## Verification and PR disposition
 
