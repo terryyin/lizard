@@ -8,7 +8,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [Keep type-only syntax in call type arguments out of TypeScript metrics](seeds/SEED-091-deferred-pr-corrections.md#pr-845-modified-ccn) — SEED-091#pr-845-modified-ccn ([plan](slice-plans/077-call-type-argument-syntax/PLAN.md))
 - [End logical sequences at statement breaks in Kotlin, Swift and Scala without slowing Scala](seeds/SEED-091-deferred-pr-corrections.md#pr-733-statement-breaks) — SEED-091#pr-733-statement-breaks ([plan](slice-plans/082-statement-break-sequences/PLAN.md))
-- [Count Scala code inside string interpolation](seeds/SEED-091-deferred-pr-corrections.md#pr-750-scala-interpolation) — SEED-091#pr-750-scala-interpolation ([plan](slice-plans/078-scala-interpolation-code/PLAN.md))
 
 ## Backlog list
 

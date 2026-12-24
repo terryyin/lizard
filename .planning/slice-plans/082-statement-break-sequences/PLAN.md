@@ -24,10 +24,10 @@ beyond the PR's.
 - At the start, read the PR head again. If it is not `f45c4e11`, review the
   new commits before slice 2.
 - At the start, check whether master contains
-  [#750](../../seeds/SEED-091-deferred-pr-corrections.md#pr-750-scala-interpolation).
+  [#750](https://github.com/terryyin/lizard/pull/750).
   If it does, the merge keeps both sets of Scala tests, and
   `_counter_for` in `cognitive_indent.py` selects one Scala counter that does
-  both. Its plan, `078-scala-interpolation-code`, has the combined example.
+  both. The story has the combined example.
 - The bound is measured on the retained snippet corpus
   `~/.cache/lizard-SEED-091-merged-batch/corpus/{scala,kt,swift,go}`, built on
   December 18 from test sources, with its `corpus.sha256`. The corpora of the
