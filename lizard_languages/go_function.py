@@ -9,6 +9,8 @@ import re
 
 
 _DECLARATION_NAME = re.compile(r'\s*(?!func\b)[^\W\d]\w*')
+# The keywords that signature_token reads ahead of.
+SIGNATURE_KEYWORDS = ('func', 'var')
 _CLOSING_BRACKET = {'(': ')', '[': ']', '{': '}'}
 
 
@@ -63,15 +65,14 @@ def signature_token(token, match):
     return GoToken(token, signature)
 
 
-def composite_literal_braces(matches):
-    """Find the braces of an explicit composite type and its literal."""
+def explicit_type_braces(matches):
+    """Find the braces of an explicit type, and of a literal that follows it."""
     braces = set()
     tokens = _SignatureTokens(matches, braces)
     tokens.read_type()
-    if tokens.peek() == '{':
-        braces.add(tokens.position)
-        return braces
-    return ()
+    # The reader records each brace that it peeks at.
+    tokens.peek()
+    return braces
 
 
 class _SignatureTokens:
@@ -80,7 +81,6 @@ class _SignatureTokens:
         self.pending = None
         self.count = 0
         self.braces = braces
-        self.position = None
 
     def peek(self, newlines=False):
         while self.pending is None:
@@ -93,10 +93,8 @@ class _SignatureTokens:
                     continue
             if token.isspace() and (token != '\n' or newlines):
                 continue
-            if self.braces is not None and match:
-                self.position = match.start()
-                if token == '{':
-                    self.braces.add(self.position)
+            if token == '{' and self.braces is not None:
+                self.braces.add(match.start())
             self.pending = token
         if newlines and self.pending == '\n':
             self.pending = None

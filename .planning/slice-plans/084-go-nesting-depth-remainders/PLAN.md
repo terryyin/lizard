@@ -332,6 +332,20 @@ Proof: the Go test files pass, the comparison of slice 5 is repeated without
 a new difference, and `combine_launches.py` reports `passes` for each
 comparison that had missed. The host condition of slice 6 applies.
 
+Progress: the profile named the two candidates above and the hook's work on
+parentheses. Two of three `if` and `for` headers hold no brace to mark, and
+one pattern match now tells, so they skip `mark_header_braces`. The tokenizer
+tests each token once, and `(` and `)` leave the hook first. The results of
+slice 5's comparison are byte-equal, and the full suite passes (5,469).
+
+Learning: a conversion to a type with braces outside parentheses, as in
+`for interface{}(n) == k {`, still lost a level of the header, which the goal
+of this plan promises to keep. No function of the library has that form. The
+type's braces now belong to the header too.
+
+The tokenizer changed for every Go file, so 12 new launches of both
+comparisons are declared here before the first one, not only of `nd`.
+
 ## Verification
 
 Run each slice's focused proof at its boundary. Before completion run the

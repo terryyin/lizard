@@ -23,6 +23,23 @@ class TestGoForHeaderNestingDepth(HeaderDepthTestCase):
             'for []bool{y}[0] {',
             'for i := []int{0}[0]; i < [2]int{1, n}[1]; i = []int{n}[0] {')
 
+    def test_conversion_to_a_type_with_braces_stays_in_the_header(self):
+        self.assert_depths_under(
+            {'work': 2},
+            'if interface{}(n) == k {',
+            'for interface{}(n) == k {',
+            'if x := interface{}(n); x != nil {',
+            'if interface{ Len() int }(q) == nil {',
+            'for i := interface{}(n); i != nil; {',
+            'if struct{ a bool }(v).a {',
+            'if []interface{}(v)[0] == nil {',
+            'if c := chan struct{}(v); c != nil {')
+
+    def test_function_literal_in_a_conversion_keeps_its_own_depth(self):
+        self.assert_depths_under(
+            {'work': 2, 'anonymous__0': 1},
+            'if v := interface{}(func() { if y { println(1) } }); y {')
+
     def test_literal_after_a_compound_assignment_stays_in_the_header(self):
         operators = ('+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=', '&^=')
         for header in ('for i := 0; i < n; i %s []int{1}[0] {', 'if n %s []int{1}[0]; y {'):

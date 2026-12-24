@@ -7,9 +7,13 @@ from functools import partial
 from .code_reader import CodeReader
 from .clike import CCppCommentsMixin
 from .golike import GoLikeStates
-from .go_function import GoToken, signature_token
-from .go_nesting import HEADER_KEYWORDS, GoNestingDepthMixin, mark_header_braces
+from .go_function import SIGNATURE_KEYWORDS, GoToken, signature_token
+from .go_nesting import (
+    HEADER_KEYWORDS, GoNestingDepthMixin, first_brace_is_body, mark_header_braces)
 from .token_pattern import compiled_token_pattern
+
+# One lookup passes most tokens on.
+_LOOKAHEAD_KEYWORDS = frozenset(HEADER_KEYWORDS + SIGNATURE_KEYWORDS)
 
 
 class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
@@ -37,22 +41,32 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
             yield from mark_header_braces(matches, token_class)
             return
 
+        lookahead_keywords = _LOOKAHEAD_KEYWORDS
         for match in matches:
             token = match[0]
-            if token in HEADER_KEYWORDS:
+            if token not in lookahead_keywords:
                 yield token
-                # A processor that reads ahead has not passed this keyword
-                # to the depth counter yet. Keep marking the remaining stream.
-                if state.last_token is not token:
-                    yield from mark_header_braces(matches, None, token)
-                    return
-                function = state.context.current_function
-                if getattr(function, 'go_header_braces', None) is not None:
-                    yield from mark_header_braces(matches, None, token, function)
                 continue
-            if token in ('func', 'var'):
-                token = signature_token(token, match)
+            if token not in HEADER_KEYWORDS:
+                yield signature_token(token, match)
+                continue
             yield token
+            # A processor that reads ahead has not passed this keyword
+            # to the depth counter yet. Keep marking the remaining stream.
+            if state.last_token is not token:
+                yield from mark_header_braces(matches, None, token)
+                return
+            function = state.context.current_function
+            if getattr(function, 'go_header_braces', None) is None:
+                continue
+            if first_brace_is_body(match, function):
+                for header_match in matches:
+                    token = header_match[0]
+                    yield token
+                    if token == '{':
+                        break
+            else:
+                yield from mark_header_braces(matches, None, token, function)
 
     def __call__(self, tokens, reader):
         self.context = reader.context

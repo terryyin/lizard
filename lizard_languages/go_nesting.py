@@ -2,7 +2,9 @@
 Nesting depth of Go headers and clauses
 '''
 
-from .go_function import composite_literal_braces, signature_token
+import re
+
+from .go_function import SIGNATURE_KEYWORDS, explicit_type_braces, signature_token
 
 
 # An if or for header keeps its nesting level until its body brace.
@@ -10,16 +12,36 @@ HEADER_KEYWORDS = ('if', 'for')
 # A clause of a switch or select. Only a case opens a level.
 _CLAUSE_KEYWORDS = ('case', 'default')
 # A bracket after an operand can index it. After these tokens a new
-# operand can start with an explicit array, slice, map or struct type.
+# operand can start with an explicit type. An element type follows 'chan'.
 # The shared pattern splits '&^', '<<', '>>' and '<-'. A custom tokenizer
 # can add them as single tokens.
 _OPERAND_STARTS = frozenset((
-    'if', 'for', 'range', ';', '(', '[', '{', ',', ':', '=', ':=',
+    'if', 'for', 'range', 'chan', ';', '(', '[', '{', ',', ':', '=', ':=',
     '&&', '||', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
     '+=', '-=', '&=', '|=', '^=', '<<=', '>>=',
 ))
-_LOOKAHEAD_TOKENS = frozenset(('func', 'var', '[', 'map', 'struct'))
+_LOOKAHEAD_WORDS = SIGNATURE_KEYWORDS + ('map', 'struct', 'interface')
+_LOOKAHEAD_TOKENS = frozenset(_LOOKAHEAD_WORDS + ('[',))
+# This also finds a word inside a longer name. That only costs the shortcut.
+_ANY_LOOKAHEAD_WORD = re.compile('|'.join(_LOOKAHEAD_WORDS))
+
+
+def _plain_header_pattern():
+    """Match up to the first brace of a header, if that is outside parentheses.
+
+    Parentheses can nest two deep. Brackets, strings and comments do not match.
+    The parts start with different characters, so a failing match takes time in
+    proportion to its length.
+    """
+    plain = r'''[^{}()\[\]"'`/]*'''
+    text = plain
+    for _ in range(2):
+        text = plain + r'(?:\(' + text + r'\)' + plain + ')*'
+    return re.compile(text + r'\{')
+
+
+_PLAIN_HEADER = _plain_header_pattern()
 
 
 class _HeaderBrace(str):
@@ -40,6 +62,9 @@ class GoNestingDepthMixin:  # pylint: disable=R0903
         Semicolons and literal braces inside an if or for header belong to
         the header. A clause ends at the next clause or with its switch.
         """
+        # Most of the depth tokens are parentheses.
+        if token in ('(', ')'):
+            return False
         function = self.context.current_function
         if token in HEADER_KEYWORDS:
             function.go_header_braces = 0
@@ -68,6 +93,14 @@ class GoNestingDepthMixin:  # pylint: disable=R0903
         return False
 
 
+def first_brace_is_body(keyword, function):
+    """Tell if the header after the matched keyword has no brace to mark."""
+    if function.condition_depth:
+        return False
+    header = _PLAIN_HEADER.match(keyword.string, keyword.end())
+    return header is not None and not _ANY_LOOKAHEAD_WORD.search(header[0])
+
+
 def mark_header_braces(matches, token_class, last_token=None, header=None):
     """Mark the braces of explicit types, and those directly inside brackets.
 
@@ -75,7 +108,7 @@ def mark_header_braces(matches, token_class, last_token=None, header=None):
     literals nested in the header are read through. Without one, read the
     rest of the source.
     """
-    literal_braces = set()
+    type_braces = set()
     # The open brackets and braces around the token. Only the nearest counts:
     # a function literal inside brackets has blocks of its own.
     enclosing = []
@@ -93,17 +126,17 @@ def mark_header_braces(matches, token_class, last_token=None, header=None):
             yield token
             continue
         if token in _LOOKAHEAD_TOKENS:
-            if token in ('func', 'var'):
+            if token in SIGNATURE_KEYWORDS:
                 token = signature_token(token, match)
             else:
                 if last_token in _OPERAND_STARTS:
-                    literal_braces.update(composite_literal_braces(
+                    type_braces.update(explicit_type_braces(
                         match.re.finditer(match.string, match.start())))
                 if token == '[':
                     enclosing.append(token)
         elif token == '{':
-            if match.start() in literal_braces or enclosing[-1:] == ['[']:
-                literal_braces.discard(match.start())
+            if match.start() in type_braces or enclosing[-1:] == ['[']:
+                type_braces.discard(match.start())
                 token = _HeaderBrace(token)
             enclosing.append(token)
         elif token in (']', '}') and enclosing:
