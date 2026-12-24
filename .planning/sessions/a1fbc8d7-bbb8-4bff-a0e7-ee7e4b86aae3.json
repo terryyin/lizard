@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "sessionId": "a1fbc8d7-bbb8-4bff-a0e7-ee7e4b86aae3",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-24T13:07:34.985Z",
+  "story": "SEED-091#go-nesting-depth-remainders",
+  "ranges": [
+    {
+      "base": "d23500481b014ca5f4f894551bb18024ef309c7e",
+      "candidate": "4b18417627af9e10a70d0e51b7e2fa0c0cca3cbf"
+    },
+    {
+      "base": "4b18417627af9e10a70d0e51b7e2fa0c0cca3cbf",
+      "candidate": "fdcfc920ac111086b5a743395cd3052d84eca08f"
+    },
+    {
+      "base": "fdcfc920ac111086b5a743395cd3052d84eca08f",
+      "candidate": "b71eb86ce50a0ec9e821757a8c389795417154e8"
+    },
+    {
+      "base": "b71eb86ce50a0ec9e821757a8c389795417154e8",
+      "candidate": "f5333304ce784c2dfbe990ce3dabbdc26f55175d"
+    },
+    {
+      "base": "f5333304ce784c2dfbe990ce3dabbdc26f55175d",
+      "candidate": "eda4eee163820777e37b7362273ba2beabee62ca"
+    },
+    {
+      "base": "eda4eee163820777e37b7362273ba2beabee62ca",
+      "candidate": "db0eb2729c75808e1111087d2802cde75eaf93a6"
+    },
+    {
+      "base": "db0eb2729c75808e1111087d2802cde75eaf93a6",
+      "candidate": "851725175933b8eef9d1f91017840cd7b8fd9784"
+    },
+    {
+      "base": "851725175933b8eef9d1f91017840cd7b8fd9784",
+      "candidate": "c2273bb2eeecb26b0eb477c7b763ce7dd4511088"
+    },
+    {
+      "base": "c2273bb2eeecb26b0eb477c7b763ce7dd4511088",
+      "candidate": "ae1d99ca8d11282dabbff5d39f09c11dcce298bd"
+    },
+    {
+      "base": "ae1d99ca8d11282dabbff5d39f09c11dcce298bd",
+      "candidate": "865506150e631253308f709d3d21300bcebc3473"
+    }
+  ]
+}

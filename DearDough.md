@@ -137,6 +137,22 @@ When slice planning names an already-oversized suite as the only proof home and 
   - Open Dough release: 0.3.125
   - Evidence: plan 081 at `102e0fea` put a test in `testLua.py` (505 lines, unmentioned) and all Ruby tests in `testRubyBlockEnds.py` (210 lines before about 70 more); session `75a95a41-6b74-4e90-acc2-e9c94b28b495`, refactor stop on 2026-12-22 between 18:33 and 18:39 +08:00; new files `testRubyModifierEnds.py` and `testLuaModifierEnds.py` at `d255622d`
   - Observed effect: The refactor pass split the Ruby file and stopped on `testLua.py`. The coordinator moved the new test to its own file, reran `make` and resumed the reviewer. No human decision was needed.
+- Execution: SEED-091#pr-750-scala-interpolation at `d8482e04`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 078 at `dd920476` settled the 1457-line `testScala.py` but not `lizard_languages/scala.py` (359 lines on master, 470 after the merge); refactor stop on 2026-12-24 between 14:41 and 14:51 +08:00; `scala_tokens.py` and `scala_states.py` at `d8482e04`
+  - Observed effect: The refactor pass stopped once. The coordinator wrote the split into the plan and resumed the same agent. Sibling plan 082, prepared for the same file, had settled its split. No human decision was needed.
+
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: 2026-12-22T21:30:09+08:00
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: commit `59ce6428`; plan 080 at `314c2270`, slice 7, history of the December 22 timing.
+  - Observed effect: After the timing gate failed, the coordinator applied the optimization the plan named to the reader hook itself, in a background session, and later ran both 24-launch timing series itself. Slices 1 to 3 and the merge slice went to implementation agents.
+  - Inference: The edit was a set lookup the plan had already described, and a fresh agent would have needed the timing context. The guidance does not say whether a repair inside a measuring slice needs delegation.
 
 ## DD-491 — Black assumed as selective formatter, then `git checkout` wiped the slice
 
@@ -307,6 +323,25 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: Slice 7 intervals became stale after later reader repairs and later trunk production changes. Several 12-launch comparisons were archived and restarted. Host load produced invalid short-batch launches and competing-load replacements. The final quiet series settled `api` inside 3% and left `api-parameters` and cognitive as confirmed slowdowns. Qualification was not claimed. PR #800 stayed open.
   - Inference: A shared host still cannot keep a 12-launch paired series quiet while trunk production keeps moving. Each session still writes its own driver, load check and replacement rule.
 
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T14:50:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `efe3f512`, slices 3 and 4; merge `749d43c7`.
+  - Observed effect: The first of 60 launches waited 61 minutes for other sessions' benchmarks. While the series waited and ran, until 18:17, #750 landed with its own Scala counter. The code had to be combined and Scala timed again with 24 launches in 28 minutes. Four of 88 launches were replaced for a recorded benchmark or load.
+  - Inference: Source freshness was checked before the series was queued, not when it could start. #750 was already Taken, so timing Scala last would have saved the first 24 Scala launches.
+
+- Execution: SEED-091#pr-845-modified-ccn at `afca855e`
+  - Timestamp: 2026-12-24T14:29:08+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 077 at `56f969a6`, slice 6.
+  - Observed effect: The 60 launches ran from about 14:30 to 17:37. The start check gave up after 10 minutes and launched on a busy host, so sibling sessions' work reached 14 of them. The replacements needed until about 19:10, and one of them overlapped again. #733 and #750 landed meanwhile, so the code had to be combined and checked again.
+  - Observed effect: One replaced launch had started over the load limit. The rule written beforehand did not name that as a reason to replace.
+  - Inference: A start check that never launches on a busy host would have avoided most of the replacements. Both the first and the final sets pass, so the verdict did not depend on them.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -330,6 +365,14 @@ Former local code: DD-499.
 [Account and evidence at ODF-622](https://github.com/terryyin/open-dough/blob/4fa00c92ce212898b57d297bdd6f90f30223b52a/docs/maintainer/findings/ODF-622.md#evidence-2026-12-07-lizard-dd-499).
 Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 
+- Execution: SEED-091#pr-845-modified-ccn at `afca855e`
+  - Timestamp: 2026-12-24T09:37:25+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 077 at `05f4d81f`, written December 21 against PR head `c0b1a8cd`; PR head `965ac261` of December 23; Take `6d517cc3`; replan `13eaa9da`.
+  - Observed effect: The story was taken with the decision to replace the PR's code, after the contributor had rebuilt that code on the landed #800 reader. The start reported a change since the readiness review. Slice 1 compared the heads, the developer chose to merge the PR, and the plan was rewritten before any code was written.
+
 ## ODF-141 — Fresh refactor passes on hook-sized slices cost more than they found
 
 <a id="dd-500"></a>
@@ -350,6 +393,14 @@ Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
   - Evidence: Plan 079, slices 1 to 4, commits `f3c117c4`, `9f3467f4`, `65e871e3` and `9bac8bb2`. Event date 2026-12-22.
   - Observed effect: The passes for slices 1 and 2, two verbatim moves already compared line by line, made no edits and used about 63,000 and 54,000 tokens. The passes for slices 3 and 4, which changed behavior, each made small useful edits.
   - Inference: A verbatim move with an accepted text comparison could be a stated reason to skip the pass.
+
+- Execution: SEED-091#go-nesting-depth-remainders at `4b184176`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: unknown
+  - Evidence: event date 2026-12-24; plan 084 at this log's revision, slice 1; commits `4b184176` to `85172517`.
+  - Observed effect: The pass for slice 1, a two-line product change with one new test file, made no edits and used about 59,000 tokens. The passes for slices 2, 3, 4 and 7 used about 71,000 to 90,000 tokens each, and each made a small useful edit.
 
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
@@ -394,6 +445,14 @@ Concrete defect. The story scope required keeping the PR's tests. After the 641-
   - Evidence: Plan 066 slice 7; conversation inventory on `8044d922` listed both names missing; restored tests in `testKotlinExpressionContinuation.py` and `testKotlinExpressionCallbacks.py`. Event date 2026-12-22.
   - Observed effect: The focused suite passed while two contributed tests were absent. Completion inventory caught the gap before wrap-up. Slice 7 restored both tests; the reader was unchanged.
 
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, slice 7; event dates 2026-12-22 and 2026-12-23.
+  - Observed effect: On December 22 a sibling session's suite ran from about 18:10 to 18:20 and spoiled a 12-launch set. The plan had no replacement rule, so one was written before the rerun. One launch of 11.07% then had to be kept by that rule and left `api` inconclusive. On December 23 from 07:21, with loads of 1.4 to 3.6, all 24 launches were kept at the first attempt in 28 minutes.
+
 ## DD-504 — Direct Python observations failed until PYTHONPATH was set inside Nix
 
 Other. This repository's analyzer is imported from the checkout. Direct `python` probes need `nix develop -c env PYTHONPATH=. python ...`. Setting `PYTHONPATH` outside Nix, or omitting it, raised `ModuleNotFoundError: lizard`. The same failure recurred after session compaction when the working form had to be reconstructed.
@@ -428,9 +487,100 @@ Concrete defect. The paired protocol keeps every valid launch, including bound-n
   - Evidence: `.git/worktrees/typescript-call-type-arguments-279d/open-dough/evidence/pr800-remeasure/run-remeasure.sh`; first driver used `set -euo pipefail`; later rewrite kept bound-not-met launches and continued after non-pass combine. Event date 2026-12-22.
   - Observed effect: A valid bound-not-met launch stopped the series. A later complete series left two combined files unwritten until they were combined by hand.
 
+## DD-506 — A design was built for four slices before its speed bound was measured
+
+Other. The story named a 3% slowdown bound as the condition for resolving the PR. The plan chose a replacement of the PR's design and placed the 12-launch timing after the behavior slices and the corpus comparison. Two launches of screening on the PR already existed. No launch of the replacement was taken before slice 1.
+
+### Occurrences
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: 2026-12-22T21:30:09+08:00
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, slices 1 to 7 and Current decisions; commits `13e97311`, `f0ffe036`, `d8671160`, `d35917b9`, `59ce6428`; merge `a7313b21`.
+  - Observed effect: The replacement gave 4.46% [3.92, 4.99] with `nd`, and 3.19% [2.44, 3.95] after one optimization. The developer then chose the PR's design, which gave -2.59% [-2.99, -2.17]. The replacement's production code from three slices was dropped by the merge. Its 25 tests and the corpus method were kept.
+  - Inference: One paired launch of a first working hook would have shown the cost of a generator step per token before the other slices. This is the reverse of the practice in DD-403.
+
+## DD-507 — Prose after a Disposition line failed the story obligation check
+
+Other. A story obligation entry in the plan carried one sentence of explanation after its `Disposition:` line. `story-obligations.mjs check` read the sentence as part of the disposition and answered `no-disposition`. Moving the sentence into the slice text passed the check.
+
+### Occurrences
+- Execution: SEED-091#pr-820-go-if-initializers at `13e97311`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-fable-5-2
+  - Open Dough release: 0.3.125
+  - Evidence: plan 080 at `314c2270`, Story obligations G1 and slice 5; event date 2026-12-23, before commit `8cc5458c`.
+  - Observed effect: One delivery attempt stopped, and the entry was rewritten once.
+  - Inference: The reason code did not say that trailing text was the cause.
+
+## DD-508 — A conditional slice whose condition is false has no status
+
+Other. The plan format accepts only `planned` and `done` for an ordered slice. A slice that applies only under a condition can end as neither when the condition turns out false.
+
+### Occurrences
+- Execution: SEED-091#pr-750-scala-interpolation at `d8482e04`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 078 at `dd920476`, slice 4 "Applies only when slice 1 found #733's Scala counter on master"; `story-obligations.mjs check` answered `unreadable-slices` for `Status: skipped` on 2026-12-24 between 15:49 and 15:51 +08:00; `eb5844d0`.
+  - Observed effect: One delivery attempt stopped. The slice was removed from the ordered slices, and its reason and remaining duty moved to Current decisions.
+  - Inference: Planning could keep such work as a decision with a trigger until the condition holds.
+- Execution: SEED-091#pr-733-statement-breaks at `fe51754e`
+  - Timestamp: 2026-12-24T18:18:00+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 082 at `1d2afae0`, slice 4 "Applies only when slice 3 confirms a slowdown"; plan at `b8fcd58b`.
+  - Observed effect: No workload was slowed, so the slice was removed from the ordered slices when the plan was revised. No delivery attempt stopped.
+
+## DD-509 — Two sibling stories each split the same oversized file
+
+Other. Two plans that ran at the same time both edited `lizard_ext/cognitive_brace.py`, which was over 250 lines, and each settled its own split. Neither plan named the other's. Source freshness compares the story and the plan, not the production files of sibling branches.
+
+### Occurrences
+- Execution: SEED-091#pr-845-modified-ccn at `afca855e`
+  - Timestamp: 2026-12-24T14:28:25+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: `cognitive_body_endings.py` at `6dd3a697`; `cognitive_statements.py` at `d83635ec`, 19 minutes later in SEED-091#pr-733-statement-breaks; merge `38121fc5`.
+  - Observed effect: #733 landed first. The merge conflicted in `cognitive_brace.py`, and this story's split was dropped because master's already met the limit. The full suite, `make` and the corpus comparison were run again on the merged tree.
+  - Inference: The second run of the checks was due anyway, because master had moved. The avoidable cost was one split and one conflict.
+
+## DD-510 — Python 3.8 runs for the first time after the landing
+
+Other. Hosted runs on a branch use only Python 3.13, and `nix develop` has 3.9. Master's run adds 3.8, 3.14 and Windows. A defect that shows only on 3.8 passes every check before the landing and turns master red.
+
+### Occurrences
+- Execution: SEED-091#pr-845-modified-ccn at `afca855e`
+  - Timestamp: 2026-12-24T19:20:55+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: cause `6dd3a697`; [run 51574202954](https://github.com/terryyin/lizard/actions/runs/51574202954); `.github/workflows/python-app.yml`.
+  - Observed effect: 11 tests failed on 3.8 after the landing. `[*generator(tokens), next(tokens)]` reads in another order before 3.9. The branch runs, the full suite on 3.9 and the refactor pass had all passed.
+  - Inference: One full suite on 3.8 before the landing takes about 30 seconds and would have caught it.
+
+## DD-511 — A proof run passed on code that the edit had not reached
+
+Other. Agents edited files with a script and started the proof in the same step. When the script changed nothing, the proof ran on the old code. A renaming edit is the risky case, because the old code passes too.
+
+### Occurrences
+- Execution: SEED-091#go-nesting-depth-remainders at `4b184176`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: unknown
+  - Evidence: event date 2026-12-24; plan 084 at this log's revision, slices 2 and 4; commits `fdcfc920` and `f5333304`; the agents' reports.
+  - Observed effect: In slice 2 a run meant as the green proof failed, because the product edit had not been applied. In the refactor pass of slice 4 the first rename had no effect, and its proof passed on the unedited code. Both agents noticed, applied the edit and ran the proof again.
+  - Inference: Checking the diff before the proof starts would have shown both. The cost here was two short runs.
+
 ## Retention
 
-- Highest allocated local number: 505
+- Highest allocated local number: 511
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-11-07): `7129516bc5bd9ba57f370a6353ffe0e10eb1c861:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`483d3a1e8f0ea24b929675b9a195faca48ac8f47:docs/maintainer/findings/`).
