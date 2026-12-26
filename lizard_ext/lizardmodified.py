@@ -22,6 +22,11 @@ class LizardExtension(object):  # pylint: disable=R0903
                 reader.context.add_condition(-1)
                 if hasattr(reader.context, "add_nd_condition"):
                     reader.context.add_nd_condition(-1)
+            elif getattr(token, 'is_switch_arm', False):
+                # A C# switch expression arm, counted by its reader.
+                reader.context.add_condition(-1)
+                if hasattr(reader.context, "add_nd_condition"):
+                    reader.context.add_nd_condition(-1)
             yield token
 
     @staticmethod
