@@ -342,6 +342,17 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
   - Observed effect: One replaced launch had started over the load limit. The rule written beforehand did not name that as a reason to replace.
   - Inference: A start check that never launches on a busy host would have avoided most of the replacements. Both the first and the final sets pass, so the verdict did not depend on them.
 
+- Execution: SEED-091#pr-774-optional-recursion at `8aa0baeb`
+  - Timestamp: 2026-12-25T00:35:11+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 083 at this log's revision, slices 4 and 5; correction `8f75a4cb`; merge `4af08f39`.
+  - Observed effect: Two series of 48 launches ran, at 00:31 to 01:24 and 03:26 to 04:13. Another session's test suites and benchmark overlapped three launches of the first. They were set aside and replaced under a rule written before the later launches ended. None of the second series was replaced.
+  - Observed effect: The first series confirmed a slowdown of JavaScript with `cognitive` at an upper bound of 4.08%, and one launch in it gave +10.14% while the load rose. No rule named load at the end of a launch, so it was kept. After a small correction, the second series passed at 2.19%.
+  - Observed effect: The second series waited for a batch of pull requests that changed the same reader, and measured the merged tree, so the landing needed no third series.
+  - Inference: The two series differ in correction, baseline and host load, so they do not show how much the correction saved.
+
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
 <a id="dd-498"></a>
@@ -401,6 +412,14 @@ Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
   - Open Dough release: unknown
   - Evidence: event date 2026-12-24; plan 084 at this log's revision, slice 1; commits `4b184176` to `85172517`.
   - Observed effect: The pass for slice 1, a two-line product change with one new test file, made no edits and used about 59,000 tokens. The passes for slices 2, 3, 4 and 7 used about 71,000 to 90,000 tokens each, and each made a small useful edit.
+
+- Execution: SEED-091#pr-774-optional-recursion at `8aa0baeb`
+  - Timestamp: 2026-12-24T20:33:01+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: plan 083 at this log's revision; commits `8aa0baeb`, `0a3697be`, `738c25c4` and `8f75a4cb`.
+  - Observed effect: The passes for slices 1, 2, 3 and 5 made no edits and used about 56,000, 65,000, 96,000 and 48,000 tokens. Slices 1 and 2 were verbatim moves. A review of the merge with master used about 72,000 and found one comment that had come to stand above the wrong line.
 
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 

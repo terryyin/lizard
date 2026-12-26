@@ -7,7 +7,7 @@ from .javascript_expression import (
     end_before_line_token, mark_class_field_semicolon, mark_class_field_start)
 from .typescript_signatures import (
     ReturnTypeColon, constructor_has_function_type, is_generator_method,
-    read_parameter_group, return_type_colon)
+    read_async_question, read_parameter_group, return_type_colon)
 from .typescript_tokens import (
     _COMMENT_STARTS, _ConstructorTypeOpen, _MAPPED_TYPE_QUESTION,
     _MARKED_PUNCTUATION, _MEMBER_ACCESS, _MemberName, _NAMED_KEYWORDS,
@@ -15,10 +15,9 @@ from .typescript_tokens import (
     _STRUCTURE_KEYWORDS, _TYPE_ARGUMENT_COMMA, _ends_a_number,
     read_export_name)
 from .typescript_type_alias import TypeAliasContext, TypeAliasName
-from .typescript_type_arguments import followed_by_new_statement
+from .typescript_type_arguments import _read_type_arguments, followed_by_new_statement
 from .typescript_type_lookahead import (
-    _mapped_type_modifier, _read_type_arguments, generic_arrow_markup,
-    read_call_angle)
+    _mapped_type_modifier, generic_arrow_markup, read_call_angle, using_declaration)
 
 
 class TypeScriptPreprocessMixin:
@@ -57,7 +56,8 @@ class TypeScriptPreprocessMixin:
         tokens = iter(self.code_tokens(tokens))
         type_alias = None
         type_arguments, mark_call_commas = None, False
-        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export'}
+        # A processor can read ahead before the cognitive counter starts.
+        special_tokens = marked_punctuation | name_keywords | {'(', 'type', 'export', 'using'}
         if not self.context.class_field_annotations:
             special_tokens |= {'class'}
         while True:
@@ -102,14 +102,7 @@ class TypeScriptPreprocessMixin:
                             if signature is not None:
                                 signatures.pop()
                                 member_access = False
-                                tokens, lookahead = tee(tokens)
-                                follower = next((item for item in lookahead if not (
-                                    item.isspace() or item.startswith(_COMMENT_STARTS))), None)
-                                del lookahead
-                                if follower in (':', ',', ')'):
-                                    token = _NON_RUNTIME_QUESTION
-                                else:
-                                    signature._begin_grouped_async_expression()
+                                tokens, token = read_async_question(tokens, token, signature)
                                 yield token
                                 break
                         signatures.pop().end_signature_before(token)
@@ -173,6 +166,13 @@ class TypeScriptPreprocessMixin:
                                     break
                         elif member_access:
                             before_dot = token == '.' and state.last_token
+                            if token == '?.' and self.context.bare_recursive_functions:
+                                token = state.optional_call_binding(token)
+                    elif (token == 'using' and not member_access
+                          and self.context.bare_recursive_functions is not None):
+                        token, tokens = using_declaration(token, tokens, state)
+                        yield token
+                        break
                     elif (token == '<' and self.context.class_field_annotations
                           and active_js_state(state)._prev_token == 'new'):
                         if call_type_open:

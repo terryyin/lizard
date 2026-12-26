@@ -1,21 +1,13 @@
-"""Look ahead after '<' and step through type arguments while preprocessing."""
+"""Look ahead after '<', `using` and a mapped type's '?' while preprocessing."""
 
 from itertools import islice, tee
 
 from .javascript_expression import active_js_state
+from .javascript_optional_recursion import UsingDeclaration
 from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
-from .typescript_type_arguments import TypeArguments, packed_type_arguments
-
-
-def _read_type_arguments(arguments, token, state):
-    if arguments is not None:
-        remaining, closed = arguments(token)
-        return remaining, closed, arguments.simple
-    if token == '<':
-        return (TypeArguments() if state.type_argument_context() else None), False, False
-    return None, packed_type_arguments(token) and state.type_argument_context(), True
+from .typescript_type_arguments import TypeArguments, _read_type_arguments
 
 
 _GENERIC_ARROW_PREFIXES = frozenset((
@@ -215,6 +207,33 @@ def _read_async_angle(tokens, state, member_access):
         confirmed = bool(call_type_argument_list(lookahead, state)[0])
         del lookahead
     return tokens, [], confirmed
+
+
+def starts_using_declaration(tokens, state):
+    """Whether tokens after `using` name a resource on the same line."""
+    for binding in tokens:
+        if any(line_break in binding for line_break in ('\n', '\r', '\u2028', '\u2029')):
+            return False
+        if not binding.isspace() and not binding.startswith(_COMMENT_STARTS):
+            break
+    else:
+        return False
+    if not binding.replace('$', '_').isidentifier():
+        return False
+    follower = next((token for token in tokens
+                     if not token.isspace() and not token.startswith(_COMMENT_STARTS)), '')
+    if follower != 'of' or binding == 'of':
+        return follower in ('=', ':')
+    return state.starts_for_binding()
+
+
+def using_declaration(token, tokens, state):
+    """Mark a `using` that declares a resource, and keep the tokens after it."""
+    tokens, lookahead = tee(tokens)
+    if starts_using_declaration(lookahead, state):
+        token = UsingDeclaration(token)
+    del lookahead
+    return token, tokens
 
 
 def _mapped_type_modifier(tokens):

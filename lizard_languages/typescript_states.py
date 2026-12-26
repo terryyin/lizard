@@ -65,6 +65,9 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                 self._prev_token = '.'
             return
         if token == 'function' and not getattr(token, 'is_member_name', False):
+            if getattr(self.context, 'bare_recursive_functions', None) is not None:
+                self._explicit_function = True
+                self._local_function_declaration = self._starts_local_function_declaration()
             self._function_operand = self._starts_function_operand()
             if self.started_function and not self.as_object:
                 self._pop_function_from_stack()
@@ -212,6 +215,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
             elif token == ',' and not getattr(token, 'is_type_argument_comma', False):
                 if self._declaration_binding is not None:
                     self._declaration_binding = True
+                    if self._recursive_declaration_kind:
+                        self.next(self._read_declarator)
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
         self.last_tokens = token

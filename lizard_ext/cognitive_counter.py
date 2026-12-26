@@ -45,6 +45,7 @@ class _Counter(_NextTokenJudgments, _FunctionCandidates):
         self.profile = profile
         if profile.nested_functions:
             self.context.cognitive_formals_end = None
+            self.context.bare_recursive_functions = set()
         self.gated = gated
         self.logical_ops = frozenset(
             getattr(reader, 'logical_operators', ())) - _UNARY_OR_COALESCING
@@ -138,7 +139,7 @@ class _Counter(_NextTokenJudgments, _FunctionCandidates):
             del self.candidates[:]
             self._release(*list(self.held))
         for function, state, candidate in self.possible_recursions:
-            if not (state.recursed or candidate.starts_function):
+            if not state.recursed and candidate.calls(function):
                 state.recursed = True
                 function.cognitive_complexity += 1
 

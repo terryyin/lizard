@@ -1,6 +1,7 @@
 """State lifecycle and statement-block handling for JavaScript and TypeScript."""
 
 from .code_reader import CodeStateMachine
+from .javascript_expression import ends_expression
 
 
 class TypeScriptStateLifecycleMixin:
@@ -84,10 +85,16 @@ class TypeScriptStateLifecycleMixin:
                 and not self._pending_bindings
                 and self.last_tokens in ('', ';', '{'))
 
-    def _expecting_condition_and_statement_block(self, token):
-        def callback():
-            self.next(self._expecting_statement_or_block)
+    def starts_for_binding(self):
+        state = self
+        while isinstance(state._state, TypeScriptStateLifecycleMixin):
+            condition = state._state
+            if state._condition_kind == 'for' and condition._in_condition:
+                return condition.last_token in (None, 'await')
+            state = condition
+        return False
 
+    def _expecting_condition_and_statement_block(self, token):
         if token == "await":
             return
 
@@ -96,24 +103,62 @@ class TypeScriptStateLifecycleMixin:
             return
 
         if self._condition_kind == 'catch':
+            function = self.context.current_function
+            binding = None
+
             def catch_callback(summary):
                 self.context.add_condition(summary.defaults)
-                callback()
+                if binding and binding.shadowed:
+                    self._read_scoped_body({function})
+                else:
+                    self.next(self._expecting_statement_or_block)
 
-            self._read_binding_candidate(')', catch_callback, track_complexity=False)
+            candidate = self._read_binding_candidate(')', catch_callback, track_complexity=False)
+            functions = getattr(self.context, 'bare_recursive_functions', None)
+            if functions is not None and function in functions:
+                binding = candidate.track_recursive_name(function.unqualified_name)
             return
 
         condition = self.__class__(self.context)
         condition._in_condition = True  # `for ({a = 1} of b)`: no block
+
+        def callback():
+            if condition.recursive_local_shadows:
+                self._read_scoped_body(condition.recursive_local_shadows)
+            else:
+                self.next(self._expecting_statement_or_block)
+
         self.sub_state(condition, callback)
 
-    def _expecting_statement_or_block(self, token):
+    def _read_scoped_body(self, shadows):
+        def read_body(token):
+            if token != '{':
+                # No token ends this body, so the name stays hidden until the enclosing block ends.
+                self.recursive_local_scope().update(shadows)
+            self._expecting_statement_or_block(token, shadows)
+
+        self.next(read_body)
+
+    def _starts_local_function_declaration(self):
+        if (self.last_token == 'async' and self._prev_token == 'async'
+                and not self.context.newline):
+            return getattr(self, '_async_declaration_start', False)
+        return self._at_function_declaration_start()
+
+    def _at_function_declaration_start(self):
+        return (self._prev_token in ('', ';', '{', '}')
+                or self._prev_token == ':' and self._case_body_start
+                or self.context.newline and ends_expression(self._prev_token))
+
+    def _expecting_statement_or_block(self, token, shadows=None):
         def callback():
             self._prev_token = ''
             self.next(self._state_global)
         if token == "{":
-            self.sub_state(
-                self.__class__(self.context), callback)
+            body = self.__class__(self.context)
+            if shadows:
+                body.recursive_local_shadows = shadows
+            self.sub_state(body, callback)
         else:
             self._prev_token = ''
             self.next(self._state_global, token)

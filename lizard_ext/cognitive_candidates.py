@@ -45,6 +45,7 @@ class _FunctionState(object):  # pylint: disable=R0902,R0903
         self.pending_logical_word = False
         self.pending_jump_line = None
         self.pending_call = False
+        self.pending_optional_call = None
         self.pending_ifs = []   # python: bracket depth of unclassified 'if's
         self.lambda_scan = None
         self.lambda_pdepth = 0

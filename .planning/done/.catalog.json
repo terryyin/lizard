@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-091_pr-774-optional-recursion.json",
+      "identity": "SEED-091#pr-774-optional-recursion",
+      "completedAt": "2026-12-24T20:19:52.745Z",
+      "blob": "239a70b004dfc55093e142683df37bb6c0861cf1"
+    },
+    {
       "fileName": "SEED-091_go-nesting-depth-remainders.json",
       "identity": "SEED-091#go-nesting-depth-remainders",
       "completedAt": "2026-12-24T13:01:35.951Z",

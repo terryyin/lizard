@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "agent": "Sola-chan",
-  "email": "sola-chan@example.org",
-  "identity": "SEED-091#pr-774-optional-recursion",
-  "mode": "story-branch",
-  "branch": "claude/tell-optional-recursion-from-a-call-to-a-paramet",
-  "host": "claude"
-}

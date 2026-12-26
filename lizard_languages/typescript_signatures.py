@@ -5,6 +5,7 @@ from itertools import tee
 from .code_reader import MemberName
 from .javascript_bindings import JavaScriptBindings
 from .javascript_expression import ends_expression, starts_statement
+from .typescript_tokens import _COMMENT_STARTS, _NON_RUNTIME_QUESTION
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 from .typescript_type_arguments import TypeArguments, can_take_type_arguments
 
@@ -219,4 +220,15 @@ def read_parameter_group(tokens, token, state, property_state, arrow_state):
         unnamed = property_state is not None
     if unnamed:
         property_state.function_name = ''
+    return tokens, token
+
+
+def read_async_question(tokens, token, state):
+    """Look ahead from the '?' after a parameter named async."""
+    tokens, lookahead = tee(tokens)
+    follower = next((item for item in lookahead if not (
+        item.isspace() or item.startswith(_COMMENT_STARTS))), None)
+    if follower in (':', ',', ')'):
+        return tokens, _NON_RUNTIME_QUESTION
+    state._begin_grouped_async_expression()
     return tokens, token

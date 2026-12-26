@@ -50,6 +50,16 @@ class _NextTokenJudgments(object):
 
     def _resolve_pending(self, token):
         state = self.state
+        optional_call = state.pending_optional_call
+        if optional_call is not None:
+            if token == '(' and not state.recursed:
+                self.possible_recursions.append((self.function, state, optional_call))
+            state.pending_optional_call = None
+            state.pending -= 1
+        if (state.pending_call and token == '?.' and state.prev2 not in ('.', '?.')
+                and getattr(token, 'function', None) is self.function):
+            state.pending_call = False
+            state.pending_optional_call = token
         if state.pending_call:
             state.pending_call = False
             state.pending -= 1
