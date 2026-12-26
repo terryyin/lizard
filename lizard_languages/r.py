@@ -2,8 +2,10 @@
 Language parser for R
 '''
 
+from collections import deque
+
 from .code_reader import CodeReader, CodeStateMachine
-from .r_declaration import RDeclarationMixin, is_r_identifier_token
+from .r_declaration import MAX_RECENT_TOKENS, RDeclarationMixin, is_r_identifier_token
 from .script_language import ScriptLanguageMixIn
 
 
@@ -38,7 +40,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     @property
     def previous_code_token(self):
         tokens = self.parallel_states[0].recent_tokens
-        return tokens[-1] if tokens else None
+        return next((token for token, _ in reversed(tokens) if not token.isspace()), None)
 
     def preprocess(self, tokens):
         """Preprocess tokens - for now just pass them through."""
@@ -73,7 +75,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
 
     def __init__(self, context):
         super(RStates, self).__init__(context)
-        self.recent_tokens = []  # Track recent tokens to find function names
+        self.recent_tokens = deque(maxlen=MAX_RECENT_TOKENS)  # With their lines, to find function names
         self.brace_count = 0  # Track brace nesting for function bodies
         self.in_braced_function = False  # Track if current function uses braces
         self.additional_function_names = []  # Store additional names for multiple assignment

@@ -1,8 +1,8 @@
 """R function declaration name recovery and parameter header consumption."""
 
 _LEFT_ASSIGNMENT_OPS = ('<-', '=')
-_NAME_STOP_TOKENS = ('function', '\\', '(', ')', '{', '}', '\n')
-_MAX_RECENT_TOKENS = 10
+# Enough for the pieces and spaces of a chain of assigned names.
+MAX_RECENT_TOKENS = 64
 
 
 def is_r_identifier_token(token):
@@ -10,46 +10,48 @@ def is_r_identifier_token(token):
     return token.replace('_', 'a').replace('.', 'a').isalnum() or token == '.'
 
 
-def has_left_assignment(recent_tokens):
-    """Return True when recent tokens end with `<assignment_op>, 'function'`."""
-    return len(recent_tokens) >= 2 and recent_tokens[-2] in _LEFT_ASSIGNMENT_OPS
+def _is_name_piece(token):
+    return token != 'function' and is_r_identifier_token(token)
+
+
+def _recent_words(recent_tokens):
+    """Read the words back from the last one.
+
+    The tokenizer splits `my.func` into pieces. Only adjacent pieces make
+    one name, so the end of the previous statement stays out of it.
+    """
+    word = name_line = None
+    for token, line in reversed(recent_tokens):
+        is_piece = _is_name_piece(token)
+        if is_piece and name_line == line:
+            word = token + word
+            continue
+        if word is not None:
+            yield word
+        word = None if token.isspace() else token
+        name_line = line if is_piece else None
+    if word is not None:
+        yield word
 
 
 def extract_left_assignment_names(recent_tokens):
-    """Recover left-assigned function names from recent tokens, left to right."""
-    if len(recent_tokens) < 3:
-        return ["(anonymous)"]
+    """Recover the names assigned to the last token, `function`, left to right.
 
+    None means that nothing assigns it.
+    """
     # For multiple assignment like: a <- b <- c <- function(...)
-    # recent_tokens ends with [..., 'a', '<-', 'b', '<-', 'c', '<-', 'function']
-    assignment_index = len(recent_tokens) - 2
+    words = _recent_words(recent_tokens)
+    next(words)
+    if next(words, None) not in _LEFT_ASSIGNMENT_OPS:
+        return None
     function_names = []
-    i = assignment_index - 1
-    current_name_tokens = []
-
-    while i >= 0:
-        token = recent_tokens[i]
-
-        if token in _LEFT_ASSIGNMENT_OPS:
-            if current_name_tokens:
-                function_names.append(''.join(reversed(current_name_tokens)))
-                current_name_tokens = []
-            i -= 1
-            continue
-
-        if token in _NAME_STOP_TOKENS:
+    for name in words:
+        if not _is_name_piece(name):
             break
-
-        if is_r_identifier_token(token):
-            current_name_tokens.append(token)
-            i -= 1
-        else:
+        function_names.insert(0, name)
+        if next(words, None) not in _LEFT_ASSIGNMENT_OPS:
             break
-
-    if current_name_tokens:
-        function_names.append(''.join(reversed(current_name_tokens)))
-
-    return list(reversed(function_names)) if function_names else ["(anonymous)"]
+    return function_names or ["(anonymous)"]
 
 
 def extract_formal_name(tokens):
@@ -70,20 +72,16 @@ class RDeclarationMixin:
     """Mixin handling R function declarations from `function` through body handoff."""
 
     def _record_recent_token(self, token):
-        """Record non-whitespace tokens for left-assignment name recovery."""
-        if not token.isspace() and token != '\n':
-            self.recent_tokens.append(token)
-            if len(self.recent_tokens) > _MAX_RECENT_TOKENS:
-                self.recent_tokens.pop(0)
+        """Keep the token and its line. Line breaks do not reach the state machine."""
+        self.recent_tokens.append((token, self.context.current_line))
 
     def _start_declaration(self, allow_anonymous=True, before_start=None):
         """Start a function declaration when `function` is encountered."""
-        if has_left_assignment(self.recent_tokens):
-            func_names = extract_left_assignment_names(self.recent_tokens)
-        elif allow_anonymous:
+        func_names = extract_left_assignment_names(self.recent_tokens)
+        if func_names is None:
+            if not allow_anonymous:
+                return False
             func_names = ["(anonymous)"]
-        else:
-            return False
 
         if before_start is not None:
             before_start()
