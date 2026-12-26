@@ -59,8 +59,9 @@ Merging needs the PR's examples and nearby controls compared through the
 analyzer, the full suite on the merged result, green hosted checks on the exact
 head, and the 12-launch paired bound below 3% where runtime parsing changes.
 
-**Result (2026-12-25):** 19 of the 22 pull requests are merged. Three wait for a
-maintainer to approve their hosted runs, so this story stays open.
+**Result (2026-12-26):** 19 of the 22 pull requests are merged. The other three
+are deferred to SEED-101#held-first-time-prs, on the developer's instruction to
+close this story.
 
 - **Merged unchanged at the heads above:** #746, #785, #731, #835, #836, #810,
   #772, #814, #725, #702, #801.
@@ -72,12 +73,13 @@ maintainer to approve their hosted runs, so this story stays open.
   - #792 `1c402763`, #817 `b0b569d6` and #800 `4be1c167`: moved onto the
     reader layout of #845.
   - #846 `1afc5fad`, #809 `cfc08d26`: conflicts resolved, and slow paths removed.
-- **Waiting for approval of the hosted runs** (first-time contributors):
-  #870 at the head above, #871 and #872. The last two each need a correction,
-  which is prepared and not pushed. #871 slows R by about 9% until names are
-  read only where a function starts. #872 keeps two Python flags that nothing
-  turns off. #870 fixes issue #869.
+- **Deferred to SEED-101#held-first-time-prs:** #870, #871 and #872. GitHub
+  holds the runs of first-time contributors, and the agent's token may not approve
+  them. #870 needs no change and fixes issue #869. The corrections of #871
+  (`a7ef9f70`) and #872 (`ec816814`) are on the contributors' branches.
 - Master `af04bcda` has the product code and tests that were tested and timed.
+- Master's hosted runs are green from `425707c8` on. The run of `ddaa7b82` failed
+  once, in a timing test of the website smoke check on Windows and Python 3.8.
 - No comment was posted, and no issue or pull request was closed by hand.
 
 **Proof:** Each PR's examples and nearby controls were compared with master.
@@ -92,6 +94,10 @@ each merged head. Master and the set of 22 were compared on 19 languages, up to
   before #814 it was 3796.
 - Rust and Swift nesting depth no longer changes with a block or closure in a
   condition.
+
+**Coverage check:** one check of #801 found that no test noticed a leak of the
+nested-`if` state out of a function value before `else`. A test for it is added.
+The product code was correct.
 
 **Performance:** 12 fresh launches of 20 pairs for each workload, limit 3%, with
 all 22 PRs. R, Rust `nd` and Go missed the limit in their first round and were
