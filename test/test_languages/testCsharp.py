@@ -836,3 +836,62 @@ class Labels
         self.assertEqual((3, 2, [['?', 7], ['?', 8]]), (
             render.cyclomatic_complexity, render.max_nesting_depth, render.complex_tags))
         self.assertEqual(('Labels::Next', 10, 10), (following.name, following.start_line, following.end_line))
+
+    def test_switch_expression_arms_count_as_branches(self):
+        result = get_csharp_function_list('''
+            class Router
+            {
+                string Pick(int day) => day switch
+                {
+                    1 => "one",
+                    2 or 3 => "few",
+                    _ => "other"
+                };
+                string Label(int day)
+                {
+                    return day switch { 1 => "one", _ => "other" };
+                }
+                int Fallback(int day) => day switch { _ => 0 };
+                string Render(int day) =>
+                    $"{day switch { 1 => "one", _ => "other" }}";
+            }
+        ''')
+        self.assertEqual(
+            [('Router::Pick', 3), ('Router::Label', 2),
+             ('Router::Fallback', 1), ('Router::Render', 2)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_nested_switch_expression_arms_count_once_each(self):
+        result = get_csharp_function_list('''
+            class Router
+            {
+                string Pick(int day, int hour) => day switch
+                {
+                    1 => hour switch { 0 => "midnight", _ => "daytime" },
+                    _ => "other"
+                };
+                int Count(int[] values) => values switch
+                {
+                    [1, ..] => values.Count(v => v > 0),
+                    _ => 0
+                };
+            }
+        ''')
+        self.assertEqual(
+            [('Router::Pick', 3), ('Router::Count', 2)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_switch_expression_counts_as_one_in_modified_ccn(self):
+        result = FileAnalyzer(get_extensions(['modified'])).analyze_source_code(
+            "a.cs", '''
+            class Router
+            {
+                string Pick(int day) => day switch
+                {
+                    1 => "one",
+                    2 => "two",
+                    _ => "other"
+                };
+            }
+        ''').function_list
+        self.assertEqual(2, result[0].cyclomatic_complexity)

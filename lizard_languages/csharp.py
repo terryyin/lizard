@@ -31,6 +31,65 @@ _PLAIN_STRINGS = (
 _TOKEN_PATTERNS = _PLAIN_STRINGS + r"|(?:\?\?)" + _VERBATIM_KEYWORD
 
 
+class _SwitchArm(str):
+    """The `=>` of a switch expression arm, which is a branch like `case`
+    unless its pattern is the discard `_`."""
+
+    is_switch_arm = True
+
+
+def _mark_switch_arms(tokens):
+    """Mark each switch expression arm's `=>` as a _SwitchArm.
+
+    A switch expression is `subject switch { pattern => result, ... }`;
+    a switch statement has `switch (subject)` instead, and its `case`
+    labels already count. Arms nested in another arm's result or guard
+    count too, while a lambda `=>` inside an arm's result does not.
+    """
+    stack = []  # [brace, paren, bracket] depth of each open switch block
+    pending = False
+    previous = None
+    for token in tokens:
+        # Interpolation holes hold code tokens; the literal text between
+        # them arrives as larger fragments that match none of the checks.
+        if token.isspace() or token.startswith(('//', '/*')):
+            yield token
+            continue
+        if pending:
+            pending = False
+            if token == '{':
+                stack.append([1, 0, 0])
+                previous = token
+                yield token
+                continue
+        if token == 'switch' and previous != '.':
+            pending = True
+        elif stack:
+            frame = stack[-1]
+            if token == '{':
+                frame[0] += 1
+            elif token == '}':
+                frame[0] -= 1
+                if not frame[0]:
+                    stack.pop()
+            elif token == '(':
+                frame[1] += 1
+            elif token == ')':
+                frame[1] = max(0, frame[1] - 1)
+            elif token == '[':
+                frame[2] += 1
+            elif token == ']':
+                frame[2] = max(0, frame[2] - 1)
+            elif token == '=>' and frame == [1, 0, 0] and previous != '_':
+                previous = token
+                yield (_InterpolationSwitchArm(token)
+                       if isinstance(token, _InterpolationPart)
+                       else _SwitchArm(token))
+                continue
+        previous = token
+        yield token
+
+
 class _UnconditionalTokens:
     """Mark a token iterator that needs no branch tracking."""
 
@@ -77,9 +136,10 @@ class CSharpReader(CLikeReader):
 
     def preprocess(self, tokens):
         if isinstance(tokens, _UnconditionalTokens):
-            return self._preprocess(tokens.raw, None)
+            return _mark_switch_arms(self._preprocess(tokens.raw, None))
         expression = self.parallel_states[0].expression
-        return expression.before_code(self._preprocess(tokens, expression))
+        return _mark_switch_arms(
+            expression.before_code(self._preprocess(tokens, expression)))
 
     @staticmethod
     @_check_branches
@@ -97,6 +157,8 @@ class CSharpReader(CLikeReader):
         # Interpolation code belongs to metrics, but cannot start or end
         # a function or class in the surrounding source.
         for token in tokens:
+            if getattr(token, 'is_switch_arm', False):
+                self.context.add_condition()
             if not isinstance(token, _InterpolationPart):
                 if pair:
                     declaration(token)
@@ -318,6 +380,12 @@ _FORMAT_END = re.compile(r'\\.|}', re.S)
 
 class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
+
+
+class _InterpolationSwitchArm(_InterpolationPart):
+    """A switch expression arm inside an interpolation hole."""
+
+    is_switch_arm = True
 
 
 def _token_spans(source):
