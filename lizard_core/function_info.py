@@ -6,7 +6,10 @@ import re
 import itertools
 
 
-_PARAMETER_NAME = re.compile(r'([\w$]+)(?=\s[=:]|$)')
+_PARAMETER_NAME = re.compile(
+    r'([\w$]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
+# A declaration without a name: `int *`, `const A&`, `char *[]`
+_UNNAMED_PARAMETER = re.compile(r'[*&](?:\s\[[^\[\]]*\])*\s*$')
 
 
 class Nesting(object):  # pylint: disable=R0903
@@ -76,6 +79,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         return sum(
             bool(_PARAMETER_NAME.search(parameter))
             or parameter.strip() in ('{}', '[]', '()')
+            or (bool(_UNNAMED_PARAMETER.search(parameter))
+                and any(map(str.isalnum, parameter)))
             for parameter in self.full_parameters)
 
     @property

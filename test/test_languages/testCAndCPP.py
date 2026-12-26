@@ -1035,6 +1035,24 @@ int update() {
         self.assertEqual(1, result[0].parameter_count)
         self.assertEqual(["bb"], result[0].parameters)
 
+    def test_array_params_are_counted_and_named(self):
+        result = get_cpp_function_list(
+            "int main(int argc, char *argv[]){} int f(int a[3][4], int n){}")
+        self.assertEqual([2, 2], [f.parameter_count for f in result])
+        self.assertEqual([["argc", "argv"], ["a", "n"]],
+                         [f.parameters for f in result])
+
+    def test_unnamed_pointer_and_reference_params_are_counted(self):
+        result = get_cpp_function_list(
+            "int f(int *){} A::A(const A&){} A& A::operator=(A&&){}"
+            "int main(int, char *[]){}")
+        self.assertEqual([1, 1, 1, 2], [f.parameter_count for f in result])
+
+    def test_names_of_params_with_qualified_types(self):
+        result = get_cpp_function_list(
+            "void f(std::string s, const std::vector<int>& v){}")
+        self.assertEqual(["s", "v"], result[0].parameters)
+
     def test_function_with_param(self):
         result = get_cpp_function_list("int fun(aa * bb, cc dd){}")
         self.assertEqual(2, result[0].parameter_count)
