@@ -43,5 +43,5 @@ issue #869 is closed and master's hosted run is green.
 suite on Python 3.8 and the Nix Python (5688 passed, 6 skipped) and `make`. Up to
 `6efb2411` master's Python code is the same. The timing of SEED-099 included all
 three: C and C++ +0.12%, Java +1.54%, R +0.06%, Python -2.33%, limit 3%. The
-details are in the SEED-099 record at commit `9898146b`,
+details are in the SEED-099 record at commit `078f8f80`,
 `.planning/seeds/SEED-099-ad-hoc-work.md`.
