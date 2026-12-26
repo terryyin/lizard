@@ -220,7 +220,8 @@ class TestJavaScriptNestingDepthWithoutSemicolons(unittest.TestCase):
 
     def test_else_after_an_assignment_has_the_same_depth_with_or_without_a_semicolon(self):
         for filename in ("a.js", "a.ts"):
-            for value in ("function () {}", "() => {}", "handlers.run || function () {}", "class {}", "{}"):
+            for value in ("function () {}", "() => {}", "handlers.run || function () {}", "class {}", "{}",
+                          "() => { for (const job of jobs) if (job.ready) job.run() }"):
                 for terminator in ("", ";"):
                     with self.subTest(filename=filename, value=value, terminator=terminator):
                         code = f"""
