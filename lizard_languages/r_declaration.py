@@ -100,9 +100,9 @@ class RDeclarationMixin:
             self._parameter_tokens = []
             self._state = self._read_params
         else:
-            # A name that starts with `function.`
-            self._end_function()
-            self._state(token)
+            # Single expression function without parentheses - rare in R
+            self._state = self._start_body
+            self._start_body(token)
 
     def _read_params(self, token):
         """Read function parameters until closing parenthesis."""

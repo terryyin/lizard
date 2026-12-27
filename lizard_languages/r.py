@@ -63,12 +63,13 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|`(?:\\.|[^`\\])*`"  # Backtick-quoted identifiers
             r"|<-"          # Assignment operator <-
             r"|->"          # Assignment operator ->
-            # %% and special operators like %in%, %*%, %>%, %,%, etc. Those with
-            # `|` or `&` stay in pieces, and their last % starts no operator.
-            r"|%(?<![|&]%)[^\s%|&\"'`]*%"
+            r"|%[a-zA-Z_*/>]+%"  # Special operators like %in%, %*%, %>%, %/%, etc.
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
+            # The end or the start of a name, as in is.function and else.expr
+            r"|\.(?:if|else|for|while|repeat|function)\b[\w.]*"
+            r"|if\.[\w.]*|else\.[\w.]*|for\.[\w.]*|while\.[\w.]*|repeat\.[\w.]*|function\.[\w.]*"
         )
 
         return ScriptLanguageMixIn.generate_common_tokens(
@@ -82,10 +83,9 @@ _OPENING_BRACKETS = frozenset('([{')
 _CLOSING_BRACKETS = frozenset(')]}')
 _BODY_ENDS = _CLOSING_BRACKETS.union(',;')
 _DECLARATIONS = frozenset(('function', '\\'))
-_KEYWORDS = frozenset(('function', 'if', 'else'))
 _HEADERS = _DECLARATIONS.union(RReader.branch_headers)
 # The body states only record the other tokens.
-_STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | _KEYWORDS
+_STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | {'if', 'else'}
 
 
 class _Body:
@@ -116,17 +116,11 @@ class RStates(RDeclarationMixin, CodeStateMachine):
 
     @property
     def previous_code_token(self):
-        """A name such as `is.function` comes in pieces: its last one keeps the dot."""
-        tokens = reversed(self.recent_tokens)
-        for token, line in tokens:
-            if not token.isspace():
-                in_name = is_r_identifier_token(token) and next(tokens, None) == ('.', line)
-                return '.' + token if in_name else token
-        return None
+        return next((token for token, _ in reversed(self.recent_tokens) if not token.isspace()), None)
 
     def _state_global(self, token):
         """Global state - looking for function definitions."""
-        if token not in _STRUCTURE_TOKENS or self.last_token == '.' and self._ends_name(token):
+        if token not in _STRUCTURE_TOKENS:
             self._record_recent_token(token)
             return
         self._follow_brackets(token)
@@ -134,15 +128,10 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         if token in _DECLARATIONS:
             self._start_declaration(allow_anonymous=True)
 
-    def _ends_name(self, token):
-        """Whether the keyword is the last piece of a name such as `is.function`."""
-        return (token in _KEYWORDS and bool(self.recent_tokens)
-                and self.recent_tokens[-1] == ('.', self.context.current_line))
-
     def _follow_brackets(self, token):
         if token == '(':
             previous = self.last_token
-            if previous in _HEADERS or previous is not None and previous.isspace():
+            if previous is not None and previous.isspace():
                 previous = self.previous_code_token
             self._brackets.append('header' if previous in _HEADERS else token)
         elif token in _OPENING_BRACKETS:
@@ -162,7 +151,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         """In function body - track where it ends and nested functions.
 
         The framework counts the conditions."""
-        if token not in _STRUCTURE_TOKENS or self.last_token == '.' and self._ends_name(token):
+        if token not in _STRUCTURE_TOKENS:
             self.recent_tokens.append((token, self.context.current_line))
             return
         self._follow_brackets(token)
@@ -214,7 +203,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             # Outside braces, an `else` cannot start a line.
             self._line_ended = body.open_ifs > 0 and bool(self._brackets)
             return not self._line_ended
-        if token == 'else' and not self._ends_name(token):
+        if token == 'else':
             return not body.open_ifs
         return self._line_ended or token in _BODY_ENDS
 
@@ -224,7 +213,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         function = body.function
         # After a generated-code marker, -Eoutside has ended the innermost one.
         if self._state in (self._function_params, self._read_params) and self.context.current_function is function:
-            self.fold_into_enclosing_function()  # It is a name, or the file ends in the declaration.
+            self.fold_into_enclosing_function()  # The file ends in the declaration.
             body.names = ()
         else:
             self.context.end_of_function()
