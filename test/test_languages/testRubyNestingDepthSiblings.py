@@ -72,3 +72,12 @@ def report(size = [a ? 1 : 2] + [b ? 3 : 4])
   size
 end
 ''') == 1
+
+
+@pytest.mark.parametrize('statement, depth', [
+    ('x if a; y if b', 1),
+    ('jobs.each { x if a; y if b }', 1),
+    ('x if jobs.any? { |job| y; z if job }; w if b', 2),
+])
+def test_a_semicolon_after_a_modifier_ends_its_statement(statement, depth):
+    assert statement_depth(statement) == depth
