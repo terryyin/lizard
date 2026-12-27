@@ -68,6 +68,10 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('operator at the same indentation', 'if (paid) total\n    | '),
                 ('plus at the same indentation', 'if (paid) total\n    + '),
                 ('minus at the same indentation', 'if (paid) total\n    - '),
+                ('two signs at the same indentation', 'if (paid) items\n    ++ '),
+                ('arrow at the same indentation', 'if (paid) total\n    -> '),
+                ('inequality at the same indentation', 'if (paid) total\n    != '),
+                ('tilde arrow at the same indentation', 'if (paid) total\n    ~> '),
                 ('body at the same indentation', 'if (paid)\n    '),
                 ('operand at the same indentation', 'if (paid) total +\n    '),
                 ('arguments on their own lines', 'if (paid) add(\n      fee,\n      tax) + '),
@@ -79,8 +83,8 @@ class TestScalaStatementNesting(unittest.TestCase):
                           + ' '.join(head.split()) + ' (if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
                 self.assertEqual(nesting(braced), nesting(source))
 
-    def test_a_sign_starts_a_statement(self):
-        for sign in '+-':
+    def test_a_prefix_operator_starts_a_statement(self):
+        for sign in '+-!~':
             with self.subTest(sign):
                 source = '''object Orders {
   def due(paid: Boolean, late: Boolean): Int = {
@@ -89,6 +93,16 @@ class TestScalaStatementNesting(unittest.TestCase):
   }
 }'''
                 self.assertEqual([('due', 1, 1)], nesting(source))
+
+    def test_an_unimplemented_value_is_a_statement(self):
+        source = '''object Orders {
+  def due(paid: Boolean, late: Boolean): Int = {
+    if (paid) log("paid")
+    ???
+    if (late) 5 else 0
+  }
+}'''
+        self.assertEqual([('due', 1, 1)], nesting(source))
 
     def test_the_order_of_the_extensions_does_not_matter(self):
         source = '''object Orders {
