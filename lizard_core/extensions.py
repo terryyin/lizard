@@ -10,16 +10,18 @@ def get_extensions(extension_names):
     from importlib import import_module as im
 
     def expand_extensions(existing):
+        last = []
         for name in extension_names:
             ext = (
                     im('lizard_ext.lizard' + name.lower())
                     .LizardExtension()
                     if isinstance(name, str) else name)
-            existing.insert(
-                len(existing) if not hasattr(ext, "ordering_index") else
-                ext.ordering_index,
-                ext)
-        return existing
+            index = getattr(ext, "ordering_index", len(existing))
+            if index is None:
+                last.append(ext)
+            else:
+                existing.insert(index, ext)
+        return existing + last
 
     return expand_extensions([
             preprocessing,

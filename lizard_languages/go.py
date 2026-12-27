@@ -136,9 +136,7 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
             self._parameter_tokens = parameters
             self._state = self._literal_signature
         elif kind == 'declaration':
-            forgiven = self.context.forgive is True
             self.context.push_new_function('')
-            self._declaration = self.context.current_function, forgiven
             self._state = self._function_name
 
     @staticmethod
@@ -204,26 +202,6 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
                 # A function type can be a part of the result.
                 token == 'func' and self._signature(token)[0] == 'declaration'):
             self._abandon_bodyless_declaration(token)
-
-    def _abandon_bodyless_declaration(self, token):
-        if not self.context.stacked_functions:
-            self._reopen_declaration()
-        super()._abandon_bodyless_declaration(token)
-
-    def _reopen_declaration(self):
-        '''The outside extension ended the declaration instead of the global
-        function, because an extension after it still held some tokens.'''
-        context = self.context
-        declaration, forgiven = self._declaration
-        functions = context.fileinfo.function_list
-        if declaration in functions:
-            functions.remove(declaration)
-        elif not forgiven:
-            # A directive after the start forgives the global function.
-            context.forgive = True
-        context.end_of_function()
-        context.stacked_functions.append(context.current_function)
-        context.current_function = declaration
 
     @GoLikeStates.read_inside_brackets_then('[]', '_expect_function_impl')
     def _result_length(self, token):
