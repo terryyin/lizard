@@ -38,6 +38,11 @@ class _SwitchArm(str):
     is_switch_arm = True
 
 
+# A switch statement has "(" after the keyword. A comment or a directive can
+# separate the keyword of a switch expression from its brace.
+_SWITCH_EXPRESSION = re.compile(r'\bswitch\b\s*[{/#]')
+
+
 def _mark_switch_arms(tokens):
     """Mark each switch expression arm's `=>` as a _SwitchArm.
 
@@ -50,6 +55,10 @@ def _mark_switch_arms(tokens):
     pending = False
     previous = None
     for token in tokens:
+        if not (stack or pending):
+            pending = token == 'switch'
+            yield token
+            continue
         # Interpolation holes hold code tokens; the literal text between
         # them arrives as larger fragments that match none of the checks.
         if token.isspace() or token.startswith(('//', '/*')):
@@ -62,7 +71,7 @@ def _mark_switch_arms(tokens):
                 previous = token
                 yield token
                 continue
-        if token == 'switch' and previous != '.':
+        if token == 'switch':
             pending = True
         elif stack:
             frame = stack[-1]
@@ -90,11 +99,13 @@ def _mark_switch_arms(tokens):
         yield token
 
 
-class _UnconditionalTokens:
-    """Mark a token iterator that needs no branch tracking."""
+class _CheckedTokens:
+    """A token iterator with what its source can contain."""
 
-    def __init__(self, tokens):
+    def __init__(self, tokens, branches, switch_expressions):
         self.raw = tokens
+        self.branches = branches
+        self.switch_expressions = switch_expressions
 
     def __iter__(self):
         return self
@@ -103,14 +114,18 @@ class _UnconditionalTokens:
         return next(self.raw)
 
 
-def _check_branches(tokenize):
-    """Only #if can start a branch, and only => can start an expression body."""
+def _check_source(tokenize):
+    """Only #if can start a branch, only => can start an expression body, and
+    most files have no switch expression."""
     def generate_tokens(source_code, addition='', token_class=None):
         tokens = tokenize(source_code, addition, token_class)
         # A custom token factory can introduce arrows or directives.
-        if token_class is None and not addition and (
-                '=>' not in source_code or not re.search(r'#\s*if\b', source_code)):
-            return _UnconditionalTokens(tokens)
+        if token_class is None and not addition:
+            arrows = '=>' in source_code
+            return _CheckedTokens(
+                tokens,
+                branches=arrows and re.search(r'#\s*if\b', source_code),
+                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code))
         return tokens
     return generate_tokens
 
@@ -135,14 +150,19 @@ class CSharpReader(CLikeReader):
         ]
 
     def preprocess(self, tokens):
-        if isinstance(tokens, _UnconditionalTokens):
-            return _mark_switch_arms(self._preprocess(tokens.raw, None))
-        expression = self.parallel_states[0].expression
-        return _mark_switch_arms(
-            expression.before_code(self._preprocess(tokens, expression)))
+        branches = switch_expressions = True
+        if isinstance(tokens, _CheckedTokens):
+            branches, switch_expressions = tokens.branches, tokens.switch_expressions
+            tokens = tokens.raw
+        if branches:
+            expression = self.parallel_states[0].expression
+            tokens = expression.before_code(self._preprocess(tokens, expression))
+        else:
+            tokens = self._preprocess(tokens, None)
+        return _mark_switch_arms(tokens) if switch_expressions else tokens
 
     @staticmethod
-    @_check_branches
+    @_check_source
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
             return chain.from_iterable(_token_spans(source_code))
@@ -157,15 +177,18 @@ class CSharpReader(CLikeReader):
         # Interpolation code belongs to metrics, but cannot start or end
         # a function or class in the surrounding source.
         for token in tokens:
-            if getattr(token, 'is_switch_arm', False):
-                self.context.add_condition()
-            if not isinstance(token, _InterpolationPart):
-                if pair:
-                    declaration(token)
-                    nesting(token)
-                else:
-                    for consume in consumers:
-                        consume(token)
+            if token.__class__ is not str:
+                if getattr(token, 'is_switch_arm', False):
+                    self.context.add_condition()
+                if isinstance(token, _InterpolationPart):
+                    yield token
+                    continue
+            if pair:
+                declaration(token)
+                nesting(token)
+            else:
+                for consume in consumers:
+                    consume(token)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
