@@ -1,0 +1,192 @@
+import unittest
+
+from .scala_helpers import get_scala_function_list
+
+
+def bodies(source):
+    return [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in get_scala_function_list(source)]
+
+
+class TestScalaIndentedBodies(unittest.TestCase):
+
+    def test_an_indented_body_holds_all_its_statements(self):
+        source = '''object Primitives:
+  def getPrimitive(fun: Tree)(using Context): Option[Int] =
+    val sym = fun.symbol
+    if sym == NoSymbol then
+      fun match
+        case Select(_, nme.arrayUpdate) => Some(UPDATE)
+        case Apply(s, _) => getPrimitive(s)
+        case _ => None
+    else
+      getPrimitive(sym)
+
+  def isPrimitive(sym: Symbol): Boolean = primitives.contains(sym)
+'''
+        self.assertEqual([("getPrimitive", 2, 10, 5), ("isPrimitive", 12, 12, 1)], bodies(source))
+
+    def test_indented_cases_after_a_match_on_the_signature_line(self):
+        source = '''def label(tp: Type): String = tp.dealias match
+  case _: TypeRef => "ref"
+  // both sides
+  case tp: AndType =>
+    val left = label(tp.left)
+
+    left + label(tp.right)
+  case _ => "other"
+val after = if ready then 1 else 0
+'''
+        self.assertEqual([("label", 1, 8, 4)], bodies(source))
+
+    def test_a_local_function_is_nested_in_the_indented_body(self):
+        source = '''object Reader:
+  def total(lines: List[String]): Int =
+    def parse(line: String): Int =
+      val text = line.trim
+      if text.isEmpty then 0 else text.toInt
+    val limit = if strict then 10 else 20
+    inline def capped(n: Int): Int = if n > limit then limit else n
+    lines.map(parse).map(capped).sum
+  def count(lines: List[String]): Int = lines.size
+'''
+        self.assertEqual(
+            [("parse", 3, 5, 2), ("capped", 7, 7, 2), ("total", 2, 8, 2), ("count", 9, 9, 1)],
+            bodies(source))
+
+    def test_a_branch_after_a_local_function_belongs_to_the_outer_body(self):
+        source = '''def run(ready: Boolean): Int =
+  if ready then
+    def twice(n: Int): Int = n * 2
+    twice(4)
+  else if retry then
+    def half(n: Int): Int = n / 2
+  else 0
+def stop(): Unit = ()
+'''
+        self.assertEqual(
+            [("twice", 3, 3, 1), ("half", 6, 6, 1), ("run", 1, 7, 3), ("stop", 8, 8, 1)],
+            bodies(source))
+
+    def test_a_local_member_without_parameters_counts_in_the_outer_body(self):
+        source = '''def width(n: Int): Int =
+  def base = if n > 0 then n else 1
+  val factor = 2
+  base * factor
+def height(n: Int): Int = n
+'''
+        self.assertEqual([("width", 1, 4, 2), ("height", 5, 5, 1)], bodies(source))
+
+    def test_methods_of_a_local_class(self):
+        source = '''def build(n: Int): Shape =
+  class Square extends Shape:
+    def area(): Int = n * n
+    def name(): String =
+      val prefix = "square"
+      prefix + n
+  trait Named { def id(): Int; val kind = 1 }
+  Square()
+val next = 1
+'''
+        self.assertEqual([("area", 3, 3, 1), ("name", 4, 6, 1), ("build", 1, 8, 1)], bodies(source))
+
+    def test_an_operator_at_a_line_break_continues_the_body(self):
+        source = '''class Finder {
+  def find(name: String): Either[String, File] =
+    files filter (_ hasName name) map (Right(_)) getOrElse
+      Left(if (name.isEmpty) "no name" else name)
+  def isRecovery(sel: Select): Boolean =
+    sel.isSynthetic
+      && sel.name == unknown
+    || sel.isError
+  val after = if (ready) 1 else 0
+}
+'''
+        self.assertEqual([("find", 2, 4, 2), ("isRecovery", 5, 8, 3)], bodies(source))
+
+    def test_statements_of_the_class_after_a_method_on_its_line(self):
+        source = '''class Task { def run(n: Int): Int = n
+    val limit = if (strict) 1 else 2
+    def stop(n: Int): Int = n }
+'''
+        self.assertEqual([("run", 1, 1, 1), ("stop", 3, 3, 1)], bodies(source))
+
+    def test_a_body_that_ends_in_a_block(self):
+        source = '''object Worker {
+  def add(level: Int): Unit =
+    if (magic) {
+      raise(level)
+    } else {
+      addCode()
+    }
+    imports.clear()
+  def size(): Int = {
+    imports.size
+  }
+}
+'''
+        self.assertEqual([("add", 2, 8, 2), ("size", 9, 11, 1)], bodies(source))
+
+    def test_a_semicolon_in_an_indented_body(self):
+        source = '''def bump(key: String): Int =
+  var next = 1; next += key.size
+  if next > 9 then 9 else next
+def reset(n: Int): Int = n; val limit = if strict then 1 else 2
+'''
+        self.assertEqual([("bump", 1, 3, 2), ("reset", 4, 4, 1)], bodies(source))
+
+    def test_a_local_function_after_a_line_that_ends_in_a_string(self):
+        source = '''def report(line: String): String =
+  val indent = "    "
+  def strip(text: String): String = text.replace("#", "")
+  def pad(text: String): String = if text.isEmpty then indent else text
+  pad(strip(line))
+'''
+        self.assertEqual([("strip", 3, 3, 1), ("pad", 4, 4, 2), ("report", 1, 5, 1)], bodies(source))
+
+    def test_a_local_function_at_the_end_of_the_file(self):
+        source = '''def tupled(f: Handler): Handler =
+  new Handler:
+    def close(n: Int): Int = n
+    def run(n: Int): Int = if n > 0 then n else 0'''
+        self.assertEqual([("close", 3, 3, 1), ("run", 4, 4, 2), ("tupled", 1, 4, 1)], bodies(source))
+
+    def test_a_leading_operator_before_the_column_of_the_body(self):
+        source = '''def index(isGiven: Boolean): Int =
+    (if isGiven then 1 else 0)
+  + (if isPure then 2 else 0)
+def next(): Int = 1
+'''
+        self.assertEqual([("index", 1, 3, 3), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_case_without_a_body_at_the_end(self):
+        source = '''object Log:
+  def write(level: Level): Unit = level match
+    case Warning => print("warning")
+    case Silent =>
+  val limit = if strict then 1 else 2
+'''
+        self.assertEqual([("write", 2, 4, 3)], bodies(source))
+
+    def test_a_declaration_with_one_more_space_than_the_method_before_it(self):
+        source = '''class Profiler {
+  def before(id: Int): Int = id
+   inline def after(id: Int): Int = if (id > 0) id else 0
+
+  def traced(id: Int): Int =
+      try run(id)
+      finally close(id)
+    val limit = if (strict) 1 else 2
+}
+'''
+        self.assertEqual([("before", 2, 2, 1), ("after", 3, 3, 2), ("traced", 5, 7, 1)], bodies(source))
+
+    def test_a_line_after_a_block_comment_that_ends_on_it(self):
+        source = '''def first(n: Int): Int =
+  start(n) /* the
+  first */ if ready then 1 else 2
+def second(n: Int): Int =
+  start(n) /* the
+*/ def third(n: Int): Int = n
+'''
+        self.assertEqual([("first", 1, 3, 2), ("second", 4, 5, 1), ("third", 6, 6, 1)], bodies(source))
