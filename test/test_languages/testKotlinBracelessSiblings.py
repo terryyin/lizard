@@ -374,6 +374,10 @@ def test_statements_after_a_body_without_braces_are_siblings(body):
     @Suppress("UNUSED") @Composable { if (local) print(it) }
     ''',
     '''
+    if (secure) names.forEach()
+    @Suppress("UNUSED") retry@ { if (local) print(it) }
+    ''',
+    '''
     connect(if (secure) closer else object : Closer({ close() }), Runnable {
         override val ready = if (local) { 1 } else { 2 }
     })
