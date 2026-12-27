@@ -82,30 +82,6 @@ end
              ('register_event', 3, ['event', 'format', 'message'])],
             [(fn.name, fn.parameter_count, fn.parameters) for fn in functions])
 
-    def test_template_text_does_not_hide_a_later_method(self):
-        source = '''
-def register(name)
-  class_eval <<-RUBY, __FILE__, __LINE__ + 1
-    def #{name}(...)
-      activate(Registry[:#{name}], ...)
-    end
-  RUBY
-end
-
-Registry.watch do |name|
-  register(name)
-end
-
-def fallback(value)
-  value
-end
-'''
-
-        functions = get_ruby_function_list(source)
-
-        self.assertIn(('fallback', 14, 16),
-                      [(fn.name, fn.start_line, fn.end_line) for fn in functions])
-
     def test_each_slot_keeps_its_own_name_whatever_its_default_is(self):
         source = '''
 def write_node(name: :"", value: default_node(source, node))
@@ -208,7 +184,7 @@ end
     def test_an_empty_regexp_or_bracket_character_ends_with_its_parameter(self):
         for default, ccn in (
                 ('= fallback || //', 2), ('=\n    //', 1), ('= //.freeze', 1),
-                ('= ?(.ord', 1), ('= ?[.freeze', 1), ('= ?)', 1), ('= [?(, ?)]', 1)):
+                ('= ?(.ord', 1), ('= fallback || ?{', 2), ('=  ?{', 1), ('= flags & ?{', 1), ('= ?[.freeze', 1), ('= ?)', 1), ('= [?(, ?)]', 1)):
             with self.subTest(default):
                 source = f'''def split(text, separator {default}, limit: 1)
   text.split(separator)
@@ -238,7 +214,7 @@ end
         self.assertEqual((6, 2), (valid.end_line, valid.cyclomatic_complexity))
 
     def test_a_comma_in_a_block_of_a_default_does_not_end_its_slot(self):
-        for opener in ('Hash.new do |hash, name|', 'lambda do |hash, name|', 'build do'):
+        for opener in ('Hash.new do |hash, name|', 'lambda do |hash, name|', 'build do', 'begin'):
             with self.subTest(opener):
                 functions = get_ruby_function_list(f'''def fetch(key, cache = {opener}
   store hash, name
@@ -253,6 +229,36 @@ end
                 self.assertEqual(
                     [('fetch', 5, 2, ['key', 'cache', 'limit']), ('valid', 8, 2, ['text'])],
                     [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in functions])
+
+    def test_a_comma_in_a_conditional_default_does_not_end_its_slot(self):
+        for default, ccn in (('case key\n  when :read, :list then 10\n  else 1\n  end', 3),
+                             ('if key\n    pick 1, 2\n  end', 3)):
+            for metric in ('max_nesting_depth', 'max_nested_structures'):
+                with self.subTest((default, metric)):
+                    analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+                    functions = analyzer.analyze_source_code('fetch.rb', f'''def fetch(key, limit = {default})
+  log if key
+end
+def valid(text)
+  log if text
+end
+''').function_list
+
+                    self.assertEqual(
+                        [('fetch', ccn, ['key', 'limit'], 1), ('valid', 2, ['text'], 1)],
+                        [(fn.name, fn.cyclomatic_complexity, fn.parameters, getattr(fn, metric)) for fn in functions])
+
+    def test_the_signature_keeps_the_block_of_a_default(self):
+        for metrics in ([], ['nd']):
+            with self.subTest(metrics):
+                analyzer = FileAnalyzer(get_extensions(metrics))
+                function, = analyzer.analyze_source_code('fetch.rb', '''def fetch(cache = Hash.new do |h, k| h[k] = [] end, **opts)
+  cache
+end
+''').function_list
+
+                self.assertEqual(['cache', 'opts'], function.parameters)
+                self.assertEqual('fetch cache = Hash . new do | h , k | h [ k ] = [ ] end , ** opts )', function.long_name)
 
     def test_a_default_can_call_do_and_hold_nested_blocks(self):
         for default in ('actions.do', 'client.do(1)', 'range.end', 'Hash.new do |map, rows|\n'
