@@ -182,3 +182,69 @@ public class Example {
             "static { try { } catch (Exception e) { } }",
         ):
             self.assertEqual([], get_java_function_list(code), code)
+
+
+class TestJavaAngleOperatorsInInitializers(unittest.TestCase):
+
+    def test_comparison_or_shift_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            "static final boolean SCALE_TEXTURE = Build.VERSION.SDK_INT < 18;",
+            "static final boolean SMALL = (WIDTH < LIMIT);",
+            "static final boolean SMALL = WIDTH < LIMIT, FLAT = HEIGHT < LIMIT;",
+            "static final int SLASH_AND_SPACE = (SLASH << 8) | SPACE;",
+            "static final int MASK = READ << 3 | WRITE << 4;",
+            "static final int STEP = WIDTH < LIMIT ? 1 : 2;",
+            "static final int[] MASKS = { READ << 1, WRITE << 2 };",
+            "Predicate<Item> cheap = item -> item.price < LIMIT;",
+            "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return item.price < MIN; };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    def test_anonymous_class_after_a_comparison_keeps_its_methods(self):
+        methods = self.methods_after(
+            "Runnable redraw = SDK < 18 ? new Runnable() { public void run() { draw(); } } : null;")
+        self.assertEqual(
+            [("(anonymous)::run", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [method[:2] for method in methods])
+
+    def test_comparison_in_a_local_class_field_stays_in_the_method(self):
+        result = get_java_function_list("""class Texture {
+    int area(int width) {
+        class Row {
+            boolean small = WIDTH < LIMIT;
+            int size() { return 1; }
+        }
+        return width;
+    }
+}""")
+        self.assertEqual(
+            [("Row::size", 5, 5), ("Texture::area", 2, 8)],
+            [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_type_arguments_keep_the_next_methods(self):
+        for field in (
+            "Map<String, List<Layer>> layers = new HashMap<String, List<Layer>>();",
+            "List<String> names = List.<String>of();",
+            "Map<@NonNull String, List<@Size(max = 3) Layer>[]> layers;",
+            "Outer<String>.Inner<Layer> inner = create();",
+            "Supplier<List<String>> names = ArrayList<String>::new;",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    @staticmethod
+    def methods_after(field):
+        result = get_java_function_list(f"""class Texture {{
+    {field}
+    <T> Texture(T source) {{ }}
+    <T> List<T> layers(Map<String, List<T>> byName) {{ return width < height ? wide : tall; }}
+}}""")
+        return [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
+                for f in result]
