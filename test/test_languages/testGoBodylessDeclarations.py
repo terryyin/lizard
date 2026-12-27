@@ -145,6 +145,20 @@ def test_forgives_directive_inside_the_next_function_applies_to_that_function():
     assert [f['name'] for f in result] == ['reset']
 
 
+def test_last_function_keeps_its_body_when_extensions_read_ahead():
+    def read_ahead(tokens, _reader):
+        tokens = iter(tokens)
+        previous = next(tokens)
+        for token in tokens:
+            yield previous
+            previous = token
+        yield previous
+
+    analyzer = FileAnalyzer(get_extensions([read_ahead, read_ahead]))
+    functions = analyzer.analyze_source_code('p.go', 'package p\nfunc reset() {}').function_list
+    assert [f.name for f in functions] == ['reset']
+
+
 @pytest.mark.parametrize('before, after', [('', SIGN), (SIGN, '')])
 def test_bodyless_declaration_counts_outside_functions_like_a_variable(before, after):
     def lines_and_tokens(declaration):
