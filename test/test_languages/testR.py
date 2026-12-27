@@ -639,6 +639,10 @@ class TestROperators(unittest.TestCase):
             "a.R", "f <- function(x, y) {\n  assert(x %||% y)\n  x %||% y\n}\n")
         self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
 
+    def test_wordcount_leaves_out_pipes_and_null_coalescing(self):
+        result = FileAnalyzer(get_extensions(["wordcount"])).analyze_source_code("a.R", "x|>head()|>tail()%||%y")
+        self.assertEqual({"x": 1, "head": 1, "tail": 1, "y": 1}, result.wordCount)
+
     def test_only_logical_operators_add_cognitive_complexity(self):
         for expression, expected in (("x %||% y", 0), ("x |> head() |> tail()", 0), ("x %&&% y", 0),
                                      ("x || y", 1), ("(x %||% y) || z", 1)):
