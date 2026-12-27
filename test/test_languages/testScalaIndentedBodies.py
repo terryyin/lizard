@@ -190,3 +190,77 @@ def second(n: Int): Int =
 */ def third(n: Int): Int = n
 '''
         self.assertEqual([("first", 1, 3, 2), ("second", 4, 5, 1), ("third", 6, 6, 1)], bodies(source))
+
+    def test_a_directive_before_the_outer_method_does_not_forgive_the_nested_one(self):
+        for name, source in (
+                ('before the signature', '''// #lizard forgives
+def total(orders: List[Order]) =
+  val fee = 4
+  def price(order: Order) = order.price + fee
+  def tax(order: Order) = order.price / 5
+  orders.map(price).sum
+'''),
+                ('in the signature', '''def total(orders: List[Order]) = // #lizard forgives
+  val fee = 4
+
+  def price(order: Order) = order.price + fee
+  def tax(order: Order) = order.price / 5
+  orders.map(price).sum
+''')):
+            with self.subTest(name):
+                self.assertEqual([("price", 4, 4, 1), ("tax", 5, 5, 1)], bodies(source))
+
+    def test_a_directive_before_the_nested_method_forgives_only_that_one(self):
+        source = '''def total(orders: List[Order]) =
+  val fee = 4
+  // #lizard forgives
+  def price(order: Order) = order.price + fee
+  orders.map(price).sum
+'''
+        self.assertEqual([("total", 1, 5, 1)], bodies(source))
+
+    def test_a_directive_after_a_body_forgives_the_next_method(self):
+        for name, body, end in (
+                ('indented body', '\n  val fee = 4\n  fee', 3),
+                ('body on the next line', '\n  4', 2),
+                ('body on the same line', ' 4', 1)):
+            for separator in ('\n', '\n\n'):
+                with self.subTest(name, separator=separator):
+                    source = ('def fee(order: Order) =' + body + separator
+                              + '// #lizard forgives\ndef tax(order: Order) = 5\n')
+                    self.assertEqual([("fee", 1, end, 1)], bodies(source))
+
+    def test_a_directive_in_the_last_lines_of_a_body_forgives_that_body(self):
+        source = '''object Orders:
+  def fee(order: Order) =
+    val base = 4
+    // #lizard forgives
+    base
+
+  def tax(order: Order) = 5
+'''
+        self.assertEqual([("tax", 7, 7, 1)], bodies(source))
+
+    def test_the_do_of_a_loop_without_parentheses_needs_no_while(self):
+        for head in ('while left < 9 do', 'while (left < 9) && open do', 'for order <- orders do',
+                     'while\n      left < 9\n    do'):
+            with self.subTest(head):
+                source = f'''def drain(orders: List[Order]): Unit =
+  var left = 0
+  def step(): Unit =
+    {head} left += 1
+    left -= 1
+  while left > 0 do step()
+'''
+                last = source.count('\n')
+                self.assertEqual(
+                    [("step", 3, last - 1), ("drain", 1, last)], [body[:3] for body in bodies(source)])
+
+    def test_a_do_while_after_a_loop_keeps_its_own_while(self):
+        source = '''def drain(orders: List[Order]): Unit =
+  while (left > 9) step()
+  do step()
+  while (left > 0)
+def next(): Int = 1
+'''
+        self.assertEqual([("drain", 1, 4), ("next", 5, 5)], [body[:3] for body in bodies(source)])
