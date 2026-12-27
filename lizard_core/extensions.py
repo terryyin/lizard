@@ -4,32 +4,34 @@ with -E, loaded by module name from lizard_ext, and their final results.
 """
 from lizard_core.file_analyzer import preprocessing, comment_counter, \
     line_counter, token_counter, condition_counter
+from lizard_ext.lizardoutside import LizardExtension as OutsideExtension
 
 
 def get_extensions(extension_names):
     from importlib import import_module as im
 
     def expand_extensions(existing):
-        last = []
         for name in extension_names:
             ext = (
                     im('lizard_ext.lizard' + name.lower())
                     .LizardExtension()
                     if isinstance(name, str) else name)
-            index = getattr(ext, "ordering_index", len(existing))
-            if index is None:
-                last.append(ext)
-            else:
-                existing.insert(index, ext)
-        return existing + last
+            existing.insert(
+                len(existing) if not hasattr(ext, "ordering_index") else
+                ext.ordering_index,
+                ext)
+        return existing
 
-    return expand_extensions([
+    extensions = expand_extensions([
             preprocessing,
             comment_counter,
             line_counter,
             token_counter,
             condition_counter,
         ])
+    # The outside extension ends the current function after its last token.
+    # A later extension that reads ahead would still hold tokens of it.
+    return sorted(extensions, key=lambda ext: isinstance(ext, OutsideExtension))
 
 
 def print_extension_results(extensions):

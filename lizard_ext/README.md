@@ -612,7 +612,7 @@ Extensions follow a standard interface defined in `extension_base.py`. You can c
 ### Priority/Ordering
 Some extensions have ordering requirements (e.g., `cpre` has `ordering_index = 0` to run first). Check individual extension files for implementation details.
 
-`outside` has `ordering_index = None`, so it runs last wherever `-Eoutside` is in the command. It adds `*global*` to `function_list` after all other extensions have read their last token. A custom extension doesn't find `*global*` there when its own tokens end.
+`outside` always runs last, wherever `-Eoutside` is in the command. Lizard first places all extensions by their order and `ordering_index`, then moves `outside` to the end. `outside` adds `*global*` to `function_list` after all other extensions have read their last token. A custom extension doesn't find `*global*` there when its own tokens end.
 
 ## Getting Help
 
