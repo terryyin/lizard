@@ -76,6 +76,7 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('search at the same indentation', 'if (paid) total\n    \\\\ '),
                 ('body at the same indentation', 'if (paid)\n    '),
                 ('condition at the same indentation', 'if\n    (paid) '),
+                ('word operator at the line end', 'if (paid) total max\n      '),
                 ('operand at the same indentation', 'if (paid) total +\n    '),
                 ('arguments on their own lines', 'if (paid) add(\n      fee,\n      tax) + '),
                 ('string over two lines', 'if (paid) text indexOf """a\n    b""" + ')):
@@ -376,15 +377,17 @@ class TestScalaStatementNesting(unittest.TestCase):
                 self.assertEqual([('process', 2)], [item[:2] for item in nesting(source)])
 
     def test_a_branch_in_an_indented_loop_head(self):
-        source = '''def drain(queue: Queue, closed: Boolean): Unit =
+        for name, first in (('branch', ''), ('group', '(queue.first).send()\n    ')):
+            with self.subTest(name):
+                source = '''def drain(queue: Queue, closed: Boolean): Unit =
   while
-    if closed then
+    ''' + first + '''if closed then
       queue.close()
     else if (if queue.full then closed else queue.open) then queue.trim()
     queue.nonEmpty
   do ()
 '''
-        self.assertEqual(('drain', 3), nesting(source)[0][:2])
+                self.assertEqual(('drain', 3), nesting(source)[0][:2])
 
     def test_the_body_and_the_end_of_a_structure_with_an_indented_head(self):
         for name, head, start in (
