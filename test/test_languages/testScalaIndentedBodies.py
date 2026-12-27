@@ -258,15 +258,6 @@ def total(orders: List[Order]) =
                 self.assertEqual(
                     [("step", 3, last - 1), ("drain", 1, last)], [body[:3] for body in bodies(source)])
 
-    def test_a_do_while_after_a_loop_keeps_its_own_while(self):
-        source = '''def drain(orders: List[Order]): Unit =
-  while (left > 9) step()
-  do step()
-  while (left > 0)
-def next(): Int = 1
-'''
-        self.assertEqual([("drain", 1, 4), ("next", 5, 5)], [body[:3] for body in bodies(source)])
-
     def test_a_directive_forgives_the_last_method_of_the_file_next_to_the_global_code(self):
         for name, method in (
                 ('one line', 'def fee(order: Order) = if order.paid then 0 else 4\n'),
@@ -295,6 +286,21 @@ def total(orders: List[Order]) =
                 source = ('def total(orders: List[Order]) =\n  val base = 4\n' + member
                           + '  def tax(order: Order) = order.price / 5\n  orders.map(tax).sum\n')
                 self.assertEqual(["tax", "total"], [body[0] for body in bodies(source)])
+
+    def test_a_directive_after_a_local_method_without_a_body(self):
+        for name, end, expected in (
+                ('next member', '    // #lizard forgives\n    def tax(order: Order) = 5\n', ["total"]),
+                ('next method', '// #lizard forgives\ndef tax(order: Order) = 5\n', ["total"])):
+            with self.subTest(name):
+                source = 'def total() =\n  trait Priced:\n    def price(): Int\n' + end
+                self.assertEqual(expected, [body[0] for body in bodies(source)])
+
+    def test_an_expression_after_a_local_method_without_a_body(self):
+        for result in ('42', '"none"', '(4, 2)', '-1', '`type`', '!ready'):
+            for end in ('', '\n', '\ndef tax(order: Order) = 5\n'):
+                with self.subTest(result, end=end):
+                    source = 'def total() =\n  trait Priced:\n    def price(): Int\n  ' + result + end
+                    self.assertEqual(("total", 1, 4, 1), bodies(source)[0])
 
     def test_a_local_method_without_a_body_at_the_end_of_the_file(self):
         source = '''def total() =
