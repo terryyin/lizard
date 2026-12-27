@@ -276,6 +276,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for field in (
             "boolean small = SIZE < new Object() { int size() { return 1; } }.size();",
             "Thread redraw = start(new Runnable() { public void run() { draw(); } });",
+            "Runnable redraw = new $Redraw() { public void run() { draw(); } };",
             "Runnable redraw = new @Tag(1) Runnable() { public void run() { draw(); } };",
             "Runnable redraw = new view.@Tag(READ << 1) @Fast Redraw<Layer>() { public void run() { draw(); } };",
         ):

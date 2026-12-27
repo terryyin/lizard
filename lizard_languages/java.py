@@ -186,7 +186,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self.handling_dot_class = False
         self.handling_method_ref = False
         self._java_after_unqualified_annotation = False
-        self._new_generic_depth = 0
+        self._type_argument_depth = 0
+        self._annotation_depth = 0
 
     def _consume_java_expression_tokens(self, token):
         """Skip tokens that are not class declarations: Foo.class, Type::meth."""
@@ -195,8 +196,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             return True
         if self.handling_method_ref:
             # Type arguments may come first, e.g. Type::<String>new
-            self._new_generic_depth += token.count("<") - token.count(">")
-            self.handling_method_ref = self._new_generic_depth > 0 or token.startswith(">")
+            self.handling_method_ref = self._read_type_arguments(token)
             return True
         if token == "." and not self.handling_dot_class:
             self.handling_dot_class = True
@@ -383,25 +383,43 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.in_record_constructor = False
             self._state = self._state_global
 
+    def _read_type_arguments(self, token):
+        """Whether the token belongs to type arguments, e.g. <@Size(1 << 8) String>."""
+        if self._type_argument_depth == 0 and not token.startswith("<"):
+            return False
+        if token.endswith("("):
+            self._annotation_depth += 1
+        elif token == ")":
+            self._annotation_depth -= 1
+        elif self._annotation_depth == 0:
+            self._type_argument_depth += token.count("<") - token.count(">")
+        return True
+
     def _state_new(self, token):
-        self._new_generic_depth = 0
-        self.next(self._state_new_parameters)
+        self._type_argument_depth = self._annotation_depth = 0
+        self.next(self._state_new_parameters, token)
 
     def _state_new_parameters(self, token):
-        if self._new_generic_depth > 0 or token.startswith("<"):
-            # Skip the instantiated type's generic arguments, e.g. the <Long> in
-            # new ThreadLocal<Long>() or the <? super T> wildcard token, so they
-            # don't end the search for '(' / '{'.
-            self._new_generic_depth += token.count("<") - token.count(">")
+        if self._read_type_arguments(token):
+            return
+        if token == "@":
+            self.next(self._state_new_annotation)
             return
         if token == "(":
             self.next(self._state_new_body)
             self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
             return
-        if token == "." or token[0].isalpha() or token[0] == '_':
+        if token == "." or token[0].isalpha() or token[0] in '_$':
             # Unqualified or qualified type name segment before '(' / '{'.
             return
         self._state_new_body(token)
+
+    def _state_new_annotation(self, token):
+        if token == "(":
+            self.next(self._state_new_parameters)
+            self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
+        elif token != "." and self.last_token not in ("@", "."):
+            self.next(self._state_new_parameters, token)
 
     def _state_new_body(self, token):
         if token == "{":
