@@ -67,10 +67,12 @@ def test_bodyless_declaration_at_the_end_of_the_file_is_not_reported(declaration
 @pytest.mark.parametrize('following', [
     'type point struct { x, y int }',
     'type visitor func(node int) bool',
+    'type buffer [len([1]int{})]byte',
     'type (\n    point struct { x, y int }\n    size int\n)',
     'var sizes = map[string]int{"word": 8}',
     'var (\n    sizes = map[string]int{"word": 8}\n    limit int\n)',
     'const pageSize = 4096',
+    'const words = len([1]int{})',
     'const (\n    pageSize = 4096\n)',
 ])
 def test_declaration_after_a_bodyless_function_does_not_hide_the_next_function(following):
@@ -168,6 +170,12 @@ def test_bodyless_declaration_counts_outside_functions_like_a_variable():
 
     # Both declarations have one line and four tokens.
     assert lines_and_tokens('func seed()') == lines_and_tokens('var seed *uint32')
+
+
+def test_semicolon_ends_a_bodyless_declaration_at_the_end_of_the_file():
+    analyzer = FileAnalyzer(get_extensions(['outside']))
+    functions = analyzer.analyze_source_code('p.go', 'package p\nfunc fastrand() uint32;').function_list
+    assert [f.name for f in functions] == ['*global*']
 
 
 def measure(source):
