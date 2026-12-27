@@ -15,14 +15,15 @@ _SUFFIX = r"(?:" + _EMPTY_SUFFIX + "|" + _MULTILINE_SUFFIX + ")"
 LITERAL = re.compile(REGEX_LITERAL + r"|/" + _SUFFIX)
 REGEX_TOKEN = _SHARED_TOKEN + "|" + REGEX_START_MARKER + _SUFFIX
 _COMPLETE_INTERPOLATION = re.compile(r"#\{[^{}\/]*\}")
-_STATEMENT_START = re.compile(r"(?<!\\)(?<!\\\r)\n[ \t]*\Z|\A[ \t]*\Z")
 
 
 def starts_statement(source, slash):
     """True if only space comes before `slash` on its line, and no
     backslash continues the line before it."""
-    line = source.rfind('\n', 0, slash)
-    return _STATEMENT_START.search(source[max(0, line - 2):slash]) is not None
+    start = slash
+    while start and source[start - 1] in ' \t':
+        start -= 1
+    return not start or source[start - 1] == '\n' and not source[max(0, start - 3):start - 1].endswith(('\\', '\\\r'))
 
 
 def statement_literal(source, slash):
