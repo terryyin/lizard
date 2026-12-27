@@ -356,6 +356,7 @@ class _CppTemplateAngles:
         return False
 
     def _reset_template_angles(self):
+        self._template_group_depth = 0
         self._at_template_argument = False
         self._after_template_group = False
         self._in_grouped_expression = False
