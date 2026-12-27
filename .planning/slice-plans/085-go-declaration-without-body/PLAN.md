@@ -74,7 +74,7 @@ for its body, not per token.
 ### 1. A Go declaration without a body ends at the next top-level item
 
 Type: Behavior
-Status: planned
+Status: done
 Proof: `nix develop -c python -m pytest test/test_languages/testGo*.py`, then
 `nix develop -c make`.
 
@@ -90,8 +90,8 @@ showed its size. This review found no remaining concern for slice 1.
 
 ## Learnings
 
-None yet.
-
-## Story obligations
-
-None yet.
+- `GoLikeStates._abandon_bodyless_declaration` already drops a declaration for
+  Kotlin and Scala. The rule calls it, so `go.py` adds no second way to drop one.
+- `python -m pytest` under `make` at the finished change: 5967 passed, 6 skipped.
+  Before the change, 26 of the 35 new tests failed; the other 9 pin results that
+  stay as they were.
