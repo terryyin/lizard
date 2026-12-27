@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "356e637b-c58e-4221-8539-a3edea780c89",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-27T00:12:48.541Z",
+  "story": "SEED-102#go-declaration-without-body",
+  "ranges": [
+    {
+      "base": "8c255b10b199e376ba7e32901e66d3d170f6a61f",
+      "candidate": "61e1a74fd4586be129a3d8426c7562294c8321ae"
+    }
+  ]
+}
