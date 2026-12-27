@@ -17,10 +17,9 @@ class StructureScopes(ExtensionBase):
 
     def _start_file(self, reader):
         super()._start_file(reader)
-        languages = getattr(reader, 'language_names', ())
-        self._use_declaration_depth = 'java' in languages
-        # The index in structure_piles of the body of each Rust function.
-        self._body_scopes = {} if 'rust' in languages else None
+        self._use_declaration_depth = 'java' in getattr(reader, 'language_names', ())
+        # The index in structure_piles of the body of each function.
+        self._body_scopes = {} if getattr(reader, 'nested_functions_own_structures', False) else None
         self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self._open_if = False
         self.structure_piles = [0]
@@ -51,11 +50,18 @@ class StructureScopes(ExtensionBase):
 
     def _push_scope(self):
         """Push a new scope level. Safe to call anytime."""
-        if self._body_scopes is not None:
-            # The first brace of a function opens its body or a balanced
-            # block in its signature, both at the same depth.
-            self._body_scopes.setdefault(self.context.current_function, len(self.structure_piles))
         self.structure_piles.append(0)
+        if self._body_scopes is not None:
+            self._state = self._enter_scope
+
+    def _enter_scope(self, token):
+        """Find the owner of a scope when the reader has read its brace,
+        because an arrow function starts at the brace of its body."""
+        # The first brace of a function opens its body or a balanced
+        # block in its signature, both at the same depth.
+        self._body_scopes.setdefault(self.context.current_function, len(self.structure_piles) - 1)
+        self._state = self._state_global
+        self._state(token)
 
     def _pop_scope(self):
         """Pop a scope level. Maintains invariant of at least one element."""
@@ -88,9 +94,10 @@ class StructureScopes(ExtensionBase):
         # declaration. Slot zero is the scope outside those braces.
         if self._use_declaration_depth:
             levels = levels[function.top_nesting_level + 1:]
-        elif self._body_scopes is not None:
-            # A Rust function can start inside the structures of another.
-            # Before its body, `for<'a>` in a signature is not a structure.
+        elif self._body_scopes is not None and function.top_nesting_level >= 0:
+            # A function can start inside the structures of another. The code
+            # outside functions has no body, so it keeps every scope.
+            # Before its body, `for<'a>` in a Rust signature is not a structure.
             levels = levels[self._body_scopes.get(function, len(levels)):]
         cur_level = sum(levels)
         # Is there a path around _state_global?
