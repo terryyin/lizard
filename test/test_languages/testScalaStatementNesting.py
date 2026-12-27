@@ -72,8 +72,6 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('arrow at the same indentation', 'if (paid) total\n    -> '),
                 ('inequality at the same indentation', 'if (paid) total\n    != '),
                 ('tilde arrow at the same indentation', 'if (paid) total\n    ~> '),
-                ('lazy list at the same indentation', 'if (paid) total\n    #:: '),
-                ('search at the same indentation', 'if (paid) total\n    \\\\ '),
                 ('body at the same indentation', 'if (paid)\n    '),
                 ('condition at the same indentation', 'if\n    (paid) '),
                 ('word operator at the line end', 'if (paid) total max\n      '),
@@ -86,6 +84,17 @@ class TestScalaStatementNesting(unittest.TestCase):
                 braced = ('object Orders {\n  def due(paid: Boolean, late: Boolean): Int = {\n    '
                           + ' '.join(head.split()) + ' (if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
                 self.assertEqual(nesting(braced), nesting(source))
+
+    def test_each_operator_at_a_line_start_continues_the_statement(self):
+        for operator in ('&', '&&', '|', '*', '/', '%', '<', '>', '==', '^', '::', '#::', '\\\\'):
+            with self.subTest(operator):
+                source = '''object Orders {
+  def due(paid: Boolean, late: Boolean) = {
+    if (paid) total
+    ''' + operator + ''' (if (late) 5 else 0)
+  }
+}'''
+                self.assertEqual(('due', 2), nesting(source)[0][:2])
 
     def test_a_prefix_operator_starts_a_statement(self):
         for sign in '+-!~':
