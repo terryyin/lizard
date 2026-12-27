@@ -244,6 +244,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "int high = Math.min(pixel >> 8, 255);",
             "int high = pixel < 0 ? 0 : Math.min(pixel >> 8, 255);",
             "int high = Math.abs(pixel << 1) >>> 2;",
+            "int mask = ~(READ | WRITE);",
+            "int mask = 1 + flags(~ (READ | WRITE));",
             "boolean cheap = items.stream().anyMatch(item -> item.price < LIMIT);",
         ):
             with self.subTest(field=field):
@@ -279,6 +281,17 @@ class TestJavaFieldInitializers(unittest.TestCase):
         self.assertEqual(
             [("Pen::draw", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
             [method[:2] for method in methods])
+
+    def test_assignment_in_an_enum_constant_argument_keeps_the_next_methods(self):
+        result = get_java_function_list("""enum Channel {
+    RED(pixel -> last = pixel);
+    static int last;
+    int offset(int size) { return size; }
+    int width() { return 1; }
+}""")
+        self.assertEqual(
+            [("Channel::offset", 4), ("Channel::width", 5)],
+            [(f.name, f.start_line) for f in result])
 
     def test_field_initializer_in_an_enum_constant_keeps_the_next_methods(self):
         result = get_java_function_list("""enum Channel {
