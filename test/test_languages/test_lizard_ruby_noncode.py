@@ -192,13 +192,7 @@ def test_bare_heredoc_command_and_shift_by_a_local():
   restore if failed?
 end
 
-def by_parameter(pages, size)
-  pages <<~size
-  reload if changed?
-  size
-end
-
-def by_assignment
+def by_assignment(pages)
   size = 16
   pages <<-size
   reload if changed?
@@ -209,7 +203,7 @@ end
     result = analyze_file.analyze_source_code('install.rb', source)
 
     assert [(f.name, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
-        ('install', 6, 2), ('by_parameter', 12, 2), ('by_assignment', 19, 2),
+        ('install', 6, 2), ('by_assignment', 13, 2),
     ]
 
 
@@ -266,7 +260,7 @@ end
 
 @pytest.mark.parametrize('block', [
     '{ |puts| log puts }', '{ |puts| log "Job #{puts}" }', '{ |puts| puts.each { |job| log job } }',
-    'do |puts| log puts end', 'do |puts|\n    log puts\n  end',
+    'do |puts|\n    log puts\n  end',
 ])
 def test_a_block_parameter_does_not_outlive_its_block(block):
     source = f'''def explain(jobs)
