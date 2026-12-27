@@ -7,16 +7,16 @@ from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 
 # A line break inside a body does not end it before a token that cannot
 # start a statement, or after an operator that needs a right operand.
-_CONTINUES_FROM_LINE_START = frozenset((
+CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
-_CONTINUES_AT_LINE_END = frozenset((
+CONTINUES_AT_LINE_END = frozenset((
     '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
     '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
-_CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 # These cannot continue an expression that is complete.
 _DECLARATION_STARTS = frozenset((
     '@', 'def', 'val', 'var', 'lazy', 'class', 'object', 'trait', 'type', 'given', 'import', 'case',
@@ -242,7 +242,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._state = self._function_body
 
     def _open_bracket(self):
-        if self.last_token in _CONDITION_KEYWORDS:
+        if self.last_token in CONDITION_KEYWORDS:
             if self.last_token == 'while' and self._open_dos:
                 # The `while` that ends `do ... while (cond)`.
                 self._open_dos -= 1
@@ -291,19 +291,19 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if self._is_deeper():
             starts_declaration = token in _DECLARATION_STARTS
             if self._body_indent is None and (
-                    last in _CONTINUES_AT_LINE_END or (last != '}' and not starts_declaration)):
+                    last in CONTINUES_AT_LINE_END or (last != '}' and not starts_declaration)):
                 self._body_indent = indent
             if self._body_indent is not None and (indent >= self._body_indent or not starts_declaration):
                 return True
         elif self._body_indent is not None and last == '=>':
             # A case without a body.
             return False
-        if token in _CONTINUES_FROM_LINE_START and (
+        if token in CONTINUES_FROM_LINE_START and (
                 self._indent is None or indent >= self._indent):
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
+        if self._previous != '.' and (last in CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
         if last == '>' and self._previous == '>':
             # A shift. One `>` can end an XML literal.

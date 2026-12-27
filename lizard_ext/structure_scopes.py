@@ -35,7 +35,8 @@ class StructureScopes(ExtensionBase):
             tokens, ends = reader.implied_semicolons(tokens)
         for token in tokens:
             if ends and ends.before_token:
-                self._state(';')
+                for mark in getattr(ends, 'in_file', ';'):
+                    self._state(mark)
             if token is opening:
                 scopes.append((self._state, self.br_count, self._open_if, len(self.structure_piles)))
                 self._open_if = False

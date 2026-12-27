@@ -105,8 +105,13 @@ class LizardExtension(object):  # pylint: disable=R0903
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
-                if context.get_condition_depth() == 0:
-                    l_depth = context.end_statement()
+                for mark in getattr(implied_semicolons, 'in_function', ';'):
+                    if mark == '{':
+                        context.open_block()
+                    elif mark == '}':
+                        l_depth = context.close_block()
+                    elif context.get_condition_depth() == 0:
+                        l_depth = context.end_statement()
             if token in depth_tokens \
                     and (type(token) is str or not getattr(token, 'is_type_argument', False)) \
                     and not (handle_boundary and handle_boundary(token)):

@@ -8,9 +8,10 @@ from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
+from .scala_layout import Layout
 from .scala_states import (
-    ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
-    _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
+    ScalaStates, _NameContinuation, CONDITION_KEYWORDS,
+    CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
     tokens_with_nested_comments)
@@ -46,16 +47,25 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         return ((token[0].isalnum() or token[0] == '_')
                 and not isinstance(token, _LeadingInfixName))
 
-    branch_headers = _CONDITION_KEYWORDS
+    branch_headers = CONDITION_KEYWORDS
 
     @staticmethod
     def ends_branch(previous, token):
-        return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
-                and token not in _CONTINUES_FROM_LINE_START)
+        return (previous not in CONTINUES_AT_LINE_END and previous not in CONDITION_KEYWORDS
+                and token not in CONTINUES_FROM_LINE_START)
 
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
+        self._layout = None
+
+    def implied_semicolons(self, tokens):
+        """The tokens, and the finder of what the lines imply before each.
+        The nesting extensions ask for it. The first one starts it."""
+        if self._layout is None:
+            self._layout = Layout(self.context, self.parallel_states[0].open_bodies)
+            tokens = self._layout.read(tokens)
+        return tokens, self._layout
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
