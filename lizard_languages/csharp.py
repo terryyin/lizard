@@ -63,7 +63,7 @@ class CSharpReader(CLikeReader):
     language_names = ['csharp']
 
     # Separated condition categories
-    _control_flow_keywords = {'if', 'for', 'while', 'catch'}
+    _control_flow_keywords = {'if', 'for', 'foreach', 'while', 'catch'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
