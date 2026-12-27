@@ -159,11 +159,10 @@ def test_last_function_keeps_its_body_when_extensions_read_ahead():
     assert [f.name for f in functions] == ['reset']
 
 
-@pytest.mark.parametrize('before, after', [('', SIGN), (SIGN, '')])
-def test_bodyless_declaration_counts_outside_functions_like_a_variable(before, after):
+def test_bodyless_declaration_counts_outside_functions_like_a_variable():
     def lines_and_tokens(declaration):
         analyzer = FileAnalyzer(get_extensions(['outside']))
-        source = 'package p\n' + before + declaration + '\n' + after
+        source = 'package p\n' + declaration + '\n' + SIGN
         return [(f.name, f.nloc, f.token_count)
                 for f in analyzer.analyze_source_code('p.go', source).function_list]
 

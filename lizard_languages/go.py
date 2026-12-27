@@ -78,8 +78,6 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
                 if state.array_literal:
                     state.statemachine_before_return()
                 yield token
-        # An extension can close the last function before the reader ends.
-        state.end_of_source()
 
     def __call__(self, tokens, reader):
         self.context = reader.context
@@ -204,10 +202,6 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
                 # A function type can be a part of the result.
                 token == 'func' and self._signature(token)[0] == 'declaration'):
             self._abandon_bodyless_declaration(token)
-
-    def end_of_source(self):
-        if self._state == self._expect_function_impl and not self.array_literal:
-            self._abandon_bodyless_declaration(None)
 
     @GoLikeStates.read_inside_brackets_then('[]', '_expect_function_impl')
     def _result_length(self, token):
