@@ -24,6 +24,9 @@ _KEYWORDS = (
     'stackalloc', 'static', 'string', 'struct', 'switch', 'this', 'throw',
     'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe',
     'ushort', 'using', 'virtual', 'void', 'volatile', 'while')
+# These start a statement and take parentheses. They cannot name a method.
+_STATEMENT_KEYWORDS = frozenset((
+    'if', 'for', 'foreach', 'while', 'switch', 'catch', 'lock', 'using', 'fixed'))
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
 _PLAIN_STRINGS = (
     r'|@"(?:""|[^"])*"'
@@ -364,6 +367,9 @@ class CSharpStates(CLikeStates):
                 self.class_name = self._enclosing_classes.pop()[0]
             elif self._open_braces > 0:
                 self._open_braces -= 1
+        if token in _STATEMENT_KEYWORDS or token == 'when' and self.last_token == ')':
+            # A statement in an accessor or at the top level, or a catch filter.
+            return
         if token in ("class", "struct", "record"):
             self._enclosing_classes.append(
                 (self.class_name, self._open_braces))

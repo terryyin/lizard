@@ -895,3 +895,37 @@ class Labels
             }
         ''').function_list
         self.assertEqual(2, result[0].cyclomatic_complexity)
+
+    def test_statements_in_property_accessors_are_not_functions(self):
+        for statement in (
+                'if (a) { x(); } else if (b) { }',
+                'for (;;) { }',
+                'foreach (var a in b) { }',
+                'while (a) { }',
+                'switch (a) { case 1: break; }',
+                'lock (this) { }',
+                'using (var a = Open()) { }',
+                'fixed (int* p = a) { }',
+                'try { } catch (E e) { }',
+                'try { } catch (E e) when (e.Fatal) { }',
+        ):
+            for member in ('int P { get { %s return 1; } }',
+                           'int this[int i] { set { %s } }',
+                           'event E Changed { add { %s } remove { } }'):
+                code = 'class A { ' + member % statement + ' int M() { return 1; } }'
+                with self.subTest(code=code):
+                    self.assertEqual(
+                        [('A::M', 1)],
+                        [(f.name, f.cyclomatic_complexity) for f in get_csharp_function_list(code)])
+
+    def test_top_level_statement_is_not_a_function(self):
+        functions = get_csharp_function_list(
+            'if (args.Length > 0) { Run(); }\nvoid Run() { if (ready) { } }\n')
+        self.assertEqual(
+            [('Run', 2, 2)],
+            [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_methods_named_like_statements_are_functions(self):
+        functions = get_csharp_function_list(
+            'class A { void @if(int a) { } bool when(int a) { return true; } }')
+        self.assertEqual(['A::if', 'A::when'], [f.name for f in functions])
