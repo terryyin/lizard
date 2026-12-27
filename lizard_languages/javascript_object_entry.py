@@ -9,7 +9,7 @@ _CLASS_EXPRESSION_PREFIXES = frozenset((
 
 class JavaScriptObjectEntryMixin:
     # A class body or an object literal: braces that hold members.  The
-    # reader also reads blocks such as `catch {` or `case 1: {` as objects.
+    # reader also reads blocks such as `catch {` or `finally {` as objects.
     holds_members = False
     _possible_regex_line = None
     _slash_can_close_literal = False
