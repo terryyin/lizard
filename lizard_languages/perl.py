@@ -51,6 +51,8 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     nested_structure_keywords = _BRANCH_WORDS.union((
         'if', 'else', 'elif', 'for', 'foreach', 'while', 'do', 'try', 'catch',
         'switch', 'finally', 'except', 'with'))
+    nested_functions_own_structures = True
+    statements_outside_functions = True
     _in_modifier = False
 
     @staticmethod
