@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
+
 from .scala_helpers import get_scala_function_list
 
 
@@ -264,3 +266,52 @@ def total(orders: List[Order]) =
 def next(): Int = 1
 '''
         self.assertEqual([("drain", 1, 4), ("next", 5, 5)], [body[:3] for body in bodies(source)])
+
+    def test_a_directive_forgives_the_last_method_of_the_file_next_to_the_global_code(self):
+        for name, method in (
+                ('one line', 'def fee(order: Order) = if order.paid then 0 else 4\n'),
+                ('indented body', 'def fee(order: Order) =\n  val base = 4\n  base\n'),
+                ('braces', 'def fee(order: Order) = {\n  4\n}\n')):
+            with self.subTest(name):
+                self.assertEqual(
+                    [("*global*", set())], forgiven_metrics('// #lizard forgives\n' + method))
+                self.assertEqual(
+                    ("fee", {'cyclomatic_complexity'}),
+                    forgiven_metrics('// #lizard forgives(cyclomatic_complexity)\n' + method)[0])
+
+    def test_a_directive_before_the_outer_method_when_a_nested_one_ends_the_file(self):
+        source = '''// #lizard forgives
+def total(orders: List[Order]) =
+  val fee = 4
+  def price(order: Order) = order.price + fee
+'''
+        self.assertEqual([("price", set()), ("*global*", set())], forgiven_metrics(source))
+
+    def test_a_directive_before_a_local_member_that_is_no_function(self):
+        for name, member in (
+                ('without parameters', '  // #lizard forgives\n  def fee = 4\n'),
+                ('without a body', '  trait Priced:\n    // #lizard forgives\n    def price(): Int\n')):
+            with self.subTest(name):
+                source = ('def total(orders: List[Order]) =\n  val base = 4\n' + member
+                          + '  def tax(order: Order) = order.price / 5\n  orders.map(tax).sum\n')
+                self.assertEqual(["tax", "total"], [body[0] for body in bodies(source)])
+
+    def test_a_local_method_without_a_body_at_the_end_of_the_file(self):
+        source = '''def total() =
+  trait Priced:
+    def price(): Int
+'''
+        self.assertEqual([("total", 1, 3, 1)], bodies(source))
+
+    def test_an_indented_method_on_the_first_line_of_the_file(self):
+        source = '''  def fee(order: Order): Int = if order.paid then 0
+  else 4
+  def tax(order: Order): Int = 5
+'''
+        self.assertEqual([("fee", 1, 2, 2), ("tax", 3, 3, 1)], bodies(source))
+
+
+def forgiven_metrics(source):
+    analyzer = FileAnalyzer(get_extensions(['outside']))
+    return [(f.name, f.forgiven_metrics)
+            for f in analyzer.analyze_source_code('a.scala', source).function_list]
