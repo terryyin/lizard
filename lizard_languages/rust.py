@@ -5,7 +5,7 @@ Language parser for Rust lang
 from itertools import chain, islice
 import re
 
-from .code_reader import CodeReader
+from .code_reader import CodeReader, MemberName
 from .clike import CCppCommentsMixin
 from .condition_nesting import RustConditionNesting
 from .rust_comments import CHAR_LITERAL, flatten_nested_comments
@@ -26,11 +26,15 @@ _RAW_STRING_TOKEN = (
 
 
 # Rust permits whitespace and comments between the tokens of an opener.
-_ATTRIBUTE_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
+_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
 _ATTRIBUTE_OPEN = (
-    r'|(?P<rust_attribute_hash>\#)(?=' + _ATTRIBUTE_TRIVIA +
-    r'(?:!' + _ATTRIBUTE_TRIVIA + r')?\[)'
+    r'|(?P<rust_attribute_hash>\#)(?=' + _TRIVIA +
+    r'(?:!' + _TRIVIA + r')?\[)'
 )
+# A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
+# The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
+_BINDER = r"(?P<rust_binder>for)(?=" + _TRIVIA + "<" + _TRIVIA + r"['>\#])"
+_BINDER_SEARCH = re.compile(_BINDER)
 
 
 class RustReader(CodeReader, CCppCommentsMixin):
@@ -82,13 +86,16 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if raw_strings:
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
+        binders = token_class is None and _BINDER_SEARCH.search(source_code)
+        if binders:
+            addition = '|' + _BINDER + addition
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
             pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
             return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
             pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
             return _rust_tokens(pattern.finditer(source_code))
-        if token_class is None and raw_strings:
+        if token_class is None and (raw_strings or binders):
             token_class = _rust_token_text
         return CodeReader.generate_tokens(source_code, addition, token_class)
 
@@ -145,6 +152,9 @@ def _rust_token_text(match):
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
+    if match.lastgroup == 'rust_binder':
+        # No metric counts a marked keyword as a loop.
+        return MemberName(token)
     return token
 
 
