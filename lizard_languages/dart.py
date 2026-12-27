@@ -19,7 +19,7 @@ class _NullableQuestionMark(str):
 
 _NULLABLE_QUESTION = _NullableQuestionMark('?')
 # None of these can start the first branch of a ternary.
-_AFTER_NULLABLE_OPERAND = frozenset((')', ']', '}', '>', ',', ';', ':', '?', '??', '..', '&&', '||'))
+_AFTER_NULLABLE_OPERAND = frozenset((')', ']', '}', '>', ',', ';', ':', '?', '??', '&&', '||'))
 _QUESTION_AFTER_TYPE_OR_BLOCK = re.compile(r'(?:>|\*/)\s*\?(?![?.])')
 _LINE_COMMENT = re.compile(r'//[^\n]*')
 _QUESTION_AFTER_SPACE = re.compile(r'\s*\?(?![?.])')
@@ -176,7 +176,9 @@ def _mark_nullable_questions(tokens):
                         # A relational '<' has no matching '>'.
                         expression_depth = None
                     elif not expression_depth and not (
-                            token in ('.', '!', '$') or token.isidentifier() or _is_packed_type_arguments(token)):
+                            token in ('.', '!', '$') or token.isidentifier() or _is_packed_type_arguments(token)
+                            # The tokenizer splits `$0.Stream` into `$`, `0.` and `Stream`.
+                            or previous == '$' and token[0].isdigit()):
                         expression_depth = None
                 previous = token
             yield token
