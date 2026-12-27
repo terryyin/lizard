@@ -328,7 +328,8 @@ def next() = 0
 
     def test_a_result_type_that_continues_on_a_line_with_less_indentation(self):
         for rest in ('| String = 1', '& Matchable = 1', '=> Int = identity', '?=> Int = 1',
-                     '=:= Int = summon[Int =:= Int]', '*: EmptyTuple = 1 *: EmptyTuple'):
+                     '=:= Int = summon[Int =:= Int]', '*: EmptyTuple = 1 *: EmptyTuple',
+                     '\u2295 String = combine', '.type = Int'):
             with self.subTest(rest):
                 source = 'object A {\n  def fee(): Int\n' + rest + '\n  def next() = 0\n}\n'
                 self.assertEqual([("fee", 2, 3, 1), ("next", 4, 4, 1)], bodies(source))
@@ -347,6 +348,20 @@ def next() = 0
                 source = ('def fee() = ' + head + '\n    start()\n' + end + '\n    println("done")\n'
                           'def next() = 0\n')
                 self.assertEqual([("fee", 1, 3), ("next", 5, 5)], [body[:3] for body in bodies(source)])
+
+    def test_an_end_marker_closes_the_body(self):
+        for body, marker in (
+                ('try send()\n  catch case _ => stop()', 'try'), ('rate match\n    case _ => 1', 'match'),
+                ('if ready then\n    start()', 'if'), ('while ready do\n    start()', 'while')):
+            with self.subTest(marker):
+                source = ('object A {\n  def fee() =\n  ' + '  ' + body.replace('\n', '\n  ') + '\n    end ' + marker
+                          + '\n  val size = if ready then 1 else 0\n  def next() = 0\n}\n')
+                last = 4 + body.count('\n')
+                self.assertEqual([("fee", 2, last), ("next", last + 2, last + 2)], [body[:3] for body in bodies(source)])
+
+    def test_a_match_on_a_value_named_end(self):
+        source = 'def fee(end: Int) = end match\n  case 0 => 1\n  case _ => 2\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 3, 3), ("next", 4, 4, 1)], bodies(source))
 
     def test_a_parenthesis_at_the_line_start_after_a_condition_opens_no_block(self):
         source = 'def fee() = while (ready)\n    (base + rate).send()\n    stop()\ndef next() = 0\n'
