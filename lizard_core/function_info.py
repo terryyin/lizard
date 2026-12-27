@@ -6,8 +6,9 @@ import re
 import itertools
 
 
+# `\w` has no combining marks, so accept every character from their first block on.
 _PARAMETER_NAME = re.compile(
-    r'([\w$]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
+    r'([\w$\u0300-\U0010ffff]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
 # A declaration without a name: `int *`, `const A&`, `char *[]`
 _UNNAMED_PARAMETER = re.compile(r'[*&](?:\s\[[^\[\]]*\])*\s*$')
 
@@ -108,7 +109,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
 
     def add_to_long_name(self, app):
         if self.long_name:
-            if self.long_name[-1].isalpha() and app[0].isalpha():
+            end = self.long_name[-1]
+            if (end.isalpha() or not end.isascii()) and app[0].isalpha():
                 self.long_name += ' '
         self.long_name += app
 

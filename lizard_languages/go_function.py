@@ -44,15 +44,14 @@ def function_signature(matches):
 
 def variable_declaration(matches):
     tokens = _SignatureTokens(matches)
-    name = tokens.peek()
-    if not name.isidentifier():
-        return '', 0
+    if not tokens.peek().isidentifier():
+        return False, 0
     tokens.take()
     tokens.read_type()
     if tokens.peek() == '=':
         tokens.take()
-        return name, tokens.count
-    return '', tokens.count
+        return True, tokens.count
+    return False, tokens.count
 
 
 def signature_token(token, match):
