@@ -1,0 +1,119 @@
+"""Nesting depth and nested structures of the Perl control words."""
+
+import unittest
+
+from lizard import FileAnalyzer, get_extensions
+
+
+def perl_nesting(body):
+    """The depth and structures of a sub, and of the plain `if` after it."""
+    code = "sub deliver {\n" + body + "\n}\nsub audit { if ($verbose) { report(); } }\n"
+    analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+    functions = analyzer.analyze_source_code('delivery.pl', code).function_list
+    return [(f.name, f.max_nesting_depth, f.max_nested_structures) for f in functions]
+
+
+class TestPerlNesting(unittest.TestCase):
+
+    def assert_nesting(self, depth, structures, body):
+        self.assertEqual([('deliver', depth, structures), ('audit', 1, 1)], perl_nesting(body))
+
+    def test_unless_block(self):
+        self.assert_nesting(1, 1, r"""
+            my ($status, $line) = read_packet();
+            unless ($line =~ s/\n$//) {
+                die "A non-binary line MUST be terminated by an LF.";
+            }
+            return ($status, $line);
+        """)
+
+    def test_until_block(self):
+        self.assert_nesting(1, 1, "until ($queue->is_empty) { send_next($queue); }")
+
+    def test_if_in_unless_and_until(self):
+        self.assert_nesting(3, 3, """
+            until ($queue->is_empty) {
+                unless ($paused) {
+                    if ($verbose) { report(); }
+                }
+            }
+        """)
+
+    def test_else_of_unless_is_no_deeper(self):
+        self.assert_nesting(1, 1, """
+            unless ($address) { reject(); } else { send_parcel($address); }
+        """)
+
+    def test_elsif_is_as_deep_as_its_if(self):
+        self.assert_nesting(1, 1, """
+            if ($express) { fly(); } elsif ($heavy) { ship(); } elsif ($fragile) { carry(); } else { drive(); }
+        """)
+
+    def test_if_in_elsif(self):
+        self.assert_nesting(2, 2, """
+            unless ($express) { drive(); }
+            elsif ($heavy) {
+                if ($fragile) { carry(); }
+            }
+        """)
+
+    def test_modifiers(self):
+        for modifier in ('unless', 'until', 'if', 'while'):
+            for condition in ('$ready', '($ready)'):
+                with self.subTest(modifier=modifier, condition=condition):
+                    self.assert_nesting(2, 2, """
+                        for my $parcel (@parcels) { wait_for($parcel) %s %s; }
+                    """ % (modifier, condition))
+
+    def test_until_after_do_block(self):
+        self.assert_nesting(1, 1, "do { send_next($queue); } until ($queue->is_empty);")
+
+    def test_statement_after_modifier_starts_again(self):
+        self.assert_nesting(1, 1, """
+            return unless $ready;
+            unless ($paid) { reject(); }
+            sleep 1 until $paid;
+            until ($sent) { retry(); }
+        """)
+
+    def test_closing_brace_ends_a_modifier(self):
+        for modifier in ('unless', 'until', 'if', 'while'):
+            with self.subTest(modifier=modifier):
+                self.assert_nesting(2, 2, """
+                    for my $parcel (@parcels) { wait_for($parcel) %s $ready }
+                    if ($express) { fly() %s $grounded }
+                    elsif ($heavy) { ship(); }
+                    if ($verbose) { report(); }
+                """ % (modifier, modifier))
+
+    def test_brace_in_a_loop_header_keeps_the_level_of_the_loop(self):
+        self.assert_nesting(3, 3, """
+            for (map { $express ? $_ : () } @parcels) {
+                if ($ready) { send_parcel($_) unless $paused; }
+            }
+        """)
+
+    def test_modifier_after_process_id(self):
+        self.assert_nesting(1, 1, "kill 'TERM', $$ unless $ready;")
+
+
+class TestPerlNamesInNesting(unittest.TestCase):
+
+    def test_names_are_no_control_words(self):
+        for name in (
+                'my $%s = 5;',
+                'my @%s = (5);',
+                'my $last = $#%s;',
+                'my $first = $$%s;',
+                'my $value = ${%s};',
+                'my $value = $options{%s};',
+                'my $value = $options->{ %s };',
+                'my %%options = (%s => 5);',
+                'my $options = {\n %s\n => 5 };',
+                '$options->%s(5);',
+                'Template::%s(5);',
+                '&%s(5);'):
+            for word in ('unless', 'until', 'elsif'):
+                with self.subTest(name=name % word):
+                    self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
+                                     perl_nesting("if ($ready) { " + name % word + " }"))
