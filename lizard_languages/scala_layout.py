@@ -76,8 +76,7 @@ class Layout:
             self._open_block(indent, 'cases')
         elif group.indent is None and self._previous == '{':
             group.indent = indent
-        elif (group.indent is None or indent > group.indent) and (
-                self._opens_block() or self._head and token != '('):
+        elif (group.indent is None or indent > group.indent) and self._opens_block():
             self._open_block(indent, 'head' if self._head else 'block')
         else:
             if group.indent is None:
@@ -94,7 +93,7 @@ class Layout:
             indent < group.indent or group.kind == 'cases' and indent == group.indent and token != 'case')
 
     def _opens_block(self):
-        return (self._waits or self._previous in _BLOCK_OPENERS
+        return (self._waits or self._head or self._previous in _BLOCK_OPENERS
                 or self._in_extension and self._groups[-1].kind in _STATEMENT_GROUPS)
 
     def _starts_statement(self, token):
