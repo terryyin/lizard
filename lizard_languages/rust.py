@@ -34,7 +34,8 @@ _ATTRIBUTE_OPEN = (
 # A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
 # The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
 _BINDER = r"(?P<rust_binder>for)(?=" + _TRIVIA + "<" + _TRIVIA + r"['>\#])"
-_BINDER_SEARCH = re.compile(_BINDER)
+# This search also reads comments, so it does not skip them. That keeps it linear.
+_MAY_HAVE_BINDER = re.compile(r"\bfor\s*(?:/|<\s*['>\#/])")
 
 
 class RustReader(CodeReader, CCppCommentsMixin):
@@ -86,7 +87,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if raw_strings:
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
-        binders = token_class is None and _BINDER_SEARCH.search(source_code)
+        binders = token_class is None and _MAY_HAVE_BINDER.search(source_code)
         if binders:
             addition = '|' + _BINDER + addition
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
