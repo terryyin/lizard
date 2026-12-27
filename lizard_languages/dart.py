@@ -18,7 +18,8 @@ class _NullableQuestionMark(str):
 
 
 _NULLABLE_QUESTION = _NullableQuestionMark('?')
-_AFTER_DECLARATION_NAME = frozenset((',', ')', ']', '}', ';', '='))
+# None of these can start the first branch of a ternary.
+_AFTER_NULLABLE_OPERAND = frozenset((')', ']', '}', '>', ',', ';', ':', '?', '??', '..', '&&', '||'))
 _QUESTION_AFTER_TYPE_OR_BLOCK = re.compile(r'(?:>|\*/)\s*\?(?![?.])')
 _LINE_COMMENT = re.compile(r'//[^\n]*')
 _QUESTION_AFTER_SPACE = re.compile(r'\s*\?(?![?.])')
@@ -154,13 +155,13 @@ def _mark_nullable_questions(tokens):
         while True:
             if not (token.isspace() or token[:2] in ('//', '/*')):
                 # The shared tokenizer can keep a group such as `<int?>` whole.
-                if token == '?' and expression_depth != 0 and (
-                        previous == '>' or _is_packed_type_arguments(previous)):
-                    name = _peek_code_token(tokens, pending)
-                    if name.isidentifier() and _peek_code_token(tokens, pending) in _AFTER_DECLARATION_NAME:
-                        token = _NULLABLE_QUESTION
+                # A ternary can follow type arguments only at the end of an operand.
+                if token == '?' and (previous == '>' or _is_packed_type_arguments(previous)) and (
+                        expression_depth != 0
+                        or _peek_code_token(tokens, pending) in _AFTER_NULLABLE_OPERAND):
+                    token = _NULLABLE_QUESTION
                 # A type literal or a generic tear-off can end a comparison.
-                # Only at the outermost '>' does '? name =' start a branch.
+                # Only at the outermost '>' can '?' start a branch.
                 if previous in {'is', 'as', '==', '!=', '<=', '>=', '?.'} or (
                         previous in {'<', '>'} and expression_depth is None) or (
                         previous in {')', ']', '!'} and (
