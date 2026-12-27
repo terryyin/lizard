@@ -6,7 +6,8 @@ from .scala_states import (
 
 _CLOSERS = frozenset(')]}')
 # The lines of `cases` have the indentation of the `match` before them.
-_BLOCKS = ('block', 'cases')
+# A `head` has the condition or the generators of a structure.
+_BLOCKS = ('block', 'cases', 'head')
 _STATEMENT_GROUPS = ('{',) + _BLOCKS
 # An indented block can start after these, at a line end.
 _BLOCK_OPENERS = frozenset((
@@ -34,7 +35,8 @@ class Layout:
     on, before_token tells whether the source implies marks before it, and
     in_file holds them, such as `;}` where an indented block ends. The
     function of a block can end before its last line: in_function leaves
-    out the marks of a function that has ended."""
+    out the marks of a function that has ended. Only in_function has the
+    marks of an indented head, which starts with `(`."""
 
     def __init__(self, context, lines):
         self.before_token = False
@@ -44,7 +46,7 @@ class Layout:
         self._line = 0
         self._previous = '{'
         self._groups = [_Group('{', None)]
-        self._head = False      # the next bracket opens the head of a structure
+        self._head = False      # the head of a structure comes next
         self._waits = False     # the head of a structure has ended
         self._in_extension = False  # the last statement started with `extension`
 
@@ -74,8 +76,9 @@ class Layout:
             self._open_block(indent, 'cases')
         elif group.indent is None and self._previous == '{':
             group.indent = indent
-        elif (group.indent is None or indent > group.indent) and self._opens_block():
-            self._open_block(indent)
+        elif (group.indent is None or indent > group.indent) and (
+                self._opens_block() or self._head and token != '('):
+            self._open_block(indent, 'head' if self._head else 'block')
         else:
             if group.indent is None:
                 # Code follows the brace on its line.
@@ -97,8 +100,8 @@ class Layout:
     def _starts_statement(self, token):
         # An empty case can come before the next one.
         return token == 'case' or not (
-            self._waits or self._previous in CONTINUES_AT_LINE_END or token in _CONTINUES
-            or isinstance(token, LeadingInfixName) or token[0] in '&|*/%<>=^:'
+            self._waits or self._head or self._previous in CONTINUES_AT_LINE_END
+            or token in _CONTINUES or isinstance(token, LeadingInfixName) or token[0] in '&|*/%<>=^:#\\'
             or len(token) > 1 and token[0] in '+-!')
 
     def _open_block(self, indent, kind='block'):
@@ -110,11 +113,16 @@ class Layout:
             self._close_block()
 
     def _close_block(self):
-        self._imply(';}', self._groups.pop().function)
+        self._imply(';}', self._groups[-1].function)
+        self._groups.pop()
 
     def _imply(self, marks, function=None):
         self.before_token = True
-        self.in_file += marks
+        if self._groups[-1].kind == 'head':
+            # The statements of a head do not end its structure.
+            marks = marks.replace('{', '(')
+        else:
+            self.in_file += marks
         if function is None or function is self._context.current_function:
             self.in_function += marks
 
@@ -124,4 +132,4 @@ class Layout:
             self._groups.append(_Group(token, None, self._head))
         elif token in _CLOSERS and len(self._groups) > 1:
             self._waits = self._groups.pop().is_head
-        self._head = token in CONDITION_KEYWORDS
+        self._head = token in CONDITION_KEYWORDS and self._previous != 'end'

@@ -109,6 +109,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                 for mark in ';' if marks is None else marks:
                     if mark == '{':
                         context.open_block()
+                    elif mark == '(':
+                        # The structure keeps its level for its body.
+                        open_expression_brace(context.current_function, suspend_condition=True)
                     elif mark == '}':
                         l_depth = context.close_block()
                     elif marks or context.get_condition_depth() == 0:
