@@ -8,6 +8,10 @@ from lizard import FileAnalyzer, get_extensions
 def perl_nesting(body):
     """The depth and structures of a sub, and of the plain `if` after it."""
     code = "sub deliver {\n" + body + "\n}\nsub audit { if ($verbose) { report(); } }\n"
+    return nesting(code)
+
+
+def nesting(code):
     analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
     functions = analyzer.analyze_source_code('delivery.pl', code).function_list
     return [(f.name, f.max_nesting_depth, f.max_nested_structures) for f in functions]
@@ -87,10 +91,24 @@ class TestPerlNesting(unittest.TestCase):
                 """ % (modifier, modifier))
 
     def test_brace_in_a_loop_header_keeps_the_level_of_the_loop(self):
-        self.assert_nesting(3, 3, """
-            for (map { $express ? $_ : () } @parcels) {
-                if ($ready) { send_parcel($_) unless $paused; }
-            }
+        for express in ('$express ? $_ : ()', '$_ if $express'):
+            with self.subTest(express=express):
+                self.assert_nesting(3, 3, """
+                    for (map { %s } @parcels) {
+                        if ($ready) { send_parcel($_) unless $paused; }
+                    }
+                """ % express)
+
+    def test_blocks_in_the_arm_of_a_ternary(self):
+        self.assert_nesting(2, 0, """
+            return $express ?
+                map { track($_); $_ } map { $_ > 9 ? $_ : 9 } @weights :
+                map { $_ > 5 ? $_ : 5 } @weights;
+        """)
+
+    def test_ternary_before_elsif(self):
+        self.assert_nesting(1, 1, """
+            if ($express) { $days = $heavy ? 2 : 1 } elsif ($heavy) { $days = 5; }
         """)
 
     def test_modifier_after_process_id(self):
@@ -112,8 +130,21 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'my $options = {\n %s\n => 5 };',
                 '$options->%s(5);',
                 'Template::%s(5);',
-                '&%s(5);'):
+                '&%s(5);',
+                'my $ %s = 5;',
+                'my %%options = (%s # the state\n => 5);',
+                '$options-> # the state\n %s(5);',
+                '%s: send_next();'):
             for word in ('unless', 'until', 'elsif'):
                 with self.subTest(name=name % word):
                     self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
                                      perl_nesting("if ($ready) { " + name % word + " }"))
+
+    def test_sub_with_the_name_of_a_control_word(self):
+        for word in ('unless', 'until', 'elsif'):
+            with self.subTest(word=word):
+                code = "sub %s {\n if ($ready) { report(); }\n}" % word
+                self.assertEqual([(word, 1, 1)], nesting(code))
+
+    def test_modifier_after_a_variable_named_sub(self):
+        self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting("$name = $sub unless $name;"))
