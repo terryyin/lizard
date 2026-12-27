@@ -40,15 +40,15 @@ class UnbracedBody:  # pylint: disable=R0902
         """Whether the body ends here. In a group, only its current item ends."""
         starts_line = self._context.current_line - token.count('\n') != self._line
         if self.undecided:
-            starts_lambda = token == '{' and self._previous in (None, '@')
+            previous = self._previous
             self._read(token, starts_line)
-            self.undecided = self._annotation is not None or token == '@'
-            return not (self.undecided or starts_lambda)
+            self.undecided = (self._annotation is not None or token == '@'
+                              or previous is None and _is_name(token))  # A label can follow an annotation.
+            return not (self.undecided or token == '{' and previous in (None, '@'))
         ends_line = starts_line and not in_group and self._line_break_ends_before(token)
         # Only what follows a label or an annotation shows whether it starts
         # a statement or the trailing lambda of the call before it.
-        self.undecided = (ends_line and self._is_operand(self._previous)
-                          and (token == '@' or token.isidentifier() or token[0] == '`'))
+        self.undecided = ends_line and self._is_operand(self._previous) and (token == '@' or _is_name(token))
         ends = (ends_line or token in (')', ']') or self._ends_item(token)
                 or token == 'while' and self._previous not in (None, '@'))  # The end of a `do`.
         self._read(token, starts_line)
@@ -111,9 +111,12 @@ class UnbracedBody:  # pylint: disable=R0902
             self._angles -= 1
             token = ')'  # Unlike a comparison, `List<*>` is complete.
         # In `mask and bits`, only `and` needs another operand.
-        self._needs_operand = (not self._needs_operand and (token.isidentifier() or token[0] == '`')
-                               and self._is_operand(previous))
+        self._needs_operand = not self._needs_operand and _is_name(token) and self._is_operand(previous)
         self._previous = token
 
     def _is_operand(self, token):
         return token is not None and self._is_infix_receiver(token.rstrip('!?') or token)
+
+
+def _is_name(token):
+    return token.isidentifier() or token[0] == '`'
