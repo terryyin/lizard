@@ -139,9 +139,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def get_comment_from_token(token):
-        if token.startswith('#') and not getattr(token, 'starts_attribute', False):
+        start = token[:1]
+        if start == '/':
+            return CCppCommentsMixin.get_comment_from_token(token)
+        if start == '#' and not getattr(token, 'starts_attribute', False):
             return ScriptLanguageMixIn.get_comment_from_token(token)
-        return CCppCommentsMixin.get_comment_from_token(token)
+        return None
 
     def __init__(self, context):
         super(PHPReader, self).__init__(context)
