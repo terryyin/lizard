@@ -217,6 +217,14 @@ class TestJavaScriptCallbackNestedStructures(NestedStructuresTest):
                     [('(anonymous)', 1), ('next', 1)], self.nested_structures(
                         filename, "if (a) { a.map(x => { if (x) {} }); }" + self.NEXT))
 
+    def test_code_outside_functions_keeps_every_structure(self):
+        analyzer = FileAnalyzer(get_extensions([NestedStructure(), 'outside']))
+        for filename in ('a.js', 'a.ts', 'a.jsx', 'a.tsx'):
+            with self.subTest(filename=filename):
+                functions = analyzer.analyze_source_code(
+                    filename, "if (a) { a.map(x => { if (x) {} }); if (b) {} }").function_list
+                self.assertEqual([1, 2], [f.max_nested_structures for f in functions])
+
     def test_callback_in_a_vue_component(self):
         self.assertEqual(
             [('(anonymous)', 1), ('load', 2)], self.nested_structures('a.vue', """
