@@ -87,9 +87,11 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self.simple = True
         self.several = False
         self.holds_function_type = False
-        # Whether '(' after the previous token starts a call, and whether
-        # the last '<' came after such a token.
-        self._callable = self._specialized = False
+        # Whether '(' after the previous token starts a call. For each open
+        # '<' whether it came after such a token, and for each open '('
+        # whether it came after type parameters.
+        self._callable = self._generic_signature = False
+        self._open = []
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
@@ -137,18 +139,26 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
     def _has_runtime_code(self, previous, token, argument):
         """Whether these two tokens cannot be neighbors in a type."""
         after_callable = self._callable
+        after_signature, self._generic_signature = self._generic_signature, False
+        after_parameters = previous[-1] == '>' and previous != '=>' and not after_callable
         self._callable = (previous == '.' or token not in _TYPE_GROUP_PREFIXES
                           and ends_expression(token))
         if token[0] == '<':
-            self._specialized = after_callable
-        if token[-1] == '>' and token != '=>':
-            self._callable = self._specialized
+            self._open.append(after_callable)
+        elif token == '(':
+            self._open.append(after_parameters)
+        if token[-1] == '>' and token != '=>' and self._open:
+            self._callable = self._open.pop()
+        elif token == ')' and self._open:
+            self._generic_signature = self._open.pop()
+        if after_signature and token not in ('=>', ':'):
+            return True     # `1 << size` and later `size > (0)`
         if token == '(':    # `sizes.filter((item) => item.ok)`
             return after_callable and not argument.in_type_literal
         if token == '=>':   # `item => item.ok`
             return previous != ')'
         # `1 << size` and a later `>>`, but not `<T>(value: T) => T`
-        return previous[-1] == '>' and previous != '=>' and not after_callable
+        return after_parameters
 
 
 def _simple_type_token(previous, token):
