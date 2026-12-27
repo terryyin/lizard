@@ -105,6 +105,12 @@ suspend fun ByteReadChannel.skipCrLf() {
     }
     ''',
     '''
+    when (scheme) {
+        "http" -> { open() }
+        else -> if (local) close()
+    }
+    ''',
+    '''
     names.forEach { name ->
         if (name.isEmpty()) return@forEach
         if (local) print(name)
@@ -183,6 +189,17 @@ suspend fun ByteReadChannel.skipCrLf() {
     retry@ for (name in names) print(name)
     if (secure) close()
     with(host) { print(this) }
+    ''',
+    '''
+    if (secure) close()
+    when {
+        local -> if (first) close()
+    }
+    if (first) close()
+    names { if (local) close() }
+    ''',
+    '''
+    if (names.any { it.isEmpty() }) { close() } else { print(names) }
     ''',
     '''
     connect(if (secure) buildMap<@Size(1) Int, Int>() else ports, if (local) 1 else 2)
