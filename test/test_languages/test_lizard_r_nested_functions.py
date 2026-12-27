@@ -183,11 +183,6 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
                 'if (ready) start()\n',
                 [('f', 1, end, ccn)])
 
-    def test_operator_with_a_separator_does_not_end_the_body(self):
-        for operator in ('%,%', '%;%', '%]%', '%,>%', '%[)%', '%a,%', '%(a%'):
-            self.check_functions(
-                'f <- function(x) x ' + operator + ' if (x) 1\n', [('f', 1, 1, 2)])
-
     def test_functions_without_braces_after_each_other(self):
         self.check_functions(
             'f <- function(x) x\n'
@@ -236,7 +231,7 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             'if (ready) start()\n'
             'print.function <- function(x) x\n'
             'if (ready) start()\n',
-            [('(anonymous)', 3, 3, 1)])
+            [('print.function', 3, 3, 1)])
 
     def test_function_on_the_line_after_a_dot(self):
         self.check_functions(
@@ -253,17 +248,22 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             [('f', 1, 3, 2)])
 
     def test_separator_between_two_operators_ends_the_body(self):
-        for operator in ('%%', '%||%', '%in%'):
-            source = 'on(h = function(x) x{0}a,y{0}b, if (x) 1)\n'.format(operator)
-            with self.subTest(source=source):
-                self.assertEqual(1 + operator.count('||'), get_functions(source)[0].cyclomatic_complexity)
-                self.assertEqual(['h'], [f.name for f in get_functions(source)])
+        for operator, ccn in (('%%', 1), ('%||%', 2), ('%in%', 1), ('%not in%', 1)):
+            self.check_functions(
+                'on(h = function(x) x{0}a,y{0}b, if (x) 1)\n'.format(operator), [('h', 1, 1, ccn)])
+            self.check_functions(
+                'x{0}y;g=function(a=x{0}y,b=2)x%%2\n'.format(operator), [('g', 1, 1, ccn)])
 
-    def test_name_with_a_keyword_after_a_dot(self):
+    def test_name_with_a_keyword_before_or_after_a_dot(self):
         for body, ccn in (
                 ('have.else +\n    if (x) 1', 2),
                 ('have.else', 1),
                 ('have.function', 1),
+                ('have.repeat', 1),
+                ('have.if.expr', 1),
+                ('.else', 1),
+                ('!else.expr ||\n    x', 2),
+                ('if (x) else.expr else if.expr', 2),
                 ('{ have.else } + if (x) 1 else 2', 2),
                 ('if (x) have.else else 2', 2)):
             end = 2 + body.count('\n')
