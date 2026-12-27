@@ -1458,6 +1458,21 @@ int neighbor() { return 7; }
 
                 self.assertEqual(functions, [(fn.name, fn.start_line) for fn in result])
 
+    def test_template_after_an_alternative_with_an_open_group(self):
+        result = get_cpp_function_list("""#if WIDE
+template<int N, int Width = (N + 7
+#else
+template<int N, int Width = (N + 3
+#endif
+    ) / 4>
+struct Buffer { int width() { return Width; } };
+template<class T>
+struct Box { T value() { return {}; } };
+""")
+
+        self.assertEqual([("Buffer::width", 7), ("Box::value", 9)],
+                         [(fn.name, fn.start_line) for fn in result])
+
     def test_alternative_calls_with_grouped_template_argument(self):
         result = get_cpp_function_list("""#if WIDE
 int width<(4 > 2),
