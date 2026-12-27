@@ -634,6 +634,11 @@ class TestROperators(unittest.TestCase):
             "a.R", "f <- function(x, y) {\n  if (x %||% y) 1\n}\n")
         self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
 
+    def test_ignoreassert_ignores_null_coalescing_in_an_assertion(self):
+        result = FileAnalyzer(get_extensions(["ignoreassert"])).analyze_source_code(
+            "a.R", "f <- function(x, y) {\n  assert(x %||% y)\n  x %||% y\n}\n")
+        self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
+
     def test_only_logical_operators_add_cognitive_complexity(self):
         for expression, expected in (("x %||% y", 0), ("x |> head() |> tail()", 0), ("x %&&% y", 0),
                                      ("x || y", 1), ("(x %||% y) || z", 1)):
