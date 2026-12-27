@@ -148,14 +148,6 @@ def test_forgives_directive_inside_the_next_function_applies_to_that_function():
 
 
 def test_last_function_keeps_its_body_when_extensions_read_ahead():
-    def read_ahead(tokens, _reader):
-        tokens = iter(tokens)
-        previous = next(tokens)
-        for token in tokens:
-            yield previous
-            previous = token
-        yield previous
-
     analyzer = FileAnalyzer(get_extensions([read_ahead, read_ahead]))
     functions = analyzer.analyze_source_code('p.go', 'package p\nfunc reset() {}').function_list
     assert [f.name for f in functions] == ['reset']
@@ -176,6 +168,52 @@ def test_semicolon_ends_a_bodyless_declaration_at_the_end_of_the_file():
     analyzer = FileAnalyzer(get_extensions(['outside']))
     functions = analyzer.analyze_source_code('p.go', 'package p\nfunc fastrand() uint32;').function_list
     assert [f.name for f in functions] == ['*global*']
+
+
+# The outside extension ends the current function after its last token. An
+# extension after it that reads ahead still has tokens for the reader then.
+@pytest.mark.parametrize('extensions_that_read_ahead', [0, 1, 2, 3, 4])
+@pytest.mark.parametrize('source, expected', [
+    ('func fastrand() uint32;', ['*global*']),
+    ('func fastrand() uint32;\n', ['*global*']),
+    ('func fastrand() uint32\nvar seed int', ['*global*']),
+    ('// #lizard forgives\nfunc fastrand() uint32;', ['*global*']),
+    ('func fastrand() uint32; // #lizard forgives', []),
+    ('// #lizard forgive global\nfunc fastrand() uint32;', []),
+    (SIGN + 'func fastrand() uint32;', ['sign', '*global*']),
+], ids=['semicolon', 'line_break', 'variable', 'directive_before', 'directive_after',
+        'directive_for_global', 'function_before'])
+def test_outside_extension_reports_no_bodyless_declaration_when_others_read_ahead(
+        source, expected, extensions_that_read_ahead):
+    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * extensions_that_read_ahead))
+    functions = analyzer.analyze_source_code('p.go', 'package p\n' + source).function_list
+    assert [f.name for f in functions] == expected
+
+
+def test_reading_ahead_keeps_the_size_of_the_code_outside_functions():
+    def lines_and_tokens(*extensions):
+        analyzer = FileAnalyzer(get_extensions(['outside', *extensions]))
+        source = 'package p\nfunc fastrand() uint32;'
+        return [(f.name, f.nloc, f.token_count)
+                for f in analyzer.analyze_source_code('p.go', source).function_list]
+
+    assert lines_and_tokens(read_ahead, read_ahead) == lines_and_tokens()
+
+
+def test_function_after_a_bodyless_declaration_that_the_outside_extension_ended():
+    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * 6))
+    functions = analyzer.analyze_source_code(
+        'p.go', 'package p\nfunc fastrand() uint32\nfunc reset() {}').function_list
+    assert [f.name for f in functions] == ['*global*', 'reset']
+
+
+def read_ahead(tokens, _reader):
+    tokens = iter(tokens)
+    previous = next(tokens)
+    for token in tokens:
+        yield previous
+        previous = token
+    yield previous
 
 
 def measure(source):
