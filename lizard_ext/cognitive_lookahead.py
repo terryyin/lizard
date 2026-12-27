@@ -61,16 +61,20 @@ class _NextTokenJudgments(object):
         operators = self.profile.path_operators
         if token in operators:
             return False
+        # Lua calls ``M:f`` as ``M.f(M)`` too.
+        name = self.function.name.replace(':', '.')
         path = ''
         if state.prev in operators and state.prev2 not in operators:    # no ``..``
             # A part that is not in the name leaves an older path behind.
             if state.own_path and state.own_path.endswith(state.prev2):
-                path = state.own_path + state.prev + token
+                path = (state.own_path + state.prev + token).replace(':', '.')
         elif state.prev is not None:    # the declaration is no call
             path = token
-        # Lua calls ``M:f`` as ``M.f(M)`` too.
-        state.own_path = path = path.replace(':', '.')
-        return path == self.function.name.replace(':', '.')
+        if not name.startswith(path) or (
+                path == token and token in self.function.parameters):
+            path = ''       # another path, or a parameter that hides the table
+        state.own_path = path
+        return path == name
 
     def _is_structure(self, token):
         profile = self.profile
