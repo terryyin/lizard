@@ -91,7 +91,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         line_start = 0
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
-        # Subsequent parts of apply$default$3 must be adjacent.
+        # Subsequent parts of apply$default$3 or /% must be adjacent.
         name_part = None
         pending = None
         for token in tokens:
@@ -104,7 +104,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         name_part = token
                         if token in keywords:
                             token = code_reader.MemberName(token)
-                elif token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token)):
+                elif (token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token))
+                      or _symbolic_suffix(name_part) and _symbolic_suffix(token)):
                     name_part = token
                     yield _NameContinuation(token)
                     continue
