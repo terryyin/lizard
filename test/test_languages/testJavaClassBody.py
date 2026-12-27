@@ -184,7 +184,7 @@ public class Example {
             self.assertEqual([], get_java_function_list(code), code)
 
 
-class TestJavaAngleOperatorsInInitializers(unittest.TestCase):
+class TestJavaFieldInitializers(unittest.TestCase):
 
     def test_comparison_or_shift_in_a_field_keeps_the_next_methods(self):
         for field in (
@@ -238,6 +238,61 @@ class TestJavaAngleOperatorsInInitializers(unittest.TestCase):
                     [("Texture::Texture", 3, 3, 1, ["source"]),
                      ("Texture::layers", 4, 4, 2, ["byName"])],
                     self.methods_after(field))
+
+    def test_call_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            "int high = Math.min(pixel >> 8, 255);",
+            "int high = pixel < 0 ? 0 : Math.min(pixel >> 8, 255);",
+            "int high = Math.abs(pixel << 1) >>> 2;",
+            "boolean cheap = items.stream().anyMatch(item -> item.price < LIMIT);",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    def test_constructor_reference_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            "IntFunction<String[]> names = String[]::new;",
+            "Supplier<List<String>> names = ArrayList<@Size(1) String>::new;",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    def test_anonymous_class_inside_a_field_expression_owns_its_methods(self):
+        for field in (
+            "boolean small = SIZE < new Object() { int size() { return 1; } }.size();",
+            "Thread redraw = start(new Runnable() { public void run() { draw(); } });",
+        ):
+            with self.subTest(field=field):
+                methods = self.methods_after(field)
+                self.assertEqual([2, 3, 4], [method[1] for method in methods])
+                self.assertTrue(methods[0][0].startswith("(anonymous)::"), methods[0])
+
+    def test_type_in_a_field_lambda_owns_its_methods(self):
+        methods = self.methods_after(
+            "Runnable redraw = () -> { class Pen { void draw() { } } new Pen().draw(); };")
+        self.assertEqual(
+            [("Pen::draw", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [method[:2] for method in methods])
+
+    def test_field_initializer_in_an_enum_constant_keeps_the_next_methods(self):
+        result = get_java_function_list("""enum Channel {
+    RED(1 << 3) {
+        final int mask = SIZE << 2;
+        int shift() { return mask; }
+    },
+    BLUE(SIZE << 4);
+    final int offset = SIZE < 8 ? 1 : 2;
+    Channel(int bits) { }
+    abstract int shift();
+}""")
+        self.assertEqual(
+            [("Channel::Channel", 8)], [(f.name, f.start_line) for f in result if f.start_line > 4])
 
     @staticmethod
     def methods_after(field):
