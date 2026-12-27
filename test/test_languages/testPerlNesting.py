@@ -100,15 +100,21 @@ class TestPerlNesting(unittest.TestCase):
                 """ % express)
 
     def test_blocks_in_the_arm_of_a_ternary(self):
-        self.assert_nesting(2, 0, """
-            return $express ?
-                map { track($_); $_ } map { $_ > 9 ? $_ : 9 } @weights :
-                map { $_ > 5 ? $_ : 5 } @weights;
-        """)
+        for condition in ('$express', '$until'):
+            with self.subTest(condition=condition):
+                self.assert_nesting(2, 1, """
+                    sort_parcels() unless $sorted;
+                    return $express ?
+                        map { track($_); $_ } map { %s ? $_ : 9 } @weights :
+                        map { $_ > 5 ? $_ : 5 } @weights;
+                """ % condition)
 
     def test_ternary_before_elsif(self):
-        self.assert_nesting(1, 1, """
-            if ($express) { $days = $heavy ? 2 : 1 } elsif ($heavy) { $days = 5; }
+        self.assert_nesting(2, 2, """
+            if ($express) { $days = $heavy ? 2 : 1 }
+            elsif ($heavy) {
+                if ($ready) { $days = 5; }
+            }
         """)
 
     def test_modifier_after_process_id(self):
