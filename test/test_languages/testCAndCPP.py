@@ -1433,6 +1433,31 @@ template<int N, bool Wide = false,
                     [(name, 7), ("neighbor", 8)],
                     [(fn.name, fn.start_line) for fn in result])
 
+    def test_comparison_at_the_end_of_an_alternative(self):
+        for source, functions in (
+                ("""constexpr bool selected = [] {
+#if STRICT
+    return true; }() && low < high;
+#else
+    return false; }() || low > high;
+#endif
+int neighbor() { return 7; }
+""", [("neighbor", 7)]),
+                ("""int total(int first
+#if STRICT
+) { return first; }
+constexpr bool ordered = low < high;
+#else
+, int second) { return first + second; }
+constexpr bool ordered = low > high;
+#endif
+int neighbor() { return 7; }
+""", [("total", 1), ("neighbor", 9)])):
+            with self.subTest(functions=functions):
+                result = get_cpp_function_list(source)
+
+                self.assertEqual(functions, [(fn.name, fn.start_line) for fn in result])
+
     def test_alternative_calls_with_grouped_template_argument(self):
         result = get_cpp_function_list("""#if WIDE
 int width<(4 > 2),
