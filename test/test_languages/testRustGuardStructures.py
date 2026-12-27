@@ -127,6 +127,31 @@ pub fn closure_parameters(mode: Mode, threads: usize) -> fn(usize, usize) -> usi
         ('type_arguments', 3), ('guard_type_arguments', 3), ('closure_parameters', 3)]
 
 
+def test_macro_input_does_not_start_an_arm():
+    source = """\
+pub fn macro_guard(mode: Mode, threads: usize) -> bool {
+    match mode {
+        Mode::Search(level) if check!(level => 1) => if threads > 1 { files() } else { false },
+        Mode::Files if check![threads => 1] => files(),
+        _ => false,
+    }
+}
+pub fn macro_arm(mode: Mode, threads: usize) -> bool {
+    match mode {
+        Mode::Search(level) if threads == 1 => matches!(level, 1 if threads > 0),
+        Mode::Files => if threads > 1 { files() } else { false },
+        _ => false,
+    }
+}
+filter! { match mode { #[when(
+if ready)] if cached => 2 } }
+pub fn after_macro(threads: usize) -> bool {
+    if threads > 1 { files() } else { false }
+}
+"""
+    assert nested_structures(source) == [('macro_guard', 3), ('macro_arm', 3), ('after_macro', 1)]
+
+
 def nested_structures(source):
     functions = FileAnalyzer(get_extensions(['ns'])).analyze_source_code('jobs.rs', source).function_list
     return [(function.name, function.max_nested_structures) for function in functions]
