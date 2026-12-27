@@ -152,19 +152,15 @@ class CLikeStates(CodeStateMachine):
         self._return_groups = ()
 
     def read_preprocessor_branch(self, directive):
+        in_return_type = self._state == self._state_trailing_return
         if directive in CPP_CONDITIONAL_START:
-            if self._state in (self._state_dec_to_imp, self._state_trailing_return):
-                self._return_branches.append((self.context.current_function, self._state, self._return_groups))
-            elif self._return_branches:
-                self._return_branches.append(None)
+            self._return_branches.append(self._return_groups if in_return_type else ())
         elif self._return_branches:
             if directive == "endif":
                 self._return_branches.pop()
-            elif self._state == self._state_trailing_return:
-                start = self._return_branches[-1]
-                if start and start[0] is self.context.current_function:
-                    # The alternative can start before the arrow or inside its type.
-                    _, self._state, self._return_groups = start
+            elif in_return_type:
+                # Each alternative starts with the groups open before the first one.
+                self._return_groups = self._return_branches[-1]
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
