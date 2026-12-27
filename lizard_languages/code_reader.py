@@ -236,6 +236,16 @@ class CodeReader:
     def eof(self):
         pass
 
+    def forgive(self, metrics=None):
+        '''The comment counter read a directive, for all metrics or for these.'''
+        if metrics is None:
+            self.context.forgive = True
+        else:
+            self.context.forgive_metrics(metrics)
+
+    def end_of_tokens(self):
+        '''The outside extension passed its last token on.'''
+
     def mark_member_names(self, tokens, name_before, line_breaks=True,
                           type_parameters=False):
         """Drop the spaces but keep the line breaks, as the default

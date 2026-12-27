@@ -27,6 +27,9 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
         state = GoStates(context)
         self.parallel_states = [state]
         state.reading_tokens = False
+        # Directives that the state machine has not reached yet.
+        self._directives = []
+        self._directives_reached = 0
         # The analyzer consumes tokens lazily. It can tell us when a header
         # needs its braces marked. Standalone tokenizers mark all of them.
         if self.generate_tokens is GoReader.generate_tokens:
@@ -71,11 +74,17 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     def preprocess(self, tokens):
         """Drop spaces. A line break can end a declaration that has no body."""
         state = self.parallel_states[0]
+        directives = self._directives
         for token in tokens:
             if not token.isspace():
+                if directives:
+                    if type(token) is str:  # pylint: disable=C0123
+                        token = _TokenAfterDirective(token)
+                    token.directives_before = self._directives_reached + len(directives)
                 yield token
             elif token == '\n':
                 if state.array_literal:
+                    self.end_of_tokens()
                     state.statemachine_before_return()
                 yield token
 
@@ -83,15 +92,40 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
         self.context = reader.context
         state = self.parallel_states[0]
         consume = state.__call__
+        directives = self._directives
         state.reading_tokens = True
         try:
             for token in tokens:
+                if directives:
+                    self._reach_directives(getattr(token, 'directives_before', 0))
                 consume(token)
                 yield token
         finally:
             state.reading_tokens = False
+        self.end_of_tokens()
         state.statemachine_before_return()
         self.eof()
+
+    def forgive(self, metrics=None):
+        """Wait for the next token: an extension that reads ahead can hold
+        tokens that come before the directive."""
+        self._directives.append(metrics)
+
+    def end_of_tokens(self):
+        self._reach_directives(self._directives_reached + len(self._directives))
+
+    def _reach_directives(self, count):
+        while self._directives_reached < count:
+            self._directives_reached += 1
+            metrics = self._directives.pop(0)
+            if metrics is None:
+                self.context.forgive_next_function()
+            else:
+                self.context.forgive_metrics(metrics)
+
+
+class _TokenAfterDirective(str):
+    """It tells the state machine how many directives come before it."""
 
 
 class GoStates(GoLikeStates):  # pylint: disable=R0903
@@ -138,6 +172,13 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         elif kind == 'declaration':
             self.context.push_new_function('')
             self._state = self._function_name
+
+    def fold_into_enclosing_function(self):
+        metrics = self.context.current_function.forgiven_metrics
+        super().fold_into_enclosing_function()
+        if metrics:
+            # They were read after the declaration began.
+            self.context.forgive_metrics(metrics)
 
     @staticmethod
     def _signature(token):
