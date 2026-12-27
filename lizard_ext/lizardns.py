@@ -14,13 +14,13 @@ from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
 # Importing this module also adds the nesting-depth state to the analysis context.
 from .nesting_depth_context import patch_append_method
-from .structure_scopes import StructureScopes
+from .unbraced_bodies import UnbracedBodies
 
 
 DEFAULT_NS_THRESHOLD = 3
 
 
-class LizardExtension(StructureScopes):  # pylint: disable=R0903
+class LizardExtension(UnbracedBodies):  # pylint: disable=R0903
     """The intent of the code is to detect control structures as entities.
 
     The implementation relies on nesting level metric for tokens
@@ -136,6 +136,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._open_if = False
             if token == '}':
                 self._pop_scope()
+                if self._inner_scopes and self._resume_body():
+                    return
             self._state = self._block_ending
         elif token in ('.', '?.'):
             self._state = self._member_name
@@ -170,11 +172,13 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         """Continue an `else if` chain or reuse an open `if` for plain `else`."""
         if self._aliases:
             token = self._aliases.get(token, token)
+        if token == '->' and self._body and self.structure_piles[-1] > 0:
+            self._end_structures()  # The last arm of a `when` does not belong to the `if` before it.
         if self._open_if:
             self._open_if = False
             if token not in ('if', '(', '->') and token not in self._branch_ends:
                 self._state = self._state_global
-                self._state(token)
+                self._body_state(token)
                 return
         self._if_head = token == 'if'
         self._continuation = True
@@ -201,7 +205,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         elif self._block_closers and token == ':':
             self._after_head(token)
         else:
-            self._state = self._state_global
+            self._state = self._body_state
             self._state(token)
 
     def _after_head(self, token):
@@ -231,6 +235,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
                 self._close_ifs(len(self.structure_piles))
             self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global
+        if self._inner_scopes and self._in_group():
+            self._continue_body('}')
         self._state(token)
 
 
