@@ -17,6 +17,22 @@ _CONTINUES_AT_LINE_END = frozenset((
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+# These cannot continue an expression that is complete.
+_DECLARATION_STARTS = frozenset((
+    '@', 'def', 'val', 'var', 'lazy', 'class', 'object', 'trait', 'type', 'given', 'import', 'case',
+    'private', 'protected', 'override', 'final', 'abstract', 'sealed', 'implicit',
+    'inline'))
+
+
+class _OpenBodies(list):
+    """The states whose result type or expression body can end at a line
+    break, innermost last, and the indentation of the current line."""
+
+    indent = 0
+
+    def end_before_line(self, token, after_blank_line):
+        while self and self[-1].end_body_before_line(token, after_blank_line):
+            pass
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
@@ -41,14 +57,28 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._previous = None
         # Nested states share the stack of result types and expression
         # bodies that may end at a line break.
-        self.open_bodies = [] if open_bodies is None else open_bodies
+        self.open_bodies = _OpenBodies() if open_bodies is None else open_bodies
+        # The indentation of the definition. None: it does not start its
+        # line, so the indentation tells nothing.
+        self._indent = None
+        # The indentation of the first line that belongs to the body alone.
+        self._body_indent = None
+        self._scope_line = context.current_line
+        # The bodies around a function defined in an indented body.
+        self._outer_bodies = []
 
     def statemachine_clone(self):
         return ScalaStates(self.context, self.open_bodies)
 
     def _state_global(self, token):
+        if self._outer_bodies:
+            self._resume_outer_body()
+            self._function_body(token)
+            return
         if token != self.FUNC_KEYWORD and token not in '{}':
             return
+        if token == self.FUNC_KEYWORD:
+            self._indent = self.open_bodies.indent if self._scope_line != self.context.current_line else None
         # Nested substitutions need no new parser while already inside a block.
         if token is INTERPOLATION_OPEN:
             self._interpolations += 1
@@ -120,6 +150,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets -= 1
                 self._type_complete = True
         elif token == '=':
+            self._body_indent = None
             self._state = self._expect_function_body
         elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
             self._end_signature(token)
@@ -138,6 +169,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._conditions = []
         self._open_dos = 0
         self.next(self._function_body, token)
+
+    def _is_deeper(self):
+        return self._indent is not None and self.open_bodies.indent > self._indent
 
     def _function_body(self, token):
         self._previous = self.last_token
@@ -163,14 +197,28 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.context.current_function.token_count += 1
             self.context.current_function.end_line = self.context.current_line
             self.next(self._state_global, token)
-        elif token == ';' and self._brackets <= 0 and not self._open_dos:
+        elif token == ';' and self._brackets <= 0 and not self._open_dos and self._body_indent is None:
             self._end_function_body()
-        elif token == 'def' and self.last_token[0] not in '"`':
-            # No expression goes on into a definition. After a quote, the
-            # word is text in a multi-line string, which the tokenizer
-            # splits, or a name in backticks.
-            self._end_function_body()
-            self.next(self._state_global, token)
+        elif token == 'def':
+            # No expression goes on into a definition.
+            if self._is_deeper():
+                self._start_inner_function(token)
+            else:
+                self._end_function_body()
+                self.next(self._state_global, token)
+
+    def _start_inner_function(self, token):
+        self._outer_bodies.append((
+            self._indent, self._body_indent, self._brackets, self._conditions, self._after_condition,
+            self._open_dos))
+        outer, self._outer_bodies = self._outer_bodies, []
+        self.next(self._state_global, token)
+        self._outer_bodies = outer
+
+    def _resume_outer_body(self):
+        (self._indent, self._body_indent, self._brackets, self._conditions, self._after_condition,
+         self._open_dos) = self._outer_bodies.pop()
+        self._state = self._function_body
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
@@ -193,21 +241,42 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._after_condition = 'for' if self._previous == 'for' else None
 
     def end_body_before_line(self, token, after_blank_line):
-        """A line break can end a result type or an expression body."""
+        """A line break can end a result type or an expression body.
+        Return whether it did."""
+        if self._outer_bodies and self._state in (self._state_global,):
+            self._resume_outer_body()
         if self._brackets > 0:
-            return
-        if self._state in (self._read_result_type,):
+            return False
+        if self._state in (self._expect_function_body,):
+            if self._is_deeper():
+                self._body_indent = self.open_bodies.indent
+        elif self._state in (self._read_result_type,):
             if (self._type_complete and token.isidentifier()
                     and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
+                return True
         elif (self._state in (self._function_body,)
               and not self._continues_on(token, after_blank_line)):
             self._end_function_body()
+            return True
+        return False
 
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
         last = self.last_token
-        if token in _CONTINUES_FROM_LINE_START:
+        indent = self.open_bodies.indent
+        if self._is_deeper():
+            starts_declaration = token in _DECLARATION_STARTS
+            if self._body_indent is None and (
+                    last in _CONTINUES_AT_LINE_END or (last != '}' and not starts_declaration)):
+                self._body_indent = indent
+            if self._body_indent is not None and (indent >= self._body_indent or not starts_declaration):
+                return True
+        elif self._body_indent is not None and last == '=>':
+            # A case without a body.
+            return False
+        if token in _CONTINUES_FROM_LINE_START and (
+                self._indent is None or indent >= self._indent):
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
@@ -224,12 +293,21 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _end_function_body(self):
         self.open_bodies.pop()
-        self.context.end_of_function()
+        self._end_function()
         self._state = self._state_global
+
+    def _end_function(self):
+        end_line = self.context.current_function.end_line
+        self.context.end_of_function()
+        if self._outer_bodies:
+            self.context.current_function.end_line = end_line
 
     def statemachine_before_return(self):
         if self._state in (self._expect_function_body, self._function_body):
-            self.context.end_of_function()
+            self._end_function()
+        while self._outer_bodies:
+            self._outer_bodies.pop()
+            self._end_function()
 
 
 class _NameContinuation(code_reader.MemberName):

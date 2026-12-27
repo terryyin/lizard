@@ -118,9 +118,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     token = self._question_mark
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
-                        if open_bodies:
-                            open_bodies[-1].end_body_before_line(
-                                token, line_start == 2)
+                        open_bodies.end_before_line(token, line_start == 2)
                         if '_' in token and line_start != 2:
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
@@ -132,13 +130,18 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         line_start = 0
                     elif line_start == 1:
                         line_start = 3
-                elif '\n' in token and token.startswith('/*'):
+                if '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
+                    last_line = token.rpartition('\n')[2]
+                    open_bodies.indent = len(last_line) - len(last_line.lstrip())
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
+                open_bodies.indent = 0
                 yield token
+            elif line_start in (1, 2):
+                open_bodies.indent = len(token)
         if pending is not None:
             yield pending
 
