@@ -59,6 +59,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
     def condition_nesting(self, depth_tokens):
         return RustConditionNesting(self.context, depth_tokens)
 
+    def ends_match_arm(self):
+        """Whether a comma after the tokens read so far ends a match arm."""
+        return any(state.at_match_arm() for state in self.parallel_states)
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         # Read an interpolation as a unit so the hash cannot start a directive.

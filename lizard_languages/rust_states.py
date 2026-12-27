@@ -26,6 +26,13 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self._else_pending = False
         self._paren_depth = 0
 
+    def at_match_arm(self):
+        """Whether the innermost open bracket is the brace around the arms of a match."""
+        state = self
+        while isinstance(state._state, RustStates):
+            state = state._state
+        return state._in_match_arms and not state._paren_depth and not state._match_subject_nesting
+
     def _state_global(self, token):
         if token == '=>':
             if self._in_match_arms:
