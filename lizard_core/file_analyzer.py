@@ -57,11 +57,11 @@ def comment_counter(tokens, reader):
 
 def line_counter(tokens, reader):
     context = reader.context
+    keeps_spaces = reader.keeps_spaces
     context.current_line = 1
     newline = 1
     for token in tokens:
-        if token.isspace() and token != "\n":
-            # The R and PL/SQL readers keep spaces, which are not code.
+        if keeps_spaces and token != "\n" and token.isspace():
             yield token
         elif token != "\n":
             count = token.count('\n')
@@ -80,8 +80,9 @@ def line_counter(tokens, reader):
 
 def token_counter(tokens, reader):
     context = reader.context
+    keeps_spaces = reader.keeps_spaces
     for token in tokens:
-        if not token.isspace():
+        if not (keeps_spaces and token.isspace()):
             context.fileinfo.token_count += 1
             context.current_function.token_count += 1
         yield token

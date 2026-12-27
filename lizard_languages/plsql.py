@@ -44,6 +44,7 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
 
     ext = ["sql", "pks", "pkb", "pls", "plb", "pck"]
     language_names = ["plsql", "pl/sql"]
+    keeps_spaces = True
 
     # Separated condition categories
     # Note: 'loop' is NOT in this set because LOOP has special handling:

@@ -173,6 +173,8 @@ class CodeReader:
     ext = []
     languages = None
     extra_subclasses = set()
+    # Whether preprocess passes spaces on. The counters skip them.
+    keeps_spaces = False
 
     # Condition categories - separate types that contribute to cyclomatic complexity
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}
