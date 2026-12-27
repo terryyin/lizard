@@ -3,8 +3,8 @@ import unittest
 from lizard import FileAnalyzer, get_extensions
 
 
-def nesting(source):
-    analyzer = FileAnalyzer(get_extensions(['ND', 'NS']))
+def nesting(source, extensions=('ND', 'NS')):
+    analyzer = FileAnalyzer(get_extensions(list(extensions)))
     return [(f.name, f.max_nesting_depth, f.max_nested_structures)
             for f in analyzer.analyze_source_code('a.scala', source).function_list]
 
@@ -66,6 +66,8 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('body on the next line', 'if (paid)\n      '),
                 ('else on the next line', 'if (paid) total\n    else '),
                 ('operator at the same indentation', 'if (paid) total\n    | '),
+                ('plus at the same indentation', 'if (paid) total\n    + '),
+                ('minus at the same indentation', 'if (paid) total\n    - '),
                 ('body at the same indentation', 'if (paid)\n    '),
                 ('operand at the same indentation', 'if (paid) total +\n    '),
                 ('arguments on their own lines', 'if (paid) add(\n      fee,\n      tax) + '),
@@ -75,6 +77,78 @@ class TestScalaStatementNesting(unittest.TestCase):
                           + head + '(if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
                 braced = ('object Orders {\n  def due(paid: Boolean, late: Boolean): Int = {\n    '
                           + ' '.join(head.split()) + ' (if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
+                self.assertEqual(nesting(braced), nesting(source))
+
+    def test_a_sign_starts_a_statement(self):
+        for sign in '+-':
+            with self.subTest(sign):
+                source = '''object Orders {
+  def due(paid: Boolean, late: Boolean): Int = {
+    if (paid) log("paid")
+    ''' + sign + '''(if (late) 5 else 0)
+  }
+}'''
+                self.assertEqual([('due', 1, 1)], nesting(source))
+
+    def test_the_order_of_the_extensions_does_not_matter(self):
+        source = '''object Orders {
+  def process(order: Order): Unit = {
+    if (order.paid) ship(order)
+    if (order.late) refund(order)
+  }
+}'''
+        self.assertEqual([('process', 1, 1)], nesting(source, ['NS', 'ND']))
+
+    def test_values_in_a_lambda_in_parentheses(self):
+        source = '''object Orders {
+  def fees(orders: List[Order]): List[Int] = {
+    orders.map(order => {
+      val fee = if (order.late) 5 else 0
+      val tax = if (order.paid) 1 else 0
+      fee + tax
+    })
+  }
+}'''
+        self.assertEqual([('fees', 1, 1)], nesting(source))
+
+    def test_sibling_statements_in_a_lambda_in_parentheses(self):
+        for name, body in (
+                ('braces', '''
+    future.whenComplete((order, error) => {
+      if (order != null) ship(order)
+      if (error != null) log(error)
+    })'''),
+                ('indentation', '''
+    future.whenComplete((order, error) =>
+      if order != null then ship(order)
+      if error != null then log(error))''')):
+            with self.subTest(name):
+                source = 'object Orders {\n  def process(future: Future): Unit = {' + body + '\n  }\n}'
+                self.assertEqual([('process', 1, 1)], nesting(source))
+
+    def test_an_else_does_not_reach_the_next_statement(self):
+        source = '''object Orders {
+  def process(order: Order): Unit = {
+    val fee = if (order.late) 5 else 0
+    if (fee > 0) { if (order.paid) refund(order) }
+  }
+}'''
+        self.assertEqual([('process', 2, 2)], nesting(source))
+
+    def test_cases_at_the_indentation_of_their_match(self):
+        for before in ('order.state match', 'try { ship(order) } catch'):
+            with self.subTest(before):
+                source = '''object Orders:
+  def process(order: Order): Unit =
+    if order.open then ''' + before + '''
+    case Paid =>
+    case Lost => if order.late then refund(order)
+    case Sent =>
+      if order.late then log(order)
+    if order.ready then
+      if order.paid then ship(order)
+'''
+                braced = source.replace(before, before + ' {').replace('log(order)\n', 'log(order) }\n')
                 self.assertEqual(nesting(braced), nesting(source))
 
     def test_sibling_cases_do_not_nest_in_each_other(self):
