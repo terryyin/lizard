@@ -64,7 +64,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|<-"          # Assignment operator <-
             r"|->"          # Assignment operator ->
             r"|%[a-zA-Z_*/>]+%"  # Special operators like %in%, %*%, %>%, %/%, etc.
-            r"|%[,;]%"      # Special operators that look like a separator
+            r"|%[^\w\s%|&\"'`]+%"  # Special operators of other signs, such as %,% or %[]%
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
@@ -89,7 +89,8 @@ _STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | {'if
 class _Body:
     """The body of a function that is still open."""
 
-    def __init__(self, depth, names, forgive):
+    def __init__(self, function, depth, names, forgive):
+        self.function = function
         self.depth = depth          # Number of brackets open around the function
         self.names = names          # Other names of the function: `a <- b <- function`
         self.forgive = forgive      # The waiting directive of the enclosing function
@@ -181,7 +182,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         waiting = None
         if self._bodies:
             waiting, self.context.forgive = self.context.forgive, False
-        self._bodies.append(_Body(len(self._brackets), other_names, waiting))
+        self._bodies.append(_Body(self.context.current_function, len(self._brackets), other_names, waiting))
         self.can_end = False
 
     def end_bodies_before(self, token):
@@ -216,9 +217,10 @@ class RStates(RDeclarationMixin, CodeStateMachine):
     def _end_function(self):
         """End the innermost function, once for each of its names."""
         body = self._bodies.pop()
-        function = self.context.current_function
-        if self._state in (self._function_params, self._read_params):
-            self.fold_into_enclosing_function()  # The file ends in the declaration.
+        function = body.function
+        # After a generated-code marker, -Eoutside has ended the innermost one.
+        if self._state in (self._function_params, self._read_params) and self.context.current_function is function:
+            self.fold_into_enclosing_function()  # It is a name, or the file ends in the declaration.
             body.names = ()
         else:
             self.context.end_of_function()
