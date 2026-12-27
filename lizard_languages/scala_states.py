@@ -226,9 +226,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             else:
                 self._end_function_body()
                 self.next(self._state_global, token)
-        elif self._in_loop_head and self._after_condition and self.last_token == ')' and _is_operand(token):
-            # The body of `while (cond) body`.
-            self._in_loop_head = False
 
     def _start_inner_function(self, token):
         self._outer_bodies.append([getattr(self, field) for field in _BODY_FIELDS])
@@ -258,8 +255,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _reopen_body(self):
         self.open_bodies.append(self)
-        if self._after_condition and self._previous == ')':
-            self._in_loop_head = False
         # `for { ... }` is a loop header, like `for (...)`.
         self._after_condition = 'for' if self._previous == 'for' else None
 
@@ -274,8 +269,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             if self._is_deeper():
                 self._body_indent = self.open_bodies.indent
         elif self._state in (self._read_result_type,):
-            if (self._type_complete and token.isidentifier()
-                    and token not in ('with', 'match', 'forSome')):
+            outdented = self._indent is not None and self.open_bodies.indent < self._indent
+            if (self._type_complete and (token.isidentifier() or token == '@' or outdented)
+                    and token not in ('with', 'match', 'forSome', '=')):
                 self._end_signature(None)
                 return True
         elif (self._state in (self._function_body,)
@@ -333,10 +329,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         while self._outer_bodies:
             self._resume_outer_body()
             self._end_function()
-
-
-def _is_operand(token):
-    return token[0].isalnum() or token[0] in '_`"'
 
 
 class _NameContinuation(code_reader.MemberName):
