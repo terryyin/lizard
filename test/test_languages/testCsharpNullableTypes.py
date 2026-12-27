@@ -42,6 +42,9 @@ class TestCsharpNullableTypes(unittest.TestCase):
                 'T? First<T>(List<T> items) where T : class { return items[0]; }',
                 'void Add<T, U>(T item) where T : Order? where U : new() { }',
                 'string? Join(string a, Func<(int, int), int> f)\n{ return a; }',
+                'string? Join(string a, string b = ");") { return a; }',
+                'string? Join(string a, char b = \'(\') => a;',
+                'string? Join(string a /* ( */, string b) => a;',
                 'Log($"{(int?)value} {default(int?)}");'):
             with self.subTest(statement=statement):
                 self.assertEqual((1, 0, 0, 0, []), self.metrics(statement))
@@ -77,6 +80,14 @@ class TestCsharpNullableTypes(unittest.TestCase):
                 'return ready /* a */ ? count /* b */ : /* c = */ 1;',
                 'return ready ? count // = 3\n : 1;',
                 'return ready ? count : total;',
+                'return ready ? text.Replace(");", ")") : text;',
+                'return ready ? Read(@"C:\\", ");") : text;',
+                'return ready ? Read("""a");""") : text;',
+                'return ready ? Read($"{Read(");")}") : text;',
+                'return ready ? Read(text /* ); */) : text;',
+                'return ready ? Read(text // );\n) : text;',
+                'return ready ? is\u0301 : total;',
+                'return ready ? []\n#region Other\n: counts;\n#endregion',
                 'return order?.Name;',
                 'return orders?[0];',
                 'return orders?[size];',
