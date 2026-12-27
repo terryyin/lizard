@@ -227,3 +227,67 @@ def measure(source):
 
 def measured(name, start, lines, ccn):
     return {'name': name, 'start': start, 'lines': lines, 'ccn': ccn}
+
+
+ALL = '/* #lizard forgives */'
+CCN = '/* #lizard forgives(cyclomatic_complexity) */'
+LENGTH = '/* #lizard forgives(length) */'
+
+
+@pytest.mark.parametrize('extensions', [[], ['outside']], ids=['default', 'outside'])
+@pytest.mark.parametrize('ending', ['', ';', '\nvar seed int'], ids=['open', 'semicolon', 'variable'])
+@pytest.mark.parametrize('before, inside, after', [
+    (ALL, '', ''), (CCN, '', ''),
+    ('', ALL, ''), ('', CCN, ''), (ALL, CCN, ''), (ALL, ALL, ''), (CCN, ALL, ''),
+    ('', '', ALL), ('', '', CCN), (ALL, '', ALL), (ALL, '', CCN), (CCN, '', ALL), (CCN, '', LENGTH),
+    (ALL, CCN, ALL), ('', CCN, LENGTH), (LENGTH, ALL, CCN)])
+def test_directive_after_a_bodyless_declaration_began_applies_to_the_next_function(
+        before, inside, after, ending, extensions):
+    other = 'func reset(n int) {}\n'
+    # A function with a body spends the first directive in the same way.
+    expected = [f for f in forgiven(
+        f'{before}\nfunc fastrand() {{}}\n{inside}{after}\n{SIGN}{other}', extensions) if f[0] != 'fastrand']
+    for held_tokens in range(15):
+        assert forgiven(f'{before}\nfunc fastrand({inside}) uint32{ending}\n{after}\n{SIGN}{other}',
+                        extensions, held_tokens) == expected, held_tokens
+
+
+@pytest.mark.parametrize('source, expected', [
+    (f'{ALL}\nfunc fastrand()\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
+    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
+    (f'func fastrand()\n{CCN}\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
+    (f'func fastrand()\nfunc nanotime()\n{ALL}\n{SIGN}', []),
+    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{CCN}\n{SIGN}',
+     [('sign x int', ['cyclomatic_complexity'])]),
+    (f'{SIGN}{ALL}\nfunc reset() {{}}', [('sign x int', [])]),
+    (f'{SIGN}func reset() {{ {ALL} }}', [('sign x int', [])]),
+    (f'func reset() {{}}\n{ALL}', [('reset', [])]),
+], ids=['before_two', 'between_two', 'metric_between_two', 'after_two', 'after_each',
+        'between_functions', 'in_a_body', 'at_the_end'])
+def test_directive_has_the_same_owner_when_extensions_read_ahead(source, expected):
+    for held_tokens in range(15):
+        assert forgiven(source, [], held_tokens) == expected, held_tokens
+
+
+@pytest.mark.parametrize('directive, expected', [
+    (ALL, []), (CCN, [('*global*', ['cyclomatic_complexity'])])])
+def test_directive_at_the_end_applies_to_the_code_outside_functions(directive, expected):
+    for held_tokens in range(15):
+        assert forgiven(f'func fastrand();\nfunc reset() {{}}\n{directive}', ['outside'], held_tokens) == [
+            ('reset', [])] + expected, held_tokens
+
+
+def test_enclosing_function_keeps_its_directive():
+    # The reader takes this conversion as a declaration.
+    source = 'func convert(f any) {\n    f = func(x int) int(f)\n    var y int\n}\n'
+    assert forgiven(f'{ALL}\n{source}{SIGN}') == [('sign x int', [])]
+
+
+def test_directive_on_the_line_of_a_result_with_braces():
+    assert forgiven(f'func hash() [len([1]int{{}})]byte {ALL}\n{SIGN}') == [('sign x int', [])]
+
+
+def forgiven(source, extensions=(), held_tokens=0):
+    analyzer = FileAnalyzer(get_extensions([*extensions] + [read_ahead] * held_tokens))
+    functions = analyzer.analyze_source_code('p.go', 'package p\n' + source).function_list
+    return [(f.long_name, sorted(f.forgiven_metrics)) for f in functions]
