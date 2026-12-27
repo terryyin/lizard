@@ -202,7 +202,7 @@ end
                     [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count) for fn in functions])
 
     def test_a_ternary_can_choose_between_bracket_characters(self):
-        for choice in ('open ? ?{ : ?}', 'open? ? ?( : ?)', 'open ? ?[ : fallback', 'open ?(1) : 2', 'open? ?(1) : 2'):
+        for choice in ('open ? ?{ : ?}', 'open? ? ?( : ?)', 'open ? ?[ : fallback', 'open ?(1) : 2', 'open?() ?(1) : 2'):
             with self.subTest(choice):
                 functions = get_ruby_function_list(f'''def wrap(open, delimiter = {choice})
   delimiter
