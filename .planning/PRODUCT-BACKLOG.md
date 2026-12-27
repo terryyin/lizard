@@ -8,7 +8,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [login](seeds/SEED-100-ad-hoc-work.md#ad-hoc-work) — SEED-100#ad-hoc-work
 - [Use the process PR and process issue skills to process the open issues and PR that are new or updated in the last week and is not draft.](seeds/SEED-103-ad-hoc-work.md#ad-hoc-work) — SEED-103#ad-hoc-work
-- [Report the Go function that follows a declaration without a body](seeds/SEED-102-go-declaration-without-body.md#go-declaration-without-body) — SEED-102#go-declaration-without-body ([plan](slice-plans/085-go-declaration-without-body/PLAN.md))
 
 ## Backlog list
 
