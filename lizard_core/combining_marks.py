@@ -10,7 +10,7 @@ from itertools import chain
 from unicodedata import category
 
 _FIRST_MARK = 0x300
-_NOT_LATIN = re.compile('[^\x00-\u02ff]')
+_ASCII = bytes(range(128))
 _PATTERN_PARTS = re.compile(r'\\.|\[\^?\]?|\]', re.S)
 # A custom pattern can hold a comment, or limit `\w` to ASCII.
 _CUSTOM_GROUP = re.compile(r'\(\?(?:#|[a-zL]*[axL])')
@@ -18,9 +18,15 @@ _CUSTOM_GROUP = re.compile(r'\(\?(?:#|[a-zL]*[axL])')
 
 def reading_marks(pattern, source):
     """The compiled pattern, or one that reads the marks in this source."""
-    if source.isascii() or not any(map(_is_mark, set(_NOT_LATIN.findall(source)))):
+    if source.isascii() or not any(map(_is_mark, _other_characters(source))):
         return pattern
     return _with_marks(pattern)
+
+
+def _other_characters(source):
+    """The distinct characters outside ASCII. Dropping bytes is the fastest way."""
+    other = source.encode('utf-8', 'surrogatepass').translate(None, _ASCII)
+    return set(other.decode('utf-8', 'surrogatepass'))
 
 
 def _is_mark(character):
