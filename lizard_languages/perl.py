@@ -14,9 +14,10 @@ _DOCUMENTATION = (
     r"^=[A-Za-z]\w*\b.*?(?:^=cut\b[^\n]*|\Z)"
     r"|^[ \t]*__(?:DATA|END)__\b.*\Z"
 )
-# Control words that the nesting extensions do not know, with the word each one nests like.
-_BRANCH_WORDS = {'unless': 'if', 'until': 'while', 'elsif': 'elif'}
-_AFTER_KEY = frozenset(('=>', '}'))
+# Control words that the nesting extensions do not know.
+_BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
+# A hash key or a label ends with one of these.
+_AFTER_NAME = frozenset(('=>', '}', ':'))
 
 
 class PerlCommentsMixin(object):
@@ -42,23 +43,32 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     # `$obj->and()` / `Package::and()` name a member, not a decision.
     _BEFORE_MEMBER_NAME = frozenset(('->', '::'))
 
-    # Nesting depth: the default words and those of Perl.
+    else_if_prefixes = ('}',)
+    # Nesting depth: the default words and those of Perl. `is_else_if` handles `elsif`.
     loops = frozenset((
-        'if', 'for', 'foreach', 'while', 'catch', 'case', 'try', '?', *_BRANCH_WORDS))
+        'if', 'for', 'foreach', 'while', 'catch', 'case', 'try', '?', 'unless', 'until'))
     # Nested structures: the default words and those of Perl.
-    nested_structure_keywords = frozenset((
+    nested_structure_keywords = _BRANCH_WORDS.union((
         'if', 'else', 'elif', 'for', 'foreach', 'while', 'do', 'try', 'catch',
-        'switch', 'finally', 'except', 'with', *_BRANCH_WORDS))
-    structure_aliases = _BRANCH_WORDS
+        'switch', 'finally', 'except', 'with'))
+    _in_modifier = False
+
+    @staticmethod
+    def is_else_if(word):
+        return word == 'elsif'
 
     def __init__(self, context):
         super(PerlReader, self).__init__(context)
         self.parallel_states = [PerlStates(context)]
 
     def handle_nesting_boundary(self, token):
-        """A `}` ends a statement as a `;` does: `{ return unless $ready }`."""
-        if token == '}' and self.context.get_condition_depth() == 0:
-            self.context.end_statement()
+        """A `}` ends a modifier as a `;` does: `{ return unless $ready }`."""
+        if token in ('{', '}', ';'):
+            if token == '}' and self._in_modifier and self.context.get_condition_depth() == 0:
+                self.context.end_statement()
+            self._in_modifier = False
+        elif token in self.nested_structure_keywords and not getattr(token, 'is_member_name', False):
+            self._in_modifier = True
         return False
 
     def preprocess(self, tokens):
@@ -69,14 +79,30 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         self._mark_branch_word_names(tokens)
         return self.mark_member_names(tokens, self._BEFORE_MEMBER_NAME)
 
-    @staticmethod
-    def _mark_branch_word_names(tokens):
-        """`$until`, `$options{until}` and `until => 5` name a value."""
+    @classmethod
+    def _mark_branch_word_names(cls, tokens):
+        """`$until`, `$options{until}`, `until => 5`, `until:` and `sub until` are names."""
         for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
-            after = next((token for token in tokens[index + 1:index + 4] if not token.isspace()), None)
-            # A space keeps the process ID in `$$ unless $ready` apart.
-            if after in _AFTER_KEY or index and tokens[index - 1] in NAME_PREFIXES:
+            if (cls._next_code(tokens, range(index + 1, len(tokens)))[0] in _AFTER_NAME
+                    or cls._follows_name_prefix(tokens, index)):
                 tokens[index] = MemberName(tokens[index])
+
+    @classmethod
+    def _follows_name_prefix(cls, tokens, index):
+        before, position = cls._next_code(tokens, range(index - 1, -1, -1))
+        if before != 'sub' and before not in NAME_PREFIXES:
+            return False
+        earlier = cls._next_code(tokens, range(position - 1, -1, -1))[0]
+        if before == 'sub':
+            return earlier not in NAME_PREFIXES
+        # A space keeps the process ID in `$$ unless $ready` apart.
+        return before != '$' or earlier != '$' or position == index - 1
+
+    @staticmethod
+    def _next_code(tokens, positions):
+        """The first token that is no space or comment, with its position."""
+        return next(((tokens[position], position) for position in positions
+                     if not tokens[position].isspace() and not tokens[position].startswith('#')), (None, -1))
 
     @staticmethod
     def _merge_split_comments(tokens):
