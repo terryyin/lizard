@@ -263,6 +263,21 @@ def test_statements_after_a_body_without_braces_are_siblings(body):
         offset */ + if (local) { 1 } else { 2 }
     ''',
     '''
+    if (secure) return object : Closer(first, second), Runnable {
+        override val ready = if (local) { 1 } else { 2 }
+    }
+    ''',
+    '''
+    if (secure) ports = 0..
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) ports = buildMap<
+        List<Int>,
+        String
+    >(if (local) { 1 } else { 2 })
+    ''',
+    '''
     if (secure)
         @Suppress("UNCHECKED_CAST")
         for (name in names as List<String>) print(name)
