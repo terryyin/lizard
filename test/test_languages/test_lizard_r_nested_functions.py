@@ -184,7 +184,7 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
                 [('f', 1, end, ccn)])
 
     def test_operator_with_a_separator_does_not_end_the_body(self):
-        for operator in ('%,%', '%;%'):
+        for operator in ('%,%', '%;%', '%]%', '%,>%', '%[)%'):
             self.check_functions(
                 'f <- function(x) x ' + operator + ' if (x) 1\n', [('f', 1, 1, 2)])
 
@@ -252,6 +252,17 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             '  g <- function(y,\n',
             [('f', 1, 3, 2)])
 
+    def test_name_that_starts_with_function(self):
+        self.check_functions(
+            'function.name <- "f"\n'
+            'if (ready) start()\n'
+            'call <- list(f = function(x) x, function.name = "f")\n'
+            'g <- function(x) {\n'
+            '  function.name <- x\n'
+            '  if (x) function.name(x)\n'
+            '}\n',
+            [('f', 3, 3, 1), ('g', 4, 7, 2)])
+
     def test_right_assignment_to_an_element(self):
         self.check_functions(
             'function(x) { x } -> "f"\n'
@@ -288,6 +299,12 @@ class TestRForgiveDirectives(unittest.TestCase):
     def check_names(self, source, expected):
         self.assertEqual(expected, [f.name for f in get_functions(source)])
 
+    def check_names_with_outside(self, source, expected):
+        with self.subTest(source=source):
+            functions = FileAnalyzer(get_extensions([Outside()])).analyze_source_code(
+                "sample.R", source).function_list
+            self.assertEqual(expected, [f.name for f in functions])
+
     def test_directive_between_functions_belongs_to_the_next_one(self):
         for body in ('x', '{\n  x\n}'):
             self.check_names(
@@ -304,14 +321,17 @@ class TestRForgiveDirectives(unittest.TestCase):
             'h <- function(x) x\n', ['f', 'h'])
 
     def test_directive_of_functions_that_end_with_the_file(self):
-        source = (
+        self.check_names_with_outside(
             '#lizard forgives\n'
-            'f <- function() g <- function() if (x) 1')
-        analyzer = FileAnalyzer(get_extensions([Outside()]))
+            'f <- function() g <- function() if (x) 1', ['g', '*global*'])
 
-        functions = analyzer.analyze_source_code("sample.R", source).function_list
-
-        self.assertEqual(['g', '*global*'], [f.name for f in functions])
+    def test_generated_code_marker_in_a_nested_function(self):
+        for declaration in ('function( # GENERATED CODE', 'function(y) { # GENERATED CODE'):
+            self.check_names_with_outside(
+                'f <- function(x) {\n'
+                '  g <- ' + declaration + '\n'
+                '  y) y\n'
+                '}\n', ['g', 'f', '*global*'])
 
     def test_directive_of_the_outer_function(self):
         for before, after in (('  #lizard forgives\n', ''), ('', '  #lizard forgives\n')):
