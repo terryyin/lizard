@@ -88,7 +88,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
-        line_start = 0
+        line_start = 1
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 or /% must be adjacent.
@@ -148,6 +148,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 open_bodies.indent = len(token)
         if pending is not None:
             yield pending
+        # Close complete bodies before an extension closes the global code.
+        open_bodies.indent = -1
+        open_bodies.end_before_line('def', False)
 
 
 class _LeadingInfixName(str):

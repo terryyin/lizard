@@ -173,6 +173,12 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self.open_bodies.pop()
         self._abandon_bodyless_declaration(token)
 
+    def _abandon_bodyless_declaration(self, token):
+        if self._outer_bodies:
+            # The outer method keeps its own directive in `_forgiven`.
+            self.context.forgive = False
+        super()._abandon_bodyless_declaration(token)
+
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
         self._brackets = 0
