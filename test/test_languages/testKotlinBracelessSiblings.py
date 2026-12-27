@@ -139,6 +139,21 @@ suspend fun ByteReadChannel.skipCrLf() {
     """)
     if (secure) close()
     ''',
+    '''
+    if (secure) return total as List<*>
+    if (local) close()
+    ''',
+    '''
+    if (secure) return !!first
+    if (local) return name!!
+    if (secure) return port()!!
+    if (first) return /* the
+        default */ host
+    if (second) close()
+    ''',
+    '''
+    print(Pair(if (secure) first < second else second < first, if (local) true else false))
+    ''',
 ])
 def test_statements_after_a_body_without_braces_are_siblings(body):
     source = f'fun open() {{{body}}}\nfun close(ready: Boolean) {{ if (ready) stop() }}\n'
@@ -220,6 +235,44 @@ def test_statements_after_a_body_without_braces_are_siblings(body):
         if (local) close()
     }
     ''',
+    '''
+    if (secure) buildMap<List<Int>, String> { if (local) put(listOf(1), host) }
+    ''',
+    '''
+    if (secure) names.forEach()
+    { if (local) print(it) }
+    ''',
+    '''
+    if (secure) return port!! or
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) return port()!! or
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) return port `or`
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) return !
+        if (local) { first } else { second }
+    ''',
+    '''
+    if (secure) return port /* the
+        offset */ + if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure)
+        @Suppress("UNCHECKED_CAST")
+        for (name in names as List<String>) print(name)
+    ''',
+    '''
+    if (secure)
+        @Suppress("UNCHECKED_CAST") @kotlin.Deprecated("", level = first)
+        (host as T).close { if (local) close() }
+    else open()
+    ''',
 ])
 def test_structures_inside_a_body_without_braces_are_nested(body):
     source = f'fun open() {{{body}}}\nfun close(ready: Boolean) {{ if (ready) stop() }}\n'
@@ -235,6 +288,15 @@ fun host(local: Boolean) = if (local) "localhost" else "example.com"
 '''
 
     assert nested_structures(source) == [('port', 1), ('host', 1)]
+
+
+def test_an_open_bracket_does_not_reach_the_next_function():
+    source = '''
+fun open() { if (secure) connect(port( }
+fun close(ready: Boolean) { if (ready) stop() }
+'''
+
+    assert nested_structures(source) == [('open', 1), ('close', 1)]
 
 
 def nested_structures(source):
