@@ -284,7 +284,7 @@ end
                         [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in functions])
 
     def test_a_header_with_an_unread_literal_ends_before_the_body(self):
-        for default in ('fallback ||  ?(', 'fallback ||  ?(.ord', 'fallback == ?[', 'ready && // =~ text'):
+        for default in ('fallback ||   ?(', 'fallback ||   ?(.ord', 'fallback == ?[', 'ready && // =~ text'):
             for metrics in ([], ['nd'], ['ns']):
                 with self.subTest((default, metrics)):
                     source = f'''def split(text, separator = {default})

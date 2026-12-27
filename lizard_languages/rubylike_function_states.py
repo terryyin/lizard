@@ -32,11 +32,13 @@ class RubylikeFunctionStates(CodeStateMachine):
     # disabled E1101 because RubylikeStateMachine has the shared members
     # pylint: disable=E1101
 
+    parameter_slot = ()
+    default_block = parameters_state = None
+
     def __init__(self, context):
         super().__init__(context)
         self.name_on_def_line = True
         self.enclosing_nesting = None
-        self.parameter_slot = []
 
     def reads_signature(self):
         """Whether parameters or the description of an RSpec example are
@@ -48,6 +50,7 @@ class RubylikeFunctionStates(CodeStateMachine):
 
     def _start_function(self, name):
         self.context.push_new_function(name)
+        self.parameter_slot = []
         if self.nesting:
             self.enclosing_nesting = self.nesting
             self.nesting = self.nesting.block(self.context.current_function, 'def')
@@ -106,11 +109,13 @@ class RubylikeFunctionStates(CodeStateMachine):
         # the expression while the parameter parser reads every token.
         if not self.br_count and token in (',', ')') or self._starts_body(token):
             self.nesting = self.nesting.end_default()
-        elif not getattr(token, 'is_member_name', False) and not self._opens_block(token):
+        elif not getattr(token, 'is_member_name', False):
             if self.context.newline or token in self.nesting.tokens:
                 self.nesting.read(self, token)
             if token == 'end':
                 self.nesting = self.nesting.finish()
+            elif self._opens_block(token):
+                pass
             elif token in ('begin', 'case', 'do', 'for') or (
                     token in ('if', 'unless', 'while', 'until') and not self.follows_value()):
                 self.nesting = self.nesting.block(self.context.current_function, token)
@@ -201,23 +206,24 @@ class RubylikeFunctionStates(CodeStateMachine):
             if token == ')':
                 self._plain_parameters(token)
             return
-        elif token == 'end' and not self._slot_takes_an_expression():
-            # An end outside a default can come from a generated method
-            # whose header was cut short by a comment.
-            self._finish_parameter()
-            self.next(self._plain_parameters, token)
-            return
         self.parameter_slot.append(token)
         if self._opens_block(token):
-            self.sub_state(self._block(token))
-            return
-        if not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
+            self.default_block, self.parameters_state = self._block(token), self._state
+            self.next(self._default_block)
+        elif not self.br_count and token in ('(', '[', '{', '${') and self._slot_takes_an_expression():
             self.br_count = 1
 
     def _opens_block(self, token):
-        """A `do` in a default. Its block can hold commas and an `end`."""
-        return token == 'do' and not getattr(token, 'is_member_name', False) and (
+        """A block in a default can hold commas and an `end`."""
+        return (token in ('do', 'begin', 'case') or token in ('if', 'unless') and not self.follows_value()) and (
+            not getattr(token, 'is_member_name', False)) and (
             self.br_count or self._slot_takes_an_expression())
+
+    def _default_block(self, token):
+        """The block reads its own tokens. They are text of the slot too."""
+        self.parameter_slot.append(token)
+        if self.default_block(token):
+            self.next(self.parameters_state)
 
     def _starts_body(self, token):
         """In a header, only a comma, a bracket or a call can follow a value
@@ -228,9 +234,10 @@ class RubylikeFunctionStates(CodeStateMachine):
 
     def _slot_takes_an_expression(self):
         """Only a destructured slot or a default can hold brackets."""
-        start, *rest = self.parameter_slot or ('',)
+        slot = self.parameter_slot
+        start = slot[0] if slot else ''
         return start == '(' or start[:-1].isidentifier() and start[-1] == ':' or (
-            start.isidentifier() and rest[:1] == ['='])
+            start.isidentifier() and slot[1:2] == ['='])
 
     def _finish_parameter(self):
         slot, self.parameter_slot = self.parameter_slot, []
