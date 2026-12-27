@@ -110,7 +110,9 @@ class LizardExtension(object):  # pylint: disable=R0903
                         context.open_block()
                     elif mark == '}':
                         l_depth = context.close_block()
-                    elif context.get_condition_depth() == 0:
+                    else:
+                        # In parentheses, only a statement of a block can end.
+                        # Its brace holds the levels around the block.
                         l_depth = context.end_statement()
             if token in depth_tokens \
                     and (type(token) is str or not getattr(token, 'is_type_argument', False)) \

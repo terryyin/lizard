@@ -10,7 +10,7 @@ from . import code_reader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .scala_layout import Layout
 from .scala_states import (
-    ScalaStates, _NameContinuation, CONDITION_KEYWORDS,
+    LeadingInfixName, ScalaStates, _NameContinuation, CONDITION_KEYWORDS,
     CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
@@ -24,6 +24,7 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
+_SIGNS = ('+', '-')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -45,7 +46,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def starts_statement(token, _previous_line):
         return ((token[0].isalnum() or token[0] == '_')
-                and not isinstance(token, _LeadingInfixName))
+                and not isinstance(token, LeadingInfixName))
 
     branch_headers = CONDITION_KEYWORDS
 
@@ -106,7 +107,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         pending = None
         for token in tokens:
             if pending is not None:
-                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                is_infix = token.isspace() if pending in _SIGNS else _symbolic_suffix(token)
+                yield LeadingInfixName(pending) if is_infix else pending
                 pending = None
             if name_part is not None:
                 if name_part == '':
@@ -129,10 +131,15 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
                         open_bodies.end_before_line(token, line_start == 2)
+                        if token in _SIGNS:
+                            # `+ a` continues the line before, and `+a` does not.
+                            pending = token
+                            line_start = 0
+                            continue
                         if '_' in token and line_start != 2:
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
-                                token = _LeadingInfixName(token)
+                                token = LeadingInfixName(token)
                             elif token.endswith('_') and token.isidentifier():
                                 pending = token
                                 line_start = 0
@@ -161,10 +168,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         # Close complete bodies before an extension closes the global code.
         open_bodies.indent = -1
         open_bodies.end_before_line('def', False)
-
-
-class _LeadingInfixName(str):
-    """The identifier part of a Scala 3 operator such as ``and_+``."""
 
 
 def _symbolic_suffix(token):

@@ -347,3 +347,8 @@ def _is_operand(token):
 
 class _NameContinuation(code_reader.MemberName):
     """An adjacent part of a method name split at a dollar sign or operator."""
+
+
+class LeadingInfixName(str):
+    """The start of an operator that continues the line before,
+    such as ``and_+`` or a ``+`` before a space."""

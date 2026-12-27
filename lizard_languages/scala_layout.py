@@ -1,10 +1,13 @@
 '''
 Statement ends and indented blocks of Scala, for the nesting extensions
 '''
-from .scala_states import CONDITION_KEYWORDS, CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START
+from .scala_states import (
+    LeadingInfixName, CONDITION_KEYWORDS, CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START)
 
 _CLOSERS = frozenset(')]}')
-_STATEMENT_GROUPS = ('{', 'block')
+# The lines of `cases` have the indentation of the `match` before them.
+_BLOCKS = ('block', 'cases')
+_STATEMENT_GROUPS = ('{',) + _BLOCKS
 # An indented block can start after these, at a line end.
 _BLOCK_OPENERS = frozenset((
     'then', 'else', 'do', 'yield', 'try', 'catch', 'finally', 'match', 'with', '=>', '?=>', '=', ':'))
@@ -49,8 +52,8 @@ class Layout:
         for token in tokens:
             self.before_token = False
             self.in_file = self.in_function = ''
-            line = self._context.current_line - token.count('\n')
-            if line != self._line:
+            if (self._context.current_line != self._line
+                    and self._context.current_line - token.count('\n') != self._line):
                 self._start_line(token)
             if token in _CLOSERS:
                 self._close_blocks()
@@ -63,11 +66,13 @@ class Layout:
 
     def _start_line(self, token):
         indent = self._lines.indent
-        while self._groups[-1].kind == 'block' and indent < self._groups[-1].indent:
+        while self._ends_block(token, indent):
             self._close_block()
             self._previous = '}'
         group = self._groups[-1]
-        if group.indent is None and self._previous == '{':
+        if token == 'case' and indent == group.indent and self._previous in ('match', 'catch'):
+            self._open_block(indent, 'cases')
+        elif group.indent is None and self._previous == '{':
             group.indent = indent
         elif (group.indent is None or indent > group.indent) and self._opens_block():
             self._open_block(indent)
@@ -80,6 +85,11 @@ class Layout:
         if self._groups[-1].kind in _STATEMENT_GROUPS:
             self._in_extension = token == 'extension'
 
+    def _ends_block(self, token, indent):
+        group = self._groups[-1]
+        return group.kind in _BLOCKS and (
+            indent < group.indent or group.kind == 'cases' and indent == group.indent and token != 'case')
+
     def _opens_block(self):
         return (self._waits or self._previous in _BLOCK_OPENERS
                 or self._in_extension and self._groups[-1].kind in _STATEMENT_GROUPS)
@@ -88,14 +98,14 @@ class Layout:
         # An empty case can come before the next one.
         return token == 'case' or not (
             self._waits or self._previous in CONTINUES_AT_LINE_END or token in _CONTINUES
-            or token[0] in '&|*/%<>=^:')
+            or isinstance(token, LeadingInfixName) or token[0] in '&|*/%<>=^:')
 
-    def _open_block(self, indent):
-        self._groups.append(_Group('block', indent, function=self._context.current_function))
+    def _open_block(self, indent, kind='block'):
+        self._groups.append(_Group(kind, indent, function=self._context.current_function))
         self._imply('{')
 
     def _close_blocks(self):
-        while self._groups[-1].kind == 'block':
+        while self._groups[-1].kind in _BLOCKS:
             self._close_block()
 
     def _close_block(self):
