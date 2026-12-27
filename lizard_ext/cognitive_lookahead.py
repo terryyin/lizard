@@ -15,19 +15,17 @@ class _NextTokenJudgments(object):
         # The reader may still be appending to the name (``A`` -> ``A::f``),
         # so it is compared on every candidate token.
         if token in function.name and (
-                token == function.unqualified_name
+                (profile.path_operators and self._completes_own_path(token))
+                or token == function.unqualified_name
                 or (profile.self_is_parameter
                     and state.prev in profile.member_access
-                    and function.name.endswith('.' + token))):
+                    and function.name.endswith(('.' + token, ':' + token)))):
             previous = state.prev
             # A grouped or type-asserted optional receiver could be `this`.
             if previous in profile.member_access or (
                     previous == '?.' and profile.optional_chaining
                     and state.prev2 not in (')', '!')):
-                calls = (previous != '::'
-                         and state.prev2 in profile.self_references
-                         and (not profile.self_is_parameter
-                              or function.parameters[:1] == [state.prev2]))
+                calls = self._reaches_own_object(token)
             elif profile.methods_need_receiver and '::' in function.name:
                 calls = False
             else:
@@ -41,6 +39,38 @@ class _NextTokenJudgments(object):
                 not getattr(token, 'is_member_name', False):
             state.pending_jump_line = self.line
             state.pending += 1
+
+    def _reaches_own_object(self, token):
+        """The receiver before the member operator is the current object, its
+        class, or the table that the function is declared in."""
+        profile = self.profile
+        function = self.function
+        receiver = self.state.prev2
+        if profile.path_operators and self.state.own_path == function.name.replace(':', '.'):
+            return True
+        if self.state.prev == '::':
+            return receiver in profile.static_references
+        return receiver in profile.self_references and (
+            not profile.self_is_parameter
+            or function.parameters[:1] == [receiver]
+            or function.name.endswith(':' + token))    # ``function M:f()``
+
+    def _completes_own_path(self, token):
+        """Follow ``M.sub.f`` while it spells the name of the function."""
+        state = self.state
+        operators = self.profile.path_operators
+        if token in operators:
+            return False
+        path = ''
+        if state.prev in operators and state.prev2 not in operators:    # no ``..``
+            # A part that is not in the name leaves an older path behind.
+            if state.own_path and state.own_path.endswith(state.prev2):
+                path = state.own_path + state.prev + token
+        elif state.prev is not None:    # the declaration is no call
+            path = token
+        # Lua calls ``M:f`` as ``M.f(M)`` too.
+        state.own_path = path = path.replace(':', '.')
+        return path == self.function.name.replace(':', '.')
 
     def _is_structure(self, token):
         profile = self.profile
