@@ -34,8 +34,23 @@ pub fn guard_forms(modes: (Mode, Mode), last: Option<usize>, threads: usize) -> 
         _ => false,
     }
 }
+pub fn pattern_ends(byte: u8, base: usize, line: Line) -> usize {
+    match byte {
+        b'a' if base > 10 => return 1,
+        b'b'..=b'f' if base > 11 => return 2,
+        b'x'.. if base > 12 => return 3,
+        _ => {}
+    }
+    match line {
+        Line::Text("end") if base > 10 => 1,
+        Line::Range { start, .. } if base > start => 2,
+        Line::Range { end, .. } if base > end => 3,
+        _ => 0,
+    }
+}
 """
-    assert nested_structures(source) == [('run', 2), ('later_arm', 2), ('guard_forms', 2)]
+    assert nested_structures(source) == [
+        ('run', 2), ('later_arm', 2), ('guard_forms', 2), ('pattern_ends', 2)]
 
 
 def test_a_guard_contains_the_structures_of_its_arm():
@@ -49,6 +64,12 @@ pub fn block_arm(mode: Mode, threads: usize) -> bool {
         _ => false,
     }
 }
+pub fn operand(mode: Mode, threads: usize) -> usize {
+    match mode {
+        Mode::Search(level) if threads == 1 => 1 + if level > 1 { 2 } else { 3 },
+        _ => 0,
+    }
+}
 pub fn after_commas(mode: Mode, threads: usize) -> usize {
     match mode {
         Mode::Search(level) if threads == 1 => add(level, 1, if level > 1 { 2 } else { 3 }),
@@ -57,7 +78,7 @@ pub fn after_commas(mode: Mode, threads: usize) -> usize {
 }
 pub fn after_subject_commas(mode: Mode, threads: usize) -> usize {
     match mode {
-        Mode::Search(level) if threads == 1 => match add(level, 1, 2) { 3 => 1, _ => 2 },
+        Mode::Search(level) if threads == 1 => match add(level, 1, 2) { 3 if threads == 1 => 1, _ => 2 },
         _ => 0,
     }
 }
@@ -74,7 +95,36 @@ pub fn nested_match(mode: Mode, threads: usize) -> usize {
 }
 """
     assert nested_structures(source) == [
-        ('block_arm', 3), ('after_commas', 3), ('after_subject_commas', 3), ('nested_match', 4)]
+        ('block_arm', 3), ('operand', 3), ('after_commas', 3),
+        ('after_subject_commas', 4), ('nested_match', 4)]
+
+
+def test_commas_inside_an_arm_keep_its_structures_open():
+    source = """\
+pub fn type_arguments(mode: Mode, threads: usize) -> bool {
+    match mode {
+        Mode::Search(level) => if equal::<usize, usize>(level, threads) {
+            if level > 1 { search(level) } else { files() }
+        } else { false },
+        Mode::Files => false,
+    }
+}
+pub fn guard_type_arguments(mode: Mode, threads: usize) -> bool {
+    match mode {
+        Mode::Files if equal::<usize, usize>(threads, 1) => if threads > 1 { files() } else { false },
+        _ => false,
+    }
+}
+pub fn closure_parameters(mode: Mode, threads: usize) -> fn(usize, usize) -> usize {
+    match mode {
+        Mode::Search(_) if threads == 1 => |level, limit| if level > limit { limit } else { level },
+        Mode::Files if threads == 2 => |level, _| level,
+        _ => |_, limit| limit,
+    }
+}
+"""
+    assert nested_structures(source) == [
+        ('type_arguments', 3), ('guard_type_arguments', 3), ('closure_parameters', 3)]
 
 
 def nested_structures(source):
