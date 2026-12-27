@@ -172,7 +172,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             token = self._aliases.get(token, token)
         if self._open_if:
             self._open_if = False
-            if token not in ('if', '(', '->') and token not in self._branch_ends:
+            if token not in ('if', '(', '->'):
                 self._state = self._state_global
                 self._state(token)
                 return
