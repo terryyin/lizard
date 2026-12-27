@@ -57,7 +57,7 @@ val after = if ready then 1 else 0
             bodies(source))
 
     def test_a_branch_after_a_local_function_belongs_to_the_outer_body(self):
-        source = '''def run(ready: Boolean): Int =
+        source = '''def run(ready: Boolean, retry: Boolean): Any =
   if ready then
     def twice(n: Int): Int = n * 2
     twice(4)
@@ -287,6 +287,67 @@ def total(orders: List[Order]) =
                           + '  def tax(order: Order) = order.price / 5\n  orders.map(tax).sum\n')
                 self.assertEqual(["tax", "total"], [body[0] for body in bodies(source)])
 
+    def test_an_indented_line_after_a_complete_body_on_the_signature_line(self):
+        source = '''object Orders {
+  def fee() = 1
+    println(if ready then 1 else 2)
+  def tax() = if ready then 1
+    else 2
+    println(if ready then 1 else 2)
+  def next() = 0
+}
+'''
+        self.assertEqual([("fee", 2, 2, 1), ("tax", 4, 5, 2), ("next", 7, 7, 1)], bodies(source))
+
+    def test_a_block_that_starts_after_the_signature_line(self):
+        for head, complexity in (
+                ('if (ready)', 2), ('if ready then', 2), ('for (order <- orders)', 2), ('new Order:', 1),
+                ('orders.map: order =>', 1), ('try', 1), ('(order: Order) ?=>', 1)):
+            with self.subTest(head):
+                source = 'def fee(): Any = ' + head + '\n  start()\n  stop()\ndef next() = 0\n'
+                self.assertEqual([("fee", 1, 3, complexity), ("next", 4, 4, 1)], bodies(source))
+
+    def test_enumerators_after_the_signature_line(self):
+        source = '''def fee(): Option[Int] = for
+    order <- current
+    if order.open
+  yield
+    val base = 4
+    base
+def next() = 0
+'''
+        self.assertEqual([("fee", 1, 6, 3), ("next", 7, 7, 1)], bodies(source))
+
+    def test_an_operator_at_a_line_start_after_the_signature_line(self):
+        for operator in ('+', '&&', '++', '|>'):
+            with self.subTest(operator):
+                source = ('def fee() = base(4)\n    .total\n    ' + operator
+                          + ' (if ready then 1 else 2)\ndef next() = 0\n')
+                first, last = bodies(source)
+                self.assertEqual((("fee", 1, 3), ("next", 4, 4)), (first[:3], last[:3]))
+
+    def test_a_result_type_that_continues_on_a_line_with_less_indentation(self):
+        for operator in ('|', '&', '=>', '?=>'):
+            with self.subTest(operator):
+                source = 'object A {\n  def fee(): Int\n' + operator + ' String = 1\n  def next() = 0\n}\n'
+                self.assertEqual([("fee", 2, 3, 1), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_directive_in_a_signature_before_the_equals_sign(self):
+        source = '''object A {
+  def fee(): Int
+    // #lizard forgives
+    = 1
+  def next() = 0
+}
+'''
+        self.assertEqual([("next", 5, 5, 1)], bodies(source))
+
+    def test_a_local_method_whose_result_type_is_a_literal(self):
+        for literal in ('"abc"', "'a'", '42', '1.5', 'true'):
+            with self.subTest(literal):
+                source = 'def fee() =\n  trait T:\n    def id(): ' + literal + '\n  if true then 42 else 0\n'
+                self.assertEqual([("fee", 1, 4, 2)], bodies(source))
+
     def test_a_directive_after_a_local_method_without_a_body(self):
         for name, end, expected in (
                 ('next member', '    // #lizard forgives\n    def tax(order: Order) = 5\n', ["total"]),
@@ -315,6 +376,15 @@ def total(orders: List[Order]) =
   def tax(order: Order): Int = 5
 '''
         self.assertEqual([("fee", 1, 2, 2), ("tax", 3, 3, 1)], bodies(source))
+
+    def test_the_do_of_a_do_while_after_a_loop_in_an_else_branch(self):
+        for loop in ('while (open) drop()', 'while (open) { drop() }', 'for (order <- orders) drop()'):
+            for start, indent in ((' ', ''), ('\n  ', '  ')):
+                with self.subTest(loop, indent=indent):
+                    body = 'if (ready) ' + loop + ' else do step()\n' + indent + 'while (left > 0)\n'
+                    source = 'def drain() =' + start + body + 'def next() = 0\n'
+                    last = source.count('\n')
+                    self.assertEqual([("drain", 1, last - 1, 5), ("next", last, last, 1)], bodies(source))
 
 
 def forgiven_metrics(source):
