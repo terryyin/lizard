@@ -209,6 +209,8 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'assert<(value: Panel) => asserts value is Closed>(isClosed)',
     'load<abstract new () => Panel>(Panel)',
     'run<<T>(value: T) => T>(sizes)',
+    'run<<T extends Array<number>>(value: T) => T>(sizes)',
+    'run<{ new <T>(value: T): T; close: () => void }>(sizes)',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
 ])
 def test_function_type_in_call_type_arguments_is_not_a_function(suffix, call):
@@ -296,7 +298,8 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('end', ('', ';'))
 @pytest.mark.parametrize('callback', [
-    'const round = (item: number) => item ? high : 0', 'sizes.map<number>((item) => item ? high : 0)'])
+    'const round = (item: number) => item ? high : 0', 'sizes.map<number>((item) => item ? high : 0)',
+    'const round = (item: number) => item < 0 ? 0 : high >>> (item)'])
 def test_callback_between_two_shifts_keeps_its_decision(suffix, callback, end):
     source = f"""function hash(size: number, sizes: number[]) {{
   const high = size << 1{end}
@@ -310,3 +313,20 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
     assert [(f.start_line, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
             for f in result.function_list] == [(3, 2, 1, 1), (1, 1, 0, 0), (6, 2, 1, 1)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('end', ('', ';'))
+def test_comparison_callback_after_a_shift_is_a_function(suffix, end):
+    source = f"""function measure(size: number, limit: number) {{
+  const high = size << limit{end}
+  const above = () => limit > (0){end}
+  return limit > (size){end}
+}}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [
+        ('above', 3), ('measure', 1), ('after', 6)]
