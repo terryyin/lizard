@@ -409,10 +409,9 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.next(self._state_new_body)
             self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
             return
-        if token == "." or token[0].isalpha() or token[0] in '_$':
-            # Unqualified or qualified type name segment before '(' / '{'.
-            return
-        self._state_new_body(token)
+        if token in ("[", "{", ")", "}", ",", ";"):
+            self._state_new_body(token)
+        # Other tokens belong to the type name before '(' or '{', e.g. a.View$Row.
 
     def _state_new_annotation(self, token):
         if token == "(":
