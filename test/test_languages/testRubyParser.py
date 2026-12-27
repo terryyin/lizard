@@ -201,6 +201,24 @@ end
                     [('split', lines - 3, ccn, 3), ('valid', lines, 2, 1)],
                     [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count) for fn in functions])
 
+    def test_a_ternary_can_choose_between_bracket_characters(self):
+        for choice in ('open ? ?{ : ?}', 'open? ? ?( : ?)', 'open ? ?[ : fallback', 'open ?(1) : 2', 'open? ?(1) : 2'):
+            with self.subTest(choice):
+                functions = get_ruby_function_list(f'''def wrap(open, delimiter = {choice})
+  delimiter
+end
+def delimiter(open)
+  {choice}
+end
+def after(text)
+  log if text
+end
+''')
+
+                self.assertEqual(
+                    [('wrap', 3, 2, 2), ('delimiter', 6, 2, 1), ('after', 9, 2, 1)],
+                    [(fn.name, fn.end_line, fn.cyclomatic_complexity, fn.parameter_count) for fn in functions])
+
     def test_a_compact_keyword_slot_can_have_an_empty_regexp(self):
         split, valid = get_ruby_function_list('''def split(text, separator://)
   text.split(separator)
