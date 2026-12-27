@@ -63,8 +63,9 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|`(?:\\.|[^`\\])*`"  # Backtick-quoted identifiers
             r"|<-"          # Assignment operator <-
             r"|->"          # Assignment operator ->
-            r"|%[a-zA-Z_*/>]+%"  # Special operators like %in%, %*%, %>%, %/%, etc.
-            r"|%[^\w\s%|&\"'`]+%"  # Special operators of other signs, such as %,% or %[]%
+            # %% and special operators like %in%, %*%, %>%, %,%, etc. Those with
+            # `|` or `&` stay in pieces, and their last % starts no operator.
+            r"|%(?<![|&]%)[^\s%|&\"'`]*%"
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
@@ -81,9 +82,10 @@ _OPENING_BRACKETS = frozenset('([{')
 _CLOSING_BRACKETS = frozenset(')]}')
 _BODY_ENDS = _CLOSING_BRACKETS.union(',;')
 _DECLARATIONS = frozenset(('function', '\\'))
+_KEYWORDS = frozenset(('function', 'if', 'else'))
 _HEADERS = _DECLARATIONS.union(RReader.branch_headers)
 # The body states only record the other tokens.
-_STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | {'if', 'else'}
+_STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | _KEYWORDS
 
 
 class _Body:
@@ -108,43 +110,45 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         self._bodies = []  # Innermost last
         self._brackets = []  # The open ones. 'header' stands for the '(' of a header.
         self._closed_header = False  # Whether the last closed bracket was a header
-        self._in_name = False  # Whether the last `function` was part of a name
         self._line_ended = False  # Only an `else` continues the statement of the last line
         self._parameter_depth = 0
         self._parameter_tokens = []
 
     @property
     def previous_code_token(self):
-        return next((token for token, _ in reversed(self.recent_tokens) if not token.isspace()), None)
+        """A name such as `is.function` comes in pieces: its last one keeps the dot."""
+        tokens = reversed(self.recent_tokens)
+        for token, line in tokens:
+            if not token.isspace():
+                in_name = is_r_identifier_token(token) and next(tokens, None) == ('.', line)
+                return '.' + token if in_name else token
+        return None
 
     def _state_global(self, token):
         """Global state - looking for function definitions."""
-        if token in _STRUCTURE_TOKENS:
-            self._follow_brackets(token)
+        if token not in _STRUCTURE_TOKENS or self.last_token == '.' and self._ends_name(token):
             self._record_recent_token(token)
-            if token in _DECLARATIONS and self._is_declaration():
-                self._start_declaration(allow_anonymous=True)
-        else:
-            self._record_recent_token(token)
+            return
+        self._follow_brackets(token)
+        self._record_recent_token(token)
+        if token in _DECLARATIONS:
+            self._start_declaration(allow_anonymous=True)
 
-    def _is_declaration(self):
-        """A name such as `is.function` comes in pieces."""
-        self._in_name = self.last_token == '.' and self.recent_tokens[-2][1] == self.context.current_line
-        return not self._in_name
+    def _ends_name(self, token):
+        """Whether the keyword is the last piece of a name such as `is.function`."""
+        return (token in _KEYWORDS and bool(self.recent_tokens)
+                and self.recent_tokens[-1] == ('.', self.context.current_line))
 
     def _follow_brackets(self, token):
         if token == '(':
             previous = self.last_token
-            if previous is not None and previous.isspace():
+            if previous in _HEADERS or previous is not None and previous.isspace():
                 previous = self.previous_code_token
-            self._brackets.append('header' if self._starts_header(previous) else token)
+            self._brackets.append('header' if previous in _HEADERS else token)
         elif token in _OPENING_BRACKETS:
             self._brackets.append(token)
         elif token in _CLOSING_BRACKETS and self._brackets:
             self._closed_header = self._brackets.pop() == 'header'
-
-    def _starts_header(self, token):
-        return token in _HEADERS and not (token == 'function' and self._in_name)
 
     def _start_body(self, token):
         """The first token of the body tells how it ends."""
@@ -158,7 +162,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         """In function body - track where it ends and nested functions.
 
         The framework counts the conditions."""
-        if token not in _STRUCTURE_TOKENS:
+        if token not in _STRUCTURE_TOKENS or self.last_token == '.' and self._ends_name(token):
             self.recent_tokens.append((token, self.context.current_line))
             return
         self._follow_brackets(token)
@@ -174,7 +178,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             elif token == 'else':
                 body.open_ifs -= 1
         # A function without a name belongs to the one around it.
-        if token in _DECLARATIONS and self._is_declaration():
+        if token in _DECLARATIONS:
             self._start_declaration(allow_anonymous=False)
 
     def _open_body(self, other_names):
@@ -203,14 +207,14 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             previous = self.previous_code_token
             # A header needs a body, also on the next line. Without a recent
             # code token, an earlier line break has decided.
-            if (previous is None or self._starts_header(previous)
+            if (previous is None or previous in _HEADERS
                     or previous == ')' and self._closed_header
                     or not RReader.ends_branch(previous, token)):
                 return False
             # Outside braces, an `else` cannot start a line.
             self._line_ended = body.open_ifs > 0 and bool(self._brackets)
             return not self._line_ended
-        if token == 'else':
+        if token == 'else' and not self._ends_name(token):
             return not body.open_ifs
         return self._line_ended or token in _BODY_ENDS
 
