@@ -191,18 +191,37 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('else', 'else if (order.late) refund(order)\n    else log(order)')):
             for statement in ('if (order.closed) log(order)', '-(if (order.closed) 1 else 0)',
                               '!(if (order.closed) true else false)'):
-                for extensions in (('ND', 'NS'), ('NS', 'ND')):
-                    with self.subTest(name, statement=statement, extensions=extensions):
-                        source = '''object Orders {
+                for first in 'ship(order)', '{ ship(order) }':
+                    for extensions in (('ND', 'NS'), ('NS', 'ND'), ('ND',)):
+                        with self.subTest(name, statement=statement, first=first, extensions=extensions):
+                            source = '''object Orders {
   def process(order: Order) = {
-    if (order.open) ship(order)
+    if (order.open) ''' + first + '''
     ''' + branch + '''
     ''' + statement + '''
   }
   def next(order: Order) = if (order.open) 1 else 0
 }'''
-                        self.assertEqual([('process', 1), ('next', 1)],
-                                         [found[:2] for found in nesting(source, extensions)])
+                            self.assertEqual([('process', 1), ('next', 1)],
+                                             [found[:2] for found in nesting(source, extensions)])
+
+    def test_a_statement_that_looks_continued_after_an_else_if(self):
+        for name, line_break, statement in (
+                ('operator after a blank line', '\n\n    ', '- (if (order.closed) 1 else 0)'),
+                ('do while', '\n    ', 'do log(order) while (order.closed)'),
+                ('more indentation', '\n      ', 'if (order.closed) log(order)')):
+            for branch in 'else if (order.late) refund(order)', 'else if (order.late && order.paid) refund(order)':
+                for end in line_break, ';' + line_break, '; ':
+                    for extensions in (('ND', 'NS'), ('NS', 'ND'), ('ND',)):
+                        with self.subTest(name, branch=branch, end=end, extensions=extensions):
+                            source = '''object Orders {
+  def process(order: Order) = {
+    if (order.open) { ship(order) } ''' + branch + end + statement + '''
+  }
+  def next(order: Order) = if (order.open) 1 else 0
+}'''
+                            self.assertEqual([('process', 1), ('next', 1)],
+                                             [found[:2] for found in nesting(source, extensions)])
 
     def test_cases_at_the_indentation_of_their_match(self):
         for before in ('order.state match', 'try { ship(order) } catch'):
