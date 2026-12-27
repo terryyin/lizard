@@ -24,6 +24,12 @@ _DECLARATION_STARTS = frozenset((
     'inline'))
 
 
+# What a state knows about the body it reads.
+_BODY_FIELDS = (
+    '_indent', '_body_indent', '_brackets', '_conditions', '_after_condition', '_open_dos', '_in_loop_head',
+    '_forgiven')
+
+
 class _OpenBodies(list):
     """The states whose result type or expression body can end at a line
     break, innermost last, and the indentation of the current line."""
@@ -52,6 +58,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The keyword whose condition the last ')' closed, or None.
         self._after_condition = None
         self._open_dos = 0
+        # Whether a `do` would be the one of `while ready do`.
+        self._in_loop_head = False
+        # The forgive directive of the function, kept from those in its body.
+        self._forgiven = False
         # The token before the last one in the body: `counter.+` selects a
         # member named `+`, which needs no right operand.
         self._previous = None
@@ -168,6 +178,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         self._brackets = 0
         self._conditions = []
         self._open_dos = 0
+        self._in_loop_head = False
+        self._forgiven, self.context.forgive = self.context.forgive, False
         self.next(self._function_body, token)
 
     def _is_deeper(self):
@@ -185,10 +197,12 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         elif token in (')', ']'):
             self._close_bracket()
         elif token == 'do':
-            # Not the `do` of Scala 3 `while (cond) do` or `for (...) do`.
-            if not (self.last_token == ')' and
-                    self._after_condition in ('while', 'for')):
+            if not self._in_loop_head:
                 self._open_dos += 1
+            self._in_loop_head = False
+        elif token in ('while', 'for'):
+            # Not the `while` that ends `do ... while (cond)`.
+            self._in_loop_head = not self._open_dos
         elif token == '}':
             # The brace closes the enclosing block, which ends on this line
             # and owns the brace.
@@ -206,18 +220,19 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             else:
                 self._end_function_body()
                 self.next(self._state_global, token)
+        elif self._in_loop_head and self._after_condition and self.last_token == ')' and _is_operand(token):
+            # The body of `while (cond) body`.
+            self._in_loop_head = False
 
     def _start_inner_function(self, token):
-        self._outer_bodies.append((
-            self._indent, self._body_indent, self._brackets, self._conditions, self._after_condition,
-            self._open_dos))
+        self._outer_bodies.append([getattr(self, field) for field in _BODY_FIELDS])
         outer, self._outer_bodies = self._outer_bodies, []
         self.next(self._state_global, token)
         self._outer_bodies = outer
 
     def _resume_outer_body(self):
-        (self._indent, self._body_indent, self._brackets, self._conditions, self._after_condition,
-         self._open_dos) = self._outer_bodies.pop()
+        for field, value in zip(_BODY_FIELDS, self._outer_bodies.pop()):
+            setattr(self, field, value)
         self._state = self._function_body
 
     def _open_bracket(self):
@@ -237,6 +252,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _reopen_body(self):
         self.open_bodies.append(self)
+        if self._after_condition and self._previous == ')':
+            self._in_loop_head = False
         # `for { ... }` is a loop header, like `for (...)`.
         self._after_condition = 'for' if self._previous == 'for' else None
 
@@ -298,6 +315,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _end_function(self):
         end_line = self.context.current_function.end_line
+        if self._forgiven is True or not self.context.forgive:
+            self.context.forgive = self._forgiven
         self.context.end_of_function()
         if self._outer_bodies:
             self.context.current_function.end_line = end_line
@@ -306,8 +325,12 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if self._state in (self._expect_function_body, self._function_body):
             self._end_function()
         while self._outer_bodies:
-            self._outer_bodies.pop()
+            self._resume_outer_body()
             self._end_function()
+
+
+def _is_operand(token):
+    return token[0].isalnum() or token[0] in '_`"'
 
 
 class _NameContinuation(code_reader.MemberName):

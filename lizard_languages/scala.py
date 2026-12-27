@@ -128,8 +128,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                                 line_start = 0
                                 continue
                         line_start = 0
-                    elif line_start == 1:
-                        line_start = 3
+                    else:
+                        if '#lizard forgive' in token:
+                            # It belongs to what follows, as an annotation does.
+                            open_bodies.end_before_line('@', line_start == 2)
+                        if line_start == 1:
+                            line_start = 3
                 if '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
