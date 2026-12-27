@@ -1357,6 +1357,61 @@ sub tail { return 1 if $_[0]; return 0; }
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.defined_in_function)
                      for f in functions])
 
+    def test_heredoc_after_a_file_handle_is_text(self):
+        for opener in ('print STDERR <<EOF', 'print STDERR << "EOF"', 'print STDERR<<EOF', 'print $fh <<"EOF"',
+                       'print $Log::fh <<EOF', 'print Log::OUT <<EOF', "print {$fh} <<'EOF'",
+                       'print {$self->{fh}} <<EOF', 'print { output_fh() } <<EOF',
+                       'print(STDERR <<EOF)', 'print($fh <<EOF)', 'printf FH <<EOF, $x', 'say STDERR <<EOF',
+                       'print STDERR <<~EOF', 'print STDERR <<EOF if $x'):
+            with self.subTest(opener=opener):
+                code = """sub usage {
+    %s;
+Don't use "tool { if the sub is missing && for
+EOF
+    return 0;
+}
+sub marker { return 1 if $_[0]; return 0; }
+""" % opener
+                functions = analyze_file.analyze_source_code("usage.pl", code).function_list
+
+                self.assertEqual(
+                    [('usage', 1, 6, 6, 1 + opener.count(' if ')), ('marker', 7, 7, 1, 2)],
+                    [(f.name, f.start_line, f.end_line, f.nloc, f.cyclomatic_complexity) for f in functions])
+
+    def test_two_heredocs_after_a_file_handle_are_text(self):
+        code = """sub usage {
+    print STDERR <<HEAD, <<'TAIL';
+usage: tool {
+TAIL
+HEAD
+don't { if
+TAIL
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("usage.pl", code).function_list
+
+        self.assertEqual(
+            [('usage', 1, 8, 1), ('marker', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_shift_after_a_name_is_not_a_heredoc(self):
+        for shift in ('return 1 << 3', 'return $x << $y', 'return FLAG << 2', 'return FLAG <<SHIFT',
+                      'return $h{x} << 1', 'return f(x) <<3', 'print $x << 3', 'print $x<<SHIFT',
+                      'print FLAG << 2', 'print FLAG <<2', 'print $h{x} <<SHIFT', 'print {$fh} $x <<SHIFT',
+                      'return $print + FLAG <<SHIFT', 'return $h{print} <<SHIFT'):
+            with self.subTest(shift=shift):
+                code = """sub mask {
+    %s;
+}
+sub marker { return 1 if $_[0]; return 0; }
+""" % shift
+                functions = analyze_file.analyze_source_code("mask.pl", code).function_list
+
+                self.assertEqual(
+                    [('mask', 1, 3, 1), ('marker', 4, 4, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_operator_after_a_package_variable_named_like_a_carp_function_is_not_a_literal(self):
         for comparison in ('$Log::carp < $level && $Log::croak > $level',
                            '$Carp::carp < $level && $Carp::croak > $level',
