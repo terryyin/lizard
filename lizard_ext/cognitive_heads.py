@@ -73,3 +73,44 @@ class _BraceHeads(object):
         frame.phase = BODY
         frame.braced = True
         frame.depth = self.state.depth
+
+
+class _ConditionalHeads(object):
+    """Count an ``if``, ``when`` or ``match`` that is an operand in a header."""
+
+    def _in_head(self, top, token):
+        if top.phase == HEAD and token == '(':
+            # `case page if ready => show(page)`: no brackets of a header.
+            top.follows_keyword = self.state.prev in self.actions
+        return super()._in_head(top, token)
+
+    def _in_head_expression(self, top, token):
+        if not top.follows_keyword:
+            return super()._in_head_expression(top, token)
+        if token == '{':
+            self._open_block()
+        elif token == '}':
+            if self.state.depth > top.depth:
+                self._close_block()
+        else:
+            return token == 'if' and self._is_generator_guard(top)
+        return True
+
+    def _is_generator_guard(self, top):
+        """``for (x <- xs if x > 0)``: a filter, not an expression."""
+        state = self.state
+        return (top.kind == 'loop' and state.depth == top.depth
+                and state.pdepth == top.pdepth + 1
+                and (state.prev == ';' or self._ends_operand(state.prev)))
+
+    def _structural(self):
+        # A structure only adds to nesting once its body begins.
+        self._add(1 + sum(frame.phase != PAREN_HEAD for frame in self.state.frames))
+
+    def _close_bracket(self):
+        super()._close_bracket()
+        state = self.state
+        frames = state.frames
+        while (frames and frames[-1].pdepth > state.pdepth
+               and any(frame.phase == PAREN_HEAD for frame in frames)):
+            frames.pop()        # A branch without braces ends here.

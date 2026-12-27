@@ -6,6 +6,7 @@ from .cognitive_brace import _BraceCounter
 from .cognitive_c_family import _CFamilyCounter
 from .cognitive_counter import _Counter
 from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
+from .cognitive_heads import _ConditionalHeads
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -129,7 +130,7 @@ class _StatementCounter(_BraceCounter):
                      or token in (')', ']', '}', '++', '--')))
 
 
-class _InfixCounter(_StatementCounter):
+class _InfixCounter(_ConditionalHeads, _StatementCounter):
     """A named infix operator can continue on the next line."""
 
     def _logical_operator(self, token):
