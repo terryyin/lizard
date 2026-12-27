@@ -2,6 +2,7 @@ import unittest
 from lizard import analyze_file, FileAnalyzer, get_extensions
 from lizard_ext.lizardcognitive import LizardExtension as Cognitive
 from lizard_ext.lizardnd import LizardExtension as NestDepth
+from lizard_ext.lizardoutside import LizardExtension as Outside
 
 
 def get_functions(source):
@@ -157,6 +158,7 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
                 (' if (x) {\n    1\n  } else {\n    2\n  }', 2),
                 (' if (x) if (y) 1\n  else 2\n  else 3', 3),
                 (' function(y)\n    y + x', 1),
+                (' function\n    (y) y + x', 1),
                 (' sapply(x, function(y)\n    y + x)', 1),
                 (' \\(y)\n    y + x', 1),
                 ('\n    x$name', 1),
@@ -168,6 +170,23 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
                 '  if (x) h(x)\n'
                 '}\n',
                 [('outer', 1, end + 2, 2), ('h', 2, end, ccn)])
+
+    def test_body_goes_on_after_its_closing_brace(self):
+        for body, ccn in (
+                ('{ x } && x', 2),
+                ('{\n  x\n} %>%\n  first(if (x) 1)', 2),
+                ('{ x }[if (x) 1]', 2),
+                ('{ x } + { if (x) 1 }', 2)):
+            end = 1 + body.count('\n')
+            self.check_functions(
+                'f <- function(x) ' + body + '\n'
+                'if (ready) start()\n',
+                [('f', 1, end, ccn)])
+
+    def test_operator_with_a_separator_does_not_end_the_body(self):
+        for operator in ('%,%', '%;%'):
+            self.check_functions(
+                'f <- function(x) x ' + operator + ' if (x) 1\n', [('f', 1, 1, 2)])
 
     def test_functions_without_braces_after_each_other(self):
         self.check_functions(
@@ -219,6 +238,20 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             'if (ready) start()\n',
             [('(anonymous)', 3, 3, 1)])
 
+    def test_function_on_the_line_after_a_dot(self):
+        self.check_functions(
+            'model <- y ~ .\n'
+            'function(x) x\n',
+            [('(anonymous)', 2, 2, 1)])
+
+    def test_declaration_without_an_end_is_no_function(self):
+        self.check_functions('g <- function(\n', [])
+        self.check_functions(
+            'f <- function(x) {\n'
+            '  if (x) 1\n'
+            '  g <- function(y,\n',
+            [('f', 1, 3, 2)])
+
     def test_right_assignment_to_an_element(self):
         self.check_functions(
             'function(x) { x } -> "f"\n'
@@ -262,6 +295,23 @@ class TestRForgiveDirectives(unittest.TestCase):
                 '# #lizard forgives\n'
                 'g <- function(x) x\n'
                 'h <- function(x) x\n', ['f', 'h'])
+
+    def test_directive_after_a_function_that_ends_with_an_if(self):
+        self.check_names(
+            'f <- function(x) if (x) 1\n'
+            '# #lizard forgives\n'
+            'g <- function(x) x\n'
+            'h <- function(x) x\n', ['f', 'h'])
+
+    def test_directive_of_functions_that_end_with_the_file(self):
+        source = (
+            '#lizard forgives\n'
+            'f <- function() g <- function() if (x) 1')
+        analyzer = FileAnalyzer(get_extensions([Outside()]))
+
+        functions = analyzer.analyze_source_code("sample.R", source).function_list
+
+        self.assertEqual(['g', '*global*'], [f.name for f in functions])
 
     def test_directive_of_the_outer_function(self):
         for before, after in (('  #lizard forgives\n', ''), ('', '  #lizard forgives\n')):
