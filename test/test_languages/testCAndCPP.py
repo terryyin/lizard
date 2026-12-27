@@ -1655,7 +1655,7 @@ template<int Size>
 auto compare() -> Select<Size < 4, int> { return {}; }
 int neighbor() { return 0; }
 """
-        for argument in ("Box{1}", "Box<int>{1}", "Box{Box{1}.value}"):
+        for argument in ("Box{1}", "Box<int>{1}", "Box{Box{1}.value}", "Box{1} /* version */"):
             with self.subTest(argument=argument):
                 result = get_cpp_function_list(source.replace("ARGUMENT", argument))
 
@@ -1776,6 +1776,17 @@ class Test_cpp11_Attributes(unittest.TestCase):
 
 
 class Test_Preprocessing(unittest.TestCase):
+
+    def test_bracket_digraph_in_trailing_return_type(self):
+        for subscript in ("[0]", "<:0:>", "[0:>"):
+            with self.subTest(subscript=subscript):
+                result = get_cpp_function_list(
+                    "auto first() -> decltype(data" + subscript + ") { return data[0]; }\n"
+                    "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [("first", 1, 1), ("neighbor", 2, 2)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_alternative_groups_in_trailing_return_type(self):
         source = """template<class T>
