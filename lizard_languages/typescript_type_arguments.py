@@ -86,8 +86,10 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self._previous = '<'
         self.simple = True
         self.several = False
-        # Whether an arrow in the list can only belong to a type.
-        self.holds_function_type = self._bare_arrow = False
+        self.holds_function_type = False
+        # Whether '(' after the previous token starts a call, and whether
+        # the last '<' came after such a token.
+        self._callable = self._specialized = False
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
@@ -117,20 +119,11 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             if token == '...':  # `{ low: a < b, ...rest }`
                 return None, False
             argument = self._argument = TypeScriptTypeAnnotationStates(None)
-            # `check(a < b, () => c, d > (e))` has a callback. An arrow
-            # directly after '<' cannot be the operand of a comparison.
-            self.holds_function_type = self._bare_arrow
+        if self._has_runtime_code(previous, token, argument):
+            return None, False
+        # `check(a < b, () => { return c; }, d > (e))` has a callback.
         if token == '=>' and not self.several:
             self.holds_function_type = True
-            self._bare_arrow |= not argument.in_brackets
-        elif token == '(':
-            if (not argument.in_type_literal and previous not in _TYPE_GROUP_PREFIXES
-                    and ends_expression(previous)):
-                return None, False      # `sizes.filter((item) => item.ok)`
-        elif (token.isidentifier() and token not in ('extends', 'is')
-              and previous not in ('abstract', 'asserts')
-              and not argument.in_brackets and argument.has_complete_type()):
-            return None, False      # The next statement: `a < b` + line break + `run()`
         if argument.mismatched_closer(token):
             return None, False
         if argument(token):
@@ -140,6 +133,22 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             else:
                 return None, token == '>' and argument.has_complete_type()
         return self, False
+
+    def _has_runtime_code(self, previous, token, argument):
+        """Whether these two tokens cannot be neighbors in a type."""
+        after_callable = self._callable
+        self._callable = (previous == '.' or token not in _TYPE_GROUP_PREFIXES
+                          and ends_expression(token))
+        if token[0] == '<':
+            self._specialized = after_callable
+        if token[-1] == '>' and token != '=>':
+            self._callable = self._specialized
+        if token == '(':    # `sizes.filter((item) => item.ok)`
+            return after_callable and not argument.in_type_literal
+        if token == '=>':   # `item => item.ok`
+            return previous != ')'
+        # `1 << size` and a later `>>`, but not `<T>(value: T) => T`
+        return previous[-1] == '>' and previous != '=>' and not after_callable
 
 
 def _simple_type_token(previous, token):
