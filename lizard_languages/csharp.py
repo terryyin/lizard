@@ -7,7 +7,6 @@ from itertools import chain
 
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
-from .token_pattern import tokens_in_span
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -86,6 +85,9 @@ class CSharpReader(CLikeReader):
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
             return chain.from_iterable(_token_spans(source_code))
+        if token_class is None:
+            pattern = clike_token_pattern(_TOKEN_PATTERNS)
+            return _tokens_in_span(pattern, source_code, 0, len(source_code))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
 
     def __call__(self, tokens, reader):
@@ -98,16 +100,81 @@ class CSharpReader(CLikeReader):
         # a function or class in the surrounding source.
         for token in tokens:
             if not isinstance(token, _InterpolationPart):
+                if token is _NULLABLE_QUESTION:
+                    self.context.add_condition(-1)
                 if pair:
                     declaration(token)
                     nesting(token)
                 else:
                     for consume in consumers:
                         consume(token)
+            elif token is _INTERPOLATED_NULLABLE_QUESTION:
+                self.context.add_condition(-1)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
         self.eof()
+
+
+# Code after the `?` of a nullable type. A branch of a conditional or an index
+# cannot continue like this. A plain name decides only with the token after it.
+_GAP = r'(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*'
+_PARAMETERS = r'\([^(){};]*(?:\([^(){};]*\)[^(){};]*)*\)'
+_AFTER_NULLABLE = re.compile(
+    _GAP + r'(?:[]),;:?<>|=}{]|!=|&&'
+    r'|\[[\s,]*\](?!' + _GAP + r':)'
+    r'|(?:is|as)\b|where\b' + _GAP + r'@?\w+' + _GAP + r':'
+    # These words can start a branch that looks like a declaration.
+    r'|(?!(?:new|delegate|async|static)\b)(?:'
+    r'@?\w+\b' + _GAP + r'(?:[,;){]|=(?![=>])|in\b)'
+    # A local function or a method.
+    r'|\w[\w.]*\b' + _GAP + r'(?:<[\w\s,]*>' + _GAP + r')?'
+    + _PARAMETERS + _GAP + r'(?:[{;]|=>|where\b)))')
+# In `new int?[size]` and `operator int?(Order order)`, only the code before the
+# `?` shows that it belongs to a type.
+_NAMES_TYPE = re.compile(r'\b(?:new|operator)\s+[\w.:]+(?:<[^(){};]*>)?(?:\[[\s,]*\])*\s*\Z')
+
+
+class _NullableQuestion(str):
+    """The `?` of a nullable type. It keeps its text but is no decision."""
+
+    is_optional = True
+
+
+_NULLABLE_QUESTION = _NullableQuestion('?')
+
+
+def _tokens_in_span(pattern, source, start, end):
+    """Read directives like the shared tokenizer, and mark nullable types.
+
+    A token class would add a Python call for every token.
+    """
+    matches = pattern.finditer(source, start, end)
+    for match in matches:
+        token = match[0]
+        if token == '?':
+            if _follows_type(source, match.start()):
+                token = _NULLABLE_QUESTION
+        elif token == '#':
+            for part in matches:
+                text = part[0]
+                if '\n' in text and '\\\n' not in text:
+                    yield token
+                    token = text
+                    break
+                token += text
+        yield token
+
+
+def _follows_type(source, question):
+    """Whether this `?` makes the type before it nullable."""
+    if _AFTER_NULLABLE.match(source, question + 1):
+        return True
+    if source[question + 1:question + 2] not in ('[', '('):
+        return False
+    # Read only the end of the line, so that a long line stays fast.
+    before = source[max(0, question - 200):question].rpartition('\n')[2]
+    return _NAMES_TYPE.search(before) is not None
 
 
 def _name(token):
@@ -320,6 +387,13 @@ class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
 
+class _InterpolatedNullableQuestion(_InterpolationPart, _NullableQuestion):
+    """The `?` of a nullable type in an interpolation."""
+
+
+_INTERPOLATED_NULLABLE_QUESTION = _InterpolatedNullableQuestion('?')
+
+
 def _token_spans(source):
     """Yield token iterators for ordinary code and interpolated strings."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
@@ -338,10 +412,10 @@ def _token_spans(source):
         # Keep the separate dollar token for regular interpolation.
         if opening.group() == '$"':
             start += 1
-        yield tokens_in_span(pattern, source, pos, start, re.Match.group)
+        yield _tokens_in_span(pattern, source, pos, start)
         yield _emit_literal(source, pattern, start, end, parts)
         pos = end
-    yield tokens_in_span(pattern, source, pos, len(source), re.Match.group)
+    yield _tokens_in_span(pattern, source, pos, len(source))
 
 
 def _emit_literal(source, pattern, start, end, parts):
@@ -352,8 +426,9 @@ def _emit_literal(source, pattern, start, end, parts):
             yield fragment if first else _InterpolationPart(fragment)
             first = False
         if begin < stop:
-            for token in tokens_in_span(pattern, source, begin, stop, re.Match.group):
-                yield _InterpolationPart(token)
+            for token in _tokens_in_span(pattern, source, begin, stop):
+                yield (_INTERPOLATED_NULLABLE_QUESTION if token is _NULLABLE_QUESTION
+                       else _InterpolationPart(token))
         start = stop
 
 
