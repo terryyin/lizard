@@ -82,7 +82,10 @@ class ErlangStates(CodeStateMachine):
         self.context.parameter(token)
 
     def _state_end_of_params(self, token):
-        if token == '-':
+        if token == 'when':
+            self.punctuated = False
+            self._state = self._state_guard
+        elif token == '-':
             self.punctuated = True
         elif token == '>' and self.punctuated:
             if (len(self.context.stacked_functions) <= 1 or
@@ -90,6 +93,12 @@ class ErlangStates(CodeStateMachine):
                 self.next(self._state_func_first_line, token)
         else:
             self.func_match_failed(token)
+
+    def _state_guard(self, token):
+        if token == '>' and self.punctuated:
+            self.next(self._state_end_of_params, token)
+        else:
+            self.punctuated = token == '-'
 
     def _state_func_first_line(self, _):
         def callback():
