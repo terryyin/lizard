@@ -45,6 +45,29 @@ class JavaFunctionBodyStates(JavaStates):
         pass
 
 
+class JavaFieldInitializerStates(JavaStates):
+    """Read a field initializer up to its `;`. Its names start no methods."""
+
+    def __init__(self, context):
+        super().__init__(context)
+        self.in_method_body = True
+        self._open_brackets = 0
+
+    def _state_global(self, token):
+        if self._consume_java_expression_tokens(token) or self._try_start_a_class(token):
+            return
+        if token == 'new':
+            self.next(self._state_new)
+        elif token in ('(', '[', '{', '~('):  # The reader joins `~` and the next token.
+            self._open_brackets += 1
+        elif token in (')', ']', '}'):
+            self._open_brackets -= 1
+            if self._open_brackets < 0:  # The end of an enum constant's arguments
+                self.statemachine_return()
+        elif token == ';' and self._open_brackets == 0:
+            self.statemachine_return()
+
+
 class JavaClassBodyStates(JavaStates):
     def __init__(self, class_name, is_record, context, is_enum=False):
         super(JavaClassBodyStates, self).__init__(context)
@@ -137,10 +160,13 @@ class JavaClassBodyStates(JavaStates):
             self.sub_state(JavaFunctionBodyStates(self.context, True), _after_init_block, token)
             return
 
+        if token == '=':
+            self.sub_state(JavaFieldInitializerStates(self.context))
+            return
+
         if token == 'new':
-            # A field initializer may instantiate an anonymous class
-            # (= new Type<...>() { ... }); handle it so the field is not parsed as
-            # a method and the anonymous body's own methods are still counted.
+            # An enum constant argument may instantiate an anonymous class; its
+            # methods are counted.
             self.next(self._state_new)
             return
 
