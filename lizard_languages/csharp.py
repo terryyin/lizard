@@ -39,8 +39,9 @@ class _SwitchArm(str):
 
 
 # A switch statement has "(" after the keyword. A comment or a directive can
-# separate the keyword of a switch expression from its brace.
-_SWITCH_EXPRESSION = re.compile(r'\bswitch\b\s*[{/#]')
+# separate the keyword of a switch expression from its brace. A pattern that
+# starts with a literal is searched much faster than one that starts with \b.
+_SWITCH_EXPRESSION = re.compile(r'switch\b\s*[{/#]')
 
 
 def _mark_switch_arms(tokens):
