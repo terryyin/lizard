@@ -340,6 +340,27 @@ def next() = 0
                           'def next() = 0\n')
                 self.assertEqual([("fee", 1, 2), ("next", 4, 4)], [body[:3] for body in bodies(source)])
 
+    def test_a_deeper_line_after_a_block_that_ended(self):
+        for end in ('else stop()', 'catch case _ => stop()'):
+            with self.subTest(end):
+                head = 'if (ready)' if end.startswith('else') else 'try'
+                source = ('def fee() = ' + head + '\n    start()\n' + end + '\n    println("done")\n'
+                          'def next() = 0\n')
+                self.assertEqual([("fee", 1, 3), ("next", 5, 5)], [body[:3] for body in bodies(source)])
+
+    def test_a_parenthesis_at_the_line_start_after_a_condition_opens_no_block(self):
+        source = 'def fee() = while (ready)\n    (base + rate).send()\n    stop()\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 2, 2), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_body_that_ends_with_a_local_method_after_a_condition(self):
+        source = '''def tax() = if (ready) 1 else 2
+def fee() =
+  def rate() = base(1)
+def next() = 0
+'''
+        self.assertEqual([("tax", 1, 1, 2), ("rate", 3, 3, 1), ("fee", 2, 3, 1), ("next", 4, 4, 1)],
+                         bodies(source))
+
     def test_a_negated_statement_after_a_complete_body_on_the_signature_line(self):
         source = 'def enabled() = true\n    !enabled() && enabled()\ndef next() = 0\n'
         self.assertEqual([("enabled", 1, 1, 1), ("next", 3, 3, 1)], bodies(source))
