@@ -170,8 +170,6 @@ def test_semicolon_ends_a_bodyless_declaration_at_the_end_of_the_file():
     assert [f.name for f in functions] == ['*global*']
 
 
-# The outside extension ends the current function after its last token. An
-# extension after it that reads ahead still has tokens for the reader then.
 @pytest.mark.parametrize('extensions_that_read_ahead', [0, 1, 2, 3, 4])
 @pytest.mark.parametrize('source, expected', [
     ('func fastrand() uint32;', ['*global*']),
@@ -200,11 +198,16 @@ def test_reading_ahead_keeps_the_size_of_the_code_outside_functions():
     assert lines_and_tokens(read_ahead, read_ahead) == lines_and_tokens()
 
 
-def test_function_after_a_bodyless_declaration_that_the_outside_extension_ended():
-    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * 6))
-    functions = analyzer.analyze_source_code(
-        'p.go', 'package p\nfunc fastrand() uint32\nfunc reset() {}').function_list
-    assert [f.name for f in functions] == ['*global*', 'reset']
+@pytest.mark.parametrize('held_tokens', range(13))
+def test_outside_extension_keeps_the_parameters_when_others_read_ahead(held_tokens):
+    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * held_tokens))
+    functions = analyzer.analyze_source_code('p.go', """package p
+func fastrand() uint32
+func each(visit func(int, int)) {}
+func seed(visit func(int, int));
+func reset() {}""").function_list
+    assert [(f.name, f.start_line, f.full_parameters) for f in functions] == [
+        ('each', 3, ['visit func int , int']), ('reset', 5, []), ('*global*', 0, [])]
 
 
 def read_ahead(tokens, _reader):

@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 from lizard import get_extensions, FileAnalyzer
 from lizard_ext.lizardio import LizardExtension as FanInOut
+from lizard_ext.lizardoutside import LizardExtension as Outside
 from lizard import OutputScheme, FileInformation, FunctionInfo
 import importlib
 
@@ -24,6 +25,55 @@ class Test_mounting_extensions(unittest.TestCase):
         mock_import.return_value = extension
         exts = get_extensions([extension])
         self.assertEqual(extension, exts[1])
+
+
+class Test_order_of_the_outside_extension(unittest.TestCase):
+
+    def test_outside_runs_last_and_the_others_keep_their_order(self):
+        def first(tokens, _): return tokens
+        def second(tokens, _): return tokens
+        def at_the_start(tokens, _): return tokens
+        def past_the_end(tokens, _): return tokens
+        at_the_start.ordering_index = 0
+        past_the_end.ordering_index = 99
+
+        for outside in ("outside", "OUTSIDE", Outside()):
+            with self.subTest(outside=outside):
+                exts = get_extensions([first, outside, second, at_the_start, past_the_end])
+                self.assertEqual(
+                    [at_the_start] + get_extensions([]) + [first, second, past_the_end], exts[:-1])
+                self.assertIsInstance(exts[-1], Outside)
+
+    def test_extension_after_outside_can_read_ahead(self):
+        for filename, source, expected in (
+                ("a.kt", "interface I { fun f(a: Int): Int }", ["*global*"]),
+                ("a.scala", "trait I { def f(a: Int): Int }", ["*global*"]),
+                ("a.c", "int f(int a) { return a; }", ["f", "*global*"])):
+            with self.subTest(filename=filename):
+                analyzer = FileAnalyzer(get_extensions(["outside", read_ahead, read_ahead]))
+                result = analyzer.analyze_source_code(filename, source)
+                self.assertEqual(expected, [f.name for f in result.function_list])
+
+    def test_custom_extension_ends_before_the_global_function_is_reported(self):
+        reported = []
+
+        def custom(tokens, reader):
+            yield from tokens
+            reported.extend(f.name for f in reader.context.fileinfo.function_list)
+
+        result = FileAnalyzer(get_extensions(["outside", custom])).analyze_source_code(
+            "a.c", "int a; int f() { return 1; }")
+        self.assertEqual(["f"], reported)
+        self.assertEqual(["f", "*global*"], [f.name for f in result.function_list])
+
+
+def read_ahead(tokens, _):
+    tokens = iter(tokens)
+    previous = next(tokens)
+    for token in tokens:
+        yield previous
+        previous = token
+    yield previous
 
 
 class Test_using_extensions(unittest.TestCase):
