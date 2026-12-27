@@ -1,0 +1,414 @@
+import unittest
+
+from lizard import FileAnalyzer, get_extensions
+
+
+def nesting(source):
+    analyzer = FileAnalyzer(get_extensions(['ND', 'NS']))
+    return [(f.name, f.max_nesting_depth, f.max_nested_structures)
+            for f in analyzer.analyze_source_code('a.scala', source).function_list]
+
+
+class TestScalaStatementNesting(unittest.TestCase):
+
+    def test_one_line_methods_do_not_nest_in_each_other(self):
+        source = '''class Switch {
+  def ifOnYield[T](action: => T): Option[T] = if (isOn.get) Some(action) else None
+
+  def ifOffYield[T](action: => T): Option[T] = if (!isOn.get) Some(action) else None
+
+  def ifLocked[T](action: => T): Option[T] = if (lock.isHeld) Some(action) else None
+}'''
+        self.assertEqual([('ifOnYield', 1, 1), ('ifOffYield', 1, 1), ('ifLocked', 1, 1)], nesting(source))
+
+    def test_sibling_statements_without_braces(self):
+        for name, body in (
+                ('same line', '''
+    if (order.paid) ship(order)
+    if (order.late) refund(order)
+    while (order.open) poll(order)'''),
+                ('next line', '''
+    if (order.paid)
+      ship(order)
+    if (order.late)
+      refund(order)
+    for (item <- order.items)
+      pack(item)'''),
+                ('values', '''
+    val fee = if (order.late) 5 else 0
+    val tax = if (order.paid) 1 else 0
+    if (fee > tax) refund(order)'''),
+                ('after a block', '''
+    if (order.paid) { ship(order) }
+    if (order.late) refund(order)
+    if (order.open) { poll(order) }''')):
+            with self.subTest(name):
+                source = 'object Orders {\n  def process(order: Order): Unit = {' + body + '\n  }\n}'
+                self.assertEqual([('process', 1, 1)], nesting(source))
+
+    def test_braceless_bodies_still_nest(self):
+        source = '''object Orders {
+  def process(order: Order): Unit = {
+    if (order.paid)
+      for (item <- order.items)
+        if (item.ready)
+          pack(item)
+    if (order.late) refund(order)
+  }
+}'''
+        self.assertEqual([('process', 3, 3)], nesting(source))
+
+    def test_a_statement_goes_on_over_a_line_break(self):
+        for name, head in (
+                ('operator at the line end', 'if (paid) total +\n      '),
+                ('operator at the line start', 'if (paid) total\n      + '),
+                ('member at the line start', 'if (paid) items\n      .map(price)\n      .fold(0)(add) + '),
+                ('body on the next line', 'if (paid)\n      '),
+                ('else on the next line', 'if (paid) total\n    else '),
+                ('operator at the same indentation', 'if (paid) total\n    | '),
+                ('body at the same indentation', 'if (paid)\n    '),
+                ('operand at the same indentation', 'if (paid) total +\n    '),
+                ('arguments on their own lines', 'if (paid) add(\n      fee,\n      tax) + '),
+                ('string over two lines', 'if (paid) text indexOf """a\n    b""" + ')):
+            with self.subTest(name):
+                source = ('object Orders {\n  def due(paid: Boolean, late: Boolean): Int = {\n    '
+                          + head + '(if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
+                braced = ('object Orders {\n  def due(paid: Boolean, late: Boolean): Int = {\n    '
+                          + ' '.join(head.split()) + ' (if (late) { if (total > 9) 5 else 1 } else 0)\n  }\n}')
+                self.assertEqual(nesting(braced), nesting(source))
+
+    def test_sibling_cases_do_not_nest_in_each_other(self):
+        source = '''object Orders {
+  def label(order: Order): String = order.state match {
+    case Paid => if (order.late) "late" else "paid"
+    case Lost =>
+    case Open => if (order.late) "due" else "open"
+    case Sent =>
+      if (order.late) "slow" else "sent"
+  }
+}'''
+        self.assertEqual([('label', 2, 1)], nesting(source))
+
+    def test_an_indented_body_counts_like_a_braced_one(self):
+        for name, indented, braced in (
+                ('if', '''
+    if order.paid then
+      log(order)
+      if order.late then
+        refund(order)
+        while (order.open)
+          poll(order)
+      ship(order)
+    if order.open then poll(order)
+''', '''
+    if (order.paid) {
+      log(order)
+      if (order.late) {
+        refund(order)
+        while (order.open) {
+          poll(order)
+        }
+      }
+      ship(order)
+    }
+    if (order.open) { poll(order) }
+'''), ('then on its own line', '''
+    if order.paid
+      && order.late
+    then
+      if order.ready then ship(order)
+      if order.open then poll(order)
+    if order.sent then log(order)
+''', '''
+    if (order.paid && order.late) {
+      if (order.ready) { ship(order) }
+      if (order.open) { poll(order) }
+    }
+    if (order.sent) { log(order) }
+'''), ('else', '''
+    if order.paid then
+      ship(order)
+    else if order.late then
+      refund(order)
+    else
+      if order.ready then log(order)
+      if order.sent then close(order)
+      if order.open then
+        poll(order)
+''', '''
+    if (order.paid) {
+      ship(order)
+    } else if (order.late) {
+      refund(order)
+    } else {
+      if (order.ready) { log(order) }
+      if (order.sent) { close(order) }
+      if (order.open) {
+        poll(order)
+      }
+    }
+'''), ('try', '''
+    try
+      log(order)
+      if order.paid then
+        ship(order)
+    catch
+      case e: IOException =>
+        log(e)
+        if order.late then
+          refund(order)
+      case e: SQLException => if order.sent then log(e)
+    finally
+      if order.late then log(order)
+      if order.sent then close(order)
+    if order.open then
+      poll(order)
+''', '''
+    try {
+      log(order)
+      if (order.paid) {
+        ship(order)
+      }
+    } catch {
+      case e: IOException => {
+        log(e)
+        if (order.late) {
+          refund(order)
+        }
+      }
+      case e: SQLException => if (order.sent) { log(e) }
+    } finally {
+      if (order.late) { log(order) }
+      if (order.sent) { close(order) }
+    }
+    if (order.open) {
+      poll(order)
+    }
+'''), ('for', '''
+    for (item <- order.items)
+      if item.ready then pack(item)
+      if item.last then
+        ship(order)
+    if order.open then
+      poll(order)
+''', '''
+    for (item <- order.items) {
+      if (item.ready) { pack(item) }
+      if (item.last) {
+        ship(order)
+      }
+    }
+    if (order.open) {
+      poll(order)
+    }
+'''), ('for yield', '''
+    for item <- order.items yield
+      if item.ready then pack(item)
+      if item.last then ship(order)
+    if order.open then poll(order)
+''', '''
+    for (item <- order.items) yield {
+      if (item.ready) { pack(item) }
+      if (item.last) { ship(order) }
+    }
+    if (order.open) { poll(order) }
+'''), ('value', '''
+    if order.open then
+      val fee =
+        if order.late then log(order)
+        if order.paid then 5 else 3
+      if fee > 4 then poll(order)
+''', '''
+    if (order.open) {
+      val fee = {
+        if (order.late) { log(order) }
+        if (order.paid) { 5 } else { 3 }
+      }
+      if (fee > 4) { poll(order) }
+    }
+'''), ('argument', '''
+    if order.open then
+      retry(order):
+        if order.late then log(order)
+        if order.paid then ship(order)
+      if order.sent then poll(order)
+''', '''
+    if (order.open) {
+      retry(order) {
+        if (order.late) { log(order) }
+        if (order.paid) { ship(order) }
+      }
+      if (order.sent) { poll(order) }
+    }
+'''), ('empty cases', '''
+    order.state match
+      case Paid =>
+      case Open =>
+        if order.late then
+          refund(order)
+      case Sent =>
+    if order.open then
+      poll(order)
+''', '''
+    order.state match {
+      case Paid =>
+      case Open => {
+        if (order.late) {
+          refund(order)
+        }
+      }
+      case Sent =>
+    }
+    if (order.open) {
+      poll(order)
+    }
+''')):
+            with self.subTest(name):
+                following = '\n  def next(order: Order): Int = if (order.paid) 1 else 0\n'
+                self.assertEqual(
+                    nesting('object Orders {\n  def process(order: Order): Unit = {' + braced
+                            + '  }' + following + '}'),
+                    nesting('object Orders:\n  def process(order: Order): Unit =' + indented + following))
+
+    def test_an_indented_loop_body_after_do(self):
+        for name, head in (
+                ('same line', 'for order <- orders do'),
+                ('own line', 'while\n      poll(orders)\n      orders.nonEmpty\n    do')):
+            with self.subTest(name):
+                source = '''object Orders:
+  def process(orders: List[Order]): Unit =
+    ''' + head + '''
+      if order.paid then ship(order)
+      if order.late then refund(order)
+    if orders.isEmpty then close()
+'''
+                self.assertEqual([('process', 2)], [item[:2] for item in nesting(source)])
+
+    def test_an_indented_lambda(self):
+        for arrow in ('=>', '?=>'):
+            with self.subTest(arrow):
+                source = '''object Orders:
+  def process(orders: List[Order]): Unit =
+    orders.map: order ''' + arrow + '''
+      if order.paid then ship(order)
+      if order.late then refund(order)
+    if orders.isEmpty then close()
+'''
+                self.assertEqual([('process', 1, 1)], nesting(source))
+
+    def test_an_indented_lambda_in_an_argument(self):
+        source = '''object Orders:
+  def process(orders: List[Order]): Unit =
+    orders.map(order =>
+      if order.paid then
+        ship(order)
+      if order.late then
+        refund(order))
+    if orders.isEmpty then
+      close()
+'''
+        self.assertEqual([('process', 1, 1)], nesting(source))
+
+    def test_a_case_on_the_line_of_its_brace(self):
+        source = '''object Orders {
+  def process(orders: List[Order]): Unit = {
+    orders.map { case Order(item, late) =>
+      log(item)
+      if (late) refund(item)
+      if (item.ready) ship(item)
+    }
+    orders.head match { case Order(item, true) => if (item.ready) ship(item)
+                        case Order(item, _) => if (item.ready) pack(item) }
+  }
+}'''
+        self.assertEqual([('process', 2, 1)], nesting(source))
+
+    def test_extension_methods_do_not_nest_in_each_other(self):
+        source = '''object Orders:
+  extension (
+    order: Order
+  )
+    def isLate: Boolean = if order.paid then false else order.late
+    def due(rate: Int): Int = if order.late then rate else 0
+    def tax(rate: Int): Int = if order.paid then rate else 0
+  def total(rate: Int): Int = if rate > 0 then rate else 0
+'''
+        self.assertEqual([('due', 1, 1), ('tax', 1, 1), ('total', 1, 1)], nesting(source))
+
+    def test_a_brace_ends_the_last_statement_before_it(self):
+        source = '''object Orders {
+  def process(orders: List[Order]): Unit = {
+    orders.foreach { order => if (order.late) refund(order) }; if (orders.isEmpty) close()
+  }
+}'''
+        braced = source.replace('refund(order)', '{ refund(order) }').replace('close()', '{ close() }')
+        self.assertEqual(nesting(braced), nesting(source))
+
+    def test_a_block_ends_the_arguments_and_cases_in_it(self):
+        source = '''object Orders:
+  def process(order: Order): Unit =
+    log(order.state match
+      case Paid => 1
+      case Open => 2)
+    if order.late then refund(order)
+'''
+        braced = source.replace('match', 'match {').replace('2)', '2 })')
+        self.assertEqual(nesting(braced), nesting(source))
+
+    def test_a_statement_after_a_block_that_ends_with_an_operator(self):
+        source = '''object Orders:
+  def process(orders: List[Order]): Unit =
+    def ship(order: Order): Unit =
+      import order.*
+    for order <- orders do ship(order)
+'''
+        self.assertEqual([('ship', 0), ('process', 1)], [item[:2] for item in nesting(source)])
+
+    def test_a_declaration_in_a_refinement(self):
+        source = '''object Orders {
+  def label(order: Order): AnyRef { def show(short: Boolean): String } = new {
+    def show(short: Boolean): String = order.name
+  }
+}'''
+        self.assertEqual([('show', 0, 0), ('label', 1, 0)], nesting(source))
+
+    def test_a_block_goes_on_after_a_nested_function(self):
+        source = '''object Orders:
+  def process(order: Order): Unit =
+    def fee(rate: Int): Int =
+      if order.late then
+        rate
+    if order.paid then
+      if order.ready then
+        ship(order)
+'''
+        self.assertEqual([('fee', 1, 1), ('process', 2, 2)], nesting(source))
+
+    def test_a_stray_brace(self):
+        source = '}\nobject Orders {\n  def fee(order: Order): Int = if (order.late) 5 else 3\n}'
+        self.assertEqual([('fee', 1, 1)], nesting(source))
+
+    def test_members_of_a_local_given(self):
+        source = '''object Orders:
+  def process(order: Order): Unit =
+    given Label[Order] with
+      def short(order: Order): String = if order.late then "late" else "open"
+      def long(order: Order): String = if order.late then "is late" else "is open"
+    if order.paid then ship(order)
+'''
+        self.assertEqual([('short', 1), ('long', 1), ('process', 1)], [item[:2] for item in nesting(source)])
+
+    def test_sibling_nested_functions_do_not_add_up(self):
+        source = '''object Orders {
+  def total(orders: List[Order]): Int = {
+    def price(order: Order): Int = if (order.late) 5 else 3
+    def tax(order: Order): Int = { if (order.paid) 1 else 0 }
+    def fee = 4
+    if (orders.isEmpty) 0 else orders.map(price).sum
+  }
+}'''
+        self.assertEqual([('price', 1, 1), ('tax', 1, 1), ('total', 1, 1)], nesting(source))
+
+
+if __name__ == '__main__':
+    unittest.main()
