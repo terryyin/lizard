@@ -7,6 +7,7 @@ class StructureScopes(ExtensionBase):
     """The active structures of each open scope and the ifs awaiting an else."""
 
     _use_declaration_depth = False
+    _statements_outside = False
 
     def __init__(self, context):
         super().__init__(context)
@@ -20,6 +21,7 @@ class StructureScopes(ExtensionBase):
         self._use_declaration_depth = 'java' in getattr(reader, 'language_names', ())
         # The index in structure_piles of the body of each function.
         self._body_scopes = {} if getattr(reader, 'nested_functions_own_structures', False) else None
+        self._statements_outside = getattr(reader, 'statements_outside_functions', False)
         self._open_ifs = [] if getattr(reader, 'semicolon_terminated_branches', False) else None
         self._open_if = False
         self.structure_piles = [0]
@@ -94,9 +96,10 @@ class StructureScopes(ExtensionBase):
         # declaration. Slot zero is the scope outside those braces.
         if self._use_declaration_depth:
             levels = levels[function.top_nesting_level + 1:]
-        elif self._body_scopes is not None and function.top_nesting_level >= 0:
-            # A function can start inside the structures of another. The code
-            # outside functions has no body, so it keeps every scope.
+        elif self._body_scopes is not None and not (
+                self._statements_outside and function.top_nesting_level < 0):
+            # A function can start inside the structures of another. Statements
+            # outside functions have no body, so they keep every scope.
             # Before its body, `for<'a>` in a Rust signature is not a structure.
             levels = levels[self._body_scopes.get(function, len(levels)):]
         cur_level = sum(levels)
