@@ -351,6 +351,13 @@ int? itemCount(List<int>? items) => items?.length;
                     [('decode', 2, 1, 1), ('next', 1, 0, 0)],
                     measure_expression('json is List<int> ? %s : fallback' % branch))
 
+    def test_ternary_after_a_generic_type_with_a_dollar_name_still_counts(self):
+        for type_name in ('$0.Stream', '$12.Stream', 'Stream$1', '_$1Stream', '$Stream$'):
+            with self.subTest(type_name=type_name):
+                self.assertEqual(
+                    [('decode', 2, 1, 1), ('next', 1, 0, 0)],
+                    measure_expression('json is %s<int> ? cached : fallback' % type_name))
+
     def test_nullable_generic_declarations_in_a_body_add_no_decisions(self):
         for statement in (
                 'final List<int>? Function(int) load = read;',
@@ -534,7 +541,7 @@ def measure_expression(expression):
 
 
 def measure_body(statements):
-    return measure('void decode(json, rows, ready) {\n  %s\n}\n' % statements)
+    return measure('Future<void> decode(json, rows, ready) async {\n  %s\n}\n' % statements)
 
 
 def measure(source):
