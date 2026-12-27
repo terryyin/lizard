@@ -22,10 +22,6 @@ _COMMENT_SPACE = re.compile(r'\s+(?:#[^\n]*\s*)*')
 _LITERAL = re.compile(r'.+', re.DOTALL)
 _HEREDOC = re.compile(
     r"""<<(?P<indent>~?)(?:(?P<bare>\\?\w+)|[ \t]*(?P<quote>['"`])(?P<quoted>[^\n]*?)(?P=quote))""")
-# Perl reads `print FH <<A` as a heredoc. After `print $x` it wants a space before `<<` and none after it.
-_HANDLE_BEFORE_HEREDOC = re.compile(
-    r"(?<![\w\$@%&>:])(?:print|printf|say)\b\s*\(?\s*"
-    r"(?:(?:\{(?:[^{}]|\{[^{}]*\})*\}|(?!\d)(?:\w|::)+)\s*|\$(?!\d)(?:\w|::)+\s+(?=<<\S))<<\D\Z")
 _GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
 _FORMAT_SPACE = r'\s*(?:\#[^\n]*\n\s*)*'
 _FORMAT_NAME = r"(?:::|')?(?:\w+(?:::|'))*\w+"
@@ -191,8 +187,8 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     if token[0].isalpha():
         return _quote_operator_end(source, match, previous)
     if not _expects_term_after(previous, before_previous):
-        if token == '<' and _follows_print_handle(source, match.start()):
-            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
+        if token == '<':
+            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs, needs_closing_line=True)
         return None
     if token.startswith('/'):
         return _delimited_quote_end(source, '/', match.start(), match.endpos)
@@ -202,21 +198,24 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
 
 
-def _follows_print_handle(source, start):
-    if not source.startswith('<<', start):
-        return False
-    # A handle is short, so a long line needs no scan from its start.
-    line_start = source.rfind('\n', 0, start) + 1
-    return _HANDLE_BEFORE_HEREDOC.search(source, max(line_start, start - 200), start + 3) is not None
-
-
-def _heredoc_opener_end(source, start, stop, heredocs):
+def _heredoc_opener_end(source, start, stop, heredocs, *, needs_closing_line=False):
     heredoc = _HEREDOC.match(source, start, stop)
     if heredoc:
         label = heredoc['bare'].lstrip('\\') if heredoc['bare'] else heredoc['quoted']
+        # `print FH <<A` is a heredoc and `BITS <<A` is a shift. Only a heredoc has a closing line.
+        if needs_closing_line and not _has_closing_line(source, heredoc, label):
+            return None
         heredocs.append((label, bool(heredoc['indent'])))
         return heredoc.end()
     return None
+
+
+def _has_closing_line(source, heredoc, label):
+    if heredoc['bare'] and label[0].isdigit():
+        return False  # `$x <<8` is common, and a list can have a line with this number.
+    indent = r'[ \t]*' if heredoc['indent'] else ''
+    closing_line = re.compile(rf'\n{indent}{re.escape(label)}\r?(?:\n|\Z)')
+    return closing_line.search(source, heredoc.end(), heredoc.endpos) is not None
 
 
 def _quote_operator_end(source, match, previous):
