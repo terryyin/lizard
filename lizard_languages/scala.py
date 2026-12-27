@@ -10,7 +10,8 @@ from . import code_reader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .scala_layout import Layout
 from .scala_states import (
-    LeadingInfixName, ScalaStates, _NameContinuation, CONDITION_KEYWORDS)
+    LeadingInfixName, ScalaStates, _NameContinuation, CONDITION_KEYWORDS,
+    CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
     tokens_with_nested_comments)
@@ -52,9 +53,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     branch_headers = CONDITION_KEYWORDS
 
     @staticmethod
-    def ends_branch(_previous, _token):
-        # Layout already ends the statements at line breaks.
-        return False
+    def ends_branch(previous, token):
+        return (previous not in CONTINUES_AT_LINE_END and previous not in CONDITION_KEYWORDS
+                and token not in CONTINUES_FROM_LINE_START and token not in ('then', '&&', '||'))
 
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
