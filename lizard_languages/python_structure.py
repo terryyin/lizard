@@ -26,9 +26,7 @@ class PythonIndents:  # pylint: disable=R0902
 
 
 class PythonStates(CodeStateMachine):  # pylint: disable=R0903
-    read_return_annotations = True
     reading_return_annotation = False
-    supports_inline_suites = True
     inline_suite = False
 
     def __init__(self, context, reader):
@@ -118,12 +116,12 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
     def _state_colon(self, token):
         if token == ':':
             self.next(self._state_first_line)
-        elif self.read_return_annotations and token == '->':
+        elif token == '->':
             self.reading_return_annotation = True
             self.br_count = 0
             self.lambda_heads = 0
             self.next(self._state_return_annotation)
-        elif self.read_return_annotations and token == '\\\n':
+        elif token == '\\\n':
             return
         else:
             self.next(self._state_global)
@@ -150,7 +148,7 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
 
     def _state_first_line(self, token):
         self.inline_suite = (
-            self.supports_inline_suites and token != '\n' and
+            token != '\n' and
             self.context.pending_function is self.context.current_function)
         body_state = self._state_global
         if self.inline_suite:

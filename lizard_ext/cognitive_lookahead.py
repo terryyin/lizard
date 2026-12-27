@@ -52,7 +52,8 @@ class _NextTokenJudgments(object):
         state = self.state
         optional_call = state.pending_optional_call
         if optional_call is not None:
-            if token == '(' and not state.recursed:
+            # Only a call can have type arguments after `?.`.
+            if token.startswith(('(', '<')) and not state.recursed:
                 self.possible_recursions.append((self.function, state, optional_call))
             state.pending_optional_call = None
             state.pending -= 1

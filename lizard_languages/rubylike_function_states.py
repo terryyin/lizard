@@ -38,6 +38,14 @@ class RubylikeFunctionStates(CodeStateMachine):
         self.enclosing_nesting = None
         self.parameter_slot = []
 
+    def reads_signature(self):
+        """Whether parameters or the description of an RSpec example are
+        open. These states take a string as one token."""
+        state = self._state
+        if isinstance(state, RubylikeFunctionStates):
+            return state.reads_signature()
+        return state in (self._def_parameters, self._parameters_with_nesting, self._it, self._it_example)
+
     def _start_function(self, name):
         self.context.push_new_function(name)
         if self.nesting:

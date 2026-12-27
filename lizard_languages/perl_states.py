@@ -238,20 +238,18 @@ class PerlStates(CodeStateMachine):
         elif token == '(':
             self.paren_count = 1
             self.sub_state(self._state_function_prototype)
+        elif not (token[0].isalpha() or token[0] in "_:'"):
+            # A hash key, `$info->{sub}` or `sub => 1`, declares nothing.
+            self.next(self._state_function_body, token)
         else:
-            self._start_function(token)
+            self._start_function(token, nested=True)
             self.next(self._state_nested_named_sub_brace_search)
 
     def _state_nested_named_sub_brace_search(self, token):
         if token == '{':
+            self.enclosing_brace_count = self.brace_count
             self.brace_count = 1
             self.next(self._state_nested_sub_body)
-        elif token.isspace():
-            return
-        elif token == ':':
-            # Handle attributes in nested sub
-            self.in_attribute = True
-            return
         elif token == ';':
             # Forward declaration
             self.context.end_of_function()
@@ -265,7 +263,7 @@ class PerlStates(CodeStateMachine):
             if self.brace_count == 0:
                 # End the nested function
                 self.context.end_of_function()
-                # Return to parent function
+                self.brace_count = self.enclosing_brace_count
                 self.next(self._state_function_body)
 
     def _state_nested_call(self, token):
