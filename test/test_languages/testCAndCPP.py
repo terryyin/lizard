@@ -1402,6 +1402,20 @@ int neighbor() { return 0; }
                     [(qualified_name, 2, 4, 1), ("neighbor", 5, 5, 0)],
                     [(fn.name, fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
 
+    def test_alternative_groups_in_template_arguments(self):
+        for declaration, name in (
+                ("template<int N, int Width = %s>\nstruct Buffer { int width() { return Width; } };\n",
+                 "Buffer::width"),
+                ("template<>\nint width<%s>() { return 4; }\n", "width<(N+7(N+3)/4>")):
+            with self.subTest(name=name):
+                split = "\n#if WIDE\n(N + 7\n#else\n(N + 3\n#endif\n) / 4"
+                result = get_cpp_function_list(
+                    declaration % split + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 8), ("neighbor", 9)],
+                    [(fn.name.replace(" ", ""), fn.end_line) for fn in result])
+
     def test_nested_template_function(self):
         result = get_cpp_function_list("template<typename T> class c { "
                                        "template<typename S> void f() {} };")

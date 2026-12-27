@@ -118,9 +118,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         _conditional_branch(directive, branches)
                     if directive in CPP_CONDITIONAL_DIRECTIVES:
                         for state in self.parallel_states:
-                            if isinstance(state, CLikeStates):
+                            if isinstance(state, (CLikeStates, CLikeNestingStackStates)):
                                 state.read_preprocessor_branch(directive)
-                                break
                     if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
                     elif directive == 'include':
@@ -220,6 +219,9 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
         else:
             self._state = self._state_global
         self._state(token)
+
+    def read_preprocessor_branch(self, directive):
+        self._read_template_branch(directive, self._read_template_parameters)
 
     def _read_template_parameters(self, token):
         if self._read_template_angle(token):

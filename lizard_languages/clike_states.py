@@ -288,6 +288,22 @@ class _CppTemplateAngles:
     _in_comparison_operand = False
     _template_braces = 0
     _grouped_angle = False
+    _template_branches = ()
+    _TEMPLATE_POSITION = (
+        "_state", "br_count", "_template_group_depth", "_at_template_argument", "_after_template_group",
+        "_in_grouped_expression", "_in_comparison_operand", "_template_braces", "_grouped_angle")
+
+    def _read_template_branch(self, directive, *template_states):
+        in_template = self._state in template_states
+        if directive in CPP_CONDITIONAL_START:
+            start = {name: getattr(self, name) for name in self._TEMPLATE_POSITION} if in_template else None
+            self._template_branches += (start,)
+        elif self._template_branches:
+            if directive == "endif":
+                self._template_branches = self._template_branches[:-1]
+            elif in_template and self._template_branches[-1]:
+                # Each alternative continues from the position before the first one.
+                vars(self).update(self._template_branches[-1])
 
     def _read_template_angle(self, token):
         if self._after_template_group:
@@ -345,6 +361,10 @@ class _CppTemplateAngles:
 
 class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
     _initializer_type = None
+
+    def read_preprocessor_branch(self, directive):
+        super().read_preprocessor_branch(directive)
+        self._read_template_branch(directive, self._state_template_start, self._state_template_in_name)
 
     def _state_function(self, token):
         if token == "=":
