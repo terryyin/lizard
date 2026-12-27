@@ -14,6 +14,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def in_type_literal(self):
         return '}' in self._brackets
 
+    @property
+    def in_brackets(self):
+        return bool(self._brackets)
+
     BRACKETS = {'(': ')', '[': ']', '{': '}', '<': '>', '${': '}'}
     CLOSERS = frozenset(BRACKETS.values())
     END_TOKENS = frozenset(('=', ';', ')', ']', '}', ',', '=>',

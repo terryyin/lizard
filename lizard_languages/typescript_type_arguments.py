@@ -12,7 +12,7 @@ _EXPRESSION_PREFIXES = OPERAND_WORDS | frozenset((
     'const', 'let', 'var', 'export', 'async', 'extends'))
 _NON_TYPE_OPERATORS = frozenset((
     '+', '*', '/', '%', '**', '&&', '||', '??', '++', '--', '!',
-    '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^'))
+    '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^', '?.'))
 _TYPE_SEPARATORS = frozenset(('<', '>', ',', '|', '&'))
 _TYPE_PREFIXES = frozenset(('<', ',', '.', '|', '&', 'keyof', 'readonly'))
 # A type in parentheses can follow these words.
@@ -86,15 +86,11 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self._previous = '<'
         self.simple = True
         self.several = False
-        self._arrow = self._runtime_call = False
+        # Whether an arrow in the list can only belong to a type.
+        self.holds_function_type = self._bare_arrow = False
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
-
-    @property
-    def holds_function_type(self):
-        """Whether an arrow in the list belongs to a type, not to a callback."""
-        return self._arrow and not self._runtime_call
 
     def __call__(self, token):
         """Return the next state and whether this token closes the list."""
@@ -121,11 +117,20 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             if token == '...':  # `{ low: a < b, ...rest }`
                 return None, False
             argument = self._argument = TypeScriptTypeAnnotationStates(None)
-        if token == '=>':
-            self._arrow = True
-        elif (token == '(' and not argument.in_type_literal
-              and previous not in _TYPE_GROUP_PREFIXES and ends_expression(previous)):
-            self._runtime_call = True   # `sizes.filter((item) => item.ok)`
+            # `check(a < b, () => c, d > (e))` has a callback. An arrow
+            # directly after '<' cannot be the operand of a comparison.
+            self.holds_function_type = self._bare_arrow
+        if token == '=>' and not self.several:
+            self.holds_function_type = True
+            self._bare_arrow |= not argument.in_brackets
+        elif token == '(':
+            if (not argument.in_type_literal and previous not in _TYPE_GROUP_PREFIXES
+                    and ends_expression(previous)):
+                return None, False      # `sizes.filter((item) => item.ok)`
+        elif (token.isidentifier() and token not in ('extends', 'is')
+              and previous not in ('abstract', 'asserts')
+              and not argument.in_brackets and argument.has_complete_type()):
+            return None, False      # The next statement: `a < b` + line break + `run()`
         if argument.mismatched_closer(token):
             return None, False
         if argument(token):
