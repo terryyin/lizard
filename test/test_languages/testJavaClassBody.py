@@ -298,6 +298,22 @@ class TestJavaFieldInitializers(unittest.TestCase):
             [("Pen::draw", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
             [method[:2] for method in methods])
 
+    def test_expression_in_an_enum_constant_argument_keeps_the_next_methods(self):
+        for argument in (
+            "Flags.READ << 3",
+            "SIZE < LIMIT, String[]::new",
+            "sizes -> { for (int i = 0; i < sizes.length; i++) { add(sizes[i]); } }",
+            "new Pen() { boolean thin = WIDTH < LIMIT; }",
+        ):
+            with self.subTest(argument=argument):
+                result = get_java_function_list(f"""enum Channel {{
+    RED({argument}) {{ int width(int scale) {{ return 2; }} }}, BLUE;
+    int width(int scale) {{ return 1; }}
+}}""")
+                self.assertEqual(
+                    [("Channel::width", 2, ["scale"]), ("Channel::width", 3, ["scale"])],
+                    [(f.name, f.start_line, f.parameters) for f in result])
+
     def test_assignment_in_an_enum_constant_argument_keeps_the_next_methods(self):
         result = get_java_function_list("""enum Channel {
     RED(pixel -> last = pixel);
