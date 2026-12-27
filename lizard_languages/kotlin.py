@@ -241,6 +241,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if line != self._comment_end:
             self._comment_start = line
         self._comment_end = line + extra_lines
+        self.unbraced_body.skip_lines(extra_lines)
 
     def starts_statement(self, token, previous_line):
         return ((token[0].isalnum() or token[0] in '_`')

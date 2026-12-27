@@ -38,16 +38,21 @@ class UnbracedBodies(StructureScopes):
 
     def _unbraced_body(self, token):
         in_group = self._in_group()
-        if self._body.ends_before(token) and not in_group:
-            self._end_structures()
-            self._state = self._state_global
-            self._state(token)
-        elif token in ('(', '[', '{'):
-            self._open_inner_scope(token)
-        elif in_group and token == ',':
-            self._end_structures()
-        elif in_group and token in (')', ']'):
+        ends = self._body.ends_before(token, in_group)
+        if in_group and token in (')', ']'):
             self._close_inner_scope()
+            return
+        if ends:
+            self._end_structures()
+            if not in_group:
+                self._state = self._state_global
+                self._state(token)
+                return
+        if token == '}':
+            while self._in_group():  # A bracket without an end does not outlive the block.
+                self._close_inner_scope()
+        if token in ('(', '[', '{'):
+            self._open_inner_scope(token)
         elif token in self._global_tokens and token != '.' and not getattr(token, 'is_member_name', False):
             self._state = self._state_global
             self._state(token)

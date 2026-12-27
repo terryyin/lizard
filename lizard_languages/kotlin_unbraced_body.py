@@ -1,7 +1,12 @@
 """Find where a Kotlin body without braces ends."""
 
+from .kotlin_expression_body import _type_token
+
 # A label after these belongs to them. Before a statement, it stands alone.
 _LABELED = frozenset(('return', 'break', 'continue', 'this', 'super'))
+# The reader's shared rule for line breaks does not know these.
+_CONTINUES_AT_LINE_END = frozenset(('!', '::', '*=', '/=', '%=', 'when'))
+_CONTINUES_AT_LINE_START = frozenset(('else', '{', ':', '=', '>'))
 
 
 class UnbracedBody:  # pylint: disable=R0902
@@ -17,39 +22,73 @@ class UnbracedBody:  # pylint: disable=R0902
 
     def start(self, previous=None):
         """Read the first token of the body next, or go on after `previous`."""
-        self._previous = previous
+        self._previous = self._last = previous
         self._line = self._context.current_line
-        self._needs_operand = False
-        self._in_label = False
-        self._in_type_arguments = False
+        self._needs_operand = self._in_label = self._in_annotation = self._in_supertypes = False
+        self._angles = 0
+        self._comma_in_angles = False
 
-    def ends_before(self, token):
-        """Whether the body ends here, unless a bracket in it is still open."""
+    def skip_lines(self, count):
+        """A line break inside a comment does not end a statement."""
+        self._line += count
+
+    def ends_before(self, token, in_group):
+        """Whether the body ends here. In a group, only its current item ends."""
         starts_line = self._context.current_line - token.count('\n') != self._line
-        ends = (token in (')', ']') or token == ',' and not self._in_type_arguments
-                or starts_line and self._line_break_ends_before(token))
-        self._read(token)
+        ends = (token in (')', ']') or self._ends_item(token) and (in_group or not self._in_supertypes)
+                or starts_line and not in_group and self._line_break_ends_before(token))
+        self._read(token, in_group)
         return ends
+
+    def _ends_item(self, token):
+        """A comma can separate type arguments, as in `mapOf<List<K>, V>()`.
+        In `a < b, if (c) d else e`, only the `if` shows that it does not."""
+        if self._angles and not _type_token(token):
+            self._angles = 0
+            return self._comma_in_angles
+        return token == ',' and not self._angles
 
     def _line_break_ends_before(self, token):
         previous = self._previous
         # The text after `${host}` continues a string that is still open.
-        return (not self._needs_operand and token != 'else' and getattr(previous, 'literal', previous) is not None
+        return (not self._needs_operand and getattr(previous, 'literal', previous) is not None
+                and previous not in _CONTINUES_AT_LINE_END and token not in _CONTINUES_AT_LINE_START
                 and self._breaks_statement_between(previous, token))
 
-    def _read(self, token):
+    def _read(self, token, in_group):
         self._line = self._context.current_line
-        previous = self._previous
+        previous, last = self._previous, self._last
+        self._last = token
         if self._in_label:
             self._in_label = False
             return
-        if token == '@' and previous in _LABELED:
+        if self._in_annotation:
+            self._in_annotation = (in_group or last in ('@', '.') or token == '.'
+                                   or token == '(' and last not in (')', ']'))
+            if self._in_annotation:
+                return
+        if token == '@':
             # `return@map null` is a `return` with a value.
-            self._in_label = True
-            return
-        if token in ('<', '>'):
-            self._in_type_arguments = token == '<'
+            self._in_label = previous in _LABELED
+            self._in_annotation = not self._in_label and not self._is_operand(previous)
+            if self._in_label or self._in_annotation:
+                return
+        if token == '!' and self._is_operand(previous):
+            return  # In `port()!! or`, the operand is `port()`.
+        if token == 'object':
+            self._in_supertypes = True  # Up to its brace, as in `object : Closer(), Runnable {`.
+        if token == '<':
+            self._angles += 1
+            self._comma_in_angles = False
+        elif token == ',':
+            self._comma_in_angles = True
+        elif token == '>' and self._angles:
+            self._angles -= 1
+            token = ')'  # Unlike a comparison, `List<*>` is complete.
         # In `mask and bits`, only `and` needs another operand.
-        self._needs_operand = (token.isidentifier() and not self._needs_operand
-                               and self._is_infix_receiver(previous))
+        self._needs_operand = (not self._needs_operand and (token.isidentifier() or token[0] == '`')
+                               and self._is_operand(previous))
         self._previous = token
+
+    def _is_operand(self, token):
+        return token is not None and self._is_infix_receiver(token.rstrip('!') or token)
