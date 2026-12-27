@@ -2,7 +2,6 @@
 Language parser for C, C++ -like languages.
 '''
 
-from collections import deque
 import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -103,46 +102,51 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         custom = pattern is not _MACRO_PATTERN
         tilde = False
         function_reader = next((state for state in self.parallel_states if isinstance(state, CLikeStates)), None)
-        tokens = iter(tokens)
-        pending = deque()
-        while (token := pending.popleft() if pending else next(tokens, None)) is not None:
-            if token == '~':
-                tilde = True
-            elif tilde:
-                tilde = False
-                yield "~" + token
-            elif not token.isspace() or token == '\n':
-                macro = pattern.match(token) if custom or token[:1] == '#' else None
-                if macro:
-                    directive = macro.group(1)
-                    if branches is not None:
-                        _conditional_branch(directive, branches)
-                    if directive in CPP_CONDITIONAL_DIRECTIVES and function_reader is not None:
-                        function_reader.read_preprocessor_branch(directive)
-                    if directive in ('if', 'ifdef', 'elif'):
-                        self.context.add_condition()
-                    elif directive == 'include':
-                        yield "#include"
-                        yield macro.group(2) or "\"\""
-                    for _ in macro.group(2).split('\n')[1:]:
-                        yield '\n'
-                    if directive in MacroPrefixDefinitions.DIRECTIVES:
-                        self._read_macro_directive(directive, macro.group(2))
-                else:
-                    if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
-                        following, in_return_type = self._check_return_brace(tokens, pending)
-                        pending.extendleft(reversed(following))
-                        if not in_return_type:
-                            function_reader.clear_trailing_return_groups()
-                    yield token
+        # Tokens read ahead at a return type's brace come before the rest.
+        sources = [iter(tokens)]
+        while sources:
+            for token in sources[-1]:
+                if token == '~':
+                    tilde = True
+                elif tilde:
+                    tilde = False
+                    yield "~" + token
+                elif not token.isspace() or token == '\n':
+                    macro = pattern.match(token) if custom or token[:1] == '#' else None
+                    if macro:
+                        directive = macro.group(1)
+                        if branches is not None:
+                            _conditional_branch(directive, branches)
+                        if directive in CPP_CONDITIONAL_DIRECTIVES and function_reader is not None:
+                            function_reader.read_preprocessor_branch(directive)
+                        if directive in ('if', 'ifdef', 'elif'):
+                            self.context.add_condition()
+                        elif directive == 'include':
+                            yield "#include"
+                            yield macro.group(2) or "\"\""
+                        for _ in macro.group(2).split('\n')[1:]:
+                            yield '\n'
+                        if directive in MacroPrefixDefinitions.DIRECTIVES:
+                            self._read_macro_directive(directive, macro.group(2))
+                    else:
+                        if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
+                            following, in_return_type = self._check_return_brace(sources)
+                            if not in_return_type:
+                                function_reader.clear_trailing_return_groups()
+                            yield token
+                            sources.append(iter(following))
+                            break
+                        yield token
+            else:
+                sources.pop()
 
     @staticmethod
-    def _check_return_brace(tokens, pending):
+    def _check_return_brace(sources):
         # A less-than comparison can leave an unmatched angle before the real body.
         # A braced argument has no top-level statement and can continue the template.
         following = []
         depth = 1
-        while (token := pending.popleft() if pending else next(tokens, None)) is not None:
+        for token in itertools.chain.from_iterable(reversed(sources)):
             following.append(token)
             if not depth and not token.isspace() and not token.startswith(("#", "//", "/*")):
                 return following, token in (">", ",", ".", "::", "==", "!=")
