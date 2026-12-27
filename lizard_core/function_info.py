@@ -6,7 +6,10 @@ import re
 import itertools
 
 
-_PARAMETER_NAME = re.compile(r'([\w$]+)(?=\s[=:]|$)')
+_PARAMETER_NAME = re.compile(
+    r'([\w$]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
+# A declaration without a name: `int *`, `const A&`, `char *[]`
+_UNNAMED_PARAMETER = re.compile(r'[*&](?:\s\[[^\[\]]*\])*\s*$')
 
 
 class Nesting(object):  # pylint: disable=R0903
@@ -67,15 +70,21 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
     location = property(lambda self:
                         f" {self.name}@{self.start_line}-{self.end_line}@{self.filename}")
 
+    explicit_parameter_slots = False
+
     @property
     def parameter_count(self):
         if self._parameter_names is not None:
             # A reader can also supply a declaration for an anonymous slot.
             return len(self.full_parameters)
         # Binding patterns can occupy formal slots without introducing names.
+        if self.explicit_parameter_slots:
+            return sum(map(bool, self.full_parameters))
         return sum(
             bool(_PARAMETER_NAME.search(parameter))
             or parameter.strip() in ('{}', '[]', '()')
+            or (bool(_UNNAMED_PARAMETER.search(parameter))
+                and any(map(str.isalnum, parameter)))
             for parameter in self.full_parameters)
 
     @property

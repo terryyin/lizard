@@ -123,9 +123,12 @@ class RubylikeStateMachine(RubylikeFunctionStates):
         elif token == "then":
             self.next(self._state_global)
             self.sub_state(self._block(token))
-        elif token == "do" and not self.br_count:
-            self.next(self._modifier_do)
-        elif token in ("{", "${", "do", "begin", self.FUNC_KEYWORD):
+        elif token == "do":
+            if self.br_count:
+                self.sub_state(self._block("do"))
+            else:
+                self.next(self._modifier_do)
+        elif token in ("{", "${", "begin", self.FUNC_KEYWORD):
             self.br_count += 1
         elif closes:
             self.br_count -= 1
@@ -138,13 +141,17 @@ class RubylikeStateMachine(RubylikeFunctionStates):
             self.next(self._state_global)
             self.sub_state(self._block("do"), token=token)
         else:
+            if self.nesting:
+                self.nesting.block(self.context.current_function, "do").finish()
             self.br_count += 1
             self.next(self._if, token)
 
     def _if_with_nesting(self, token):
         self.__class__._if(self, token)
         # A token that ends the modifier is for the next state to read.
-        if token in MODIFIER_TOKENS and self._state == self._if:
+        # A `;` in a block of the condition only separates that block.
+        if self._state == self._if and (
+                token in MODIFIER_TOKENS or token == ";" and not self.br_count):
             if token in CONDITIONS and token != '?' and not self.follows_value():
                 self.nesting.condition(token)
             else:

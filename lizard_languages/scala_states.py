@@ -233,4 +233,4 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
 
 class _NameContinuation(code_reader.MemberName):
-    """An adjacent part of a method name split at a dollar sign."""
+    """An adjacent part of a method name split at a dollar sign or operator."""
