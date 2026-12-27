@@ -72,7 +72,10 @@ class TestScalaStatementNesting(unittest.TestCase):
                 ('arrow at the same indentation', 'if (paid) total\n    -> '),
                 ('inequality at the same indentation', 'if (paid) total\n    != '),
                 ('tilde arrow at the same indentation', 'if (paid) total\n    ~> '),
+                ('lazy list at the same indentation', 'if (paid) total\n    #:: '),
+                ('search at the same indentation', 'if (paid) total\n    \\\\ '),
                 ('body at the same indentation', 'if (paid)\n    '),
+                ('condition at the same indentation', 'if\n    (paid) '),
                 ('operand at the same indentation', 'if (paid) total +\n    '),
                 ('arguments on their own lines', 'if (paid) add(\n      fee,\n      tax) + '),
                 ('string over two lines', 'if (paid) text indexOf """a\n    b""" + ')):
@@ -371,6 +374,52 @@ class TestScalaStatementNesting(unittest.TestCase):
     if orders.isEmpty then close()
 '''
                 self.assertEqual([('process', 2)], [item[:2] for item in nesting(source)])
+
+    def test_a_branch_in_an_indented_loop_head(self):
+        source = '''def drain(queue: Queue, closed: Boolean): Unit =
+  while
+    if closed then
+      queue.close()
+    else if (if queue.full then closed else queue.open) then queue.trim()
+    queue.nonEmpty
+  do ()
+'''
+        self.assertEqual(('drain', 3), nesting(source)[0][:2])
+
+    def test_the_body_and_the_end_of_a_structure_with_an_indented_head(self):
+        for name, head, start in (
+                ('while', 'while', 'do'), ('if', 'if', 'then'), ('for', 'for', 'do')):
+            with self.subTest(name):
+                condition = 'item <- queue.items' if name == 'for' else 'queue.open'
+                source = 'def drain(queue: Queue): Unit =\n  ' + head + '''
+    ''' + condition + '''
+  ''' + start + '''
+    if queue.full then queue.trim()
+  if queue.closed then log("closed")
+  if queue.empty then log("empty")
+'''
+                self.assertEqual(('drain', 2), nesting(source)[0][:2])
+
+    def test_an_end_marker_opens_no_head(self):
+        for name, line in (('statement', ''), ('group', '(queue.first, queue.last)\n  ')):
+            with self.subTest(name):
+                source = '''def drain(queue: Queue): Unit =
+  if queue.full then
+    queue.trim()
+  end if
+  ''' + line + '''if queue.closed then log("closed")
+'''
+                self.assertEqual([('drain', 1, 1)], nesting(source))
+
+    def test_an_indented_head_on_the_line_of_its_brace(self):
+        source = '''def drain(queue: Queue): Unit = { while
+    if queue.full then queue.trim()
+    queue.open
+  do ()
+  if queue.closed then log("closed")
+}
+'''
+        self.assertEqual(('drain', 2), nesting(source)[0][:2])
 
     def test_an_indented_lambda(self):
         for arrow in ('=>', '?=>'):
