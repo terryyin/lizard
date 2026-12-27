@@ -72,3 +72,13 @@ func build_formatter(prefix):
             [function.name for function in functions])
         self.assertEqual('build_formatter.apply_suffix.combine( value )',
                          functions[0].long_name)
+
+    def test_one_line_functions(self):
+        functions = get_gdscript_function_list(
+            "func a(): return 1\n"
+            "func b() -> int: return 2\n"
+            "func c():\n"
+            "    return 3\n")
+        self.assertEqual(
+            [('a', 1, 1), ('b', 2, 2), ('c', 3, 4)],
+            [(f.name, f.start_line, f.end_line) for f in functions])

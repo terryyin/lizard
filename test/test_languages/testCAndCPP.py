@@ -971,6 +971,78 @@ done:
 
         self.assertEqual([("step", 2)], [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
+    def test_logical_and_before_assigning_grouped_label_addresses(self):
+        source = """int step(int ready) {
+    void *target;
+    return ready && (target = ADDRESS);
+done:
+    return 0;
+}
+
+int compare(int active, int ready, int input) {
+    int accepted;
+    return active && (accepted = (input) && ready);
+}
+"""
+        for filename in ("step.c", "step.cpp"):
+            for address in ("(&&done)", "(char *)&&done"):
+                with self.subTest(filename=filename, address=address):
+                    result = analyze_file.analyze_source_code(
+                        filename, source.replace("ADDRESS", address)).function_list
+
+                    self.assertEqual(
+                        [("step", 2), ("compare", 3)],
+                        [(fn.name, fn.cyclomatic_complexity) for fn in result],
+                    )
+
+    def test_logical_and_before_using_overloaded_operator(self):
+        result = get_cpp_function_list("""struct Flag { bool operator&&(int) const; };
+bool accepts(bool ready, const Flag& flag, int input) {
+    bool accepted;
+    return ready && (accepted = flag.operator&&(input));
+}
+
+bool binds(bool ready) {
+    bool (Flag::*combine)(int) const;
+    return ready && (combine = &Flag::operator&&);
+}
+""")
+
+        self.assertEqual(
+            [("accepts", 2), ("binds", 2)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result],
+        )
+
+    def test_grouped_reference_declarator_with_default_argument(self):
+        result = get_cpp_function_list("""struct Entry {};
+struct ParameterEntry {};
+struct LocalEntry {};
+struct GlobalEntry {};
+bool GlobalEntry = true;
+bool read(bool);
+void declare_reader() {
+    Entry &&(read(Entry = {}));
+}
+
+void check_entry(bool ParameterEntry) {
+    ParameterEntry && (read(ParameterEntry = {}));
+}
+
+void check_local() {
+    bool LocalEntry = true;
+    LocalEntry && (read(LocalEntry = {}));
+}
+
+void check_global() {
+    GlobalEntry && (read(GlobalEntry = {}));
+}
+""")
+
+        self.assertEqual(
+            [("declare_reader", 1), ("check_entry", 2), ("check_local", 2), ("check_global", 2)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result],
+        )
+
     def test_rvalue_reference_with_parenthesized_initializer(self):
         result = get_cpp_function_list("""int read_at(int index);
 
@@ -1066,6 +1138,24 @@ int update() {
         result = get_cpp_function_list("int fun(aa * bb){}")
         self.assertEqual(1, result[0].parameter_count)
         self.assertEqual(["bb"], result[0].parameters)
+
+    def test_array_params_are_counted_and_named(self):
+        result = get_cpp_function_list(
+            "int main(int argc, char *argv[]){} int f(int a[3][4], int n){}")
+        self.assertEqual([2, 2], [f.parameter_count for f in result])
+        self.assertEqual([["argc", "argv"], ["a", "n"]],
+                         [f.parameters for f in result])
+
+    def test_unnamed_pointer_and_reference_params_are_counted(self):
+        result = get_cpp_function_list(
+            "int f(int *){} A::A(const A&){} A& A::operator=(A&&){}"
+            "int main(int, char *[]){}")
+        self.assertEqual([1, 1, 1, 2], [f.parameter_count for f in result])
+
+    def test_names_of_params_with_qualified_types(self):
+        result = get_cpp_function_list(
+            "void f(std::string s, const std::vector<int>& v){}")
+        self.assertEqual(["s", "v"], result[0].parameters)
 
     def test_function_with_param(self):
         result = get_cpp_function_list("int fun(aa * bb, cc dd){}")
