@@ -119,6 +119,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
                         open_bodies.end_before_line(token, line_start == 2)
+                        open_bodies.line_start = token
                         if '_' in token and line_start != 2:
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):

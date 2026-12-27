@@ -21,7 +21,8 @@ _CONTINUES_TYPE = frozenset(('with', 'match', 'forSome'))
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 _OPERATOR_STARTS = frozenset('!#%&*+-/:<=>?\\^|~')
-_PREFIX_OPERATORS = frozenset('!~+-')
+# These cannot continue a result type on a line with less indentation.
+_ENDS_TYPE = frozenset('!~+-({}@')
 
 
 # What a state knows about the body it reads.
@@ -32,9 +33,11 @@ _BODY_FIELDS = (
 
 class _OpenBodies(list):
     """The states whose result type or expression body can end at a line
-    break, innermost last, and the indentation of the current line."""
+    break, innermost last, and the indentation and first token of the
+    current line."""
 
     indent = 0
+    line_start = ''
 
     def end_before_line(self, token, after_blank_line):
         while self and self[-1].end_body_before_line(token, after_blank_line):
@@ -275,8 +278,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._body_indent = self.open_bodies.indent
         elif self._state in (self._read_result_type,):
             outdented = self._indent is not None and self.open_bodies.indent < self._indent
-            if (self._type_complete and not _is_infix(token) and token not in _CONTINUES_TYPE and (
-                    token.isidentifier() or outdented or (token == '@' and not self._is_deeper()))):
+            if (self._type_complete and token not in _CONTINUES_TYPE and (
+                    token.isidentifier() or (token == '@' and not self._is_deeper())
+                    or (outdented and (_is_operand(token) or token in _ENDS_TYPE)))):
                 self._end_signature(None)
                 return True
         elif (self._state in (self._function_body,)
@@ -288,6 +292,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
         last = self.last_token
+        if self._previous == 'end' and self.open_bodies.line_start == 'end':
+            # An end marker, such as `end match`, opens nothing.
+            last = self.last_token = ''
         indent = self.open_bodies.indent
         if self._body_indent is not None and indent < self._body_indent:
             # The block ended. What follows may still continue the body.
@@ -300,7 +307,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     last in _OPENS_BLOCK or last in _CONDITION_KEYWORDS
                     or (last == ')' and self._after_condition and token != '(')):
                 self._body_indent = indent
-            if self._body_indent is not None or _is_infix(token) or token in ('+', '-'):
+            if self._body_indent is not None or (token[0] in _OPERATOR_STARTS and token not in ('!', '~')):
                 return True
         if token in _CONTINUES_FROM_LINE_START and (
                 self._indent is None or indent >= self._indent):
@@ -337,10 +344,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         while self._outer_bodies:
             self._resume_outer_body()
             self._end_function()
-
-
-def _is_infix(token):
-    return token[0] in _OPERATOR_STARTS and token not in _PREFIX_OPERATORS
 
 
 def _is_operand(token):
