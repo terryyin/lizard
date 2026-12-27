@@ -73,7 +73,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._continuation = False
         self._aliases = {}
         self._block_closers = frozenset()
-        self._ends_match_arm = None
+        self._starts_match_arm = None
         self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
@@ -95,7 +95,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._aliases = getattr(reader, 'structure_aliases', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
-        self._ends_match_arm = getattr(reader, 'ends_match_arm', None)
+        self._starts_match_arm = getattr(reader, 'starts_match_arm', None)
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
@@ -105,7 +105,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._matching_structure_keywords = self.matching_structures & structures
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
-            '{', ';', '}', 'else', '.', '?.')) | frozenset((',',) if self._ends_match_arm else ())
+            '{', ';', '}', 'else', '.', '?.')) | frozenset(('=>',) if self._starts_match_arm else ())
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -139,10 +139,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
-        elif token == ',':
-            # The guard of a match arm has no block. Its level ends with the arm.
-            if self.structure_piles[-1] and self._ends_match_arm():
-                self.structure_piles[-1] = 0
+        elif token == '=>':
+            self._end_earlier_arms(token)
         elif token in ('.', '?.'):
             self._state = self._member_name
         elif token in self._structure_keywords and not getattr(token, 'is_member_name', False):
@@ -155,6 +153,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             return
         if self._aliases:
             token = self._aliases.get(token, token)
+        if self._starts_match_arm and token == 'if':
+            self._end_earlier_arms(token)
         if token in self._block_closers:
             self._state_global('}')
         elif token == 'else':
@@ -165,6 +165,11 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._open_if = (self._reuse_if_for_else and token == 'if'
                              and not self.structure_piles[-1])
             self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
+
+    def _end_earlier_arms(self, token):
+        """The guard of a match arm has no block. Its level ends when the next arm starts."""
+        if self.structure_piles[-1] and self._starts_match_arm(token):
+            self.structure_piles[-1] = 0
 
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
