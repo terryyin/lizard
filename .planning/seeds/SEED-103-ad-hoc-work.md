@@ -63,8 +63,8 @@ full suite on the merged result, and a comparison with master on public code.
 Timing: 12 fresh launches with an upper bound below 3% for the workloads that this
 batch affects most. The contributor's own timing stands for the other languages.
 
-**Result (2026-12-27):** 29 of the 31 pull requests are merged. Two wait for the
-developer, so the story stays open.
+**Result (2026-12-27):** 29 of the 31 pull requests are merged and #853 is
+declined. #873 waits for the developer, so the story stays open.
 
 - **Merged unchanged at the heads above:** #661, #698, #701, #704, #708, #709,
   #714, #722, #726, #736, #747, #748, #749, #767, #773, #786, #805, #812, #813,
@@ -78,11 +78,16 @@ developer, so the story stays open.
   for a maintainer to press **Approve and run** on
   [run 52038705715](https://github.com/terryyin/lizard/actions/runs/52038705715).
   The head to merge is `d6bedc0d`. Two corrections remove a slowdown of up to 10%.
-- **#853, pathspec to gitmatch: paused for a decision.** It fixes no result. It
+- **#853, pathspec to gitmatch: declined by the developer on 2026-12-27.** It fixes no result. It
   changes a runtime dependency for its license (MPL-2.0 to MIT), which the
-  near-future direction does not cover. Recommendation: do not proceed. gitmatch
+  near-future direction does not cover. gitmatch
   has 4 releases and about 66,000 downloads a month, against 39 releases and 660
   million for pathspec, and Lizard would own about 60 lines that imitate pathspec.
+  The pull request is still open on GitHub. Its author agrees about gitmatch and
+  [offers](https://github.com/terryyin/lizard/pull/853) a standard-library module
+  of about 70 lines instead. That is a new proposal and is not decided. The bug it
+  names is real: with `*`, `!*.go` and `!*/` in `.gitignore`, git ignores
+  `data/tool.py` and Lizard analyzes it.
 - No comment was posted, and no pull request was closed by hand.
 
 **Direction check:** the other 30 fix or improve existing results and change no
