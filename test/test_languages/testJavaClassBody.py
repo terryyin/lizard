@@ -263,6 +263,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "Supplier<List<String>> names = ArrayList<@Size(1) String>::new;",
             "Function<Integer, Layer> layer = Objects.requireNonNull(Layer::<Integer>new);",
             "Function<Integer, Layer> layer = check(Layer::<Map<String, List<Integer>>>new);",
+            "Supplier<List<String>> names = Collections::<@Size(1 << 8) String>emptyList;",
+            "Layer layer = new Box<@Size(1 << 8) Layer>(1).layer;",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
@@ -274,6 +276,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for field in (
             "boolean small = SIZE < new Object() { int size() { return 1; } }.size();",
             "Thread redraw = start(new Runnable() { public void run() { draw(); } });",
+            "Runnable redraw = new @Tag(1) Runnable() { public void run() { draw(); } };",
+            "Runnable redraw = new view.@Tag(READ << 1) @Fast Redraw<Layer>() { public void run() { draw(); } };",
         ):
             with self.subTest(field=field):
                 methods = self.methods_after(field)
@@ -290,6 +294,18 @@ class TestJavaFieldInitializers(unittest.TestCase):
         self.assertEqual(
             [("Texture::empty", 2, 4, []), ("Texture::width", 5, 5, ["scale"])],
             [(f.name, f.start_line, f.end_line, f.parameters) for f in result])
+
+    def test_annotated_anonymous_class_in_a_method_owns_its_decisions(self):
+        result = get_java_function_list("""class Texture {
+    void redraw() {
+        post(new @Tag(1) Runnable() {
+            public void run() { if (visible) { draw(); } }
+        });
+    }
+}""")
+        self.assertEqual(
+            [("(anonymous)::run", 4, 2), ("Texture::redraw", 2, 1)],
+            [(f.name, f.start_line, f.cyclomatic_complexity) for f in result])
 
     def test_type_in_a_field_lambda_owns_its_methods(self):
         methods = self.methods_after(
