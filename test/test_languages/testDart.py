@@ -302,6 +302,82 @@ int? itemCount(List<int>? items) => items?.length;
             [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.cognitive_complexity)
              for f in result.function_list])
 
+    def test_nullable_generic_casts_and_type_tests_add_no_decisions(self):
+        for expression in (
+                'json as List<int>?',
+                'json is List<int>?',
+                'json is! List<int>?',
+                'json as Map<String, List<int>>?',
+                'json as Map<String, List<int?>?>?',
+                'json as List<(int, int)>?',
+                'json as List<int> /* cached */ ?',
+                '(json as List<int>?)',
+                'read(json as List<int>?, 1)',
+                'read(1, json as List<int>?, // cached\n)',
+                '[json as List<int>?]',
+                '{json as List<int>?: 1}',
+                '{1: json as List<int>?, 2: json as Set<int>?}',
+                'json as List<int>?..clear()'):
+            with self.subTest(expression=expression):
+                self.assertEqual(
+                    [('decode', 1, 0, 0), ('next', 1, 0, 0)],
+                    measure_expression(expression))
+
+    def test_operators_after_a_nullable_generic_type_still_count(self):
+        for expression, cognitive_complexity, nesting_depth in (
+                ('json is List<int>? && ready', 1, 0),
+                ('json is List<int>? || ready', 1, 0),
+                ('json as List<int>? ?? cached', 0, 0),
+                ('(json is List<int>?) ? cached : fallback', 1, 1),
+                ('ready ? json as List<int>? : cached', 1, 1),
+                ('ready ? cached : json as List<int>?', 1, 1)):
+            with self.subTest(expression=expression):
+                self.assertEqual(
+                    [('decode', 2, cognitive_complexity, nesting_depth), ('next', 1, 0, 0)],
+                    measure_expression(expression))
+
+    def test_ternary_directly_after_a_nullable_generic_type_adds_one_decision(self):
+        for type_test in ('is List<int>?', 'is! Map<int, List<int>>?'):
+            with self.subTest(type_test=type_test):
+                name, complexity, _, nesting_depth = measure_expression(
+                    'json %s ? cached : fallback' % type_test)[0]
+                self.assertEqual(('decode', 2, 1), (name, complexity, nesting_depth))
+
+    def test_ternary_branches_after_a_generic_type_test_still_count(self):
+        for branch in ('cached', '[1]', '{1: 2}', '(1)', '-1', '!ready', '"none"', 'const []',
+                       'read(1)', 'Function.apply(read, [])', 'json as List<int>?'):
+            with self.subTest(branch=branch):
+                self.assertEqual(
+                    [('decode', 2, 1, 1), ('next', 1, 0, 0)],
+                    measure_expression('json is List<int> ? %s : fallback' % branch))
+
+    def test_nullable_generic_declarations_in_a_body_add_no_decisions(self):
+        for statement in (
+                'final List<int>? Function(int) load = read;',
+                'List<int>? load(int page) { return null; }',
+                'List<List<int>>? load<T>(T page) { return null; }',
+                'final (List<int>?, int) pair = json;',
+                'final (int, List<int>?) pair = json;',
+                'final List<List<jni$_.JObject?>?> rows = json;'):
+            with self.subTest(statement=statement):
+                self.assertEqual(('decode', 1, 0, 0), measure_body(statement)[0])
+
+    def test_nullable_generic_loop_variable_adds_only_the_loop(self):
+        for loop in ('for (final List<int>? row in rows)',
+                     'for (List<List<int>>? row in rows)',
+                     'await for (final List<int>? row in rows)'):
+            with self.subTest(loop=loop):
+                self.assertEqual(
+                    [('decode', 2, 1, 1), ('next', 1, 0, 0)],
+                    measure_body(loop + ' { read(row); }'))
+
+    def test_nullable_generic_pattern_adds_only_the_case(self):
+        for pattern in ('List<int>? row', 'List<int>? row when ready', 'var row as List<int>?'):
+            with self.subTest(pattern=pattern):
+                name, complexity, _, nesting_depth = measure_body(
+                    'switch (json) { case %s: read(row); }' % pattern)[0]
+                self.assertEqual(('decode', 2, 1), (name, complexity, nesting_depth))
+
     def test_spaced_ternary_still_counts(self):
         result = get_dart_function_list('''
 int f(x, y, z, w) {
@@ -451,3 +527,18 @@ int main() {
             results = list(lizard.analyze([directory]))
             names = [f.name for info in results for f in info.function_list]
             self.assertIn('main', names)
+
+
+def measure_expression(expression):
+    return measure('Object? decode(json, rows, ready, cached, fallback) => %s;\n' % expression)
+
+
+def measure_body(statements):
+    return measure('void decode(json, rows, ready) {\n  %s\n}\n' % statements)
+
+
+def measure(source):
+    analyzer = lizard.FileAnalyzer(lizard.get_extensions(['nd', 'cognitive']))
+    result = analyzer.analyze_source_code('decode.dart', source + 'int next(int page) => page;\n')
+    return [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+            for f in result.function_list]
