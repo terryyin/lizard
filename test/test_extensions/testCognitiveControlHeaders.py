@@ -182,11 +182,11 @@ def test_swift_header_ternary_spans_multiple_lines():
     """) == [4]
 
 
-def test_swift_keeps_the_existing_ternary_recognition():
+def test_swift_ternary_in_a_header_and_a_return():
     assert cogc("example.swift", """
         func run(a: Bool) { if a ? true : false {} }
         func pick(a: Bool) -> Bool { return a ? true : false }
-    """) == [1, 0]
+    """) == [2, 1]
 
 
 def test_optional_chaining_in_a_header_stays_uncounted():
