@@ -200,6 +200,8 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'load<() => import("./panel").Panel>(Panel)',
     'read?.<(key: string) => void>(key)',
     'vi.fn<(key: string) => void>()',
+    'mergeProps<(size: number) => Panel, Panel>(sizes)',
+    'useState<(() => void) | null,>(null)',
     'items[0]<() => void>(sizes)',
     'styled.div<{ onClose: () => void }>`color: red`',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
@@ -242,7 +244,13 @@ class Panel {
     'check(size < sizes.filter((item) => item.ok).length, limit > (size))',
     'check(size < (sizes.filter((item) => item.ok).length), limit > (size))',
     'check(size < sizes.findIndex(item => item.ok), limit > (size))',
-    'size < (import("./sizes").then(() => limit)) > (limit)',
+    'check(size < sizes.findIndex?.((item) => item.ok), limit > (size))',
+    'check(size < count<Item>((item) => item.ok), limit > (size))',
+    'check(size < Array.of(() => 1).length, limit > (size))',
+    'check(size < limit, () => { if (size) return limit; }, size > (limit))',
+    'check(size < limit, () => { sizes.sort(); }, size > (limit))',
+    'check(size < limit, () => ({ ...sizes, size }), size > (limit))',
+    'check(this.size < this.limit, () => size, this.size > (limit))',
 ])
 def test_callback_between_two_comparisons_is_a_function(suffix, comparison):
     source = f"""function measure(size: number, limit: number) {{ return {comparison}; }}
@@ -253,3 +261,21 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
     assert [(f.name, f.start_line) for f in result.function_list] == [
         ('(anonymous)', 1), ('measure', 1), ('after', 2)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('statement', [
+    'sizes.sort((item) => item.ok)', 'notify?.((item) => item.ok)', 'count<Item>((item) => item.ok)'])
+def test_callback_in_a_statement_between_two_comparisons_is_a_function(suffix, statement):
+    source = f"""function measure(size: number, limit: number) {{
+  inside = size < limit
+  {statement}
+  return size > (limit)
+}}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [
+        ('(anonymous)', 3), ('measure', 1), ('after', 6)]
