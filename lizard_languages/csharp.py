@@ -119,11 +119,14 @@ class CSharpReader(CLikeReader):
 # Code after the `?` of a nullable type. A branch of a conditional or an index
 # cannot continue like this. A plain name decides only with the token after it.
 _GAP = r'(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*'
-_PARAMETERS = r'\([^(){};]*(?:\([^(){};]*\)[^(){};]*)*\)'
+# Raw, interpolated and escaped strings do not match, so their `?` stays a decision.
+_PARAMETER = (r'(?:[^(){};"\'/$#]|"(?!"")[^"\\\n]*"|\'(?:[^\'\\\n]|\\.)+\''
+              r'|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*')
+_PARAMETERS = r'\(' + _PARAMETER + r'(?:\(' + _PARAMETER + r'\)' + _PARAMETER + r')*\)'
 _AFTER_NULLABLE = re.compile(
     _GAP + r'(?:[]),;:?<>|=}{]|!=|&&'
-    r'|\[[\s,]*\](?!' + _GAP + r':)'
-    r'|(?:is|as)\b|where\b' + _GAP + r'@?\w+' + _GAP + r':'
+    r'|\[[\s,]*\](?!' + _GAP + r'[:#])'
+    r'|(?:is|as)(?=[\s/])|where\b' + _GAP + r'@?\w+' + _GAP + r':'
     # These words can start a branch that looks like a declaration.
     r'|(?!(?:new|delegate|async|static)\b)(?:'
     r'@?\w+\b' + _GAP + r'(?:[,;){]|=(?![=>])|in\b)'
