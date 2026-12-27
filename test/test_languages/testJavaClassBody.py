@@ -244,6 +244,9 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "int high = Math.min(pixel >> 8, 255);",
             "int high = pixel < 0 ? 0 : Math.min(pixel >> 8, 255);",
             "int high = Math.abs(pixel << 1) >>> 2;",
+            "boolean empty = Boolean.valueOf(new File(\"log\").length() <= 0);",
+            "int seed = Math.abs(new Random().nextInt() << 1);",
+            "boolean empty = new Layer(1).size < LIMIT;",
             "int mask = ~(READ | WRITE);",
             "int mask = 1 + flags(~ (READ | WRITE));",
             "boolean cheap = items.stream().anyMatch(item -> item.price < LIMIT);",
@@ -258,6 +261,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for field in (
             "IntFunction<String[]> names = String[]::new;",
             "Supplier<List<String>> names = ArrayList<@Size(1) String>::new;",
+            "Function<Integer, Layer> layer = Objects.requireNonNull(Layer::<Integer>new);",
+            "Function<Integer, Layer> layer = check(Layer::<Map<String, List<Integer>>>new);",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
@@ -274,6 +279,17 @@ class TestJavaFieldInitializers(unittest.TestCase):
                 methods = self.methods_after(field)
                 self.assertEqual([2, 3, 4], [method[1] for method in methods])
                 self.assertTrue(methods[0][0].startswith("(anonymous)::"), methods[0])
+
+    def test_comparison_after_a_constructor_call_in_a_method_keeps_the_next_methods(self):
+        result = get_java_function_list("""class Texture {
+    boolean empty() {
+        return new File("log").length() <= 0;
+    }
+    int width(int scale) { return scale; }
+}""")
+        self.assertEqual(
+            [("Texture::empty", 2, 4, []), ("Texture::width", 5, 5, ["scale"])],
+            [(f.name, f.start_line, f.end_line, f.parameters) for f in result])
 
     def test_type_in_a_field_lambda_owns_its_methods(self):
         methods = self.methods_after(
