@@ -11,7 +11,7 @@ UNHEADED = frozenset(('else', 'do', 'try', 'finally'))
 OPENERS = frozenset(('(', '['))
 CLOSERS = frozenset((')', ']'))
 TRACKED = (HEADED | UNHEADED | OPENERS | CLOSERS | POSTFIX
-           | {'{', '${', '}', 'await'})
+           | {'{', '${', '}', ';', 'await'})
 # Words with a value after them, so a "{" after them opens an object.
 VALUE_WORDS = frozenset(('return', 'throw', 'default', 'var', 'let', 'const'))
 # A "{" after these opens a block, although they do not end an expression.
@@ -66,6 +66,7 @@ class ImpliedSemicolons:
         object_ended = False    # the last "}" closed an object literal
         last_closed_body = context.last_closed_function_body = None
         loop_ended = False      # the ")" of "do … while (…)"
+        arrow_at_semicolon = None
         found = False
         busy = False            # found, or one of the four flags above
         # The flags that the last token left: only a busy token reads them.
@@ -88,7 +89,13 @@ class ImpliedSemicolons:
                         object_ended = True
                     if found:
                         found = self.before_token = False
-                    if loop_ended:
+                    if arrow_at_semicolon is not None:
+                        # The reader consumes the semicolon before it ends
+                        # the arrow. Its enclosing statement still has to end.
+                        found = (token != ';' and not (token == 'else' and nested_if)
+                                 and arrow_at_semicolon not in context.expression_arrows)
+                        arrow_at_semicolon = None
+                    elif loop_ended:
                         found = token != ';'
                     elif groups or head_starts or body_starts:
                         pass
@@ -164,6 +171,10 @@ class ImpliedSemicolons:
                         head = None
                         open_loops = 0
                         loop_ends = False
+                    elif token == ';':
+                        if not groups and context.expression_arrows:
+                            arrow_at_semicolon = context.expression_arrows[-1]
+                            busy = True
                     elif token in POSTFIX:
                         postfix = (
                             line == last_line
