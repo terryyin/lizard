@@ -87,6 +87,8 @@ def test_receiver_syntax_of_one_language_does_not_reach_another(filename, code):
     ("if ($items) { return Arr::flatten($items); }", 2),
     ("self::flatten($items); static::flatten($items); Arr::flatten($items);", 1),
     ("array_map(function ($item) { return self::flatten($item); }, $items);", 1),
+    # As with `$this->flatten(...)`, the method runs again for each item.
+    ("return array_map(self::flatten(...), $items);", 1),
     ("return parent::flatten($items);", 0),
     ("return Str::flatten($items);", 0),
     ("return $items::flatten();", 0),
@@ -147,6 +149,8 @@ def test_lua_counts_calls_on_self_in_a_colon_method(function, expected):
     ("function M.copy(t) return other.copy(M) end", 0),
     ("function M.copy(t) M.log(t) return other.copy(t) end", 0),
     ("function M.copy(t) return map(t, M.copy) end", 0),
+    ("function cache.get(cache, key) return cache.get(key) end", 0),
+    ("function M.sub.copy(t, M) return M.sub.copy(t) end", 0),
     ("function M.copy(t) return M.copy_all(t) end", 0),
     ("function M.copy(t) return t end", 0),
 ])
