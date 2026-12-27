@@ -184,7 +184,7 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
                 [('f', 1, end, ccn)])
 
     def test_operator_with_a_separator_does_not_end_the_body(self):
-        for operator in ('%,%', '%;%', '%]%', '%,>%', '%[)%'):
+        for operator in ('%,%', '%;%', '%]%', '%,>%', '%[)%', '%a,%', '%(a%'):
             self.check_functions(
                 'f <- function(x) x ' + operator + ' if (x) 1\n', [('f', 1, 1, 2)])
 
@@ -251,6 +251,28 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             '  if (x) 1\n'
             '  g <- function(y,\n',
             [('f', 1, 3, 2)])
+
+    def test_separator_between_two_operators_ends_the_body(self):
+        for operator in ('%%', '%||%', '%in%'):
+            source = 'on(h = function(x) x{0}a,y{0}b, if (x) 1)\n'.format(operator)
+            with self.subTest(source=source):
+                self.assertEqual(1 + operator.count('||'), get_functions(source)[0].cyclomatic_complexity)
+                self.assertEqual(['h'], [f.name for f in get_functions(source)])
+
+    def test_name_with_a_keyword_after_a_dot(self):
+        for body, ccn in (
+                ('have.else +\n    if (x) 1', 2),
+                ('have.else', 1),
+                ('have.function', 1),
+                ('{ have.else } + if (x) 1 else 2', 2),
+                ('if (x) have.else else 2', 2)):
+            end = 2 + body.count('\n')
+            self.check_functions(
+                'f <- function(x) {\n'
+                '  h <- function(x) ' + body + '\n'
+                '  if (x) 1\n'
+                '}\n',
+                [('f', 1, end + 2, 2), ('h', 2, end, ccn)])
 
     def test_name_that_starts_with_function(self):
         self.check_functions(
