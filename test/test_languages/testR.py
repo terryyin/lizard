@@ -629,6 +629,11 @@ class TestROperators(unittest.TestCase):
         '''
         self.assertEqual([("line_width", 2, 3), ("next_one", 5, 1)], self.measure(code))
 
+    def test_nonstrict_ignores_null_coalescing(self):
+        result = FileAnalyzer(get_extensions(["nonstrict"])).analyze_source_code(
+            "a.R", "f <- function(x, y) {\n  if (x %||% y) 1\n}\n")
+        self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
+
     def test_only_logical_operators_add_cognitive_complexity(self):
         for expression, expected in (("x %||% y", 0), ("x |> head() |> tail()", 0), ("x %&&% y", 0),
                                      ("x || y", 1), ("(x %||% y) || z", 1)):
