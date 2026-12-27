@@ -22,6 +22,10 @@ _COMMENT_SPACE = re.compile(r'\s+(?:#[^\n]*\s*)*')
 _LITERAL = re.compile(r'.+', re.DOTALL)
 _HEREDOC = re.compile(
     r"""<<(?P<indent>~?)(?:(?P<bare>\\?\w+)|[ \t]*(?P<quote>['"`])(?P<quoted>[^\n]*?)(?P=quote))""")
+# Perl reads `print FH <<A` as a heredoc. After `print $x` it wants a space before `<<` and none after it.
+_HANDLE_BEFORE_HEREDOC = re.compile(
+    r"(?<![\w\$@%&>:])(?:print|printf|say)\b\s*\(?\s*"
+    r"(?:(?:\{(?:[^{}]|\{[^{}]*\})*\}|(?!\d)(?:\w|::)+)\s*|\$(?!\d)(?:\w|::)+\s+(?=<<\S))<<\D\Z")
 _GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
 _FORMAT_SPACE = r'\s*(?:\#[^\n]*\n\s*)*'
 _FORMAT_NAME = r"(?:::|')?(?:\w+(?:::|'))*\w+"
@@ -187,6 +191,8 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     if token[0].isalpha():
         return _quote_operator_end(source, match, previous)
     if not _expects_term_after(previous, before_previous):
+        if token == '<' and _follows_print_handle(source, match.start()):
+            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
         return None
     if token.startswith('/'):
         return _delimited_quote_end(source, '/', match.start(), match.endpos)
@@ -194,6 +200,14 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     if term:
         return term.end()
     return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
+
+
+def _follows_print_handle(source, start):
+    if not source.startswith('<<', start):
+        return False
+    # A handle is short, so a long line needs no scan from its start.
+    line_start = source.rfind('\n', 0, start) + 1
+    return _HANDLE_BEFORE_HEREDOC.search(source, max(line_start, start - 200), start + 3) is not None
 
 
 def _heredoc_opener_end(source, start, stop, heredocs):
