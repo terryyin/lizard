@@ -311,7 +311,7 @@ def total(orders: List[Order]) =
         source = '''def fee(): Option[Int] = for
     order <- current
     if order.open
-  yield
+yield
     val base = 4
     base
 def next() = 0
@@ -327,10 +327,77 @@ def next() = 0
                 self.assertEqual((("fee", 1, 3), ("next", 4, 4)), (first[:3], last[:3]))
 
     def test_a_result_type_that_continues_on_a_line_with_less_indentation(self):
-        for operator in ('|', '&', '=>', '?=>'):
-            with self.subTest(operator):
-                source = 'object A {\n  def fee(): Int\n' + operator + ' String = 1\n  def next() = 0\n}\n'
+        for rest in ('| String = 1', '& Matchable = 1', '=> Int = identity', '?=> Int = 1',
+                     '=:= Int = summon[Int =:= Int]', '*: EmptyTuple = 1 *: EmptyTuple',
+                     '\u2295 String = combine', '.type = Int'):
+            with self.subTest(rest):
+                source = 'object A {\n  def fee(): Int\n' + rest + '\n  def next() = 0\n}\n'
                 self.assertEqual([("fee", 2, 3, 1), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_statement_after_the_operand_of_an_operator_at_a_line_end(self):
+        for head in ('base +', 'base ||', 'base.'):
+            with self.subTest(head):
+                source = ('def fee() = ' + head + '\n    rate\n    println(if ready then 1 else 2)\n'
+                          'def next() = 0\n')
+                self.assertEqual([("fee", 1, 2), ("next", 4, 4)], [body[:3] for body in bodies(source)])
+
+    def test_a_deeper_line_after_a_block_that_ended(self):
+        for end in ('else stop()', 'catch case _ => stop()'):
+            with self.subTest(end):
+                head = 'if (ready)' if end.startswith('else') else 'try'
+                source = ('def fee() = ' + head + '\n    start()\n' + end + '\n    println("done")\n'
+                          'def next() = 0\n')
+                self.assertEqual([("fee", 1, 3), ("next", 5, 5)], [body[:3] for body in bodies(source)])
+
+    def test_an_end_marker_closes_the_body(self):
+        for body, marker in (
+                ('try send()\n  catch case _ => stop()', 'try'), ('rate match\n    case _ => 1', 'match'),
+                ('if ready then\n    start()', 'if'), ('while ready do\n    start()', 'while')):
+            with self.subTest(marker):
+                source = ('object A {\n  def fee() =\n  ' + '  ' + body.replace('\n', '\n  ') + '\n    end ' + marker
+                          + '\n  val size = if ready then 1 else 0\n  def next() = 0\n}\n')
+                last = 4 + body.count('\n')
+                self.assertEqual([("fee", 2, last), ("next", last + 2, last + 2)],
+                                 [body[:3] for body in bodies(source)])
+
+    def test_a_tuple_after_an_end_marker(self):
+        source = 'def fee() =\n  if ready then\n    start()\n  end if\n  (base, rate)\nval size = 1\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 5), ("next", 7, 7)], [body[:3] for body in bodies(source)])
+
+    def test_a_brace_after_a_local_method_without_a_body(self):
+        source = '''def fee() =
+  locally {
+    trait T:
+      def id(): Int
+  }
+def next() = 0
+'''
+        self.assertEqual([("fee", 1, 5, 1), ("next", 6, 6, 1)], bodies(source))
+
+    def test_a_match_on_a_value_named_end(self):
+        source = 'def fee(end: Int) = end match\n  case 0 => 1\n  case _ => 2\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 3, 3), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_parenthesis_at_the_line_start_after_a_condition_opens_no_block(self):
+        source = 'def fee() = while (ready)\n    (base + rate).send()\n    stop()\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 2, 2), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_body_that_ends_with_a_local_method_after_a_condition(self):
+        source = '''def tax() = if (ready) 1 else 2
+def fee() =
+  def rate() = base(1)
+def next() = 0
+'''
+        self.assertEqual([("tax", 1, 1, 2), ("rate", 3, 3, 1), ("fee", 2, 3, 1), ("next", 4, 4, 1)],
+                         bodies(source))
+
+    def test_a_negated_statement_after_a_complete_body_on_the_signature_line(self):
+        source = 'def enabled() = true\n    !enabled() && enabled()\ndef next() = 0\n'
+        self.assertEqual([("enabled", 1, 1, 1), ("next", 3, 3, 1)], bodies(source))
+
+    def test_a_negated_statement_after_a_local_method_without_a_body(self):
+        source = 'def fee() =\n  trait T:\n    def id(): Int\n  !ready && open\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 4, 2), ("next", 5, 5, 1)], bodies(source))
 
     def test_a_directive_in_a_signature_before_the_equals_sign(self):
         source = '''object A {

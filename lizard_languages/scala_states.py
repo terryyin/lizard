@@ -9,21 +9,20 @@ from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 # start a statement, or after an operator that needs a right operand.
 CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
-CONTINUES_AT_LINE_END = frozenset((
-    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
-    '?=>', '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
-    ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
-    'catch', 'new', 'throw'))
+# After these, an indented block can start at the line break.
+_OPENS_BLOCK = frozenset((
+    '=', '=>', '?=>', ':', 'else', 'then', 'do', 'yield', 'try', 'finally',
+    'match', 'catch', 'throw'))
+CONTINUES_AT_LINE_END = _OPENS_BLOCK | frozenset((
+    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '<=', '>=',
+    '<', '|', '&', '^', '->', '+=', '-=', ',', '.', 'new'))
 
-_CONTINUES_TYPE = frozenset(('with', 'match', 'forSome', '=', '|', '&', '=>', '?=>'))
+_CONTINUES_TYPE = frozenset(('with', 'match', 'forSome'))
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
 _OPERATOR_STARTS = frozenset('!#%&*+-/:<=>?\\^|~')
-# These cannot continue an expression that is complete.
-_DECLARATION_STARTS = frozenset((
-    '@', 'def', 'val', 'var', 'lazy', 'class', 'object', 'trait', 'type', 'given', 'import', 'case',
-    'private', 'protected', 'override', 'final', 'abstract', 'sealed', 'implicit',
-    'inline'))
+# These cannot continue a result type on a line with less indentation.
+_ENDS_TYPE = frozenset('!~+-({}@')
 
 
 # What a state knows about the body it reads.
@@ -34,9 +33,11 @@ _BODY_FIELDS = (
 
 class _OpenBodies(list):
     """The states whose result type or expression body can end at a line
-    break, innermost last, and the indentation of the current line."""
+    break, innermost last, and the indentation and first token of the
+    current line."""
 
     indent = 0
+    line_start = ''
 
     def end_before_line(self, token, after_blank_line):
         while self and self[-1].end_body_before_line(token, after_blank_line):
@@ -232,6 +233,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._in_loop_head = False
 
     def _start_inner_function(self, token):
+        self._after_condition = None
         self._outer_bodies.append([getattr(self, field) for field in _BODY_FIELDS])
         outer, self._outer_bodies = self._outer_bodies, []
         self.next(self._state_global, token)
@@ -277,7 +279,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         elif self._state in (self._read_result_type,):
             outdented = self._indent is not None and self.open_bodies.indent < self._indent
             if (self._type_complete and token not in _CONTINUES_TYPE and (
-                    token.isidentifier() or outdented or (token == '@' and not self._is_deeper()))):
+                    token.isidentifier() or (token == '@' and not self._is_deeper())
+                    or (outdented and (_is_operand(token) or token in _ENDS_TYPE)))):
                 self._end_signature(None)
                 return True
         elif (self._state in (self._function_body,)
@@ -289,21 +292,23 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
         last = self.last_token
+        if self._previous == 'end' and self.open_bodies.line_start == 'end':
+            # An end marker, such as `end match`, opens nothing.
+            last = self.last_token = ''
         indent = self.open_bodies.indent
+        if self._body_indent is not None and indent < self._body_indent:
+            # The block ended. What follows may still continue the body.
+            self._body_indent = None
+            if last == '=>':
+                # A case without a body.
+                return False
         if self._is_deeper():
-            starts_declaration = token in _DECLARATION_STARTS
             if self._body_indent is None and (
-                    last in CONTINUES_AT_LINE_END or last in CONDITION_KEYWORDS
-                    or (last == ')' and self._after_condition)):
+                    last in _OPENS_BLOCK or last in CONDITION_KEYWORDS
+                    or (last == ')' and self._after_condition and token != '(')):
                 self._body_indent = indent
-            if self._body_indent is None:
-                if token[0] in _OPERATOR_STARTS:
-                    return True
-            elif indent >= self._body_indent or not starts_declaration:
+            if self._body_indent is not None or (token[0] in _OPERATOR_STARTS and token not in ('!', '~')):
                 return True
-        elif self._body_indent is not None and last == '=>':
-            # A case without a body.
-            return False
         if token in CONTINUES_FROM_LINE_START and (
                 self._indent is None or indent >= self._indent):
             # Only one line break may come before a `{` argument, and a

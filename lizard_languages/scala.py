@@ -131,6 +131,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
                         open_bodies.end_before_line(token, line_start == 2)
+                        open_bodies.line_start = token
                         if token in _PREFIXES:
                             # `+ a` continues the line before, and `+a` does not.
                             pending = token
