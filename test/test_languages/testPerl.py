@@ -1395,21 +1395,42 @@ sub marker { return 1; }
             [('usage', 1, 8, 1), ('marker', 9, 9, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
-    def test_shift_after_a_name_is_not_a_heredoc(self):
+    def test_heredoc_after_a_function_or_operator_is_text(self):
+        for opener in ("return sprintf <<'EOF', $x", 'printf <<EOF, $x', 'die unless $x eq <<EOF', 'or_diag <<EOF',
+                       'CORE::warn <<EOF', 'print STDERR\n<<EOF', 'print {$fh->{$names{$x}}} <<EOF'):
+            with self.subTest(opener=opener):
+                code = """sub usage {
+    %s;
+Don't use "tool { if the sub is missing && for
+EOF
+}
+sub marker { return 1 if $_[0]; return 0; }
+""" % opener
+                functions = analyze_file.analyze_source_code("usage.pl", code).function_list
+
+                self.assertEqual(
+                    [('usage', 1 + ('unless' in opener)), ('marker', 2)],
+                    [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_shift_is_not_a_heredoc(self):
         for shift in ('return 1 << 3', 'return $x << $y', 'return FLAG << 2', 'return FLAG <<SHIFT',
-                      'return $h{x} << 1', 'return f(x) <<3', 'print $x << 3', 'print $x<<SHIFT',
-                      'print FLAG << 2', 'print FLAG <<2', 'print $h{x} <<SHIFT', 'print {$fh} $x <<SHIFT',
-                      'return $print + FLAG <<SHIFT', 'return $h{print} <<SHIFT'):
+                      'return $h{x} << 1', 'return f(x) <<8', 'print $x << 3', 'print $x<<SHIFT', 'print $x << "2"',
+                      'print FLAG <<SHIFT', 'print FLAG <<8', 'print time <<SHIFT', '$out->print($x <<SHIFT)'):
             with self.subTest(shift=shift):
-                code = """sub mask {
+                code = """use constant { FLAG => 1, SHIFT => 2 };
+sub mask {
     %s;
 }
+my @sizes = qw(
+8
+16
+);
 sub marker { return 1 if $_[0]; return 0; }
 """ % shift
                 functions = analyze_file.analyze_source_code("mask.pl", code).function_list
 
                 self.assertEqual(
-                    [('mask', 1, 3, 1), ('marker', 4, 4, 2)],
+                    [('mask', 2, 4, 1), ('marker', 9, 9, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
     def test_operator_after_a_package_variable_named_like_a_carp_function_is_not_a_literal(self):
