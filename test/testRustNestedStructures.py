@@ -155,6 +155,12 @@ class TestRustLocalFunctionNestedStructures(NestedStructuresTest):
         self.assertEqual([('pick', 1)], self.nested_structures(
             'c.cpp', "int pick(int a) { switch (a) { case 1: return 1; } }"))
 
+    def test_impl_for_outside_a_function_is_not_a_structure(self):
+        analyzer = lizard.FileAnalyzer(lizard.get_extensions(['ns', 'outside']))
+        functions = analyzer.analyze_source_code(
+            'a.rs', "struct A; trait B {} impl B for A {}").function_list
+        self.assertEqual([0], [f.max_nested_structures for f in functions])
+
     def test_warnings_on_the_command_line(self):
         nested = self.LOOP.replace("inner(true);", "if true { inner(true); }")
         self.assertEqual((0, []), self.warnings(self.LOOP + self.NEXT))
