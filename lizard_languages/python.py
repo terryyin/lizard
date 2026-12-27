@@ -169,19 +169,23 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
         indents = PythonIndents(self.context)
         current_leading_spaces = 0
         reading_leading_space = self.is_statement_line = True
+        comment_lines = []
         for token in self._soft_keyword_lookahead(tokens):
             if token != '\n':
                 if reading_leading_space:
                     if token.isspace():
                         current_leading_spaces += count_spaces(token)
                     else:
-                        if not token.startswith('#'):
-                            current_function = self.context.current_function
-                            if (current_function.name == '*global*' or
-                                    (current_function.long_name.endswith(')') and
-                                     not states.reading_return_annotation)):
-                                indents.set_nesting(current_leading_spaces, token)
                         reading_leading_space = False
+                        if token.startswith('#'):
+                            comment_lines.append((current_leading_spaces, token))
+                            continue
+                        current_function = self.context.current_function
+                        if (current_function.name == '*global*' or
+                                (current_function.long_name.endswith(')') and
+                                 not states.reading_return_annotation)):
+                            yield from indents.place_comments(comment_lines, current_leading_spaces)
+                            indents.set_nesting(current_leading_spaces, token)
             else:
                 # Delimiters and interpolations continue the same statement.
                 self.is_statement_line = (not isinstance(token, FStringExpressionToken)
@@ -195,4 +199,5 @@ class PythonReader(CodeReader, ScriptLanguageMixIn):
                 yield token
         if states.inline_suite:
             states.end_inline_line()
+        yield from indents.place_comments(comment_lines, 0)
         indents.reset()

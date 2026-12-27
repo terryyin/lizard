@@ -14,12 +14,25 @@ class PythonIndents:  # pylint: disable=R0902
         self.context = context
 
     def set_nesting(self, spaces, token=""):
-        while self.indents[-1] > spaces and (not token.startswith(")")):
-            self.indents.pop()
-            self.context.pop_nesting()
+        if not token.startswith(")"):
+            self.close_blocks(spaces)
         if self.indents[-1] < spaces:
             self.indents.append(spaces)
             self.context.add_bare_nesting()
+
+    def close_blocks(self, spaces):
+        while self.indents[-1] > spaces:
+            self.indents.pop()
+            self.context.pop_nesting()
+
+    def place_comments(self, comment_lines, spaces):
+        """Yield the comment lines above a code line with these spaces. The
+        blocks that ended before a comment line close first, so that a forgive
+        directive does not reach the function above it."""
+        for comment_spaces, comment in comment_lines:
+            self.close_blocks(max(comment_spaces, spaces))
+            yield comment
+        comment_lines.clear()
 
     def reset(self):
         self.set_nesting(0)
