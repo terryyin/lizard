@@ -96,6 +96,8 @@ class RDeclarationMixin:
 
     def _function_params(self, token):
         """Expecting function parameters."""
+        if token.isspace():
+            return
         if token == '(':
             self.context.add_to_long_function_name("(")
             self._parameter_depth = 0

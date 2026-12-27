@@ -14,6 +14,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
 
     ext = ['r', 'R']
     language_names = ['r', 'R']
+    keeps_spaces = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'else if', 'for', 'while', 'repeat', 'switch',

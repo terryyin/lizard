@@ -8,6 +8,24 @@ def get_r_function_list(source_code):
     return analyze_file.analyze_source_code("test.r", source_code).function_list
 
 
+class TestRTokenCount(unittest.TestCase):
+
+    def test_whitespace_is_not_a_token(self):
+        for code in ("f<-function(a,b){a+b}\n",
+                     "f <- function (a, b) {\n    a + b\n}\n",
+                     "f <- function(a, b) {\r\n    a + b\r\n}\r\n"):
+            # function ( a , b ) { a + b }
+            self.assertEqual(
+                [(11, ["a", "b"])],
+                [(f.token_count, f.parameters) for f in get_r_function_list(code)],
+                repr(code))
+
+    def test_indented_comment_and_blank_lines_are_not_code(self):
+        function = get_r_function_list(
+            "f <- function(a, b) {\n    # sum\n    \n    a + b\n}\n")[0]
+        self.assertEqual((3, 5), (function.nloc, function.end_line))
+
+
 class TestRTokenizer(unittest.TestCase):
     """Test R tokenization."""
 
