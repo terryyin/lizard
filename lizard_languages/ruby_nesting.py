@@ -1,4 +1,4 @@
-"""The nesting depth of a Ruby function, block by block.
+"""The nesting metrics of a Ruby function, block by block.
 
 The parser states in rubylike.py open and close the blocks.
 """
@@ -38,6 +38,10 @@ class RubyNesting:
     first condition of a statement. A bracket that was already open then has
     no group of its own: the statement's first group stands for it."""
 
+    metric = 'max_nesting_depth'
+    conditions = CONDITIONS
+    level_keywords = _LEVEL_KEYWORDS
+
     def __init__(self, function, depth=0, parent=None):
         self.function = function
         self.depth = self.peak = depth
@@ -50,7 +54,7 @@ class RubyNesting:
 
     def read(self, state, token):
         before_condition = self.tokens is _STATEMENT_TOKENS
-        if before_condition and token not in CONDITIONS:
+        if before_condition and token not in self.conditions:
             return
         if getattr(token, 'is_member_name', False):
             return
@@ -60,11 +64,13 @@ class RubyNesting:
             elif token in _BRACKETS:
                 self._read_bracket(token)
                 return
+        if token not in self.conditions:
+            return
         group = self.group
         if token == '?':
             group.level += 1
             self.record(group.argument_peak + 1)
-        elif token in CONDITIONS and state.follows_value():
+        elif state.follows_value():
             # A modifier encloses the whole preceding expression, including
             # any blocks that have already closed, as in end.compact if ready.
             # It stays open until its bracket or statement ends.
@@ -84,16 +90,16 @@ class RubyNesting:
 
     def condition(self, token, loop=None):
         # A decision in the header ends before the body starts.
-        if not getattr(token, 'is_member_name', False):
-            self.record(self.group.level + (loop in _LEVEL_KEYWORDS) + 1)
+        if token in self.conditions and not getattr(token, 'is_member_name', False):
+            self.record(self.group.level + (loop in self.level_keywords) + 1)
 
     def block(self, function, opener):
         parent = self if function is self.function else None
         depth = self.group.level if parent else 0
-        if opener in _LEVEL_KEYWORDS:
+        if opener in self.level_keywords:
             depth += 1
-            function.max_nesting_depth = max(function.max_nesting_depth, depth)
-        return RubyNesting(function, depth, parent)
+            self._report(function, depth)
+        return type(self)(function, depth, parent)
 
     def finish(self):
         if self.parent is not None:
@@ -113,4 +119,45 @@ class RubyNesting:
         self.tokens = _TOKENS_AFTER_CONDITION
         self.group.cover(depth)
         self.peak = max(self.peak, depth)
-        self.function.max_nesting_depth = max(self.function.max_nesting_depth, depth)
+        self._report(self.function, depth)
+
+    def _report(self, function, depth):
+        if depth > getattr(function, self.metric):
+            setattr(function, self.metric, depth)
+
+
+class RubyStructures(RubyNesting):
+    """Nested structures: a `do` block is one, and a ternary is not."""
+
+    metric = 'max_nested_structures'
+    conditions = frozenset(('if', 'while'))
+    level_keywords = frozenset(('if', 'while', 'for', 'do'))
+
+
+class CombinedNesting:
+    """Metrics that read the blocks of one parser together."""
+
+    tokens = _TOKENS_AFTER_CONDITION
+
+    def __init__(self, *parts):
+        self.parts = parts
+
+    def read(self, state, token):
+        for part in self.parts:
+            part.read(state, token)
+
+    def condition(self, token, loop=None):
+        for part in self.parts:
+            part.condition(token, loop)
+
+    def block(self, function, opener):
+        return CombinedNesting(*[part.block(function, opener) for part in self.parts])
+
+    def finish(self):
+        return CombinedNesting(*[part.finish() for part in self.parts])
+
+    def end_default(self):
+        return CombinedNesting(*[part.end_default() for part in self.parts])
+
+
+NESTING_METRICS = {nesting.metric: nesting for nesting in (RubyNesting, RubyStructures)}

@@ -3,12 +3,16 @@ Language parser for Ruby
 '''
 
 import re
+from itertools import chain, repeat
 
 from .rubylike import RubylikeReader, RubylikeStateMachine
-from .js_style_regex_expression import js_style_regex_expression
+from .js_style_regex_context import REGEX_TOKEN
+from .js_style_regex_expression import _yield_unmarked, js_style_regex_expression
+from .js_style_regex_forward_scan import mark_forward
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
-from .ruby_nesting import RubyNesting
+from .ruby_nesting import NESTING_METRICS, CombinedNesting
 from .source_documentation import tokens_ignoring_documentation
+from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
 class MyToken(str):
@@ -19,6 +23,10 @@ class MyToken(str):
     def __init__(self, value):
         super(MyToken, self).__init__()
         self.begin = value.start() if hasattr(value, 'start') else 0
+
+
+class _HeredocLines(str):
+    """The line breaks in the text of a heredoc, after its opener's line."""
 
 
 class _MethodName(str):
@@ -73,7 +81,70 @@ _PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
                     r"|" + _any_delimited(True, 'percent_bare', '=') +
                     r"|r" + _any_delimited(False, 'percent_regex') +
                     r"[a-z]*)")
+_CODE_TOKENS = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
+                # Keep the colon in ?:, ?\: and $: separate from multiplication.
+                r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
+                r"|" + _PERCENT_LITERAL)
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
+
+
+# `<<LABEL` starts a heredoc at the start of an expression. After a name and a
+# space, `puts <<~HELP`, it does if a label line follows. After any other value,
+# `@pages <<-delta`, it appends or shifts.
+_HEREDOC_OPENER = (r"<<[-~]?(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`"
+                   r"|[^\W\d]\w*\b(?![?!]))")
+_OPENER_PARTS = re.compile(r"[<~-]|[^<~-]+")
+_SPACE = r"(?:[ \t]|\\\r?\n)"
+_EXPRESSION_START = re.compile(
+    r"(?:(?<!\\\n)(?<!\\\r\n)^|[=(,\[{|:+<>&;])" + _SPACE + r"*\Z", re.M)
+_COMMAND_NAME = re.compile(
+    r"(?<![\w@$])(?<!(?<!:):)(?!(?:class|def|end|self|nil|true|false)\b)"
+    r"[^\W\d]\w*[?!]?" + _SPACE + r"+\Z")
+_HEREDOC_REFERENCE = re.compile(r"(?:[A-Z]\w*(?:::[A-Z]\w*)*|[@$]?[a-z_]\w*)(?:\.[a-z_]\w*[?!]?)*\}")
+# A parameter or an assigned name. `NAME` stands for it.
+_VARIABLE = (
+    r"(?<![\w@$.:~<'\"`-])NAME\b(?:\s*,\s*\*?\w+)*(?:\s*,)?\s*(?:[-+*/%|&^]{1,2}|<<|>>)?=(?![=~>])"
+    r"|\bdef\s+[^\s(;]+(?:[^\n]*|\s*\([^()]*)(?<![\w@$.~<'\"`-])NAME\b"
+    r"|\|[^|\n]*\bNAME\b[^|\n]*\||(?:=>|\bfor\b)\s*NAME\b")
+
+
+class _Heredocs:
+    """Tell the heredocs of a file from its appends and shifts."""
+
+    def __init__(self, source):
+        self.source = source
+        # Openers without a label line, and whether a name is a variable.
+        # Each answer holds for the rest of the file.
+        self.unclosed = set()
+        self.variables = {}
+
+    def end_of_text(self, opener, before, source, start):
+        """The end of the label line of `opener`, which follows `before`, in
+        `source` from `start`, or -1 if no line follows. None if `<<` is an
+        operator."""
+        name = _COMMAND_NAME.search(before)
+        label = opener.lstrip('<-~')
+        if start < 0 or opener in self.unclosed or name and self.variables.get(label) or not (
+                name or _EXPRESSION_START.search(before)):
+            return None
+        indent = '[ \\t]*' if opener[2] in '-~' else ''
+        closing = re.compile('^' + indent + label.strip('\'"`') + r'(?=\r?$)', re.M).search(source, start)
+        if not closing or name and _DATA_MARKER.search(source, start, closing.start()):
+            self.unclosed.add(opener)
+            return None
+        if name and (label[0].islower() or label[0] == '_') and (
+                self._is_variable(label) or self._is_variable(name[0].split()[0])):
+            return None
+        return closing.end()
+
+    def _is_variable(self, name):
+        if name not in self.variables:
+            self.variables[name] = bool(re.search(_VARIABLE.replace('NAME', re.escape(name)), self.source))
+        return self.variables[name]
+
+
+_DATA_MARKER = re.compile(r"^__END__\r?$", re.M)
+_INTERPOLATION_MARKERS = re.compile(r"\\.|#\{", re.S)
 
 
 class RubyReader(RubylikeReader):
@@ -87,12 +158,20 @@ class RubyReader(RubylikeReader):
         """Drop spaces, and mark a keyword right after '.', '&.' or 'def'
         on the same line as the name of a method.  At the end of a line,
         call `context.at_line_end` once if the state machine set it."""
+        self.context.at_line_end = None
+        return chain(self._code(tokens), self._end_expression())
+
+    def _code(self, tokens):
         keywords, name_before = _KEYWORDS, _NAME_BEFORE
         context = self.context
-        context.at_line_end = None
         name_follows = False
         for token in tokens:
             if token.isspace():
+                if type(token) is _HeredocLines:
+                    yield from self._end_expression()
+                    yield from repeat('\n', len(token))
+                    context.add_nloc(len(token))
+                    continue
                 if token != '\n':
                     continue
                 if context.at_line_end is not None:
@@ -107,14 +186,28 @@ class RubyReader(RubylikeReader):
                 yield _MethodName(token)
                 continue
             name_follows = token in name_before
+            if token[0] == '%' and '#{' in token and token.startswith(('%(', '%Q(')) and not any(
+                    isinstance(p, RubylikeStateMachine) and p.reads_signature() for p in self.parallel_states):
+                parts = _interpolation_tokens(token)
+                if parts:
+                    yield from self._code(_yield_unmarked(parts))
+                    continue
             yield token
-        if context.at_line_end is not None:
-            context.at_line_end()
 
-    def track_nesting_depth(self):
+    def _end_expression(self):
+        """Call `context.at_line_end` if it is set. This adds no token."""
+        at_line_end, self.context.at_line_end = self.context.at_line_end, None
+        if at_line_end is not None:
+            at_line_end()
+        yield from ()
+
+    def use_reader_nesting(self, metric):
         parser = self.parallel_states[0]
         if isinstance(parser, RubylikeStateMachine):
-            parser.track_nesting_depth(RubyNesting(self.context.current_function))
+            nesting = NESTING_METRICS[metric](self.context.current_function)
+            if parser.nesting:
+                nesting = CombinedNesting(parser.nesting, nesting)
+            parser.track_nesting_depth(nesting)
 
     def _after_line_end(self, tokens):
         """Find the next token after blank and comment lines.  Unless it
@@ -134,25 +227,31 @@ class RubyReader(RubylikeReader):
         else:
             token = None
         if token not in ('.', '&'):
-            at_line_end, context.at_line_end = context.at_line_end, None
-            at_line_end()
+            yield from self._end_expression()
         yield from skipped
         return token
 
     @staticmethod
     @js_style_regex_expression(language='ruby')
     def generate_tokens(source_code, addition='', token_class=None):
-        addition = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
-                    # Keep the colon in ?:, ?\: and $: separate from multiplication.
-                    r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
-                    r"|" + _PERCENT_LITERAL + addition)
+        addition = _CODE_TOKENS + addition
+        if "<<" in source_code:
+            addition += "|" + _HEREDOC_OPENER
+            heredocs = _Heredocs(source_code)
+        documented = may_have_documentation(source_code)
         bracket_stack = []
         source = source_code
+        # While `source` is the rest of an opener's line: the text of the
+        # heredoc, and the code after it.
+        text = after_text = None
         while source is not None:
             tokens = tokens_ignoring_documentation(
-                source, addition, MyToken, pattern_for_fragment(source, source is source_code),
-                may_have_documentation(source))
+                source, addition, MyToken,
+                pattern_for_fragment(source, source is source_code), documented)
             for token in tokens:
+                if token[0] not in '{}"<':
+                    yield token
+                    continue
                 if token == "{":
                     bracket_stack.append("{")
                 elif token == "}":
@@ -172,6 +271,70 @@ class RubyReader(RubylikeReader):
                         bracket_stack.append('#{')
                         source = source[token.begin + marker + 2:]
                         break
+                elif token.startswith('<<') and token != '<<=':
+                    begin, end = token.begin, token.begin + len(token)
+                    lines = source if text is None else after_text
+                    start = source.find('\n', end) if text is None else 0
+                    text_end = heredocs.end_of_text(token, source[max(0, begin - 100):begin], lines, start)
+                    if text_end is None:
+                        yield from _OPENER_PARTS.findall(token)
+                        continue
+                    yield token
+                    source = source[end:start] if text is None else source[end:]
+                    added, after_text = lines[start:text_end], lines[text_end:]
+                    text = (text or '') + ('\n' * added.count('\n') if token[-1] == "'" else added)
+                    break
                 yield token
             else:
-                source = None
+                if text is not None:
+                    yield from _heredoc_text_tokens(text)
+                source, text, after_text = after_text, None, None
+
+
+def _heredoc_text_tokens(text):
+    fragments = []
+    if '#{' in text and any(
+            marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
+            for marker in _INTERPOLATION_MARKERS.finditer(text)):
+        fragments = _interpolation_tokens(text)
+    return fragments or [_HeredocLines('\n' * text.count('\n'))]
+
+
+def _interpolation_tokens(token):
+    fragments = []
+    start = 0
+    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN)
+    if '/' in token:
+        # Each part after the first starts with an expression.
+        token = '#{'.join(mark_forward(part, js_family=False) for part in token.split('#{'))
+
+    while True:
+        marker = next((match for match in _INTERPOLATION_MARKERS.finditer(token, start)
+                       if match[0] == '#{'), None)
+        if marker is None:
+            break
+        expression, closing = _interpolation_expression(token, marker.end(), pattern)
+        if closing is None:
+            return []
+        fragments.extend(('"'+token[start:marker.start()]+'"', '${'))
+        fragments.extend(expression)
+        fragments.append(closing)
+        start = closing.begin + 1
+
+    if fragments:
+        fragments.append('"'+token[start:]+'"')
+    return fragments
+
+
+def _interpolation_expression(token, start, pattern):
+    parts = []
+    braces = 0
+    for current in tokens_in_span(pattern, token, start, len(token), MyToken):
+        if current == '{':
+            braces += 1
+        elif current == '}':
+            if not braces:
+                return parts, current
+            braces -= 1
+        parts.append(current)
+    return parts, None
