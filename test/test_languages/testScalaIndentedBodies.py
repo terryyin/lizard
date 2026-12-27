@@ -357,7 +357,22 @@ def next() = 0
                 source = ('object A {\n  def fee() =\n  ' + '  ' + body.replace('\n', '\n  ') + '\n    end ' + marker
                           + '\n  val size = if ready then 1 else 0\n  def next() = 0\n}\n')
                 last = 4 + body.count('\n')
-                self.assertEqual([("fee", 2, last), ("next", last + 2, last + 2)], [body[:3] for body in bodies(source)])
+                self.assertEqual([("fee", 2, last), ("next", last + 2, last + 2)],
+                                 [body[:3] for body in bodies(source)])
+
+    def test_a_tuple_after_an_end_marker(self):
+        source = 'def fee() =\n  if ready then\n    start()\n  end if\n  (base, rate)\nval size = 1\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 5), ("next", 7, 7)], [body[:3] for body in bodies(source)])
+
+    def test_a_brace_after_a_local_method_without_a_body(self):
+        source = '''def fee() =
+  locally {
+    trait T:
+      def id(): Int
+  }
+def next() = 0
+'''
+        self.assertEqual([("fee", 1, 5, 1), ("next", 6, 6, 1)], bodies(source))
 
     def test_a_match_on_a_value_named_end(self):
         source = 'def fee(end: Int) = end match\n  case 0 => 1\n  case _ => 2\ndef next() = 0\n'
