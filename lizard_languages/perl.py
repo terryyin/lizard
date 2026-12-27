@@ -2,16 +2,21 @@
 Language parser for Perl
 '''
 
-from .code_reader import CodeReader
+from itertools import compress
+
+from .code_reader import CodeReader, MemberName
 from .perl_states import PerlStates
 from .script_language import ScriptLanguageMixIn
-from .perl_tokens import perl_tokens
+from .perl_tokens import NAME_PREFIXES, perl_tokens
 
 
 _DOCUMENTATION = (
     r"^=[A-Za-z]\w*\b.*?(?:^=cut\b[^\n]*|\Z)"
     r"|^[ \t]*__(?:DATA|END)__\b.*\Z"
 )
+# Control words that the nesting extensions do not know, with the word each one nests like.
+_BRANCH_WORDS = {'unless': 'if', 'until': 'while', 'elsif': 'elif'}
+_AFTER_KEY = frozenset(('=>', '}'))
 
 
 class PerlCommentsMixin(object):
@@ -37,22 +42,41 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     # `$obj->and()` / `Package::and()` name a member, not a decision.
     _BEFORE_MEMBER_NAME = frozenset(('->', '::'))
 
-    else_if_prefixes = ('}',)
-
-    @staticmethod
-    def is_else_if(word):
-        return word == 'elsif'
+    # Nesting depth: the default words and those of Perl.
+    loops = frozenset((
+        'if', 'for', 'foreach', 'while', 'catch', 'case', 'try', '?', *_BRANCH_WORDS))
+    # Nested structures: the default words and those of Perl.
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'elif', 'for', 'foreach', 'while', 'do', 'try', 'catch',
+        'switch', 'finally', 'except', 'with', *_BRANCH_WORDS))
+    structure_aliases = _BRANCH_WORDS
 
     def __init__(self, context):
         super(PerlReader, self).__init__(context)
         self.parallel_states = [PerlStates(context)]
+
+    def handle_nesting_boundary(self, token):
+        """A `}` ends a statement as a `;` does: `{ return unless $ready }`."""
+        if token == '}' and self.context.get_condition_depth() == 0:
+            self.context.end_statement()
+        return False
 
     def preprocess(self, tokens):
         # The default tokenizer already keeps each comment together.
         tokens = list(tokens)
         if '#' in tokens:
             tokens = self._merge_split_comments(tokens)
+        self._mark_branch_word_names(tokens)
         return self.mark_member_names(tokens, self._BEFORE_MEMBER_NAME)
+
+    @staticmethod
+    def _mark_branch_word_names(tokens):
+        """`$until`, `$options{until}` and `until => 5` name a value."""
+        for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
+            after = next((token for token in tokens[index + 1:index + 4] if not token.isspace()), None)
+            # A space keeps the process ID in `$$ unless $ready` apart.
+            if after in _AFTER_KEY or index and tokens[index - 1] in NAME_PREFIXES:
+                tokens[index] = MemberName(tokens[index])
 
     @staticmethod
     def _merge_split_comments(tokens):
