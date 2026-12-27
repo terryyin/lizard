@@ -1,6 +1,7 @@
 import unittest
 
 from lizard import FileAnalyzer, analyze_file, get_extensions
+from lizard_languages.code_reader import CodeReader
 
 # Each name holds vowel signs or accents that are combining marks.
 NAMES = ('नमस्ते', 'สวัสดี', 'cafe\u0301While')
@@ -64,6 +65,31 @@ class TestCombiningMarks(unittest.TestCase):
 
         self.assertEqual([('check', 2), ('after', 1)],
                          [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_a_name_with_a_keyword_after_its_mark_is_a_dividend(self):
+        code = 'async function check(cafe\u0301in, a) {\n  return cafe\u0301in / 2 + (a ? 1 : 2) / 3;\n}\n'
+        functions = analyze('a.js', code).function_list
+
+        self.assertEqual([('check', 2)], [(f.name, f.cyclomatic_complexity) for f in functions])
+
+    def test_a_symbol_is_no_parameter_name(self):
+        for ending in ('\u20ac', '\u200d'):
+            with self.subTest(ending=ending):
+                code = 'class A { int f(int cost%s) { return 1; } }' % ending
+
+                function, = analyze('A.java', code).function_list
+
+                self.assertEqual([], function.parameters)
+
+    def test_a_custom_pattern_with_its_own_rules_is_kept(self):
+        for addition, source, expected in (
+                (r'|(?# [)(?<=\w|:):1', 'a:1 "e\u0301"', ['a', ':1', ' ', '"e\u0301"']),
+                ('|(?x)(?<=\\w|:):1 # [\n', 'a:1"e\u0301"', ['a', ':1', '"e\u0301"']),
+                (r'|(?a:@\w+)', '@x\u0301', ['@x', '\u0301']),
+                (r'|@x\w+', '@x\u0301', ['@x\u0301']),
+                (r'|@x\w{1,}', '@x\u0301', ['@x\u0301'])):
+            with self.subTest(addition=addition):
+                self.assertEqual(expected, list(CodeReader.generate_tokens(source, addition)))
 
     def test_a_modifier_condition_follows_a_name_that_ends_in_a_mark(self):
         code = 'def check(a)\n  return สวัสดี if a\nend\ndef after\nend\n'
