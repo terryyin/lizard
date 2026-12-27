@@ -309,6 +309,14 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self._state = self._state_global
         self._state(token)
 
+    def _state_template_in_name(self, token):
+        if token[0].isalpha() or token[0] in '<>,.[]@_$':
+            super()._state_template_in_name(token)
+        else:
+            # The `<` was an operator, as in `boolean small = WIDTH < 18;`.
+            self.br_count = 0
+            self.next(self._state_global, token)
+
     def _state_global(self, token):
         if self._consume_java_expression_tokens(token):
             return
