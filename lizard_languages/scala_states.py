@@ -11,12 +11,14 @@ _CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
 _CONTINUES_AT_LINE_END = frozenset((
     '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
-    '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
+    '?=>', '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
     ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
     'catch', 'new', 'throw'))
 
+_CONTINUES_TYPE = frozenset(('with', 'match', 'forSome', '=', '|', '&', '=>', '?=>'))
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_OPERATOR_STARTS = frozenset('!#%&*+-/:<=>?\\^|~')
 # These cannot continue an expression that is complete.
 _DECLARATION_STARTS = frozenset((
     '@', 'def', 'val', 'var', 'lazy', 'class', 'object', 'trait', 'type', 'given', 'import', 'case',
@@ -166,8 +168,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._end_signature(token)
         else:
             # In `Int Assoc String`, the infix name needs a right operand.
-            self._type_complete = not self._type_complete and (
-                token.isidentifier() or token.startswith('`') or token.isdecimal())
+            self._type_complete = not self._type_complete and _is_operand(token)
 
     def _end_signature(self, token):
         self.open_bodies.pop()
@@ -226,6 +227,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             else:
                 self._end_function_body()
                 self.next(self._state_global, token)
+        elif self._in_loop_head and self._after_condition and self.last_token == ')' and _is_operand(token):
+            # The body of `while (cond) body`.
+            self._in_loop_head = False
 
     def _start_inner_function(self, token):
         self._outer_bodies.append([getattr(self, field) for field in _BODY_FIELDS])
@@ -255,6 +259,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _reopen_body(self):
         self.open_bodies.append(self)
+        if self._after_condition and self._previous == ')':
+            self._in_loop_head = False
         # `for { ... }` is a loop header, like `for (...)`.
         self._after_condition = 'for' if self._previous == 'for' else None
 
@@ -270,8 +276,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._body_indent = self.open_bodies.indent
         elif self._state in (self._read_result_type,):
             outdented = self._indent is not None and self.open_bodies.indent < self._indent
-            if (self._type_complete and (token.isidentifier() or token == '@' or outdented)
-                    and token not in ('with', 'match', 'forSome', '=')):
+            if (self._type_complete and token not in _CONTINUES_TYPE and (
+                    token.isidentifier() or outdented or (token == '@' and not self._is_deeper()))):
                 self._end_signature(None)
                 return True
         elif (self._state in (self._function_body,)
@@ -287,9 +293,13 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         if self._is_deeper():
             starts_declaration = token in _DECLARATION_STARTS
             if self._body_indent is None and (
-                    last in _CONTINUES_AT_LINE_END or (last != '}' and not starts_declaration)):
+                    last in _CONTINUES_AT_LINE_END or last in _CONDITION_KEYWORDS
+                    or (last == ')' and self._after_condition)):
                 self._body_indent = indent
-            if self._body_indent is not None and (indent >= self._body_indent or not starts_declaration):
+            if self._body_indent is None:
+                if token[0] in _OPERATOR_STARTS:
+                    return True
+            elif indent >= self._body_indent or not starts_declaration:
                 return True
         elif self._body_indent is not None and last == '=>':
             # A case without a body.
@@ -329,6 +339,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         while self._outer_bodies:
             self._resume_outer_body()
             self._end_function()
+
+
+def _is_operand(token):
+    return token[0].isalnum() or token[0] in '_`"\''
 
 
 class _NameContinuation(code_reader.MemberName):
