@@ -1416,6 +1416,36 @@ int neighbor() { return 0; }
                     [(name, 8), ("neighbor", 9)],
                     [(fn.name.replace(" ", ""), fn.end_line) for fn in result])
 
+    def test_alternative_template_declarations_with_grouped_default(self):
+        for declaration, name in (
+                ("struct Buffer { int width() { return N; } };\n", "Buffer::width"),
+                ("int width() { return N; }\n", "width")):
+            with self.subTest(name=name):
+                result = get_cpp_function_list("""#if WIDE
+template<int N, bool Wide = (N > 8),
+#else
+template<int N, bool Wide = false,
+#endif
+         class T = int>
+""" + declaration + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 7), ("neighbor", 8)],
+                    [(fn.name, fn.start_line) for fn in result])
+
+    def test_alternative_calls_with_grouped_template_argument(self):
+        result = get_cpp_function_list("""#if WIDE
+int width<(4 > 2),
+#else
+int width<false,
+#endif
+    int>() { return 4; }
+int neighbor() { return 7; }
+""")
+
+        self.assertEqual(("neighbor", 7), (result[-1].name, result[-1].start_line))
+        self.assertEqual(2, len(result))
+
     def test_nested_template_function(self):
         result = get_cpp_function_list("template<typename T> class c { "
                                        "template<typename S> void f() {} };")
