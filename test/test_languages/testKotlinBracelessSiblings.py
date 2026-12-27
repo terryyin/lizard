@@ -154,6 +154,42 @@ suspend fun ByteReadChannel.skipCrLf() {
     '''
     print(Pair(if (secure) first < second else second < first, if (local) true else false))
     ''',
+    '''
+    if (secure) names.forEach { print(it) } else if (local) close()
+    if (first) names.forEach { print(it) } else { close() }
+    if (second) names.forEach { print(it) } else (close())
+    ''',
+    '''
+    val port = if (secure) 443
+    else if (local) 8080
+    else (base + 80)
+    if (first) close()
+    ''',
+    '''
+    connect(if (secure) { 443 } else names.count { it.isEmpty() }, if (local) 1 else (2))
+    ''',
+    '''
+    do names.forEach { print(it) } while (secure)
+    ''',
+    '''
+    do print(host) while (local)
+    ''',
+    '''
+    if (secure) return port++
+    if (local) return host as String?
+    if (first) return names as List<String>?
+    @Suppress("UNUSED") val name = if (second) host else ""
+    if (local) close()
+    retry@ for (name in names) print(name)
+    if (secure) close()
+    with(host) { print(this) }
+    ''',
+    '''
+    connect(if (secure) buildMap<@Size(1) Int, Int>() else ports, if (local) 1 else 2)
+    ''',
+    '''
+    connect(if (secure) object : Closer(), Runnable { } else closer, if (local) 1 else 2)
+    ''',
 ])
 def test_statements_after_a_body_without_braces_are_siblings(body):
     source = f'fun open() {{{body}}}\nfun close(ready: Boolean) {{ if (ready) stop() }}\n'
@@ -287,6 +323,43 @@ def test_statements_after_a_body_without_braces_are_siblings(body):
         @Suppress("UNCHECKED_CAST") @kotlin.Deprecated("", level = first)
         (host as T).close { if (local) close() }
     else open()
+    ''',
+    '''
+    if (secure) return if (local) 1 else 2
+    ''',
+    '''
+    if (secure) return host?.let { if (local) print(it); it.length } ?: if (first) 1 else 2
+    ''',
+    '''
+    if (secure) for (name in names) print(name) else if (local) close() else for (name in names) print(name)
+    ''',
+    '''
+    if (secure) return port++ or
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) return port as Int? to
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) return ports as List<Int>? to
+        if (local) { 1 } else { 2 }
+    ''',
+    '''
+    if (secure) buildMap<@Size(1) Int, Int> { if (local) put(1, 2) }
+    ''',
+    '''
+    if (secure) names.forEach()
+    retry@ { if (local) print(it) }
+    ''',
+    '''
+    if (secure) names.forEach()
+    @Suppress("UNUSED") @Composable { if (local) print(it) }
+    ''',
+    '''
+    connect(if (secure) closer else object : Closer({ close() }), Runnable {
+        override val ready = if (local) { 1 } else { 2 }
+    })
     ''',
 ])
 def test_structures_inside_a_body_without_braces_are_nested(body):
