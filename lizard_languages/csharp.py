@@ -100,7 +100,7 @@ class CSharpReader(CLikeReader):
         # a function or class in the surrounding source.
         for token in tokens:
             if not isinstance(token, _InterpolationPart):
-                if token is _NULLABLE_QUESTION:
+                if token is _NULLABLE_QUESTION and token in self.conditions:
                     self.context.add_condition(-1)
                 if pair:
                     declaration(token)
@@ -108,7 +108,7 @@ class CSharpReader(CLikeReader):
                 else:
                     for consume in consumers:
                         consume(token)
-            elif token is _INTERPOLATED_NULLABLE_QUESTION:
+            elif token is _INTERPOLATED_NULLABLE_QUESTION and token in self.conditions:
                 self.context.add_condition(-1)
             yield token
         for state in self.parallel_states:
@@ -118,14 +118,15 @@ class CSharpReader(CLikeReader):
 
 # Code after the `?` of a nullable type. A branch of a conditional or an index
 # cannot continue like this. A plain name decides only with the token after it.
-_GAP = r'(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*'
+_COMMENT = r'//[^\r\n\x85\u2028\u2029]*[\r\n\x85\u2028\u2029]|/\*(?:[^*]|\*(?!/))*\*/'
+_GAP = r'(?:\s|' + _COMMENT + r')*'
 # Raw, interpolated and escaped strings do not match, so their `?` stays a decision.
 _PARAMETER = (r'(?:[^(){};"\'/$#]|"(?!"")[^"\\\n]*"|\'(?:[^\'\\\n]|\\.)+\''
-              r'|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*')
+              r'|' + _COMMENT + r')*')
 _PARAMETERS = r'\(' + _PARAMETER + r'(?:\(' + _PARAMETER + r'\)' + _PARAMETER + r')*\)'
 _AFTER_NULLABLE = re.compile(
     _GAP + r'(?:[]),;:?<>|=}{]|!=|&&'
-    r'|\[[\s,]*\](?!' + _GAP + r'[:#])'
+    r'|\[[\s,]*\](?!' + _GAP + r'(?:[:#]|!(?!=)))'
     r'|(?:is|as)(?=[\s/])|where\b' + _GAP + r'@?\w+' + _GAP + r':'
     # These words can start a branch that looks like a declaration.
     r'|(?!(?:new|delegate|async|static)\b)(?:'
