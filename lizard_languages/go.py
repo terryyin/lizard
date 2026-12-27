@@ -27,9 +27,9 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
         state = GoStates(context)
         self.parallel_states = [state]
         state.reading_tokens = False
-        # Directives that the state machine has not reached yet.
+        # The position and the metrics of each directive that the state
+        # machine has not reached yet.
         self._directives = []
-        self._directives_reached = 0
         # The analyzer consumes tokens lazily. It can tell us when a header
         # needs its braces marked. Standalone tokenizers mark all of them.
         if self.generate_tokens is GoReader.generate_tokens:
@@ -79,8 +79,8 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
             if not token.isspace():
                 if directives:
                     if type(token) is str:  # pylint: disable=C0123
-                        token = _TokenAfterDirective(token)
-                    token.directives_before = self._directives_reached + len(directives)
+                        token = _PlacedToken(token)
+                    token.position = self.context.fileinfo.token_count
                 yield token
             elif token == '\n':
                 if state.array_literal:
@@ -94,11 +94,15 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
         consume = state.__call__
         directives = self._directives
         state.reading_tokens = True
+        position = 0
         try:
             for token in tokens:
                 if directives:
-                    self._reach_directives(getattr(token, 'directives_before', 0))
+                    # An extension can drop tokens or replace them.
+                    position = getattr(token, 'position', position)
+                    self._apply_directives(position)
                 consume(token)
+                position += 1
                 yield token
         finally:
             state.reading_tokens = False
@@ -107,25 +111,25 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
         self.eof()
 
     def forgive(self, metrics=None):
-        """Wait for the next token: an extension that reads ahead can hold
+        """Wait for the state machine: an extension that reads ahead can hold
         tokens that come before the directive."""
-        self._directives.append(metrics)
+        self._directives.append((self.context.fileinfo.token_count, metrics))
 
     def end_of_tokens(self):
-        self._reach_directives(self._directives_reached + len(self._directives))
+        self._apply_directives(self.context.fileinfo.token_count)
 
-    def _reach_directives(self, count):
-        while self._directives_reached < count:
-            self._directives_reached += 1
-            metrics = self._directives.pop(0)
+    def _apply_directives(self, position):
+        directives = self._directives
+        while directives and directives[0][0] <= position:
+            _, metrics = directives.pop(0)
             if metrics is None:
                 self.context.forgive_next_function()
             else:
                 self.context.forgive_metrics(metrics)
 
 
-class _TokenAfterDirective(str):
-    """It tells the state machine how many directives come before it."""
+class _PlacedToken(str):
+    """A token that knows how many tokens come before it."""
 
 
 class GoStates(GoLikeStates):  # pylint: disable=R0903
