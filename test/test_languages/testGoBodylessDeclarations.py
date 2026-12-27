@@ -287,6 +287,18 @@ def test_directive_on_the_line_of_a_result_with_braces():
     assert forgiven(f'func hash() [len([1]int{{}})]byte {ALL}\n{SIGN}') == [('sign x int', [])]
 
 
+def test_directive_applies_when_an_extension_changes_the_tokens():
+    def copies(tokens, _reader):
+        return (''.join(list(token)) for token in tokens)
+
+    def without_logs(tokens, _reader):
+        return (token for token in tokens if token != 'log')
+
+    source = f'func reset() {{\n    log.Print()\n    {ALL}\n    log.Print()\n}}\n{SIGN}'
+    for extension in (copies, without_logs):
+        assert forgiven(source, [extension]) == [('sign x int', [])], extension.__name__
+
+
 def forgiven(source, extensions=(), held_tokens=0):
     analyzer = FileAnalyzer(get_extensions([*extensions] + [read_ahead] * held_tokens))
     functions = analyzer.analyze_source_code('p.go', 'package p\n' + source).function_list
