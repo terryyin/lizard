@@ -1,0 +1,167 @@
+import pytest
+
+from lizard import FileAnalyzer, get_extensions
+from .testGo import get_go_function_list
+
+
+# A declaration that Go implements in assembly or links to another package.
+BODYLESS_DECLARATIONS = {
+    'no_result': 'func procyield(cycles uint32)',
+    'no_parameters': 'func publicationBarrier()',
+    'name': 'func fastrand() uint32',
+    'qualified_name': 'func runtimeNow() time.Time',
+    'pointer': 'func getg() *g',
+    'slice': 'func runtime_args() []string',
+    'array': 'func sum(data []byte) [32]byte',
+    'map': 'func environment() map[string][]string',
+    'channel': 'func timerChannel() <-chan time.Time',
+    'function': 'func hook() func(code int) error',
+    'function_without_result': 'func cleanup() func()',
+    'function_returning_a_function': 'func wrap() func() func(int)',
+    'empty_struct': 'func token() struct{}',
+    'struct': 'func bounds() struct{ low, high int }',
+    'channel_of_structs': 'func done() chan struct{}',
+    'interface': 'func source() interface{ Read(p []byte) (int, error) }',
+    'generic_result': 'func head() atomic.Pointer[node]',
+    'result_list': 'func mulWW(x, y Word) (z1, z0 Word)',
+    'result_list_over_lines':
+        'func cpuid(op uint32) (\n    eax, ebx uint32,\n    err interface{ Error() string },\n)',
+    'parameters_over_lines': 'func memmove(\n    to, from unsafe.Pointer,\n    n uintptr,\n)',
+    'method': 'func (d *digest) block(p []byte) int',
+    'type_parameters': 'func load[T any, P interface{ *T }](p P) T',
+    'semicolon': 'func fastrand() uint32;',
+    'line_comment': 'func runtime_args() []string // in package runtime',
+    'block_comment': 'func fastrand() uint32 /* see\n   the assembly */',
+    'pragma': '//go:noescape\nfunc memequal(a, b unsafe.Pointer) bool',
+    'two_in_a_row':
+        'func addVV(z, x []Word) Word\n\n//go:noescape\nfunc subVV(z, x []Word) Word',
+}
+
+SIGN = '''func sign(x int) int {
+    if x < 0 {
+        return -1
+    }
+    return 1
+}
+'''
+
+
+@pytest.mark.parametrize(
+    'declaration', BODYLESS_DECLARATIONS.values(), ids=BODYLESS_DECLARATIONS)
+def test_function_after_a_bodyless_declaration_keeps_its_own_result(declaration):
+    before = 'package p\n' + declaration + '\n\n'
+    assert measure(before + SIGN + 'func reset() {}\n') == [
+        measured('sign', start=before.count('\n') + 1, lines=6, ccn=2),
+        measured('reset', start=before.count('\n') + 7, lines=1, ccn=1)]
+
+
+@pytest.mark.parametrize(
+    'declaration', BODYLESS_DECLARATIONS.values(), ids=BODYLESS_DECLARATIONS)
+def test_bodyless_declaration_at_the_end_of_the_file_is_not_reported(declaration):
+    before = 'package p\n' + SIGN
+    for end in ('', '\n'):
+        assert measure(before + declaration + end) == [
+            measured('sign', start=2, lines=6, ccn=2)]
+
+
+@pytest.mark.parametrize('following', [
+    'type point struct { x, y int }',
+    'type visitor func(node int) bool',
+    'type (\n    point struct { x, y int }\n    size int\n)',
+    'var sizes = map[string]int{"word": 8}',
+    'var (\n    sizes = map[string]int{"word": 8}\n    limit int\n)',
+    'const pageSize = 4096',
+    'const (\n    pageSize = 4096\n)',
+])
+def test_declaration_after_a_bodyless_function_does_not_hide_the_next_function(following):
+    before = 'package p\nfunc fastrand() uint32\n' + following + '\n'
+    assert measure(before + SIGN) == [
+        measured('sign', start=before.count('\n') + 1, lines=6, ccn=2)]
+
+
+@pytest.mark.parametrize('following, name', [
+    ('func (d *digest) reset() { d.n = 0 }', 'reset'),
+    ('func clear[T any](s []T) { s = nil }', 'clear'),
+    ('func next() func() int { return nil }', 'next'),
+    ('var handler = func(code int) { exit(code) }', 'handler'),
+    ('var handler func(int) = func(code int) { exit(code) }', 'handler'),
+])
+def test_function_of_any_kind_after_a_bodyless_declaration(following, name):
+    assert measure('package p\nfunc fastrand() uint32\n' + following) == [
+        measured(name, start=3, lines=1, ccn=1)]
+
+
+def test_functions_on_one_line_after_a_semicolon():
+    assert measure('package p\nfunc fastrand() uint32; ' + SIGN) == [
+        measured('sign', start=2, lines=6, ccn=2)]
+
+
+@pytest.mark.parametrize('signature', [
+    'func bounds() struct{ low, high int } {',
+    'func source() interface{ Read(p []byte) (int, error) } {',
+    'func value() interface{} {',
+    'func counter() func() int {',
+    'func counter() func(d digest) reset {',
+    'func counters() (func() int, func(int)) {',
+    'func hooks() map[string]func(code int) error {',
+])
+def test_function_with_a_braced_or_function_result_keeps_its_body(signature):
+    name = signature[len('func '):signature.index('(')]
+    assert measure('package p\n' + signature + '\n    if ready { }\n    return nil\n}\n' + SIGN) == [
+        measured(name, start=2, lines=4, ccn=2),
+        measured('sign', start=6, lines=6, ccn=2)]
+
+
+def test_signature_over_lines_keeps_its_body():
+    assert measure('''package p
+func split(
+    path string,
+) (
+    dir func() string,
+    err error,
+) {
+    if path == "" { }
+    return
+}
+''' + SIGN) == [measured('split', start=2, lines=9, ccn=2),
+                measured('sign', start=11, lines=6, ccn=2)]
+
+
+def test_forgives_directive_before_a_bodyless_declaration_applies_to_it_only():
+    result = measure('package p\n// #lizard forgives\nfunc fastrand() uint32\n' + SIGN)
+    assert [f['name'] for f in result] == ['sign']
+
+
+def test_forgives_directive_after_a_bodyless_declaration_applies_to_the_next_function():
+    result = measure('package p\nfunc fastrand() uint32\n// #lizard forgives\n'
+                     + SIGN + 'func reset() {}\n')
+    assert [f['name'] for f in result] == ['reset']
+
+
+def test_forgives_directive_inside_the_next_function_applies_to_that_function():
+    result = measure('package p\nfunc fastrand() uint32\n'
+                     'func sign(x int) int {\n    // #lizard forgives\n    return x\n}\n'
+                     'func reset() {}\n')
+    assert [f['name'] for f in result] == ['reset']
+
+
+@pytest.mark.parametrize('before, after', [('', SIGN), (SIGN, '')])
+def test_bodyless_declaration_counts_outside_functions_like_a_variable(before, after):
+    def lines_and_tokens(declaration):
+        analyzer = FileAnalyzer(get_extensions(['outside']))
+        source = 'package p\n' + before + declaration + '\n' + after
+        return [(f.name, f.nloc, f.token_count)
+                for f in analyzer.analyze_source_code('p.go', source).function_list]
+
+    # Both declarations have one line and four tokens.
+    assert lines_and_tokens('func seed()') == lines_and_tokens('var seed *uint32')
+
+
+def measure(source):
+    return [measured(f.name, start=f.start_line, lines=f.end_line - f.start_line + 1,
+                     ccn=f.cyclomatic_complexity)
+            for f in get_go_function_list(source)]
+
+
+def measured(name, start, lines, ccn):
+    return {'name': name, 'start': start, 'lines': lines, 'ccn': ccn}
