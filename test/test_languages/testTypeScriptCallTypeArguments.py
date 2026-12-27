@@ -183,3 +183,73 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
 
     assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [
         ('foo', 1), ('next', 2)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx', 'vue'))
+@pytest.mark.parametrize('call', [
+    'useRef<() => void>(null)',
+    'useState<(() => void) | null>(null)',
+    'createContext<undefined | (() => QueryClient)>(undefined)',
+    'definePropType<\n  (value: number, type: "year" | "month") => string | number\n>(Function)',
+    'defineProps<{ format(value: Date): string; range: (value: Date) => boolean }>()',
+    'wrap<Map<string, Array<(size: number) => void>>>(sizes)',
+    'load<new (size: number) => Panel>(Panel)',
+    'pick<Panel extends (() => infer R) ? R : never>(panel)',
+    'sort<readonly (() => void)[]>(sizes)',
+    'filter<(value: Panel) => value is (Panel & Closed)>(isClosed)',
+    'load<() => import("./panel").Panel>(Panel)',
+    'read?.<(key: string) => void>(key)',
+    'vi.fn<(key: string) => void>()',
+    'items[0]<() => void>(sizes)',
+    'styled.div<{ onClose: () => void }>`color: red`',
+    'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
+])
+def test_function_type_in_call_type_arguments_is_not_a_function(suffix, call):
+    source = f"""const setting = {call}
+const open = (flag: boolean) => {{ return flag ? {call} : null }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    lines = call.count('\n')
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.cognitive_complexity)
+            for f in result.function_list] == [
+        ('open', 2 + lines, 2 + 2 * lines, 2, 1), ('after', 3 + 2 * lines, 3 + 2 * lines, 2, 1)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_function_type_keeps_the_callback_of_its_call(suffix):
+    source = """createRenderEffect<() => void>((unmount) => {
+  if (unmount) unmount();
+});
+class Panel {
+  private close = signal<(event: Event) => void>((event) => event.stop());
+  open(ready: boolean) { return ready ? 1 : 0; }
+}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
+            for f in result.function_list] == [
+        ('(anonymous)', 1, 3, 2, ['unmount']), ('(anonymous)', 5, 5, 1, ['event']),
+        ('open', 6, 6, 2, ['ready'])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('comparison', [
+    'check(size < sizes.filter((item) => item.ok).length, limit > (size))',
+    'check(size < (sizes.filter((item) => item.ok).length), limit > (size))',
+    'check(size < sizes.findIndex(item => item.ok), limit > (size))',
+    'size < (import("./sizes").then(() => limit)) > (limit)',
+])
+def test_callback_between_two_comparisons_is_a_function(suffix, comparison):
+    source = f"""function measure(size: number, limit: number) {{ return {comparison}; }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [
+        ('(anonymous)', 1), ('measure', 1), ('after', 2)]
