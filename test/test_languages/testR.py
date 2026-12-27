@@ -45,6 +45,23 @@ class TestRTokenizer(unittest.TestCase):
         self.check_tokens(['x', ' ', '%in%', ' ', 'y'], 'x %in% y')
         self.check_tokens(['x', ' ', '%*%', ' ', 'y'], 'x %*% y')
         self.check_tokens(['x', ' ', '%>%', ' ', 'y'], 'x %>% y')
+        self.check_tokens(['n', ' ', '%%', ' ', '2', ' ', '%%', ' ', '3'], 'n %% 2 %% 3')
+
+    def test_operator_with_any_text_between_percent_signs(self):
+        for operator in ('%||%', '%|%', '%&&%', '%<>%', '%+%', '%!in%', '%w/o%', '%==%', '%"%'):
+            self.check_tokens(['x', ' ', operator, ' ', 'y'], 'x ' + operator + ' y')
+            self.check_tokens(['x', operator, 'y'], 'x' + operator + 'y')
+
+    def test_operator_ends_on_its_line(self):
+        self.check_tokens(['%', '\n', 'x', ' ', '%in%', ' ', 'y'], '%\nx %in% y')
+
+    def test_percent_signs_in_strings_and_comments(self):
+        self.check_tokens(['"50% "', '||', "' 5%'"], '"50% "||\' 5%\'')
+        self.check_tokens(['x', '# 5% ', '\n', '||', '# 5%'], 'x# 5% \n||# 5%')
+
+    def test_pipe(self):
+        self.check_tokens(['x', ' ', '|>', ' ', 'head', '(', ')'], 'x |> head()')
+        self.check_tokens(['x', '|', 'y', '>', '1'], 'x|y>1')
 
     def test_namespace_operators(self):
         """Test R namespace operators."""
@@ -584,6 +601,43 @@ class TestROperators(unittest.TestCase):
         current_ccn = functions[0].cyclomatic_complexity
         self.assertEqual(6, current_ccn,
                         "Vectorized operators represent conditional logic")
+
+    def test_pipe_is_a_call(self):
+        code = '''
+        public_names <- function(package) {
+            names <- package |> getNamespaceExports() |>
+                sort() |>
+                (\\(name) name[nzchar(name) | FALSE])()
+            names
+        }
+        next_one <- function(x) x |> head()
+        '''
+        self.assertEqual([("public_names", 2, 2), ("next_one", 8, 1)], self.measure(code))
+
+    def test_user_operator_is_a_call(self):
+        for operator in ('%|%', '%&&%', '%&%', '%|W|%', '%in%', '%%'):
+            code = "f <- function(x, y) {\n  x " + operator + " y || x\n}\ng <- function(x) x\n"
+            self.assertEqual([("f", 1, 2), ("g", 4, 1)], self.measure(code), operator)
+
+    def test_null_coalescing_counts_as_one_decision(self):
+        """`x %||% y` is `if (is.null(x)) y else x`, as `x ?? y` in other languages."""
+        code = '''
+        line_width <- function(data, params) {
+            data$linewidth %||% params$linewidth %||% 0.5
+        }
+        next_one <- function(x) x
+        '''
+        self.assertEqual([("line_width", 2, 3), ("next_one", 5, 1)], self.measure(code))
+
+    def test_only_logical_operators_add_cognitive_complexity(self):
+        for expression, expected in (("x %||% y", 0), ("x |> head() |> tail()", 0), ("x %&&% y", 0),
+                                     ("x || y", 1), ("(x %||% y) || z", 1)):
+            result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+                "a.R", "f <- function(x, y, z) {\n  " + expression + "\n}\n")
+            self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], expression)
+
+    def measure(self, code):
+        return [(f.name, f.start_line, f.cyclomatic_complexity) for f in get_r_function_list(code)]
 
 
 class TestRFileExtensions(unittest.TestCase):
