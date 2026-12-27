@@ -11,8 +11,8 @@ def perl_nesting(body):
     return nesting(code)
 
 
-def nesting(code):
-    analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+def nesting(code, *extensions):
+    analyzer = FileAnalyzer(get_extensions(['nd', 'ns', *extensions]))
     functions = analyzer.analyze_source_code('delivery.pl', code).function_list
     return [(f.name, f.max_nesting_depth, f.max_nested_structures) for f in functions]
 
@@ -134,13 +134,12 @@ class TestPerlNesting(unittest.TestCase):
                     [('<anonymous>', 1, 1), ('deliver', 2, 2), ('audit', 1, 1)], perl_nesting(body))
 
     def test_loop_outside_subs(self):
-        analyzer = FileAnalyzer(get_extensions(['ns', 'outside']))
-        result = analyzer.analyze_source_code('delivery.pl', """
+        code = """
             until ($queue->is_empty) {
                 unless ($paused) { send_next($queue); }
             }
-        """)
-        self.assertEqual([2], [f.max_nested_structures for f in result.function_list])
+        """
+        self.assertEqual([('*global*', 2, 2)], nesting(code, 'outside'))
 
 
 class TestPerlNamesInNesting(unittest.TestCase):
@@ -172,7 +171,7 @@ class TestPerlNamesInNesting(unittest.TestCase):
         for word in ('unless', 'until', 'elsif'):
             with self.subTest(word=word):
                 code = "sub %s {\n if ($ready) { report(); }\n}" % word
-                self.assertEqual([(word, 1, 1)], nesting(code))
+                self.assertEqual([(word, 1, 1), ('*global*', 0, 0)], nesting(code, 'outside'))
 
     def test_modifier_after_a_variable_named_sub(self):
         self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting("$name = $sub unless $name;"))
