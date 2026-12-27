@@ -120,6 +120,28 @@ class TestPerlNesting(unittest.TestCase):
     def test_modifier_after_process_id(self):
         self.assert_nesting(1, 1, "kill 'TERM', $$ unless $ready;")
 
+    def test_callback_counts_only_its_own_structures(self):
+        for word in ('unless', 'until', 'if', 'elsif'):
+            with self.subTest(word=word):
+                body = """
+                    if ($express) { fly(); }
+                    %s ($grounded) {
+                        on_arrival(sub { return unless $ready; });
+                        if ($verbose) { report(); }
+                    }
+                """ % word
+                self.assertEqual(
+                    [('<anonymous>', 1, 1), ('deliver', 2, 2), ('audit', 1, 1)], perl_nesting(body))
+
+    def test_loop_outside_subs(self):
+        analyzer = FileAnalyzer(get_extensions(['ns', 'outside']))
+        result = analyzer.analyze_source_code('delivery.pl', """
+            until ($queue->is_empty) {
+                unless ($paused) { send_next($queue); }
+            }
+        """)
+        self.assertEqual([2], [f.max_nested_structures for f in result.function_list])
+
 
 class TestPerlNamesInNesting(unittest.TestCase):
 
