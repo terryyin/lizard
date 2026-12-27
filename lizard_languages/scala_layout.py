@@ -99,7 +99,7 @@ class Layout:
         return token == 'case' or not (
             self._waits or self._previous in CONTINUES_AT_LINE_END or token in _CONTINUES
             or isinstance(token, LeadingInfixName) or token[0] in '&|*/%<>=^:'
-            or len(token) > 1 and token[0] in '+-!~')
+            or len(token) > 1 and token[0] in '+-!')
 
     def _open_block(self, indent, kind='block'):
         self._groups.append(_Group(kind, indent, function=self._context.current_function))
