@@ -1412,6 +1412,20 @@ sub marker { return 1 if $_[0]; return 0; }
                     [('usage', 1 + ('unless' in opener)), ('marker', 2)],
                     [(f.name, f.cyclomatic_complexity) for f in functions])
 
+    def test_heredoc_with_a_quoted_number_as_label_is_text(self):
+        code = """sub check {
+    fresh_perl_is <<~'72406', "foobar";
+    { if
+    72406
+}
+sub marker { return 1; }
+"""
+        functions = analyze_file.analyze_source_code("check.pl", code).function_list
+
+        self.assertEqual(
+            [('check', 1, 5, 1), ('marker', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
     def test_shift_is_not_a_heredoc(self):
         for shift in ('return 1 << 3', 'return $x << $y', 'return FLAG << 2', 'return FLAG <<SHIFT',
                       'return $h{x} << 1', 'return f(x) <<8', 'print $x << 3', 'print $x<<SHIFT', 'print $x << "2"',
