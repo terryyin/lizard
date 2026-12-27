@@ -2,6 +2,7 @@ import unittest
 
 from lizard import FileAnalyzer, get_extensions
 from lizard_ext.lizardns import LizardExtension as NestedStructure
+from .testReaderNestedStructures import NestedStructuresTest
 
 
 class TestJavaScriptNestedStructures(unittest.TestCase):
@@ -114,6 +115,149 @@ class TestJavaScriptNestedStructures(unittest.TestCase):
         self.assertEqual(
             [('handle', 0), ('configure', 2)],
             self.nested_structures("a.cjs", code))
+
+
+class TestJavaScriptCallbackNestedStructures(NestedStructuresTest):
+    """A function counts its own structures, and not those around it."""
+
+    NEXT = "\nfunction next(a) { if (a) {} }"
+
+    def assert_structures(self, expected, body, filenames=('a.js', 'a.ts', 'a.jsx', 'a.tsx')):
+        """The enclosing function keeps its count after the nested one."""
+        for filename in filenames:
+            with self.subTest(filename=filename, body=body):
+                code = "function outer(a, b) {" + body + "}" + self.NEXT
+                self.assertEqual(expected + [('next', 1)],
+                                 self.nested_structures(filename, code))
+
+    def test_callback_in_a_structure(self):
+        for callback in ("function (x) { if (x) {} }", "x => { if (x) {} }",
+                         "({ x }, { y } = {}) => { if (x) {} }",
+                         "async function ({ x }) { if (x) {} }"):
+            for structure in ("if (a)", "for (const c of b)", "while (a)", "try"):
+                end = " finally {}" if structure == "try" else ""
+                self.assert_structures(
+                    [('(anonymous)', 1), ('outer', 2)],
+                    f"{structure} {{ a.map({callback}); if (b) {{}} }}{end}")
+
+    def test_callbacks_in_a_promise_chain(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('(anonymous)', 2), ('(anonymous)', 1), ('outer', 2)], """
+            if (a) {
+              b.then(x => { if (x) {} })
+                .catch(e => { if (e) { while (e.next()) {} } })
+                .finally(() => { if (a) {} });
+              if (b) {}
+            }""")
+
+    def test_callback_in_an_arrow_with_an_expression_body(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('(anonymous)', 0), ('outer', 2)],
+            "if (a) { a.map(x => b.map({ x }, y => { if (y) {} })); if (b) {} }")
+
+    def test_callback_in_a_callback(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('(anonymous)', 2), ('outer', 2)], """
+            if (a) {
+              a.map(x => {
+                for (const y of x) { b.map(z => { if (z) {} }); if (y) {} }
+              });
+              if (b) {}
+            }""")
+
+    def test_callback_as_a_braceless_body(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('outer', 2)],
+            "for (const c of b) if (a) c.map(x => { if (x) {} }); if (b) {}")
+
+    def test_immediately_invoked_functions(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('(anonymous)', 1), ('outer', 2)], """
+            if (a) {
+              (function () { if (b) {} })();
+              (() => { if (b) {} })();
+              if (b) {}
+            }""")
+
+    def test_methods_of_an_object_and_a_class(self):
+        self.assert_structures(
+            [('run', 1), ('stop', 1), ('get', 1), ('done', 1), ('outer', 2)], """
+            if (a) {
+              use({ run({ x }) { if (x) {} }, stop: () => { if (b) {} } });
+              class Job { get(x) { if (x) {} } done = () => { if (b) {} } }
+              if (b) {}
+            }""")
+
+    def test_function_with_object_patterns_and_defaults(self):
+        self.assert_structures(
+            [('inner', 2), ('outer', 2)], """
+            if (a) {
+              function inner({ x } = {}, y = {}) { if (x) { if (y) {} } }
+              if (b) {}
+            }""")
+
+    def test_callback_with_object_types(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('outer', 2)], """
+            if (a) {
+              b.map((x: { y: string }): { z: string } => { if (x.y) {} return { z: x.y }; });
+              if (b) {}
+            }""", ('a.ts', 'a.tsx'))
+
+    def test_callback_in_a_jsx_attribute(self):
+        self.assert_structures(
+            [('(anonymous)', 1), ('outer', 2)],
+            "if (a) { b = <p onClick={() => { if (b) {} }}>{a}</p>; if (b) {} }",
+            ('a.jsx', 'a.tsx'))
+
+    def test_callback_outside_a_function(self):
+        for filename in ('a.js', 'a.ts', 'a.jsx', 'a.tsx'):
+            with self.subTest(filename=filename):
+                self.assertEqual(
+                    [('(anonymous)', 1), ('next', 1)], self.nested_structures(
+                        filename, "if (a) { a.map(x => { if (x) {} }); }" + self.NEXT))
+
+    def test_callback_in_a_vue_component(self):
+        self.assertEqual(
+            [('(anonymous)', 1), ('load', 2)], self.nested_structures('a.vue', """
+            <script>
+            export default { methods: {
+              load(a) { if (a) { a.map(x => { if (x) {} }); if (a.b) {} } }
+            } }
+            </script>
+            """))
+
+    def test_svelte_component_keeps_the_structures_outside_its_functions(self):
+        self.assertEqual(
+            [('(anonymous)', 1), ('(anonymous)', 1), ('(component)', 3)],
+            self.nested_structures('a.svelte', """
+            <script>
+              const sizes = { small: 1 };
+              if (a) { a.map(x => { if (x) {} }); }
+            </script>
+            {#if a}{#each b as c}
+              <p on:click={() => { if (c) {} }}>x</p>{#if c}y{/if}
+            {/each}{/if}
+            """))
+
+    def test_template_expression_keeps_the_structures_around_it(self):
+        for template in ("`${a}`", "`<${a}> ${b}</${a}>`", "`${{ a }.a}`", "`${`${a}`}`",
+                         "`${except}`", "`${b.map(x => { if (x) {} })}`"):
+            code = f"""
+            function outer(a, b) {{
+              if (a) {{
+                b.map(x => {{ if (x) {{ log({template}); if (b) {{}} }} }});
+                log({template});
+                if (b) {{}}
+              }}
+            }}
+            function other(a) {{ if (a) log({template}); else for (const b of a) {{}} }}
+            """
+            for filename in ('a.js', 'a.ts', 'a.jsx', 'a.tsx'):
+                with self.subTest(filename=filename, template=template):
+                    self.assertEqual(
+                        [('(anonymous)', 2), ('outer', 2), ('other', 2)],
+                        self.nested_structures(filename, code))
 
 
 class TestJavaScriptNestedStructuresWithoutSemicolons(unittest.TestCase):

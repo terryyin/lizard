@@ -105,7 +105,7 @@ def test_type_literal_does_not_end_the_statement_around_the_call(suffix):
     result = analyzer.analyze_source_code(filename, code)
 
     assert [(f.name, f.cyclomatic_complexity, f.max_nesting_depth, f.max_nested_structures)
-            for f in result.function_list] == [('(anonymous)', 2, 1, 2), ('load', 2, 1, 1)]
+            for f in result.function_list] == [('(anonymous)', 2, 1, 1), ('load', 2, 1, 1)]
 
 
 @pytest.mark.parametrize('order', [('cognitive', 'nd'), ('nd', 'cognitive')])
