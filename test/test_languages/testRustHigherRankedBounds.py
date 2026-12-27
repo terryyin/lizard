@@ -1,3 +1,5 @@
+from time import process_time
+
 from lizard import FileAnalyzer, get_extensions
 
 
@@ -63,22 +65,30 @@ pub fn comment() { let _ = read as for/* any */<
     // line
     'a> fn(&'a u8); }
 pub fn empty() { let _: for<> fn() = run; }
-pub fn raw() { let _: for<'r#a> fn(&'r#a u8) = read; }
-pub fn attribute() { let _: for<#[allow(unused)] 'a> fn(&'a u8) = read; }
 pub fn next(ready: bool) { if ready { run(); } }
 """
 
-    # A raw string or an attribute selects another tokenizer path.
+    # An attribute or a raw string selects another tokenizer path.
     results = [metrics(source), metrics('#[inline]\n' + source), metrics('const NAME: &str = r"x";\n' + source)]
 
     assert results == [[
         ('spaces', 1, 0, 0, 0),
         ('comment', 1, 0, 0, 0),
         ('empty', 1, 0, 0, 0),
-        ('raw', 1, 0, 0, 0),
-        ('attribute', 1, 0, 0, 0),
         ('next', 2, 1, 1, 1),
     ]] * 3
+
+
+def test_a_hash_in_a_binder():
+    source = """\
+pub fn raw() { let _: for<'r#a> fn(&'r#a u8) = read; }
+pub fn attribute() { let _: for<#[allow(unused)] 'a> fn(&'a u8) = read; }
+pub fn next(ready: bool) { if ready { run(); } }
+"""
+
+    result = metrics(source)
+
+    assert result == [('raw', 1, 0, 0, 0), ('attribute', 1, 0, 0, 0), ('next', 2, 1, 1, 1)]
 
 
 def test_a_binder_in_a_match_subject_keeps_the_arms():
@@ -106,6 +116,16 @@ pub fn pair(read: for<'a> fn(&'a u8)) { for (a, b) in pairs() { if a > b { read(
         ('qualified_pattern', 3, 2, 2, 3),
         ('pair', 3, 2, 2, 3),
     ]
+
+
+def test_comments_with_the_word_for_are_read_in_linear_time():
+    source = "// for //\n" * 20000 + "pub fn next(ready: bool) { if ready { run(); } }\n"
+    start = process_time()
+
+    result = metrics(source)
+
+    assert result == [('next', 2, 1, 1, 1)]
+    assert process_time() - start < 2
 
 
 def metrics(source):
