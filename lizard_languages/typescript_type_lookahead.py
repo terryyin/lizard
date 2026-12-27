@@ -73,9 +73,9 @@ def confirmed_call_type_list(tokens, state):
 
 
 def call_type_argument_list(tokens, state, property_value=False):
-    """The length of the type arguments after an accepted '<' and before '(',
-    or 0, and whether they are plain references. Only a property value
-    accepts other types."""
+    """The length of the type arguments after an accepted '<' and before '('
+    or a template, or 0, and whether they are plain references. Other types
+    need a function type or a property value to rule out a comparison."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
     import_specifier_depth = 0
@@ -96,16 +96,18 @@ def call_type_argument_list(tokens, state, property_value=False):
             if before == 'typeof' and previous == 'import' and token == '(':
                 import_specifier_depth = 1
                 continue
-        several = arguments.several
+        type_list = arguments
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.
-            if not simple and not (property_value and several):
+            function_type = type_list.holds_function_type
+            if not (simple or function_type or property_value and type_list.several):
                 break
             for _, follower in tokens:
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
-                return (length if follower == '(' else 0), simple
+                takes_types = follower == '(' or function_type and follower[0] == '`'
+                return (length if takes_types else 0), simple
             break
         if arguments is None:
             break

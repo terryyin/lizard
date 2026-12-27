@@ -1,6 +1,7 @@
 """Recognize type argument lists and the operands that can take them."""
 
-from .javascript_expression import JSXMarkup, OPERAND_WORDS, starts_statement
+from .javascript_expression import (
+    JSXMarkup, OPERAND_WORDS, ends_expression, starts_statement)
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 
 
@@ -14,6 +15,8 @@ _NON_TYPE_OPERATORS = frozenset((
     '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^'))
 _TYPE_SEPARATORS = frozenset(('<', '>', ',', '|', '&'))
 _TYPE_PREFIXES = frozenset(('<', ',', '.', '|', '&', 'keyof', 'readonly'))
+# A type in parentheses can follow these words.
+_TYPE_GROUP_PREFIXES = frozenset(('extends', 'readonly', 'is', 'import'))
 # These tokens cannot be operands of a greater-than comparison.
 _STATEMENTS_ONLY = frozenset((
     'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'try',
@@ -83,9 +86,15 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self._previous = '<'
         self.simple = True
         self.several = False
+        self._arrow = self._runtime_call = False
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
+
+    @property
+    def holds_function_type(self):
+        """Whether an arrow in the list belongs to a type, not to a callback."""
+        return self._arrow and not self._runtime_call
 
     def __call__(self, token):
         """Return the next state and whether this token closes the list."""
@@ -104,14 +113,19 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             self._qualify_query_operand and self._previous == 'typeof'
             and token not in _EXPRESSION_PREFIXES
             and token.replace('$', '_').isidentifier())
-        self._previous = token
         argument = self._argument
+        previous, self._previous = self._previous, token
         if argument is None:
             if token == '>':  # An optional trailing comma.
                 return None, True
             if token == '...':  # `{ low: a < b, ...rest }`
                 return None, False
             argument = self._argument = TypeScriptTypeAnnotationStates(None)
+        if token == '=>':
+            self._arrow = True
+        elif (token == '(' and not argument.in_type_literal
+              and previous not in _TYPE_GROUP_PREFIXES and ends_expression(previous)):
+            self._runtime_call = True   # `sizes.filter((item) => item.ok)`
         if argument.mismatched_closer(token):
             return None, False
         if argument(token):
