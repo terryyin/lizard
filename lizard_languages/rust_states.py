@@ -14,7 +14,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
     # In a match arm, an `if` after one of these is not a guard.
     _OPERAND_KEYWORDS = frozenset(('return', 'break', 'match', 'while', 'if', 'in', 'else'))
-    # Whether an `if` came after the last `=>`.
+    # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
 
     def __init__(self, context, in_match_arms=False):
@@ -44,7 +44,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             return not state._guarded
         # The "if" of a guard follows a pattern. Any other "if" starts an operand.
         last = state.last_token
-        return last == '..' or last not in self._OPERAND_KEYWORDS and (
+        return last == '..' or last is not None and last not in self._OPERAND_KEYWORDS and (
             last[-1].isalnum() or last[-1] in '_)]}"\'#')
 
     def _state_global(self, token):
@@ -53,7 +53,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                 if self._seen_match_arm:
                     self.context.add_condition()
                 self._seen_match_arm = True
-                self._guarded = False
+                if not self._paren_depth:
+                    self._guarded = False
             return
         if token == 'match':
             self._match_subject_nesting = 0
@@ -179,7 +180,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             return True
         if token == 'if':
             self._if_body_depths.append(self._paren_depth)
-            self._guarded = True
+            if not self._paren_depth:
+                self._guarded = True
             return False
         if (token == '{' and self._if_body_depths
                 and self._paren_depth == self._if_body_depths[-1]):
