@@ -200,10 +200,13 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'load<() => import("./panel").Panel>(Panel)',
     'read?.<(key: string) => void>(key)',
     'vi.fn<(key: string) => void>()',
-    'mergeProps<(size: number) => Panel, Panel>(sizes)',
+    'mergeProps<(size: number) => Panel, () => void, Panel>(sizes)',
     'useState<(() => void) | null,>(null)',
     'items[0]<() => void>(sizes)',
     'styled.div<{ onClose: () => void }>`color: red`',
+    'assert<(value: Panel) => asserts value is Closed>(isClosed)',
+    'load<abstract new () => Panel>(Panel)',
+    'run<<T>(value: T) => T>(sizes)',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
 ])
 def test_function_type_in_call_type_arguments_is_not_a_function(suffix, call):
@@ -251,6 +254,8 @@ class Panel {
     'check(size < limit, () => { sizes.sort(); }, size > (limit))',
     'check(size < limit, () => ({ ...sizes, size }), size > (limit))',
     'check(this.size < this.limit, () => size, this.size > (limit))',
+    'size < sizes.findIndex?.((item) => item.ok) > (limit)',
+    'size < (import("./sizes").then(() => limit)) > (limit)',
 ])
 def test_callback_between_two_comparisons_is_a_function(suffix, comparison):
     source = f"""function measure(size: number, limit: number) {{ return {comparison}; }}
@@ -265,7 +270,9 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('statement', [
-    'sizes.sort((item) => item.ok)', 'notify?.((item) => item.ok)', 'count<Item>((item) => item.ok)'])
+    'sizes.sort((item) => item.ok)', '$emit((item) => item.ok)',
+    'notify?.((item) => item.ok)', 'count<Item>((item) => item.ok)',
+])
 def test_callback_in_a_statement_between_two_comparisons_is_a_function(suffix, statement):
     source = f"""function measure(size: number, limit: number) {{
   inside = size < limit
