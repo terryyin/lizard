@@ -78,6 +78,8 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
                 if state.array_literal:
                     state.statemachine_before_return()
                 yield token
+        # An extension can close the last function before the reader ends.
+        state.end_of_source()
 
     def __call__(self, tokens, reader):
         self.context = reader.context
@@ -98,6 +100,8 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
     """Distinguish declarations, literals and function types before opening one."""
 
     _PARAMETER_BRACKETS = {'(': 1, ')': -1, '[': 1, ']': -1, '{': 1, '}': -1}
+    # Without a body, a function ends before the next top-level declaration.
+    _DECLARATION_ENDS = frozenset((';', 'type', 'var', 'const'))
     # In a result such as `[size(Header{})]byte`. Every brace makes a new state.
     array_literal = False
 
@@ -117,10 +121,7 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
             self.statemachine_return()
 
     def _start_function(self, token, name=''):
-        if isinstance(token, GoToken):
-            kind, count, parameters = token.signature
-        else:
-            kind, count, parameters = 'declaration', 0, 0
+        kind, count, parameters = self._signature(token)
         if kind == 'type' or (kind == 'literal' and
                               self.last_token in (']', 'chan', '*')):
             self._signature_tokens = count
@@ -139,6 +140,10 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         elif kind == 'declaration':
             self.context.push_new_function('')
             self._state = self._function_name
+
+    @staticmethod
+    def _signature(token):
+        return token.signature if isinstance(token, GoToken) else ('declaration', 0, 0)
 
     def _function_type(self, _):
         self._signature_tokens -= 1
@@ -192,8 +197,17 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
                 self.next(self._function_impl, token)
         elif token == '[':
             self.next(self._result_length, token)
-        elif token == ';' and self.array_literal:
-            self._finish_result()
+        elif self.array_literal:
+            if token == ';':
+                self._finish_result()
+        elif token in self._DECLARATION_ENDS or (
+                # A function type can be a part of the result.
+                token == 'func' and self._signature(token)[0] == 'declaration'):
+            self._abandon_bodyless_declaration(token)
+
+    def end_of_source(self):
+        if self._state == self._expect_function_impl and not self.array_literal:
+            self._abandon_bodyless_declaration(None)
 
     @GoLikeStates.read_inside_brackets_then('[]', '_expect_function_impl')
     def _result_length(self, token):
