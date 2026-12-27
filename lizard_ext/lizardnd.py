@@ -105,14 +105,15 @@ class LizardExtension(object):  # pylint: disable=R0903
             if implied_semicolons and implied_semicolons.before_token:
                 # The statement ends here as it does at a ";".
                 context.clear_prev_was_else()
-                for mark in getattr(implied_semicolons, 'in_function', ';'):
+                marks = getattr(implied_semicolons, 'in_function', None)
+                for mark in ';' if marks is None else marks:
                     if mark == '{':
                         context.open_block()
                     elif mark == '}':
                         l_depth = context.close_block()
-                    else:
-                        # In parentheses, only a statement of a block can end.
-                        # Its brace holds the levels around the block.
+                    elif marks or context.get_condition_depth() == 0:
+                        # A finder with its own marks also ends the statements
+                        # of a block in parentheses.
                         l_depth = context.end_statement()
             if token in depth_tokens \
                     and (type(token) is str or not getattr(token, 'is_type_argument', False)) \

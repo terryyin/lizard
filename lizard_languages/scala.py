@@ -24,7 +24,7 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
-_SIGNS = ('+', '-')
+_PREFIXES = ('+', '-', '!', '~')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -107,7 +107,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         pending = None
         for token in tokens:
             if pending is not None:
-                is_infix = token.isspace() if pending in _SIGNS else _symbolic_suffix(token)
+                is_infix = _symbolic_suffix(token) or pending in _PREFIXES and token.isspace()
                 yield LeadingInfixName(pending) if is_infix else pending
                 pending = None
             if name_part is not None:
@@ -131,7 +131,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
                         open_bodies.end_before_line(token, line_start == 2)
-                        if token in _SIGNS:
+                        if token in _PREFIXES:
                             # `+ a` continues the line before, and `+a` does not.
                             pending = token
                             line_start = 0
