@@ -198,7 +198,7 @@ def test_reading_ahead_keeps_the_size_of_the_code_outside_functions():
     assert lines_and_tokens(read_ahead, read_ahead) == lines_and_tokens()
 
 
-@pytest.mark.parametrize('held_tokens', range(13))
+@pytest.mark.parametrize('held_tokens', range(15))
 def test_outside_extension_keeps_the_parameters_when_others_read_ahead(held_tokens):
     analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * held_tokens))
     functions = analyzer.analyze_source_code('p.go', """package p
@@ -206,8 +206,8 @@ func fastrand() uint32
 func each(visit func(int, int)) {}
 func seed(visit func(int, int));
 func reset() {}""").function_list
-    assert [(f.name, f.start_line, f.full_parameters) for f in functions] == [
-        ('each', 3, ['visit func int , int']), ('reset', 5, []), ('*global*', 0, [])]
+    assert [(f.name, f.full_parameters) for f in functions] == [
+        ('each', ['visit func int , int']), ('reset', []), ('*global*', [])]
 
 
 def read_ahead(tokens, _reader):

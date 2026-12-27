@@ -44,6 +44,35 @@ class Test_order_of_the_outside_extension(unittest.TestCase):
                     [at_the_start] + get_extensions([]) + [first, second, past_the_end], exts[:-1])
                 self.assertIsInstance(exts[-1], Outside)
 
+    def test_outside_keeps_its_place_until_the_others_have_theirs(self):
+        def other(tokens, _): return tokens
+        def indexed(tokens, _): return tokens
+
+        for index, names, expected in (
+                (-1, [other, "outside", indexed], [other, indexed]),
+                (6, ["outside", other, indexed], [indexed, other])):
+            with self.subTest(index=index):
+                indexed.ordering_index = index
+                exts = get_extensions(names)
+                self.assertEqual(get_extensions([]) + expected, exts[:-1])
+                self.assertIsInstance(exts[-1], Outside)
+
+    def test_extension_that_is_equal_to_outside_keeps_its_place(self):
+        class EqualToOutside:
+            def __eq__(self, other):
+                return self is other or isinstance(other, Outside)
+
+        custom, outside = EqualToOutside(), Outside()
+        exts = get_extensions([custom, outside])
+        self.assertEqual([id(custom), id(outside)], [id(ext) for ext in exts[-2:]])
+
+    def test_ordering_index_must_be_a_number(self):
+        def custom(tokens, _): return tokens
+        custom.ordering_index = None
+
+        with self.assertRaises(TypeError):
+            get_extensions(["outside", custom])
+
     def test_extension_after_outside_can_read_ahead(self):
         for filename, source, expected in (
                 ("a.kt", "interface I { fun f(a: Int): Int }", ["*global*"]),
