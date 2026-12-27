@@ -88,6 +88,8 @@ class TestCsharpNullableTypes(unittest.TestCase):
                 'return ready ? Read(text // );\n) : text;',
                 'return ready ? is\u0301 : total;',
                 'return ready ? []\n#region Other\n: counts;\n#endregion',
+                'return ready ? []! : counts;',
+                'return ready ? // small\u2028 1 : 0\n;',
                 'return order?.Name;',
                 'return orders?[0];',
                 'return orders?[size];',
@@ -137,6 +139,17 @@ class Order
             ('Order::Next()', [], 1, 0),
         ], [(f.long_name, f.parameters, f.cyclomatic_complexity,
              f.max_nesting_depth) for f in functions])
+
+    def test_nullable_type_takes_back_only_a_counted_decision(self):
+        def ignore_ternaries(tokens, reader):
+            reader.conditions -= reader.ternary_operators
+            return tokens
+
+        for statement in ('int? count = null;', 'Log($"{(int?)value}");'):
+            with self.subTest(statement=statement):
+                function = FileAnalyzer(get_extensions([ignore_ternaries])).analyze_source_code(
+                    'shop.cs', 'class Shop { void Load() { %s } }' % statement).function_list[0]
+                self.assertEqual(1, function.cyclomatic_complexity)
 
     def metrics(self, statement):
         function = self.analyze(
