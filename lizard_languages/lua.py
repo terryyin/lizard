@@ -35,7 +35,7 @@ class LuaReader(RubylikeReader):
 
     def get_comment_from_token(self, token):
         if token.startswith("--"):
-            return token
+            return token.lstrip("-[=")
 
     def __init__(self, context):
         super(LuaReader, self).__init__(context)
