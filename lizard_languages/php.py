@@ -9,6 +9,7 @@ from itertools import compress, product
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
 from .php_states import MEMBER_ACCESS, PHPLanguageStates
+from .script_language import ScriptLanguageMixIn
 from .token_pattern import compiled_token_pattern
 
 _BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
@@ -135,6 +136,15 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                 return
         if source_code[current_pos:]:
             yield _InlineText('"' + source_code[current_pos:] + '"')
+
+    @staticmethod
+    def get_comment_from_token(token):
+        start = token[:1]
+        if start == '/':
+            return CCppCommentsMixin.get_comment_from_token(token)
+        if start == '#' and not getattr(token, 'starts_attribute', False):
+            return ScriptLanguageMixIn.get_comment_from_token(token)
+        return None
 
     def __init__(self, context):
         super(PHPReader, self).__init__(context)

@@ -249,6 +249,19 @@ $lookup = function & (array &$entries, string $key) {
         functions = get_php_function_list("<?php function foo(){m;if(a);} ?>")
         self.assertEqual(2, functions[0].cyclomatic_complexity)
 
+    def test_hash_comments_are_not_code(self):
+        def metrics(marker):
+            code = "<?php\nfunction foo(){\n  @ if while\n  @\n  return 1;\n}\n".replace("@", marker)
+            function = get_php_function_list(code)[0]
+            return function.nloc, function.token_count
+
+        self.assertEqual(metrics("//"), metrics("#"))
+
+    def test_forgive_in_hash_comment(self):
+        for comment in ("# #lizard forgives", "#lizard forgives", "# lizard forgives"):
+            code = "<?php\nfunction foo(){\n  %s\n  return 1;\n}\n" % comment
+            self.assertEqual([], get_php_function_list(code), comment)
+
     def test_simple_function_complexity_elseif(self):
         functions = get_php_function_list("<?php function foo(){m;if(a);elseif(b);} ?>")
         self.assertEqual(3, functions[0].cyclomatic_complexity)
