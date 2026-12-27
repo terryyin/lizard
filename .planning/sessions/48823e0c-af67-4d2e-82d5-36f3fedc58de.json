@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sessionId": "48823e0c-af67-4d2e-82d5-36f3fedc58de",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-27T07:45:41.174Z",
+  "story": "SEED-102#go-declaration-without-body",
+  "ranges": [
+    {
+      "base": "c67b9cb55221fa9aec102330d4e1d300fb747396",
+      "candidate": "d38d8152d2ffb0ae7afa1a40767abb8d39389ff4"
+    },
+    {
+      "base": "d38d8152d2ffb0ae7afa1a40767abb8d39389ff4",
+      "candidate": "ca83041d5b7762ba45ba5055b4f776f07a40dde0"
+    },
+    {
+      "base": "ca83041d5b7762ba45ba5055b4f776f07a40dde0",
+      "candidate": "6bf8f2b3c0947ab4871d657cd91c56e1937de5fd"
+    }
+  ]
+}
