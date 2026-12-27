@@ -172,13 +172,14 @@ class LizardExtension(UnbracedBodies):  # pylint: disable=R0903
         """Continue an `else if` chain or reuse an open `if` for plain `else`."""
         if self._aliases:
             token = self._aliases.get(token, token)
-        if token == '->' and self._body and self.structure_piles[-1] > 0:
-            self._end_structures()  # The last arm of a `when` does not belong to the `if` before it.
+        if self._body:
+            self._else_without_brace(token)
+            return
         if self._open_if:
             self._open_if = False
             if token not in ('if', '(', '->') and token not in self._branch_ends:
                 self._state = self._state_global
-                self._body_state(token)
+                self._state(token)
                 return
         self._if_head = token == 'if'
         self._continuation = True
@@ -235,7 +236,7 @@ class LizardExtension(UnbracedBodies):  # pylint: disable=R0903
                 self._close_ifs(len(self.structure_piles))
             self._reset_or_decrement_current_scope(decrement=decrement)
         self._state = self._state_global
-        if self._inner_scopes and self._in_group():
+        if self._inner_scopes and not decrement and self._in_group():
             self._continue_body('}')
         self._state(token)
 
