@@ -50,6 +50,8 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             if states.can_end and (token == '\n' or not token.isspace() and token[0] != '#'):
                 states.end_bodies_before(token)
             yield token
+        # Before an extension ends the current function itself.
+        states.statemachine_before_return()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -62,6 +64,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|<-"          # Assignment operator <-
             r"|->"          # Assignment operator ->
             r"|%[a-zA-Z_*/>]+%"  # Special operators like %in%, %*%, %>%, %/%, etc.
+            r"|%[,;]%"      # Special operators that look like a separator
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
@@ -90,7 +93,7 @@ class _Body:
         self.depth = depth          # Number of brackets open around the function
         self.names = names          # Other names of the function: `a <- b <- function`
         self.forgive = forgive      # The waiting directive of the enclosing function
-        self.has_braces = False
+        self.has_braces = False    # Whether the body starts with a brace that is still open
         self.open_ifs = 0           # `if`s outside brackets that can take an `else`
 
 
@@ -125,7 +128,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
 
     def _is_declaration(self):
         """A name such as `is.function` comes in pieces."""
-        self._in_name = self.last_token == '.'
+        self._in_name = self.last_token == '.' and self.recent_tokens[-2][1] == self.context.current_line
         return not self._in_name
 
     def _follow_brackets(self, token):
@@ -133,12 +136,14 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             previous = self.last_token
             if previous is not None and previous.isspace():
                 previous = self.previous_code_token
-            is_header = previous in _HEADERS and not (previous == 'function' and self._in_name)
-            self._brackets.append('header' if is_header else token)
+            self._brackets.append('header' if self._starts_header(previous) else token)
         elif token in _OPENING_BRACKETS:
             self._brackets.append(token)
         elif token in _CLOSING_BRACKETS and self._brackets:
             self._closed_header = self._brackets.pop() == 'header'
+
+    def _starts_header(self, token):
+        return token in _HEADERS and not (token == 'function' and self._in_name)
 
     def _start_body(self, token):
         """The first token of the body tells how it ends."""
@@ -160,6 +165,7 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         body = self._bodies[-1]
         if len(self._brackets) == body.depth:
             if token == '}' and body.has_braces:
+                body.has_braces = False
                 self.can_end = True
                 self._state = self._check_right_assignment
             elif token == 'if':
@@ -187,8 +193,6 @@ class RStates(RDeclarationMixin, CodeStateMachine):
 
     def _ends_body(self, token):
         body = self._bodies[-1]
-        if self._state == self._check_right_assignment:
-            return token != '->'
         if len(self._brackets) > body.depth:
             return False
         if token == '\n':
@@ -198,10 +202,12 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             previous = self.previous_code_token
             # A header needs a body, also on the next line. Without a recent
             # code token, an earlier line break has decided.
-            if (previous is None or previous == ')' and self._closed_header
+            if (previous is None or self._starts_header(previous)
+                    or previous == ')' and self._closed_header
                     or not RReader.ends_branch(previous, token)):
                 return False
-            self._line_ended = body.open_ifs > 0
+            # Outside braces, an `else` cannot start a line.
+            self._line_ended = body.open_ifs > 0 and bool(self._brackets)
             return not self._line_ended
         if token == 'else':
             return not body.open_ifs
@@ -211,7 +217,11 @@ class RStates(RDeclarationMixin, CodeStateMachine):
         """End the innermost function, once for each of its names."""
         body = self._bodies.pop()
         function = self.context.current_function
-        self.context.end_of_function()
+        if self._state in (self._function_params, self._read_params):
+            self.fold_into_enclosing_function()  # The file ends in the declaration.
+            body.names = ()
+        else:
+            self.context.end_of_function()
         for name in body.names:
             self.context.push_new_function(name)
             self.context.current_function.cyclomatic_complexity = function.cyclomatic_complexity
@@ -227,10 +237,14 @@ class RStates(RDeclarationMixin, CodeStateMachine):
             self.context.current_function.end_line = function.end_line
 
     def _check_right_assignment(self, token):
-        """After the closing brace: only `->` does not end the function."""
+        """After the closing brace: `->` names the function, and another
+        operator continues its body."""
         if token == '->':
             self.can_end = False
             self._state = self._read_right_assignment_name
+        elif not token.isspace():
+            self._state = self._function_body
+            self._function_body(token)
 
     def _read_right_assignment_name(self, token):
         """Read the function name after right assignment operator."""
