@@ -13,7 +13,7 @@ _IGNORED_AND = _IgnoredAnd("&&")
 
 class LizardExtension:  # pylint: disable=R0903
     _PARENTHESES = {"(": 1, ")": -1}
-    _ASSERTION_CONDITIONS = {"&&", "||", "?", "??"}
+    _ASSERTION_CONDITIONS = {"&&", "||", "?", "??", "%||%"}
 
     def __call__(self, tokens, reader=None):
         tokens = iter(tokens)
