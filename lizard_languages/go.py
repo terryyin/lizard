@@ -106,7 +106,6 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
                 yield token
         finally:
             state.reading_tokens = False
-        self.end_of_tokens()
         state.statemachine_before_return()
         self.eof()
 
