@@ -34,6 +34,7 @@ from .code_reader import CodeReader, CodeStateMachine
 from .clike import CCppCommentsMixin
 from .plsql_declarations import PLSQLDeclarationStates
 from .plsql_keywords import merge_compound_keywords
+from .plsql_nesting import PLSQLNesting
 
 
 class PLSQLReader(CodeReader, CCppCommentsMixin):
@@ -68,6 +69,10 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         conditions that extensions such as nonstrict change.
         """
         return merge_compound_keywords(tokens, self._keyword_tokens)
+
+    def use_reader_nesting(self, metric):
+        """Read each END before the parser ends the function there."""
+        self.parallel_states.insert(0, PLSQLNesting(self.context, metric))
 
     @staticmethod
     def generate_tokens(source_code, addition="", token_class=None):
