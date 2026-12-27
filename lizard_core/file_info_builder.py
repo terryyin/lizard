@@ -74,6 +74,8 @@ class FileInfoBuilder(object):
         # Whether a forgive directive was waiting when the latest
         # declaration began; None when none began since the last one ended.
         self._forgive_waiting = None
+        # The latest declaration, until its body begins.
+        self._declaration = None
 
     def __getattr__(self, attr):
         # delegating to _nesting_stack
@@ -106,8 +108,10 @@ class FileInfoBuilder(object):
             self.fileinfo.filename,
             self.current_line)
         self.current_function.top_nesting_level = self.current_nesting_level
+        self._declaration = self.current_function
 
     def confirm_new_function(self):
+        self._declaration = None
         self.start_new_function_nesting(self.current_function)
         self.current_function.cyclomatic_complexity = 1
 
@@ -150,8 +154,17 @@ class FileInfoBuilder(object):
             self.forgive = False
         self._forgive_waiting = None
 
+    def forgive_metrics(self, metrics):
+        '''Forgive these metrics of the current function. Outside of a function
+        body, they also wait in self.forgive for the next function.'''
+        self.current_function.forgiven_metrics |= metrics
+        outside = self.current_function in (self.global_pseudo_function, self._declaration)
+        if outside and self.forgive is not True:
+            self.forgive = metrics | (self.forgive or set())
+
     def end_of_function(self):
-        if not self.forgive:
+        if self.forgive is not True:
+            self.current_function.forgiven_metrics |= self.forgive or set()
             if self.current_function.name != '*global*' or not self.forgive_global:
                 self.fileinfo.function_list.append(self.current_function)
         self.forgive = False
