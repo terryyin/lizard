@@ -35,7 +35,7 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, state=None):
         # Match common delimiters and whitespace before the shared operator list.
-        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
+        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+", source_code)
         matches = pattern.finditer(source_code)
         if state is None or not state.reading_tokens or addition or token_class is not None:
             yield from mark_header_braces(matches, token_class)
@@ -108,9 +108,9 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
             if self.last_token != '(':
                 self._state = self._type_definition
         elif token == 'var':
-            self._has_initializer, self._signature_tokens = token.signature
+            self._var_name, self._signature_tokens = token.signature
             if self._signature_tokens:
-                self._state = self._variable_name
+                self._state = self._variable_declaration
         elif token == '{':
             self.sub_state(self.statemachine_clone())
         elif token == '}':
@@ -169,15 +169,10 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         if not self._signature_tokens:
             self._state = self._expect_function_impl
 
-    def _variable_name(self, token):
-        self._var_name = token
-        self._state = self._variable_declaration
-        self._variable_declaration(token)
-
     def _variable_declaration(self, _):
         self._signature_tokens -= 1
         if not self._signature_tokens:
-            self._state = (self._variable_initializer if self._has_initializer
+            self._state = (self._variable_initializer if self._var_name
                            else self._state_global)
 
     def _variable_initializer(self, token):

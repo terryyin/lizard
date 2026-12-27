@@ -2,41 +2,61 @@
 Names that hold combining marks, such as the vowel signs of Hindi and Thai.
 
 Languages allow a combining mark inside a name, but `\\w` does not match one.
-The reader sees a letter in place of each mark, so its patterns read the whole
-name. The letters keep the length of the source. The tokens get the marks back.
+A source with marks needs a pattern that reads them as part of a word.
 """
 import re
-import unicodedata
+from functools import lru_cache
+from itertools import chain
+from unicodedata import category
 
-_JOINERS = '\u200c\u200d'  # They also join the letters of a name.
-_LETTERS = range(0x3400, 0x4DC0)  # Letters without a case.
-
-
-def hide_marks(source):
-    """Return the source for the reader, and the mark behind each new letter."""
-    if source.isascii():
-        return source, {}
-    characters = set(source)
-    marks = [c for c in characters if c in _JOINERS or unicodedata.category(c)[0] == 'M']
-    if not marks:
-        return source, {}
-    letters = (letter for letter in map(chr, _LETTERS) if letter not in characters)
-    hidden = str.maketrans(dict(zip(marks, letters)))
-    source = re.sub(r'(?<=\w)[' + ''.join(marks) + ']+',
-                    lambda match: match.group().translate(hidden), source)
-    return source, {ord(letter): chr(mark) for mark, letter in hidden.items()}
+_FIRST_MARK = 0x300
+_NOT_LATIN = re.compile('[^\x00-\u02ff]')
+_PATTERN_PARTS = re.compile(r'\\w([*+]?)|\\b|\\.|\[\^?\]?|\]', re.S)
 
 
-def restore_marks(tokens, marks):
-    for token in tokens:
-        # A reader can keep more text on its own kind of token.
-        attributes = getattr(token, '__dict__', {})
-        text = token.translate(marks)
-        texts = {name: value.translate(marks) for name, value in attributes.items() if isinstance(value, str)}
-        if text == token and all(attributes[name] == value for name, value in texts.items()):
-            yield token  # Some tokens are compared by identity.
-        else:
-            restored = str.__new__(type(token), text)
-            if attributes:
-                vars(restored).update(attributes, **texts)
-            yield restored
+def reading_marks(pattern, source):
+    """The compiled pattern, or one that reads the marks in this source."""
+    if source.isascii() or not any(map(_is_mark, set(_NOT_LATIN.findall(source)))):
+        return pattern
+    return _with_marks(pattern)
+
+
+def _is_mark(character):
+    return category(character)[0] == 'M'
+
+
+@lru_cache(maxsize=None)
+def _with_marks(pattern):
+    """Add the marks to each `\\w`. A mark cannot start a word."""
+    marks = _mark_ranges()
+    word = r'[\w' + marks + ']'
+    boundary = rf'(?:(?<!{word})(?={word})|(?<={word})(?!{word}))'
+    in_set = False
+
+    def replace(match):
+        nonlocal in_set
+        part = match[0]
+        if part[0] != '\\':
+            # `[]` opens a set that holds a bracket, or closes one that does.
+            in_set = part[-1] != ']' if in_set else part[0] == '['
+        elif in_set:
+            return r'\w' + marks + match[1] if part[1] == 'w' else part
+        elif part[1] == 'w':
+            return rf'\w{word}*' if match[1] == '+' else word + match[1]
+        elif part == r'\b':
+            return boundary
+        return part
+
+    return re.compile(_PATTERN_PARTS.sub(replace, pattern.pattern), pattern.flags)
+
+
+@lru_cache(maxsize=None)
+def _mark_ranges():
+    ranges = []
+    for code in chain(range(_FIRST_MARK, 0x20000), range(0xe0000, 0xe0200)):
+        if _is_mark(chr(code)):
+            if ranges and ranges[-1][1] == code - 1:
+                ranges[-1][1] = code
+            else:
+                ranges.append([code, code])
+    return ''.join(f'{chr(first)}-{chr(last)}' for first, last in ranges)

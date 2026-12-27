@@ -5,7 +5,6 @@ analyzer that reads one source file and drives its language reader.
 import re
 import sys
 from lizard_languages import get_reader_for, CLikeReader
-from lizard_languages.combining_marks import hide_marks, restore_marks
 from lizard_languages.token_pattern import is_grouped_type_argument_token
 from lizard_ext import auto_read
 from lizard_core.function_info import FileInformation
@@ -121,14 +120,11 @@ class FileAnalyzer(object):  # pylint: disable=R0903
     def analyze_source_code(self, filename, code):
         context = FileInfoBuilder(filename)
         reader = (get_reader_for(filename) or CLikeReader)(context)
-        code, marks = hide_marks(code)
         tokens = reader.generate_tokens(code)
         defaults = []
         try:
             for processor in self.processors:
                 tokens = processor(tokens, reader)
-                if marks and processor is preprocessing:
-                    tokens = restore_marks(tokens, marks)
                 defaults.extend(_default_values(processor))
             for _ in reader(tokens, reader):
                 pass

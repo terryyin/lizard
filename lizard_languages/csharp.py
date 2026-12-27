@@ -322,7 +322,7 @@ class _InterpolationPart(str):
 
 def _token_spans(source):
     """Yield token iterators for ordinary code and interpolated strings."""
-    pattern = clike_token_pattern(_TOKEN_PATTERNS)
+    pattern = clike_token_pattern(_TOKEN_PATTERNS, source)
     pos = 0
     last_dollar = source.rfind('$')
     while pos <= last_dollar:

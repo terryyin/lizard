@@ -303,7 +303,7 @@ def _heredoc_text_tokens(text):
 def _interpolation_tokens(token):
     fragments = []
     start = 0
-    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN)
+    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN, token)
     if '/' in token:
         # Each part after the first starts with an expression.
         token = '#{'.join(mark_forward(part, js_family=False) for part in token.split('#{'))

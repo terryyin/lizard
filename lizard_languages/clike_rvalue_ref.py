@@ -6,6 +6,7 @@ import re
 
 from .code_reader import CodeStateMachine
 from .clike_lambda_header import _LambdaHeader
+from .combining_marks import reading_marks
 
 
 class CppRValueRefStates(CodeStateMachine):
@@ -352,6 +353,8 @@ class MacroPrefixDefinitions:
         r"(?P<name>\w+)\(\s*(?P<left>\w+)\s*,\s*(?P<right>\w+)\s*\)"
         r"\s*\(\s*(?P=left)\s+(?P=right)\s*\)\s*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/\s*)?\Z")
 
+    _MACRO_NAME = re.compile(r"\w+")
+
     _DEFINED = re.compile(
         r"(?P<negated>!\s*)?defined(?:\s*\(\s*(?P<parenthesized>\w+)\s*\)|\s+(?P<name>\w+))\Z")
 
@@ -385,7 +388,7 @@ class MacroPrefixDefinitions:
     def _guard(self, directive, definition):
         definition = definition.strip()
         kind, sense = ("value", True) if directive == "if" else ("defined", directive != "ifndef")
-        defined = self._DEFINED.fullmatch(definition) if directive == "if" else None
+        defined = reading_marks(self._DEFINED, definition).fullmatch(definition) if directive == "if" else None
         if defined:
             definition = defined["parenthesized"] or defined["name"]
             kind, sense = "defined", not defined["negated"]
@@ -396,12 +399,13 @@ class MacroPrefixDefinitions:
         return (kind, definition, self._versions.get(definition), self._include), sense
 
     def _record(self, directive, definition):
-        word = re.match(r"\w+", definition)
+        word = reading_marks(self._MACRO_NAME, definition).match(definition)
         if not word:
             return
         name = word[0]
         definition = definition.replace("\\\n", "")
-        is_prefix = directive == "define" and bool(self._PREFIX_MACRO.fullmatch(definition))
+        is_prefix = directive == "define" and bool(
+            reading_marks(self._PREFIX_MACRO, definition).fullmatch(definition))
         if is_prefix:
             self._prefix_names.add(name)
         self._versions[name] = object()
