@@ -294,7 +294,7 @@ def test_directive_applies_when_an_extension_changes_the_tokens():
     def without_logs(tokens, _reader):
         return (token for token in tokens if token != 'log')
 
-    source = f'func reset() {{\n    log.Print()\n    {ALL}\n    log.Print()\n}}\n{SIGN}'
+    source = f'func reset() {{\n    log.Print()\n    log.Print()\n    {ALL}\n}}\n{SIGN}'
     for extension in (copies, without_logs):
         assert forgiven(source, [extension]) == [('sign x int', [])], extension.__name__
 
