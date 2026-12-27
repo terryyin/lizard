@@ -4,8 +4,8 @@ The parser states in rubylike.py open and close the blocks.
 """
 
 STATEMENT_BOUNDARIES = frozenset((';', 'then', 'else', 'elsif', 'when', 'in', 'ensure'))
-CONDITIONS = frozenset(('if', 'while', '?'))
-_LEVEL_KEYWORDS = frozenset(('if', 'while', 'for', 'case'))
+CONDITIONS = frozenset(('if', 'unless', 'while', 'until', '?'))
+_LEVEL_KEYWORDS = frozenset(('if', 'unless', 'while', 'until', 'for', 'case'))
 _OPENING = frozenset(('(', '[', '{', '${'))
 _BRACKETS = _OPENING | frozenset((',', ')', ']', '}'))
 _STATEMENT_TOKENS = STATEMENT_BOUNDARIES | CONDITIONS
@@ -130,8 +130,8 @@ class RubyStructures(RubyNesting):
     """Nested structures: a `do` block is one, and a ternary is not."""
 
     metric = 'max_nested_structures'
-    conditions = frozenset(('if', 'while'))
-    level_keywords = frozenset(('if', 'while', 'for', 'do'))
+    conditions = CONDITIONS - {'?'}
+    level_keywords = _LEVEL_KEYWORDS - {'case'} | {'do'}
 
 
 class CombinedNesting:
