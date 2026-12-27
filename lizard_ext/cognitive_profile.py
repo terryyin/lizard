@@ -137,8 +137,9 @@ _PROFILES = {
                        nullable_types=True, newline_ends_statement=True,
                        self_references=_SELF_REFERENCES | {'this?', 'this!!'}),
     'swift': _Profile(switches=('switch',), do_likes=('repeat',),
-                      nullable_types=True, paren_heads=False,
-                      newline_ends_statement=True),
+                      # The reader marks the ``?`` of an optional; ``c ? .on : .off``.
+                      not_ternary_next=_NOT_TERNARY_NEXT - {'.', 'super'},
+                      paren_heads=False, newline_ends_statement=True),
     'rust': _Profile(switches=('match',), do_likes=('loop',),
                      ternary=False, paren_heads=False),
     'scala': _Profile(switches=('match',), ternary=False, newline_ends_statement=True),
@@ -180,7 +181,7 @@ _EXPRESSION_BREAKERS = frozenset((
 
 # ``T? x`` followed by one of these is a nullable type, not ``c ? x : y``.
 _NULLABLE_TYPE_FOLLOWERS = frozenset((
-    '=', ';', ',', ')', '{', '}', 'in', '=>', '>', ':'))
+    '=', ';', ',', ')', '{', '}', 'in', '=>', '>'))
 
 _LAMBDA_TRIGGERS = {'cpp': frozenset((']',)), 'arrow': frozenset(('->', '=>')),
                     None: frozenset()}
