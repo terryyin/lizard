@@ -601,7 +601,11 @@ sub complex_method : locked {
         function_names = [f.name for f in result.function_list]
         # At minimum these functions should be detected
         expected_functions = {
+            'NestedSubTest::outer_function',
             'NestedSubTest::nested_sub',
+            'NestedSubTest::nested_one',
+            'NestedSubTest::nested_two',
+            'NestedSubTest::complex_nested',
             'NestedSubTest::multi_nested', 
             'NestedSubTest::outer_with_complex_nested',
             'NestedSubTest::with_lexical_sub',
@@ -618,11 +622,11 @@ sub complex_method : locked {
         
         # Function with lexical sub
         lexical = next(f for f in result.function_list if f.name == 'NestedSubTest::with_lexical_sub')
-        self.assertEqual(1, lexical.cyclomatic_complexity)
+        self.assertEqual(2, lexical.cyclomatic_complexity)
         
         # Anonymous sub in a block
         anon_block = next(f for f in result.function_list if f.name == 'NestedSubTest::with_anon_in_block')
-        self.assertEqual(2, anon_block.cyclomatic_complexity)  # 1 base + 1 if statement
+        self.assertEqual(3, anon_block.cyclomatic_complexity)  # Base, if, and anonymous sub
 
     def test_perl_block_scoping(self):
         result = analyze_file(os.path.join(os.path.dirname(__file__), "testdata/perl_block_scoping.pl"))
@@ -975,6 +979,41 @@ sub marker { return 1; }
         self.assertEqual(1, len(funcs))
         self.assertEqual("foo", funcs[0].name)
 
+    def test_nested_named_sub_in_do_keeps_its_enclosing_function(self):
+        code = """package Report;
+sub render {
+    do {
+        sub value { return 42; }
+        value()
+    };
+    return 0 if $_[0];
+    return 1;
+}
+sub tail { 1 }
+"""
+        functions = analyze_file.analyze_source_code("report.pl", code).function_list
+
+        self.assertEqual(
+            [('Report::value', 4, 4), ('Report::render', 2, 9), ('Report::tail', 10, 10)],
+            [(function.name, function.start_line, function.end_line) for function in functions])
+
+    def test_sub_as_a_hash_key_does_not_declare_a_function(self):
+        code = """package Report;
+sub get_subname {
+    my ($info) = @_;
+    return $info->{sub} if $info;
+    return { sub => 'main' };
+}
+sub tail { return 1 if $_[0]; return 0; }
+"""
+        functions = analyze_file.analyze_source_code("report.pl", code).function_list
+
+        self.assertEqual(
+            [('Report::get_subname', 2, 6, 2, False), ('Report::tail', 7, 7, 2, False)],
+            [(function.name, function.start_line, function.end_line,
+              function.cyclomatic_complexity, function.defined_in_function)
+             for function in functions])
+
     def test_nested_named_sub_with_attribute(self):
         # _state_nested_named_sub_brace_search ':' branch
         code = (
@@ -989,6 +1028,16 @@ sub marker { return 1; }
         names = {f.name for f in funcs}
         self.assertIn("inner", names)
 
+    def test_sub_after_a_nested_sub_with_an_attribute_keeps_its_name(self):
+        for nested in ('sub inner :method { 1 }', 'sub inner :method;'):
+            with self.subTest(nested=nested):
+                functions = self._funcs(
+                    f"sub outer {{\n    {nested}\n    return 1;\n}}\nsub after {{ 1 }}\n")
+                self.assertEqual(
+                    [('inner', 2, 2), ('outer', 1, 4), ('after', 5, 5)],
+                    [(function.name, function.start_line, function.end_line)
+                     for function in functions])
+
     def test_nested_named_sub_forward_declaration(self):
         # _state_nested_named_sub_brace_search ';' (forward decl) branch
         code = (
@@ -998,8 +1047,9 @@ sub marker { return 1; }
             "}\n"
         )
         funcs = self._funcs(code)
-        names = {f.name for f in funcs}
-        self.assertIn("inner", names)
+        self.assertEqual(
+            [('inner', 2, 2), ('outer', 1, 4)],
+            [(function.name, function.start_line, function.end_line) for function in funcs])
 
     def test_nested_call_with_anonymous_sub(self):
         # _state_nested_call 'sub' branch + _state_nested_anon_search/body
@@ -1287,6 +1337,44 @@ sub marker { return 1; }
         self.assertEqual(
             [('message', 1, 5, 5), ('marker', 6, 6, 1)],
             [(f.name, f.start_line, f.end_line, f.nloc) for f in functions])
+
+    def test_heredoc_for_a_carp_function_keeps_the_next_function_at_the_top(self):
+        for opener in ('croak << "HERE"', 'confess <<"HERE"', "carp <<'HERE'", 'cluck <<HERE',
+                       'Carp::croak << "HERE"', 'Carp::cluck <<HERE'):
+            with self.subTest(opener=opener):
+                code = """sub require_tmpdir {
+    %s;
+Couldn't find a writable temporary directory.
+HERE
+}
+# Don't reuse a missing directory.
+sub tail { return 1 if $_[0]; return 0; }
+""" % opener
+                functions = analyze_file.analyze_source_code("Temp.pm", code).function_list
+
+                self.assertEqual(
+                    [('require_tmpdir', 1, 5, 1, False), ('tail', 7, 7, 2, False)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.defined_in_function)
+                     for f in functions])
+
+    def test_operator_after_a_package_variable_named_like_a_carp_function_is_not_a_literal(self):
+        for comparison in ('$Log::carp < $level && $Log::croak > $level',
+                           '$Carp::carp < $level && $Carp::croak > $level',
+                           '$level && $Log::carp <<1',
+                           '$level && $Log::carp / 2'):
+            with self.subTest(comparison=comparison):
+                code = """sub should_warn {
+    my ($level) = @_;
+    return %s;
+}
+sub half { return $_[0] / 2; }
+sub tail { return 1 if $_[0]; return 0; }
+""" % comparison
+                functions = analyze_file.analyze_source_code("level.pl", code).function_list
+
+                self.assertEqual(
+                    [('should_warn', 1, 4, 2), ('half', 5, 5, 1), ('tail', 6, 6, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
     def test_defined_or_keeps_the_rest_of_the_line(self):
         code = """sub retry_count {
