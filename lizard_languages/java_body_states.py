@@ -45,8 +45,11 @@ class JavaFunctionBodyStates(JavaStates):
         pass
 
 
-class JavaFieldInitializerStates(JavaStates):
-    """Read a field initializer up to its `;`. Its names start no methods."""
+class JavaInitializerStates(JavaStates):
+    """Read a field initializer up to `;` or enum constant arguments up to `)`.
+
+    The names in them start no methods.
+    """
 
     def __init__(self, context):
         super().__init__(context)
@@ -62,7 +65,7 @@ class JavaFieldInitializerStates(JavaStates):
             self._open_brackets += 1
         elif token in (')', ']', '}'):
             self._open_brackets -= 1
-            if self._open_brackets < 0:  # The end of an enum constant's arguments
+            if self._open_brackets < 0:
                 self.statemachine_return()
         elif token == ';' and self._open_brackets == 0:
             self.statemachine_return()
@@ -160,14 +163,8 @@ class JavaClassBodyStates(JavaStates):
             self.sub_state(JavaFunctionBodyStates(self.context, True), _after_init_block, token)
             return
 
-        if token == '=':
-            self.sub_state(JavaFieldInitializerStates(self.context))
-            return
-
-        if token == 'new':
-            # An enum constant argument may instantiate an anonymous class; its
-            # methods are counted.
-            self.next(self._state_new)
+        if token == '=' or (token == '(' and self._in_enum_constants and self._class_body_brace == 1):
+            self.sub_state(JavaInitializerStates(self.context))
             return
 
         super()._state_global(token)
