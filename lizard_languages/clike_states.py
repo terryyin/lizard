@@ -135,6 +135,7 @@ class CLikeStates(CodeStateMachine):
     _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
 
     def _state_trailing_return(self, token):
+        token = bracket_spelling(token) or token
         groups = self._return_groups
         if (not groups and token == '{') or (token == ';' and all(group == '>' for group in groups)):
             self._state = self._state_dec_to_imp

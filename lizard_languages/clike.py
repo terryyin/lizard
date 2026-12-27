@@ -144,7 +144,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         depth = 1
         while (token := pending.popleft() if pending else next(tokens, None)) is not None:
             following.append(token)
-            if not depth and not token.isspace() and not token.startswith("#"):
+            if not depth and not token.isspace() and not token.startswith(("#", "//", "/*")):
                 return following, token in (">", ",", ".", "::", "==", "!=")
             if token == ";" and depth == 1:
                 break
