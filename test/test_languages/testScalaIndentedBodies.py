@@ -311,7 +311,7 @@ def total(orders: List[Order]) =
         source = '''def fee(): Option[Int] = for
     order <- current
     if order.open
-  yield
+yield
     val base = 4
     base
 def next() = 0
@@ -327,10 +327,26 @@ def next() = 0
                 self.assertEqual((("fee", 1, 3), ("next", 4, 4)), (first[:3], last[:3]))
 
     def test_a_result_type_that_continues_on_a_line_with_less_indentation(self):
-        for operator in ('|', '&', '=>', '?=>'):
-            with self.subTest(operator):
-                source = 'object A {\n  def fee(): Int\n' + operator + ' String = 1\n  def next() = 0\n}\n'
+        for rest in ('| String = 1', '& Matchable = 1', '=> Int = identity', '?=> Int = 1',
+                     '=:= Int = summon[Int =:= Int]', '*: EmptyTuple = 1 *: EmptyTuple'):
+            with self.subTest(rest):
+                source = 'object A {\n  def fee(): Int\n' + rest + '\n  def next() = 0\n}\n'
                 self.assertEqual([("fee", 2, 3, 1), ("next", 4, 4, 1)], bodies(source))
+
+    def test_a_statement_after_the_operand_of_an_operator_at_a_line_end(self):
+        for head in ('base +', 'base ||', 'base.'):
+            with self.subTest(head):
+                source = ('def fee() = ' + head + '\n    rate\n    println(if ready then 1 else 2)\n'
+                          'def next() = 0\n')
+                self.assertEqual([("fee", 1, 2), ("next", 4, 4)], [body[:3] for body in bodies(source)])
+
+    def test_a_negated_statement_after_a_complete_body_on_the_signature_line(self):
+        source = 'def enabled() = true\n    !enabled() && enabled()\ndef next() = 0\n'
+        self.assertEqual([("enabled", 1, 1, 1), ("next", 3, 3, 1)], bodies(source))
+
+    def test_a_negated_statement_after_a_local_method_without_a_body(self):
+        source = 'def fee() =\n  trait T:\n    def id(): Int\n  !ready && open\ndef next() = 0\n'
+        self.assertEqual([("fee", 1, 4, 2), ("next", 5, 5, 1)], bodies(source))
 
     def test_a_directive_in_a_signature_before_the_equals_sign(self):
         source = '''object A {
