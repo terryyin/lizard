@@ -3,9 +3,12 @@ import unittest
 from lizard import FileAnalyzer, get_extensions
 
 
+METRICS = {'ND': 'max_nesting_depth', 'NS': 'max_nested_structures'}
+
+
 def nesting(source, extensions=('ND', 'NS')):
     analyzer = FileAnalyzer(get_extensions(list(extensions)))
-    return [(f.name, f.max_nesting_depth, f.max_nested_structures)
+    return [(f.name,) + tuple(getattr(f, METRICS[name]) for name in sorted(extensions))
             for f in analyzer.analyze_source_code('a.scala', source).function_list]
 
 
@@ -180,6 +183,43 @@ class TestScalaStatementNesting(unittest.TestCase):
                     joined = source.replace(rest, ' ' + ' '.join(rest.split()))
                     self.assertEqual([('process', 2, 2), ('next', 1, 1)], nesting(joined, extensions))
                     self.assertEqual(nesting(joined, extensions), nesting(source, extensions))
+
+    def test_a_condition_that_continues_after_its_parentheses(self):
+        for head, start in (('if', 'then'), ('if (order.open) { ship(order) } else if', 'then'), ('while', 'do')):
+            for condition in '(order.late)', '(order.late\n      )':
+                for rest in ('\n      && order.paid\n    ', '\n      || order.paid\n    ', '\n      && order.paid ',
+                             '\n      && order.paid\n      || order.closed\n    ',
+                             ' // late\n      && order.paid // paid\n    '):
+                    for extensions in (('ND', 'NS'), ('NS', 'ND'), ('ND',)):
+                        with self.subTest(head=head, condition=condition, rest=rest, extensions=extensions):
+                            source = '''object Orders {
+  def process(order: Order): Unit = {
+    ''' + head + ' ' + condition + rest + start + '''
+      log(order)
+      if order.paid then refund(order)
+    if order.closed then log(order)
+  }
+  def next(order: Order) = if order.open then 1 else 0
+}'''
+                            joined = source.replace(
+                                rest, ' ' + ' '.join(rest.replace('// late', '').replace('// paid', '').split()) + ' ')
+                            self.assertEqual([('process', 2), ('next', 1)],
+                                             [found[:2] for found in nesting(joined, extensions)])
+                            self.assertEqual(nesting(joined, extensions), nesting(source, extensions))
+
+    def test_a_body_after_the_parentheses_of_a_condition(self):
+        for first in '-order.fee', '!order.paid', 'order.paid', '(order.paid)', '{ order.paid }':
+            for extensions in (('ND', 'NS'), ('NS', 'ND')):
+                with self.subTest(first=first, extensions=extensions):
+                    source = '''object Orders:
+  def process(order: Order) =
+    if (order.late)
+      ''' + first + '''
+      if order.paid then refund(order)
+    if order.closed then log(order)
+  def next(order: Order) = if order.open then 1 else 0
+'''
+                    self.assertEqual([('process', 2, 2), ('next', 1, 1)], nesting(source, extensions))
 
     def test_the_statement_after_an_else_if(self):
         for name, branch in (
