@@ -140,7 +140,8 @@ class TestErlang(unittest.TestCase):
         end.
         ''')
         self.assertEqual(1, len(result))
-        self.assertEqual(3, result[0].cyclomatic_complexity)
+        self.assertEqual("module_as_actor", result[0].name)
+        self.assertEqual(4, result[0].cyclomatic_complexity)
 
     def test_question_mark_macro_operator(self):
         """
@@ -163,3 +164,12 @@ class TestErlang(unittest.TestCase):
         current_ccn = result[0].cyclomatic_complexity
         self.assertEqual(4, current_ccn,
                         "Erlang macro expansions (?) add to complexity")
+
+    def test_function_with_guard(self):
+        result = get_erlang_function_list("""
+        sign(X) when X > 0 -> 1;
+        sign(X) when is_integer(X), X - 1 < 0 -> -1.
+        """)
+        self.assertEqual(["sign", "sign"], [f.name for f in result])
+        self.assertEqual([1, 1], [f.parameter_count for f in result])
+        self.assertEqual([2, 2], [f.cyclomatic_complexity for f in result])

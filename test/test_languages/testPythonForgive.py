@@ -39,6 +39,22 @@ def complex_function():
         functions = get_python_function_list(code)
         self.assertEqual(0, len(functions), "Function with forgive directive inside should be forgiven")
     
+    def test_python_forgive_between_functions(self):
+        first = "def first(a):\n    if a:\n        return 1\n"
+        second = "def second():\n    return 2\n"
+        for lines, reported in (
+                ("# #lizard forgives\n", "first"),
+                ("\n# note\n# #lizard forgives\n\n@decorator\n", "first"),
+                ("    # #lizard forgives\n", "second"),
+                ("# #lizard forgives\n    return 3\n", "second")):
+            functions = get_python_function_list(first + lines + second)
+            self.assertEqual([reported], [f.name for f in functions], lines)
+
+    def test_python_function_above_generated_code_is_reported(self):
+        functions = get_python_function_list(
+            "def first():\n    return 1\n# GENERATED CODE\ndef second():\n    return 2\n")
+        self.assertEqual(["first"], [f.name for f in functions])
+
     def test_python_forgive_with_various_formats(self):
         # Testing different comment formats
         formats = [

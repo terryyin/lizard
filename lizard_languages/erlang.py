@@ -43,9 +43,14 @@ class ErlangStates(CodeStateMachine):
     func_name_pattern = re.compile(
         r"[a-zA-Z]+[a-zA-Z0-9_]*|'(?:\\.|[^'\\])*'")
 
+    variable_pattern = re.compile(r"[A-Z_][A-Za-z0-9_@]*$")
+
     def __init__(self, context):
         super(ErlangStates, self).__init__(context)
         self.punctuated = False
+        self._parameter = []
+        self._parameter_name = ''
+        self._pattern_depth = 0
 
     def _state_global(self, token):
         if token == '-':
@@ -66,6 +71,7 @@ class ErlangStates(CodeStateMachine):
             self.context.add_to_long_function_name(token)
             self.lbr = 1
             self.rbr = 0
+            self._start_parameter()
         else:
             self.func_match_failed(token)
 
@@ -73,16 +79,47 @@ class ErlangStates(CodeStateMachine):
         if token == ')':
             self.rbr += 1
             if self.lbr == self.rbr:
+                self._end_parameter()
                 self._state = self._state_end_of_params
                 self.context.add_to_long_function_name(" " + token)
                 self.punctuated = False
                 return
         if token == '(':
             self.lbr += 1
-        self.context.parameter(token)
+        if token == ',' and self._pattern_depth == 0:
+            self._end_parameter()
+        else:
+            self._read_pattern(token)
+
+    def _read_pattern(self, token):
+        """One argument is one pattern, whatever commas its brackets hold."""
+        # A map opens with the token `#{`.
+        if token[-1] in '([{<' and token[0] not in '"\'$':
+            self._pattern_depth += 1
+        elif token in (')', ']', '}', '>'):
+            self._pattern_depth -= 1
+        elif (self._pattern_depth == 0 and not self._parameter_name
+              and self.variable_pattern.match(token)
+              and self._parameter[-1:] != ['?']):
+            self._parameter_name = token
+        self._parameter.append(token)
+
+    def _start_parameter(self):
+        self._parameter = []
+        self._parameter_name = ''
+        self._pattern_depth = 0
+
+    def _end_parameter(self):
+        if self._parameter:
+            self.context.parameter(
+                ' '.join(self._parameter), name=self._parameter_name)
+        self._start_parameter()
 
     def _state_end_of_params(self, token):
-        if token == '-':
+        if token == 'when':
+            self.punctuated = False
+            self._state = self._state_guard
+        elif token == '-':
             self.punctuated = True
         elif token == '>' and self.punctuated:
             if (len(self.context.stacked_functions) <= 1 or
@@ -90,6 +127,12 @@ class ErlangStates(CodeStateMachine):
                 self.next(self._state_func_first_line, token)
         else:
             self.func_match_failed(token)
+
+    def _state_guard(self, token):
+        if token == '>' and self.punctuated:
+            self.next(self._state_end_of_params, token)
+        else:
+            self.punctuated = token == '-'
 
     def _state_func_first_line(self, _):
         def callback():

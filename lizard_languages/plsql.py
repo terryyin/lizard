@@ -95,7 +95,7 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         the NLOC calculation, these comments may still be counted in NLOC.
         """
         if token.startswith("--"):
-            return token  # Return full comment token (like Lua does)
+            return token[2:]
         # Delegate to parent for /* */ and // comments
         return super().get_comment_from_token(token)
 
