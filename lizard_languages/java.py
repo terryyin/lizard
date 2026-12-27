@@ -194,7 +194,9 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.handling_method_ref = True
             return True
         if self.handling_method_ref:
-            self.handling_method_ref = False
+            # Type arguments may come first, e.g. Type::<String>new
+            self._new_generic_depth += token.count("<") - token.count(">")
+            self.handling_method_ref = self._new_generic_depth > 0 or token.startswith(">")
             return True
         if token == "." and not self.handling_dot_class:
             self.handling_dot_class = True
@@ -393,15 +395,19 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self._new_generic_depth += token.count("<") - token.count(">")
             return
         if token == "(":
+            self.next(self._state_new_body)
             self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
             return
+        if token == "." or token[0].isalpha() or token[0] == '_':
+            # Unqualified or qualified type name segment before '(' / '{'.
+            return
+        self._state_new_body(token)
+
+    def _state_new_body(self, token):
         if token == "{":
             def callback():
                 self.next(self._state_global)
             self.sub_state(JavaClassBodyStates("(anonymous)", False, self.context), callback, token)
-            return
-        if token == "." or token[0].isalpha() or token[0] == '_':
-            # Unqualified or qualified type name segment before '(' / '{'.
             return
         self.next(self._state_global, token)
 
