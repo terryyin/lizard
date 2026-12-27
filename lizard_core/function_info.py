@@ -5,12 +5,17 @@ metrics, per-file information, and the aggregated result over all files.
 import re
 import itertools
 
+from .combining_marks import reading_marks
 
-# `\w` has no combining marks, so accept every character from their first block on.
+
 _PARAMETER_NAME = re.compile(
-    r'([\w$\u0300-\U0010ffff]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
+    r'([\w$]+)(?=(?:\s\[[^\]]*\](?:\s\])?)*(?:\s(?:=|:(?!:))|$))')
 # A declaration without a name: `int *`, `const A&`, `char *[]`
 _UNNAMED_PARAMETER = re.compile(r'[*&](?:\s\[[^\[\]]*\])*\s*$')
+
+
+def _parameter_name(parameter):
+    return reading_marks(_PARAMETER_NAME, parameter).search(parameter)
 
 
 class Nesting(object):  # pylint: disable=R0903
@@ -82,7 +87,7 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         if self.explicit_parameter_slots:
             return sum(map(bool, self.full_parameters))
         return sum(
-            bool(_PARAMETER_NAME.search(parameter))
+            bool(_parameter_name(parameter))
             or parameter.strip() in ('{}', '[]', '()')
             or (bool(_UNNAMED_PARAMETER.search(parameter))
                 and any(map(str.isalnum, parameter)))
@@ -96,7 +101,7 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         # allowing a trailing comma on the last parameter in an function
         # argument list.
         # Stop at the start of a default or type, even if it spans lines.
-        matches = map(_PARAMETER_NAME.search, self.full_parameters)
+        matches = map(_parameter_name, self.full_parameters)
         return [m.group(1) for m in matches if m]
 
     @property
@@ -109,8 +114,7 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
 
     def add_to_long_name(self, app):
         if self.long_name:
-            end = self.long_name[-1]
-            if (end.isalpha() or not end.isascii()) and app[0].isalpha():
+            if self.long_name[-1].isalpha() and app[0].isalpha():
                 self.long_name += ' '
         self.long_name += app
 

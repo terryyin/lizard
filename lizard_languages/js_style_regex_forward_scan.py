@@ -2,6 +2,8 @@
 
 import re
 
+from lizard_core.combining_marks import reading_marks
+
 from .js_style_regex_context import (
     _BASIC_WHITESPACE,
     _CONTROL_HEADERS,
@@ -60,7 +62,7 @@ def mark_forward(source, js_family, *, jsx=False, operator_language=None):
     pending_control = False
     marks = []
     match_literal = _REGEX_LITERAL_RE.match
-    match_word = _WORD.match
+    match_word = reading_marks(_WORD, source).match
     comments = {} if operator_language else None
     template_starts = {} if operator_language == 'typescript' else None
     keywords = _EXPRESSION_KEYWORDS if js_family else _RUBY_EXPRESSION_KEYWORDS

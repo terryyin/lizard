@@ -8,7 +8,7 @@ import re
 from functools import reduce
 from operator import itemgetter, or_
 
-from .combining_marks import reading_marks
+from lizard_core.combining_marks import reading_marks
 
 
 _COMPILED_PATTERNS = {}

@@ -11,7 +11,9 @@ from unicodedata import category
 
 _FIRST_MARK = 0x300
 _NOT_LATIN = re.compile('[^\x00-\u02ff]')
-_PATTERN_PARTS = re.compile(r'\\w([*+]?)|\\b|\\.|\[\^?\]?|\]', re.S)
+_PATTERN_PARTS = re.compile(r'\\.|\[\^?\]?|\]', re.S)
+# A custom pattern can hold a comment, or limit `\w` to ASCII.
+_CUSTOM_GROUP = re.compile(r'\(\?(?:#|[a-zL]*[axL])')
 
 
 def reading_marks(pattern, source):
@@ -27,7 +29,9 @@ def _is_mark(character):
 
 @lru_cache(maxsize=None)
 def _with_marks(pattern):
-    """Add the marks to each `\\w`. A mark cannot start a word."""
+    """Add the marks to each `\\w`."""
+    if pattern.flags & (re.A | re.L | re.X) or _CUSTOM_GROUP.search(pattern.pattern):
+        return pattern
     marks = _mark_ranges()
     word = r'[\w' + marks + ']'
     boundary = rf'(?:(?<!{word})(?={word})|(?<={word})(?!{word}))'
@@ -39,11 +43,9 @@ def _with_marks(pattern):
         if part[0] != '\\':
             # `[]` opens a set that holds a bracket, or closes one that does.
             in_set = part[-1] != ']' if in_set else part[0] == '['
-        elif in_set:
-            return r'\w' + marks + match[1] if part[1] == 'w' else part
-        elif part[1] == 'w':
-            return rf'\w{word}*' if match[1] == '+' else word + match[1]
-        elif part == r'\b':
+        elif part == r'\w':
+            return part + marks if in_set else word
+        elif part == r'\b' and not in_set:
             return boundary
         return part
 

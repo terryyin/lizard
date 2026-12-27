@@ -6,7 +6,7 @@ import re
 
 from .code_reader import CodeStateMachine
 from .clike_lambda_header import _LambdaHeader
-from .combining_marks import reading_marks
+from lizard_core.combining_marks import reading_marks
 
 
 class CppRValueRefStates(CodeStateMachine):
