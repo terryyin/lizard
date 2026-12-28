@@ -189,15 +189,27 @@ class _GoCounter(_StatementCounter):
 class _RCounter(_BraceCounter):
     """A line break ends an R expression, also in a block inside a call."""
 
-    def _process(self, token):
-        super()._process(token)
+    def process(self, token, line=None, function=None):
+        """Also track the brackets and the last code token across functions.
+        A second call for each token is too slow, so this repeats the shared
+        steps that R uses. R needs no candidates, gate or case conversion."""
+        if function is None:
+            context = self.context
+            line, function = context.current_line, context.current_function
+        if function is not self.function:
+            self._switch_function(function)
+        self.line = line
+        state = self.state
+        self._process(token)
+        state.prev2, state.prev = state.prev, token
         if token in _BRACKETS:
             if token in _CLOSER_OF:
-                self.openers.append((token, self.function))
+                self.openers.append((token, function))
             elif self.openers:
                 self.openers.pop()
         if not token.isspace():
             self.previous = token
+        return token
 
     def _new_line(self, line, token):
         state = self.state
