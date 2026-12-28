@@ -1,5 +1,6 @@
 import unittest
 import platform
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -27,78 +28,171 @@ def _wire_gitignore_fs_mocks(mock_exists, mock_relpath):
 
 
 class TestFilesFilter(unittest.TestCase):
-    def test_gitignore_precedence_across_scan_roots(self):
-        with TemporaryDirectory() as directory:
-            root = Path(directory) / 'project'
-            other = Path(directory) / 'other'
-            (root / 'build').mkdir(parents=True)
-            (root / 'bin' / 'Debug').mkdir(parents=True)
-            other.mkdir()
-            (root / '.gitignore').write_text(
-                'build/\n!build/keep.py\n*.generated.py\nbin\\Debug\\\n',
-                encoding='utf-8')
-            kept = root / 'build' / 'keep.py'
-            kept.write_text('def keep(): pass\n', encoding='utf-8')
-            (root / 'build' / 'drop.py').write_text('def drop(): pass\n', encoding='utf-8')
-            (root / 'bin' / 'Debug' / 'debug.py').write_text('def debug(): pass\n', encoding='utf-8')
-            (other / 'app.generated.py').write_text('def generated(): pass\n', encoding='utf-8')
-
-            files = get_all_source_files([str(root), str(other)], [], [])
-
-            self.assertEqual([str(kept)], list(files))
-
-    def test_gitignore_glob_compatibility(self):
+    def test_gitignore_selects_the_files_that_git_keeps(self):
         cases = [
+            ('*\n!*.go\n!*/', {
+                'main.go': True,
+                'data/a.go': True,
+                'data/tool.py': False,
+            }),
+            ('build/\n!build/keep.py', {
+                'build/keep.py': False,
+                'src/build/drop.py': False,
+                'src/build.py': True,
+            }),
+            ('/out/*\n!/out/keep/', {
+                'out/drop.py': False,
+                'out/keep/a.py': True,
+                'src/out/a.py': True,
+            }),
+            ('logs/**\n!logs/keep.py', {
+                'logs/keep.py': True,
+                'logs/day/drop.py': False,
+                'logs.py': True,
+            }),
             ('/**/generated/', {
                 'generated/a.py': False,
                 'src/generated/b.py': False,
                 'src/keep.py': True,
             }),
+            ('src/**/gen.py', {
+                'src/gen.py': False,
+                'src/a/b/gen.py': False,
+                'lib/gen.py': True,
+            }),
+            # Git differs from its documentation after a plain start.
             ('build**/generated.py', {
                 'build-debug/generated.py': False,
-                'build-debug/lib/generated.py': True,
+                'build-debug/lib/generated.py': False,
                 'generated.py': True,
             }),
-            ('snapshot[[:digit:]].py', {
-                'snapshot1.py': True,
-                'snapshot2.py': True,
-                'snapshotd].py': False,
+            ('b?ild**/generated.py', {
+                'build-debug/generated.py': False,
+                'build-debug/lib/generated.py': True,
+            }),
+            ('*.py\n!build**', {
+                'build.py': True,
+                'build-debug/drop.py': False,
             }),
             (r'/**/build\/**/generated.py', {
-                'build/generated.py': True,
-                'build/lib/generated.py': True,
-                'other/build/lib/generated.py': True,
+                'build/generated.py': False,
+                'build/lib/generated.py': False,
+                'other/build/lib/generated.py': False,
             }),
-            (r'snapshot[\/[:digit:]].py', {
-                'snapshot1.py': True,
+            (r'src/**\/gen.py', {
+                'src/gen.py': True,
+                'src/a/b/gen.py': False,
+            }),
+            ('snapshot[[:digit:]].py', {
+                'snapshot1.py': False,
+                'snapshot2.py': False,
                 'snapshotd].py': True,
             }),
-            ('[draft*.py', {
-                '[draft]report.py': True,
-                'report.py': True,
+            (r'snapshot[\/[:digit:]].py', {
+                'snapshot1.py': False,
+                'snapshotd].py': True,
             }),
-            ('*.py\n![draft*.py', {
+            ('[!a-c-]*.py', {
+                'a.py': True,
+                'b.py': True,
+                '-.py': True,
+                'd.py': False,
+            }),
+            (r'[]\-z-a0].py', {
+                '].py': False,
+                '-.py': False,
+                '0.py': False,
+                'z.py': False,
+                'b.py': True,
+            }),
+            ('a[!b]c.py', {
+                'a/c.py': True,
+                'a-c.py': False,
+            }),
+            ('[draft*.py\n*.tmp.py', {
+                '[draft]report.py': True,
+                'report.tmp.py': False,
+            }),
+            ('*.py\n![draft*.py\n![[:digits:]]*.py', {
                 '[draft]report.py': False,
-                'report.py': False,
+                '1.py': False,
             }),
             (r'\[draft*.py', {
                 '[draft]report.py': False,
                 'report.py': True,
             }),
+            ('\\#a.py\n\\!b.py\n#c.py', {
+                '#a.py': False,
+                '!b.py': False,
+                '#c.py': True,
+            }),
+            ('a.py  \n b.py\nc.py\t', {
+                'a.py': False,
+                'b.py': True,
+                ' b.py': False,
+                'c.py': True,
+            }),
+            # A line ends with a line feed. GitHub's macOS template has this set.
+            ('*.tmp.py\r\nIcon[\r]\n', {
+                'a.tmp.py': False,
+                ']/a.py': True,
+            }),
+            # Git compares bytes, and this letter has two of them.
+            ('caf?.py\nna??f.py', {
+                'caf\u00e9.py': True,
+                'na\u00eff.py': False,
+            }),
         ]
-        for pattern, files in cases:
-            with self.subTest(pattern=pattern), TemporaryDirectory() as directory:
-                root = Path(directory)
-                (root / '.gitignore').write_text(pattern + '\n', encoding='utf-8')
-                for index, relative_path in enumerate(files):
-                    source_file = root / relative_path
-                    source_file.parent.mkdir(parents=True, exist_ok=True)
-                    source_file.write_text('value = {}\n'.format(index), encoding='utf-8')
-                expected = {str(root / path) for path, keep in files.items() if keep}
+        for gitignore, files in cases:
+            with self.subTest(gitignore=gitignore):
+                kept = self._kept_files(gitignore, files)
+                self.assertEqual({path for path in files if files[path]}, kept)
 
-                actual = set(get_all_source_files([directory], [], []))
+    @unittest.skipIf(which_system() == "Windows", "no names with a last space")
+    def test_gitignore_keeps_an_escaped_space_at_the_end_of_a_line(self):
+        kept = self._kept_files('draft\\  \n', ['draft /a.py', 'draft/a.py'])
+        self.assertEqual({'draft/a.py'}, kept)
 
-                self.assertEqual(expected, actual)
+    def test_gitignore_skips_only_the_line_that_ends_with_a_backslash(self):
+        kept = self._kept_files('node_modules/\nbin\\Debug\\\n*.tmp.py\n', [
+            'node_modules/a.py', 'bin/Debug/a.py', 'a.tmp.py', 'a.py'])
+        self.assertEqual({'bin/Debug/a.py', 'a.py'}, kept)
+
+    def test_first_gitignore_applies_to_all_given_paths(self):
+        kept = self._kept_files('*\n!*.py\n*.generated.py\nbuild/\n', [
+            'app.py', 'src/drop.py',
+            '../other/app.py', '../other/src/a.py',
+            '../other/app.generated.py', '../other/build/a.py',
+        ], roots=['.', '../other'], other_gitignore='app.py\n')
+        self.assertEqual(
+            {'app.py', '../other/app.py', '../other/src/a.py'}, kept)
+
+    @patch.object(sys, "getfilesystemencodeerrors", return_value="surrogatepass")
+    @patch('lizard_core.file_discovery.md5_hash_file', return_value=None)
+    @patch.object(os, "walk")
+    def test_gitignore_accepts_a_windows_name_that_is_not_text(self, walk, *_):
+        with TemporaryDirectory() as directory:
+            (Path(directory) / '.gitignore').write_text('*.tmp.py\n', encoding='utf-8')
+            walk.return_value = [(directory, [], ['a\ud800.py', 'a\ud800.tmp.py'])]
+            files = list(get_all_source_files([directory], [], []))
+            self.assertEqual([os.path.join(directory, 'a\ud800.py')], files)
+
+    @staticmethod
+    def _kept_files(gitignore, files, roots=('.',), other_gitignore=None):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / 'project'
+            for index, path in enumerate(files):
+                source_file = root / path
+                source_file.parent.mkdir(parents=True, exist_ok=True)
+                source_file.write_text('value = %d\n' % index, encoding='utf-8')
+            (root / '.gitignore').write_bytes(gitignore.encode('utf-8'))
+            if other_gitignore:
+                (root / roots[-1] / '.gitignore').write_text(
+                    other_gitignore, encoding='utf-8')
+            kept = list(get_all_source_files(
+                [os.path.normpath(root / path) for path in roots], [], []))
+            return {os.path.relpath(path, root).replace(os.sep, '/')
+                    for path in kept}
 
     @patch.object(os, "walk")
     def test_no_matching(self, mock_os_walk):
