@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from lizard import get_all_source_files
+from lizard import get_all_source_files, _build_gitignore_spec
 import os
 
 
@@ -59,6 +59,10 @@ class TestFilesFilter(unittest.TestCase):
                 'src/gen.py': False,
                 'src/a/b/gen.py': False,
                 'lib/gen.py': True,
+            }),
+            ('**/' * 16 + 'gen.py', {
+                'a/' * 16 + 'gen.py': False,
+                'a/' * 16 + 'keep.py': True,
             }),
             # Git differs from its documentation after a plain start.
             ('build**/generated.py', {
@@ -132,6 +136,11 @@ class TestFilesFilter(unittest.TestCase):
                 ' b.py': False,
                 'c.py': True,
             }),
+            ('b.py\r\na.py\r', {
+                'a.py': False,
+                'b.py': False,
+                'c.py': True,
+            }),
             # A line ends with a line feed. GitHub's macOS template has this set.
             ('*.tmp.py\r\nIcon[\r]\n', {
                 'a.tmp.py': False,
@@ -176,6 +185,19 @@ class TestFilesFilter(unittest.TestCase):
             walk.return_value = [(directory, [], ['a\ud800.py', 'a\ud800.tmp.py'])]
             files = list(get_all_source_files([directory], [], []))
             self.assertEqual([os.path.join(directory, 'a\ud800.py')], files)
+
+    @patch.object(os.path, "relpath", side_effect=ValueError("path is on mount 'D:', start on mount 'C:'"))
+    @patch.object(os.path, "exists", side_effect=lambda path: path.startswith('C:/src'))
+    @patch.object(os.path, "isfile", return_value=True)
+    @patch("lizard_core.file_discovery.auto_read", return_value="# Nothing yet\n")
+    def test_gitignore_does_not_apply_to_another_windows_drive(self, *_):
+        files = get_all_source_files(["C:/src", "D:/file.py"], [], [])
+        self.assertIn("D:/file.py", list(files))
+
+    def test_gitignore_spec_from_lines(self):
+        spec = _build_gitignore_spec(['*.py', '!keep.py'])
+        self.assertTrue(spec.match_file('src/a.py'))
+        self.assertFalse(spec.match_file('src/keep.py'))
 
     @staticmethod
     def _kept_files(gitignore, files, roots=('.',), other_gitignore=None):
