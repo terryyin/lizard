@@ -79,7 +79,8 @@ internal static partial class WebResponseHelper
                 'return order?.Name;',
                 'return orders?[size];',
                 'return new Shop()?[size];',
-                'return $"{(ready ? 1 : 2)}";'):
+                'return $"{(ready ? 1 : 2)}";',
+                'return $@"{(ready ? 1 : 2)}";'):
             with self.subTest(statement=statement):
                 ccn, depth, _, _, tags = self.metrics(statement)
                 self.assertEqual((2, 1, ['?']), (ccn, depth, tags))

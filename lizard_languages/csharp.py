@@ -166,7 +166,7 @@ class CSharpReader(CLikeReader):
     @staticmethod
     @_check_source
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
+        if token_class is None and _can_interpolate(source_code):
             read = partial(tokens_in_span, token_class=re.Match.group)
             return chain.from_iterable(_token_spans(source_code, read))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
@@ -528,6 +528,10 @@ _RAW_TEXT = re.compile(r'"+|\{+')
 _FORMAT_END = re.compile(r'\\.|}', re.S)
 
 
+def _can_interpolate(source_code):
+    return '$' in source_code and ('$"' in source_code or '$@"' in source_code)
+
+
 class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
@@ -547,7 +551,9 @@ _INTERPOLATED_NULLABLE_QUESTION = _InterpolatedNullableQuestion('?')
 
 @_check_source
 def _marked_tokens(source_code, _addition, _token_class):
-    return chain.from_iterable(_token_spans(source_code, _tokens_in_span))
+    spans = _token_spans(source_code, _tokens_in_span)
+    # Without interpolation there is one span, and a loop reads it faster than a chain.
+    return chain.from_iterable(spans) if _can_interpolate(source_code) else next(spans)
 
 
 # The analyzer replaces the first tokenizer by the second one, which marks nullable
@@ -559,7 +565,7 @@ def _token_spans(source, read):
     """Yield token iterators for ordinary code and interpolated strings."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
     pos = 0
-    last_dollar = source.rfind('$')
+    last_dollar = source.rfind('$') if _can_interpolate(source) else -1
     while pos <= last_dollar:
         matches = _LITERAL.finditer(source, pos)
         opening = next((m for m in matches if m.lastgroup == 'literal'), None)
