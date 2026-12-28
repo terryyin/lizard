@@ -5,7 +5,7 @@ Git is the reference, also where it differs from its documentation.
 import re
 import sys
 from functools import lru_cache
-from itertools import groupby
+from itertools import count, groupby
 
 _NOTHING = '(?!)'
 _PLAIN = r"[^*?\[\\]+"
@@ -15,9 +15,10 @@ _GLOB_PART = re.compile(
     r"|(?P<everything>(?:^|(?<=/))\*\*+(?=\\/|\Z))"
     r"|(?P<stars>\*+)", re.S)
 _SET_MEMBER = re.compile(
-    r"\[:(?P<kind>[^\]]*):\]"
-    r"|(?P<low>\\.|[^\\])-(?P<high>\\.|[^\]\\])"
+    r"(?P<low>\\.|[^\\])-(?P<high>\\.|[^\]\\])"
     r"|\\?(?P<one>.)", re.S)
+_SHORTEST = {'[^/]*': '[^/]*?', '(?:.*/)?': '(?:.*?/)??', '.*': '.*?'}
+_PIECE_NUMBERS = count()
 _CHARACTER_KINDS = {
     'alnum': 'a-zA-Z0-9', 'alpha': 'a-zA-Z', 'blank': r' \t',
     'cntrl': r'\x00-\x1f\x7f', 'digit': '0-9', 'graph': '!-~',
@@ -84,7 +85,8 @@ def _rule(line):
 
 
 def _glob_regex(glob):
-    regex = ''
+    # Each "**" starts a section, and each "*" starts a piece of a section.
+    sections = [('', [['', '']])]
     position = 0
     while position < len(glob):
         part = _GLOB_PART.match(glob, position)
@@ -92,34 +94,61 @@ def _glob_regex(glob):
             return _NOTHING  # A backslash at the end.
         position = part.end()
         kind = part.lastgroup
-        if kind == 'set':
-            characters, position = _character_set(glob, position)
-            regex += characters
+        if kind == 'stars':
+            sections[-1][1].append(['[^/]*', ''])
+        elif kind in ('directories', 'everything'):
+            wildcard = '(?:.*/)?' if kind == 'directories' else '.*'
+            sections.append((wildcard, [['', '']]))
         else:
-            regex += {'directories': '(?:.*/)?', 'everything': '.*',
-                      'stars': '[^/]*', 'any': '[^/]'
-                      }.get(kind) or re.escape(part[kind])
-    return regex
+            if kind == 'set':
+                regex, position = _character_set(glob, position)
+                if not regex:
+                    return _NOTHING
+            else:
+                regex = '[^/]' if kind == 'any' else re.escape(part[kind])
+            sections[-1][1][-1][1] += regex
+    return _join([(wildcard, _join(pieces)) for wildcard, pieces in sections])
+
+
+def _join(pieces):
+    '''
+    Joins pairs of a wildcard and the regex after it. A piece between two
+    wildcards keeps its first match, because the next wildcard reaches all
+    that follows a later match. This prevents exponential time.
+    '''
+    regex = ''.join(pieces[0])
+    for wildcard, rest in pieces[1:-1]:
+        # Python 3.8 has no atomic groups. A lookahead keeps its match too.
+        regex += '(?=(?P<{0}>{1}{2}))(?P={0})'.format(
+            'piece%d' % next(_PIECE_NUMBERS), _SHORTEST[wildcard], rest)
+    return regex + ''.join(pieces[-1] if pieces[1:] else ())
 
 
 def _character_set(glob, start):
-    '''Returns the regex of the set, and the position after it.'''
+    '''Returns the regex of the set or None, and the position after it.'''
     negated = glob.startswith(('!', '^'), start)
     first = position = start + negated
     characters = '/'
     while position == first or not glob.startswith(']', position):
+        if glob.startswith('[:', position):
+            end = glob.find(']', position + 2)
+            if end < 0:
+                return None, len(glob)
+            if end > position + 2 and glob[end - 1] == ':':
+                kind = glob[position + 2:end - 1]
+                if kind not in _CHARACTER_KINDS:
+                    return None, len(glob)
+                characters += _CHARACTER_KINDS[kind]
+                position = end + 1
+                continue
         member = _SET_MEMBER.match(glob, position)
         if not member:
-            return _NOTHING, len(glob)
+            return None, len(glob)
         position = member.end()
         if member['one']:
             characters += re.escape(member['one'])
-        elif member['low']:
+        else:
             low, high = member['low'][-1], member['high'][-1]
             # The first character counts in a reversed range too.
             characters += re.escape(low) + '-' + re.escape(max(low, high))
-        elif member['kind'] in _CHARACTER_KINDS:
-            characters += _CHARACTER_KINDS[member['kind']]
-        else:
-            return _NOTHING, len(glob)
     return '(?!/)[%s%s]' % ('^' if negated else '', characters), position + 1
