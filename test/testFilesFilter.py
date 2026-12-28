@@ -76,6 +76,11 @@ class TestFilesFilter(unittest.TestCase):
             ('*a' * 10 + '[', {
                 'a' * 40 + '.py': True,
             }),
+            ('[[:\\][:digit:]].py', {
+                '1.py': False,
+                '].py': False,
+                'a.py': True,
+            }),
             # The first match of a part is not always the right one.
             ('**/a*b/**/c*d*.py', {
                 'a/ab/c/cxd.py': False,
