@@ -650,6 +650,42 @@ class TestROperators(unittest.TestCase):
                 "a.R", "f <- function(x, y, z) {\n  " + expression + "\n}\n")
             self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], expression)
 
+    def test_a_line_break_ends_a_logical_sequence(self):
+        for statement in ("valid <- x |> isTRUE() && z", "valid <- x %||% FALSE && z", "valid <- isTRUE(x) && z"):
+            for line_end in ("\n", ";\n", "  \n", "  # why\n\n  # more\n"):
+                lines = ["a <- x && y", statement, "a && valid", ""]
+                self.assert_cognitive(3, line_end.join(lines))
+
+    def test_a_line_break_in_a_block_inside_brackets_ends_a_logical_sequence(self):
+        block = "{\n  a <- x && y\n  b <- x |> isTRUE() && z\n  a && b\n}"
+        for call in ("test_that('name', %s)", "x[[%s]]", "local(%s)", "outer(inner(%s))", "local({ local(%s) })"):
+            self.assert_cognitive(3, call % block)
+
+    def test_an_open_expression_continues_its_logical_sequence(self):
+        for expression in ("x &&\n  y |> isTRUE() &&\n  z", "x &&  # why\n\n  # more\n  y &&\n  z",
+                           "(x\n  && y\n  && z)", "local({ (x && y\n  && z) })", "x[y\n  && z\n  && x]",
+                           "x && !\n  y && z", "x && y %in%\n  z && x", "x && y |>\n  isTRUE() && z",
+                           "x && y$\n  name && z", "x && y ==\n  z && x"):
+            self.assert_cognitive(1, expression)
+
+    def test_a_function_inside_brackets_keeps_its_logical_sequence_over_lines(self):
+        result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+            "a.R", "Filter(function(x) x$a && x$b\n  && x$c, items)\n")
+        self.assertEqual([1], [f.cognitive_complexity for f in result.function_list])
+
+    def test_a_block_in_a_default_argument_follows_the_same_line_rules(self):
+        for start in ("f <- function(x, y, z, ok = {", "f <- \\(x, y, z, ok = {"):
+            for block, expected in (("x &&\n y && z", 1), ("x && y\n z |> isTRUE() && x\n x && y", 3),
+                                    ("x && y\n z %||% x && x\n x && y", 3)):
+                result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+                    "a.R", start + block + "}) ok\n")
+                self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], start + block)
+
+    def assert_cognitive(self, expected, body):
+        result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+            "a.R", "f <- function(x, y, z) {\n" + body + "\n}\n")
+        self.assertEqual([("f", expected)], [(f.name, f.cognitive_complexity) for f in result.function_list], body)
+
     def measure(self, code):
         return [(f.name, f.start_line, f.cyclomatic_complexity) for f in get_r_function_list(code)]
 
