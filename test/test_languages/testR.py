@@ -681,6 +681,10 @@ class TestROperators(unittest.TestCase):
                     "a.R", start + block + "}) ok\n")
                 self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], start + block)
 
+    def test_a_call_to_another_package_is_not_recursion(self):
+        self.assert_cognitive(1, "f(x)")
+        self.assert_cognitive(0, "pkg::f(x)")
+
     def assert_cognitive(self, expected, body):
         result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
             "a.R", "f <- function(x, y, z) {\n" + body + "\n}\n")
