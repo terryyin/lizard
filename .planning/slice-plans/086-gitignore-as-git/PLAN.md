@@ -70,7 +70,7 @@ divergent dry-run before its first correction and names the fallback.
 
 ### 1. The update matches git and meets the reply
 Type: Behavior
-Status: planned
+Status: done
 Proof: the evidence packet at `.planning/evidence/pr-853/`, the example runs, the comparison counts, and the list of findings in this plan.
 
 Behavior: given PR #853 at `da7d7347` → when the review captures the packet, records
@@ -134,11 +134,35 @@ CI repair on master, owned by this slice.
 
 ## Learnings
 
-None yet.
+Slice 1 (2026-12-28), candidate `da7d7347` against master `a467c965`:
+
+- Direction: within. The PR improves existing `.gitignore` filtering and adds no
+  option or output.
+- All seven key examples match git on the CLI. Points 1 to 6 of the reply are met,
+  except for F1 under point 1. The wheel requires only `pygments`, and the
+  candidate's 21 tests pass with `git` off `PATH`.
+- An independent comparison with `git check-ignore --no-index` 2.50.1, seed
+  20261228, found no difference: 317 templates, 1,500 combinations, 6,000
+  adversarial rule sets and 26,363 short single rules, 3,101,430 paths. Master
+  differs on 18 templates and 639 combinations.
+- Early evidence for slice 4: the candidate's tests pass on Python 3.8.16 on macOS.
+  Nothing ran on Windows.
+
+**F1, needs correction.** Lizard decodes the `.gitignore` as text in the encoding of
+the locale, and drops bytes that are not UTF-8 when that fails. Git compares bytes.
+Master does the same. Reproducers:
+
+- `café/` in UTF-8, with `PYTHONUTF8=0 LC_ALL=en_US.ISO8859-1`: Lizard analyzes
+  `café/a.py`, and git ignores it. Python before 3.15 on Windows has such a default
+  encoding.
+- `*` and the byte `E9`, in a UTF-8 locale: Lizard reads `*` and analyzes nothing,
+  and git keeps `a.py`.
+
+Correction: read the file as UTF-8 with `surrogateescape`, which the matcher already
+turns back into bytes. Slice 2 measures the head with this correction, so that the
+timing holds for the code that is merged.
 
 ## Story obligations
-
-None yet.
 
 ## Concern evidence
 
