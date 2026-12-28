@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from lizard import get_all_source_files, _build_gitignore_spec
+from lizard import get_all_source_files
 import os
 
 
@@ -60,9 +60,26 @@ class TestFilesFilter(unittest.TestCase):
                 'src/a/b/gen.py': False,
                 'lib/gen.py': True,
             }),
+            # Many wildcards must not take exponential time.
             ('**/' * 16 + 'gen.py', {
                 'a/' * 16 + 'gen.py': False,
                 'a/' * 16 + 'keep.py': True,
+            }),
+            ('**\\/' * 14 + 'gen.py', {
+                'a/' * 40 + 'gen.py': False,
+                'a/' * 40 + 'keep.py': True,
+            }),
+            ('*?' * 10 + 'b.py', {
+                '\u6f22' * 12 + 'b.py': False,
+                '\u6f22' * 12 + '.py': True,
+            }),
+            ('*a' * 10 + '[', {
+                'a' * 40 + '.py': True,
+            }),
+            # The first match of a part is not always the right one.
+            ('**/a*b/**/c*d*.py', {
+                'a/ab/c/cxd.py': False,
+                'a/ab/c/dc.py': True,
             }),
             # Git differs from its documentation after a plain start.
             ('build**/generated.py', {
@@ -193,11 +210,6 @@ class TestFilesFilter(unittest.TestCase):
     def test_gitignore_does_not_apply_to_another_windows_drive(self, *_):
         files = get_all_source_files(["C:/src", "D:/file.py"], [], [])
         self.assertIn("D:/file.py", list(files))
-
-    def test_gitignore_spec_from_lines(self):
-        spec = _build_gitignore_spec(['*.py', '!keep.py'])
-        self.assertTrue(spec.match_file('src/a.py'))
-        self.assertFalse(spec.match_file('src/keep.py'))
 
     @staticmethod
     def _kept_files(gitignore, files, roots=('.',), other_gitignore=None):
