@@ -86,7 +86,7 @@ def _rule(line):
 
 def _glob_regex(glob):
     # Each "**" starts a section, and each "*" starts a piece of a section.
-    sections = [('', [['', '']])]
+    sections = [('', [['']])]
     position = 0
     while position < len(glob):
         part = _GLOB_PART.match(glob, position)
@@ -95,10 +95,10 @@ def _glob_regex(glob):
         position = part.end()
         kind = part.lastgroup
         if kind == 'stars':
-            sections[-1][1].append(['[^/]*', ''])
+            sections[-1][1].append(['[^/]*'])
         elif kind in ('directories', 'everything'):
             wildcard = '(?:.*/)?' if kind == 'directories' else '.*'
-            sections.append((wildcard, [['', '']]))
+            sections.append((wildcard, [['']]))
         else:
             if kind == 'set':
                 regex, position = _character_set(glob, position)
@@ -106,21 +106,22 @@ def _glob_regex(glob):
                     return _NOTHING
             else:
                 regex = '[^/]' if kind == 'any' else re.escape(part[kind])
-            sections[-1][1][-1][1] += regex
+            sections[-1][1][-1].append(regex)
     return _join([(wildcard, _join(pieces)) for wildcard, pieces in sections])
 
 
 def _join(pieces):
     '''
-    Joins pairs of a wildcard and the regex after it. A piece between two
+    Joins pieces of a wildcard and the regexes after it. A piece between two
     wildcards keeps its first match, because the next wildcard reaches all
     that follows a later match. This prevents exponential time.
     '''
     regex = ''.join(pieces[0])
-    for wildcard, rest in pieces[1:-1]:
+    for wildcard, *rest in pieces[1:-1]:
         # Python 3.8 has no atomic groups. A lookahead keeps its match too.
         regex += '(?=(?P<{0}>{1}{2}))(?P={0})'.format(
-            'piece%d' % next(_PIECE_NUMBERS), _SHORTEST[wildcard], rest)
+            'piece%d' % next(_PIECE_NUMBERS), _SHORTEST[wildcard],
+            ''.join(rest))
     return regex + ''.join(pieces[-1] if pieces[1:] else ())
 
 
@@ -128,10 +129,12 @@ def _character_set(glob, start):
     '''Returns the regex of the set or None, and the position after it.'''
     negated = glob.startswith(('!', '^'), start)
     first = position = start + negated
+    end = start
     characters = '/'
     while position == first or not glob.startswith(']', position):
         if glob.startswith('[:', position):
-            end = glob.find(']', position + 2)
+            if end < position + 2:
+                end = glob.find(']', position + 2)
             if end < 0:
                 return None, len(glob)
             if end > position + 2 and glob[end - 1] == ':':
