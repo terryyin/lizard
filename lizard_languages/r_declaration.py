@@ -75,6 +75,12 @@ class RDeclarationMixin:
         """Keep the token and its line. Line breaks do not reach the state machine."""
         self.recent_tokens.append((token, self.context.current_line))
 
+    def _starts_with_digit(self, token):
+        """Whether the word that ends with the next token is a number."""
+        word = next(_recent_words([*self.recent_tokens, (token, self.context.current_line)]))
+        # A number has one dot at most. A long name may have lost its start.
+        return word.count('.') <= 1 and word.lstrip('.')[:1].isdigit()
+
     def _start_declaration(self, allow_anonymous=True):
         """Start a function declaration when `function` is encountered."""
         func_names = extract_left_assignment_names(self.recent_tokens)
