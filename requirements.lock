@@ -9,7 +9,6 @@ coverage==7.6.8
 dill==0.3.9
 docutils==0.21.2
 flake8==7.2.0
-gitmatch==0.2.1
 idna==3.10
 importlib_metadata==8.5.0
 iniconfig==2.0.0
