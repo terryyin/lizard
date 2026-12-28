@@ -491,6 +491,16 @@ class TestRFunctionEnd(RFunctionRangesTestCase):
             '  if (x) 2\n'
             '}\n')
 
+    def test_structures_around_two_functions_that_end_together(self):
+        self.check_nested_structures(
+            [('h', 0), ('g', 0), ('f', 2)],
+            'f <- function(x) {\n'
+            '  if (x) {\n'
+            '    g <- function(y) h <- function(z) z\n'
+            '    if (x) 1\n'
+            '  }\n'
+            '}\n')
+
 
 class TestRForgiveDirectives(unittest.TestCase):
     def check_names(self, source, expected):
