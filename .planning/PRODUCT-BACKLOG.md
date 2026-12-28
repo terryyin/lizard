@@ -12,3 +12,4 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
+- [Skip the files that git ignores](seeds/SEED-104-gitignore-as-git.md#gitignore-as-git) — SEED-104#gitignore-as-git

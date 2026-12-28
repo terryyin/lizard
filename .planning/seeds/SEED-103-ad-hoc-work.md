@@ -63,8 +63,8 @@ full suite on the merged result, and a comparison with master on public code.
 Timing: 12 fresh launches with an upper bound below 3% for the workloads that this
 batch affects most. The contributor's own timing stands for the other languages.
 
-**Result (2026-12-27):** 29 of the 31 pull requests are merged and #853 is
-declined. #873 waits for the developer, so the story stays open.
+**Result (2026-12-28):** 30 of the 31 pull requests are merged. #853 has its
+decision and goes on in SEED-104#gitignore-as-git.
 
 - **Merged unchanged at the heads above:** #661, #698, #701, #704, #708, #709,
   #714, #722, #726, #736, #747, #748, #749, #767, #773, #786, #805, #812, #813,
@@ -74,21 +74,16 @@ declined. #873 waits for the developer, so the story stays open.
     on every token of every language.
   - #879 `84d53e46`: the first character of a PHP token selects the comment
     syntax. PHP had become 5% to 8% slower.
-- **#873, C# switch expressions: ready, but its hosted run is held.** GitHub waits
-  for a maintainer to press **Approve and run** on
-  [run 52038705715](https://github.com/terryyin/lizard/actions/runs/52038705715).
-  The head to merge is `d6bedc0d`. Two corrections remove a slowdown of up to 10%.
-- **#853, pathspec to gitmatch: declined by the developer on 2026-12-27.** It fixes no result. It
-  changes a runtime dependency for its license (MPL-2.0 to MIT), which the
-  near-future direction does not cover. gitmatch
-  has 4 releases and about 66,000 downloads a month, against 39 releases and 660
-  million for pathspec, and Lizard would own about 60 lines that imitate pathspec.
-  The pull request is still open on GitHub. Its author agrees about gitmatch and
-  [offers](https://github.com/terryyin/lizard/pull/853) a standard-library module
-  of about 70 lines instead. That is a new proposal and is not decided. The bug it
-  names is real: with `*`, `!*.go` and `!*/` in `.gitignore`, git ignores
-  `data/tool.py` and Lizard analyzes it.
-- No comment was posted, and no pull request was closed by hand.
+  - #873 `d6bedc0d`: only files that can hold a switch expression are searched for
+    its arms. C# had become up to 10% slower. Merged as `d5b35eeb` after the
+    developer approved its hosted run. With master's Go change of SEED-102 the full
+    suite has 5970 passed and 6 skipped.
+- **#853, pathspec to gitmatch: declined by the developer on 2026-12-27.** Its
+  author then offered a small standard-library module. On 2026-12-28 the developer
+  asked for a new assessment. The offer is accepted, because it can fix a real bug
+  that pathspec cannot, and the author is
+  [asked to update the pull request](https://github.com/terryyin/lizard/pull/853#issuecomment-8137789977).
+- That reply is the only comment, and no pull request was closed by hand.
 
 **Direction check:** the other 30 fix or improve existing results and change no
 option, output format or public API.
@@ -96,7 +91,7 @@ option, output format or public API.
 **Proof:** master with #873 has the product code and tests of the tested candidate.
 Full suite on Python 3.8 and the Nix Python: 5935 passed and 6 skipped (5688
 before), and pep8 is clean. Master's hosted run was green after each of the first
-28 merges. Master and the candidate were compared on 300 files in each of 21
+29 merges. Master and the candidate were compared on 300 files in each of 21
 languages. Results changed only in C#, Erlang, Go, Lua, PHP, PL/SQL, R, Ruby and
 Scala. Users will see these changes:
 
