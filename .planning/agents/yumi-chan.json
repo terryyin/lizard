@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Yumi-chan",
+  "email": "yumi-chan@example.org",
+  "identity": "SEED-104#gitignore-as-git",
+  "mode": "trunk",
+  "branch": "origin/master",
+  "host": "claude"
+}
