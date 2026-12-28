@@ -24,6 +24,11 @@ def md5_hash_file(full_path_name):
         return None
 
 
+def _build_gitignore_spec(patterns):
+    '''Builds the matcher from the lines of a .gitignore file.'''
+    return GitignoreRules(patterns)
+
+
 def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
     '''
     Function counts md5 hash for the given file and checks if it isn't a
@@ -34,16 +39,18 @@ def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
     patterns.
     '''
     hash_set = set()
-    gitignore_rules = None
+    gitignore_spec = None
     base_path = None
 
     def _load_gitignore():
-        nonlocal gitignore_rules, base_path
+        nonlocal gitignore_spec, base_path
         for path in paths:
             gitignore_path = os.path.join(path, '.gitignore')
             if os.path.exists(gitignore_path):
-                gitignore_rules = GitignoreRules(
-                    auto_read(gitignore_path, newline=''))
+                # Only a line feed ends a line in git.
+                gitignore_file = auto_read(gitignore_path, newline='')
+                gitignore_spec = _build_gitignore_spec(
+                    gitignore_file.split('\n'))
                 base_path = path
                 break
 
@@ -51,13 +58,19 @@ def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
         return not lans or set(lans).intersection(
             reader.language_names)
 
-    def _validate_file(pathname):
-        if gitignore_rules is not None and base_path is not None:
+    def _is_ignored(pathname):
+        if gitignore_spec is None:
+            return False
+        try:
             rel_path = os.path.relpath(pathname, base_path)
-            # Normalize path separators for consistent matching
-            rel_path = rel_path.replace(os.sep, '/')
-            if gitignore_rules.match_file(rel_path):
-                return False
+        except ValueError:  # It is on another Windows drive.
+            return False
+        # Normalize path separators for consistent matching
+        return gitignore_spec.match_file(rel_path.replace(os.sep, '/'))
+
+    def _validate_file(pathname):
+        if _is_ignored(pathname):
+            return False
         return (
             pathname in paths or (
                 get_reader_for(pathname) and

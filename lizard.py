@@ -66,7 +66,7 @@ try:
 except ImportError:
     sys.stderr.write("Cannot find the lizard_ext modules.")
 from lizard_core.file_discovery import (  # noqa: E402
-    md5_hash_file, get_all_source_files)
+    md5_hash_file, _build_gitignore_spec, get_all_source_files)
 from lizard_core.function_info import (  # noqa: E402
     Nesting, BARE_NESTING, Namespace, FunctionInfo, FileInformation,
     AllResult)

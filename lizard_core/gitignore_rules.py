@@ -11,7 +11,7 @@ _NOTHING = '(?!)'
 _PLAIN = r"[^*?\[\\]+"
 _GLOB_PART = re.compile(
     r"(?P<plain>" + _PLAIN + r")|\\(?P<escaped>.)|(?P<any>\?)|(?P<set>\[)"
-    r"|(?P<directories>(?:^|(?<=/))\*\*+/)"
+    r"|(?P<directories>(?:^|(?<=/))(?:\*\*+/)+)"
     r"|(?P<everything>(?:^|(?<=/))\*\*+(?=\\/|\Z))"
     r"|(?P<stars>\*+)", re.S)
 _SET_MEMBER = re.compile(
@@ -26,9 +26,8 @@ _CHARACTER_KINDS = {
 
 
 class GitignoreRules:
-    def __init__(self, text):
-        lines = _as_bytes(text).replace('\r\n', '\n').split('\n')
-        rules = [_rule(line) for line in lines
+    def __init__(self, lines):
+        rules = [_rule(_as_bytes(line)) for line in lines
                  if line and not line.startswith('#')]
         # The last rule that matches decides. Neighbours that agree share
         # one regex, because their order makes no difference.
@@ -66,6 +65,7 @@ def _as_bytes(text):
 
 def _rule(line):
     '''Returns if the rule ignores, and a regex. Directories end with "/".'''
+    line = line[:-1] if line.endswith('\r') else line
     glob = line.rstrip(' ')
     if (len(glob) - len(glob.rstrip('\\'))) % 2:
         glob = line[:len(glob) + 1]  # The backslash keeps one space.
