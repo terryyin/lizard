@@ -160,6 +160,8 @@ class DuplicateFinder(object):
 
 class LizardExtension(ExtensionBase):
 
+    _keeps_token_marks = True
+
     def __init__(self, context=None):
         self.nodes = []
         self.fileinfos = []

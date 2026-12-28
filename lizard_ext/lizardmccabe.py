@@ -20,6 +20,8 @@ class LizardExtension(ExtensionBase):  # pylint: disable=R0903
     Works by detecting case tokens (conceptually from reader.case_keywords).
     """
 
+    _keeps_token_marks = True
+
     def _state_global(self, token):
         if token == "case":  # Detect case keywords
             self._state = self._in_case

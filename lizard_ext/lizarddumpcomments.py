@@ -9,6 +9,7 @@ DEFAULT_NS_THRESHOLD = 3
 
 class LizardExtension(object):  # pylint: disable=R0903
 
+    _keeps_token_marks = True
     silent_all_others = True
     ordering_index = 1
 

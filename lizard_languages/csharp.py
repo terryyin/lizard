@@ -3,10 +3,12 @@ Language parser for C Sharp
 '''
 
 import re
+from functools import partial
 from itertools import chain
 
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
+from .token_pattern import tokens_in_span
 
 
 # The reserved words of C#, and `record`, which this reader also reads as
@@ -84,10 +86,8 @@ class CSharpReader(CLikeReader):
     @_check_branches
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
-            return chain.from_iterable(_token_spans(source_code))
-        if token_class is None:
-            pattern = clike_token_pattern(_TOKEN_PATTERNS)
-            return _tokens_in_span(pattern, source_code, 0, len(source_code))
+            read = partial(tokens_in_span, token_class=re.Match.group)
+            return chain.from_iterable(_token_spans(source_code, read))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
 
     def __call__(self, tokens, reader):
@@ -100,16 +100,12 @@ class CSharpReader(CLikeReader):
         # a function or class in the surrounding source.
         for token in tokens:
             if not isinstance(token, _InterpolationPart):
-                if token is _NULLABLE_QUESTION and token in self.conditions:
-                    self.context.add_condition(-1)
                 if pair:
                     declaration(token)
                     nesting(token)
                 else:
                     for consume in consumers:
                         consume(token)
-            elif token is _INTERPOLATED_NULLABLE_QUESTION and token in self.conditions:
-                self.context.add_condition(-1)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
@@ -119,29 +115,53 @@ class CSharpReader(CLikeReader):
 # Code after the `?` of a nullable type. A branch of a conditional or an index
 # cannot continue like this. A plain name decides only with the token after it.
 _COMMENT = r'//[^\r\n\x85\u2028\u2029]*[\r\n\x85\u2028\u2029]|/\*(?:[^*]|\*(?!/))*\*/'
-_GAP = r'(?:\s|' + _COMMENT + r')*'
+_GAP = r'(?:[\s\ufeff\x1a]|' + _COMMENT + r')*'
 # Raw, interpolated and escaped strings do not match, so their `?` stays a decision.
 _PARAMETER = (r'(?:[^(){};"\'/$#]|"(?!"")[^"\\\n]*"|\'(?:[^\'\\\n]|\\.)+\''
               r'|' + _COMMENT + r')*')
 _PARAMETERS = r'\(' + _PARAMETER + r'(?:\(' + _PARAMETER + r'\)' + _PARAMETER + r')*\)'
 _AFTER_NULLABLE = re.compile(
     _GAP + r'(?:[]),;:?<>|=}{]|!=|&&'
-    r'|\[[\s,]*\](?!' + _GAP + r'(?:[:#]|!(?!=)))'
+    # Groups capture an ending that a branch can share, such as the empty collection
+    # in `ready ? [] + order : null`. The code after it decides.
+    r'|\[[\s,]*\](?:' + _GAP + r'(?:[]),;{}]|(?!(?:is|as|switch|with)\b)@?\w)|())'
     r'|(?:is|as)(?=[\s/])|where\b' + _GAP + r'@?\w+' + _GAP + r':'
     # These words can start a branch that looks like a declaration.
     r'|(?!(?:new|delegate|async|static)\b)(?:'
-    r'@?\w+\b' + _GAP + r'(?:[,;){]|=(?![=>])|in\b)'
+    r'@?\w+\b' + _GAP + r'(?:[,;){]|(=)(?![=>])|in(?![\w\\]|[^\x00-\x7f]))'
     # A local function or a method.
     r'|\w[\w.]*\b' + _GAP + r'(?:<[\w\s,]*>' + _GAP + r')?'
-    + _PARAMETERS + _GAP + r'(?:[{;]|=>|where\b)))')
+    + _PARAMETERS + _GAP + r'(?:[{;]|(=>)|where\b)))')
 # In `new int?[size]` and `operator int?(Order order)`, only the code before the
 # `?` shows that it belongs to a type.
-_NAMES_TYPE = re.compile(r'\b(?:new|operator)\s+[\w.:]+(?:<[^(){};]*>)?(?:\[[\s,]*\])*\s*\Z')
+_NAMES_TYPE = re.compile(
+    r'(?<![\w@]|[^\x00-\x7f])(?:new|operator)\s+[\w.:]+'
+    r'(?:<(?:[\w\s.,:?<>]|\[[\s,]*\])*>)?(?:\[[\s,]*\])*\s*\Z')
+# The parts of a value that show where it ends. An interpolated string is read
+# only when its holes have no comment, brace or complex string.
+_VALUE_PART = re.compile(
+    _COMMENT + _PLAIN_STRINGS + r'|"(?!"")(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)+\''
+    r'|(?<!@)\$"(?!"")(?:[^"\\{}\n]|\\.|{{|}}|{(?:[^"\'{}/]|"[^"\\{}\n]*")*})*"'
+    r'|\bnew\b|\?\?|::|=>|//|/\*|[?:;()\[\]{}#"\'$]', re.S)
+_UNREADABLE = ('#', '"', "'", '$', '//', '/*')
+_LONGEST_VALUE = 5000
+# An invisible U+FEFF can join two parts of a name, but cannot start one.
+_NAME_PART = r'[^\s\ufeff\x1a?:;,.()\[\]{}"\'=<>+*&|^!~%/-]+'
+# Code that starts a branch after `?`. A complete type comes before an operator,
+# one of these words, or the name that a query reads `in` a source.
+_BRANCH = re.compile(
+    _GAP + r'(?!&&|!=|' + _NAME_PART + r'(?:\ufeff+' + _NAME_PART + r')*' + _GAP + r'in\b'
+    r'|(?:is|as|in|switch|with|and|or|where|orderby|select|let|join|on|equals|group|by'
+    r'|into|ascending|descending)\b)(?:[\w@"\'$(~+^&!-]|\*[\s*]*[\w@(]|\.\d)')
 
 
 class _NullableQuestion(str):
-    """The `?` of a nullable type. It keeps its text but is no decision."""
+    """The `?` of a nullable type. It keeps its text but is no decision.
 
+    The CCN counter skips it like a member name, so custom conditions stay valid.
+    """
+
+    is_member_name = True
     is_optional = True
 
 
@@ -172,13 +192,48 @@ def _tokens_in_span(pattern, source, start, end):
 
 def _follows_type(source, question):
     """Whether this `?` makes the type before it nullable."""
-    if _AFTER_NULLABLE.match(source, question + 1):
+    match = _AFTER_NULLABLE.match(source, question + 1)
+    if match and (not match.lastindex or _ends_declaration(source, match.end())):
         return True
     if source[question + 1:question + 2] not in ('[', '('):
         return False
     # Read only the end of the line, so that a long line stays fast.
-    before = source[max(0, question - 200):question].rpartition('\n')[2]
-    return _NAMES_TYPE.search(before) is not None
+    begin = max(0, question - 200)
+    begin = max(begin, source.rfind('\n', begin, question))
+    return _NAMES_TYPE.search(source, begin, question) is not None
+
+
+def _ends_declaration(source, start):
+    """Whether a value ends before a `:` that would make it a branch.
+
+    Code that this scan cannot read keeps its `?` as a decision.
+    """
+    value = source[start:start + _LONGEST_VALUE]
+    depth = questions = 0
+    creates = False
+    for match in _VALUE_PART.finditer(value):
+        token = match[0]
+        if token in _UNREADABLE:
+            break
+        if token in ('(', '[', '{'):
+            depth += 1
+        elif depth:
+            depth -= token in (')', ']', '}')
+        elif token in (')', ']', '}', ';'):
+            return True
+        elif token == 'new':
+            creates = True
+        elif token == '?':
+            branch = _BRANCH.match(value, match.end())
+            # In `new int?(1)`, the `(` starts arguments, not a branch.
+            if branch and not (creates and branch[0].endswith('(')):
+                questions += 1
+        elif token == ':' and questions:
+            questions -= 1
+        # An arrow can follow the parameters of a lambda that returns a nullable type.
+        elif token == ':' or token == '=>' and questions:
+            break
+    return False
 
 
 def _name(token):
@@ -398,7 +453,17 @@ class _InterpolatedNullableQuestion(_InterpolationPart, _NullableQuestion):
 _INTERPOLATED_NULLABLE_QUESTION = _InterpolatedNullableQuestion('?')
 
 
-def _token_spans(source):
+@_check_branches
+def _marked_tokens(source_code, _addition, _token_class):
+    return chain.from_iterable(_token_spans(source_code, _tokens_in_span))
+
+
+# The analyzer replaces the first tokenizer by the second one, which marks nullable
+# types, when only Lizard's own processors read the tokens.
+CSharpReader._token_marks = (CSharpReader.generate_tokens, _marked_tokens)
+
+
+def _token_spans(source, read):
     """Yield token iterators for ordinary code and interpolated strings."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS)
     pos = 0
@@ -416,13 +481,13 @@ def _token_spans(source):
         # Keep the separate dollar token for regular interpolation.
         if opening.group() == '$"':
             start += 1
-        yield _tokens_in_span(pattern, source, pos, start)
-        yield _emit_literal(source, pattern, start, end, parts)
+        yield read(pattern, source, pos, start)
+        yield _emit_literal(source, pattern, start, end, parts, read)
         pos = end
-    yield _tokens_in_span(pattern, source, pos, len(source))
+    yield read(pattern, source, pos, len(source))
 
 
-def _emit_literal(source, pattern, start, end, parts):
+def _emit_literal(source, pattern, start, end, parts, read):
     first = True
     for begin, stop in (*parts, (end, end)):
         if start < begin:
@@ -430,7 +495,7 @@ def _emit_literal(source, pattern, start, end, parts):
             yield fragment if first else _InterpolationPart(fragment)
             first = False
         if begin < stop:
-            for token in _tokens_in_span(pattern, source, begin, stop):
+            for token in read(pattern, source, begin, stop):
                 yield (_INTERPOLATED_NULLABLE_QUESTION if token is _NULLABLE_QUESTION
                        else _InterpolationPart(token))
         start = stop

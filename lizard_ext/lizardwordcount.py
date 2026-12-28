@@ -13,6 +13,7 @@ from lizard_ext.keywords import IGNORED_WORDS
 
 class LizardExtension(object):
 
+    _keeps_token_marks = True
     HTML_FILENAME = "codecloud.html"
     ignoreList = IGNORED_WORDS
 

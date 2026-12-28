@@ -11,6 +11,8 @@ class LizardExtension(object):  # pylint: disable=R0903
     complexity contributors: control flow, logical operators, case labels, and ternary.
     """
 
+    _keeps_token_marks = True
+
     # pylint: disable=W0221
     def __call__(self, tokens, reader):
         context = reader.context

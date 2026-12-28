@@ -33,6 +33,7 @@ class LizardExtension(ExtensionBase):
                                               in the global scope
     '''
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {
         "fan_in": {
             "caption": " fan_in ",

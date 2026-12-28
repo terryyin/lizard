@@ -9,6 +9,7 @@ DEFAULT_MIN_PARAM_COUNT = 5
 
 
 class LizardExtension(ExtensionBase):
+    _keeps_token_marks = True
     FUNCTION_INFO = {
         "parameter_list_duplicates": {
             "caption": " dup_param_list ",

@@ -8,6 +8,7 @@ between #else and #end.
 
 class LizardExtension(object):  # pylint: disable=R0903
 
+    _keeps_token_marks = True
     ordering_index = 0
 
     def __call__(self, tokens, reader):

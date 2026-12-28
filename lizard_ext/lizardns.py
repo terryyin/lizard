@@ -48,6 +48,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     for control block **starting** and **closing** purposes.
     """
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {"max_nested_structures": {"caption": "  NS  "}}
 
     structures = set(['if', 'else', 'elif', 'for', 'foreach', 'while',

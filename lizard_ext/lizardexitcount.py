@@ -6,6 +6,7 @@ in every function.
 
 class LizardExtension:  # pylint: disable=R0903
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {"exit_count": {"caption": "exits", "default": 1}}
 
     def __call__(self, tokens, reader):

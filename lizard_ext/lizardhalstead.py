@@ -131,6 +131,7 @@ ensure_function_info_patched(FunctionInfo)
 
 class LizardExtension(object):  # pylint: disable=too-few-public-methods
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {
         "halstead_volume": {"caption": " H-volume "},
         "halstead_difficulty": {"caption": " H-diff "},

@@ -96,6 +96,10 @@ def condition_counter(tokens, reader):
         yield token
 
 
+_DEFAULT_PROCESSORS = (
+    preprocessing, comment_counter, line_counter, token_counter, condition_counter)
+
+
 class FileAnalyzer(object):  # pylint: disable=R0903
 
     def __init__(self, extensions):
@@ -119,11 +123,18 @@ class FileAnalyzer(object):  # pylint: disable=R0903
 
     def analyze_source_code(self, filename, code):
         context = FileInfoBuilder(filename)
-        reader = (get_reader_for(filename) or CLikeReader)(context)
-        tokens = reader.generate_tokens(code)
+        make_reader = get_reader_for(filename) or CLikeReader
+        reader = make_reader(context)
+        generate_tokens = reader.generate_tokens
+        tokens = generate_tokens(code)
         defaults = []
         try:
-            for processor in self.processors:
+            processors = self.processors
+            if _declares(make_reader, '_token_marks'):
+                plain_tokens, marked_tokens = make_reader._token_marks
+                if generate_tokens is plain_tokens and _all_shipped(processors):
+                    tokens = marked_tokens(code)
+            for processor in processors:
                 tokens = processor(tokens, reader)
                 defaults.extend(_default_values(processor))
             for _ in reader(tokens, reader):
@@ -134,6 +145,32 @@ class FileAnalyzer(object):  # pylint: disable=R0903
                 (filename, e))
         _add_default_values(context.fileinfo.function_list, defaults)
         return context.fileinfo
+
+
+def _all_shipped(processors):
+    """Whether all processors come with Lizard. A token that another processor
+    copies loses its mark, so such a run keeps the plain tokens."""
+    return ((type(processors) is list or type(processors) is tuple)
+            and all(map(_is_shipped, processors)))
+
+
+def _is_shipped(processor):
+    """Whether Lizard's own code runs. An object with its own metadata, or that
+    replaces a part of its class, is a custom one. A flag cannot change tokens."""
+    cls = type(processor)
+    if not (any(processor is step for step in _DEFAULT_PROCESSORS)
+            or _declares(cls, '_keeps_token_marks')):
+        return False
+    state = vars(processor)
+    return type(state) is dict and all(
+        type(name) is str and name != 'FUNCTION_INFO'
+        and (type(value) is bool or not hasattr(cls, name))
+        for name, value in state.items())
+
+
+def _declares(cls, name):
+    """Whether the class itself sets the name. A subclass can differ, so it does not."""
+    return type(cls) is type and name in vars(cls)
 
 
 def _default_values(processor):
