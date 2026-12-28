@@ -5,7 +5,8 @@ Git is the reference, also where it differs from its documentation.
 import re
 import sys
 from functools import lru_cache
-from itertools import count, groupby
+from itertools import groupby
+from operator import itemgetter
 
 _NOTHING = '(?!)'
 _PLAIN = r"[^*?\[\\]+"
@@ -17,8 +18,7 @@ _GLOB_PART = re.compile(
 _SET_MEMBER = re.compile(
     r"(?P<low>\\.|[^\\])-(?P<high>\\.|[^\]\\])"
     r"|\\?(?P<one>.)", re.S)
-_SHORTEST = {'[^/]*': '[^/]*?', '(?:.*/)?': '(?:.*?/)??', '.*': '.*?'}
-_PIECE_NUMBERS = count()
+_ONE_STEP = {'[^/]*': '[^/]', '(?:.*/)?': '[^/]*/', '.*': '.'}
 _CHARACTER_KINDS = {
     'alnum': 'a-zA-Z0-9', 'alpha': 'a-zA-Z', 'blank': r' \t',
     'cntrl': r'\x00-\x1f\x7f', 'digit': '0-9', 'graph': '!-~',
@@ -31,10 +31,13 @@ class GitignoreRules:
         rules = [_rule(_as_bytes(line)) for line in lines
                  if line and not line.startswith('#')]
         # The last rule that matches decides. Neighbours that agree share
-        # one regex, because their order makes no difference.
+        # regexes, because their order makes no difference.
         self._groups = [
-            (ignores, re.compile('|'.join(regex for _, regex in group), re.S))
-            for ignores, group in groupby(rules, key=lambda rule: rule[0])
+            (ignores, is_name,
+             re.compile('|'.join(rule[2] for rule in group), re.S))
+            for _, neighbours in groupby(rules, key=itemgetter(0))
+            for (ignores, is_name), group in groupby(
+                sorted(neighbours), key=itemgetter(0, 1))
         ][::-1]
         self._ignores_directory = lru_cache(maxsize=None)(
             lambda directory: self._ignores([directory]))
@@ -52,9 +55,11 @@ class GitignoreRules:
             or self._ignores([path])
 
     def _ignores(self, levels):
-        for ignores, regex in self._groups:
-            if any(map(regex.fullmatch, levels)):
-                return ignores
+        for ignores, is_name, regex in self._groups:
+            for level in levels:
+                start = level.rfind('/', 0, -1) + 1 if is_name else 0
+                if regex.fullmatch(level, start):
+                    return ignores
         return False
 
 
@@ -65,7 +70,10 @@ def _as_bytes(text):
 
 
 def _rule(line):
-    '''Returns if the rule ignores, and a regex. Directories end with "/".'''
+    '''
+    Returns if the rule ignores, if it is for the last name of a path only,
+    and its regex. Directories end with "/".
+    '''
     line = line[:-1] if line.endswith('\r') else line
     glob = line.rstrip(' ')
     if (len(glob) - len(glob.rstrip('\\'))) % 2:
@@ -75,13 +83,12 @@ def _rule(line):
     end = '(?<!/)/?'
     if glob.endswith('/'):
         glob, end = glob[:-1], '(?<!/)/'
-    start = '(?:.*/)?'
     if '/' in glob:
         # Git compares the plain start of a path first, and then the rest as
         # its own glob. So "**" crosses directories in "build**/a.py".
         plain, glob = re.match(r"/?((?:%s)?)(.*)" % _PLAIN, glob, re.S).groups()
-        start = re.escape(plain)
-    return ignores, start + _glob_regex(glob) + end
+        return ignores, False, re.escape(plain) + _glob_regex(glob) + end
+    return ignores, True, _glob_regex(glob) + end
 
 
 def _glob_regex(glob):
@@ -118,10 +125,8 @@ def _join(pieces):
     '''
     regex = ''.join(pieces[0])
     for wildcard, *rest in pieces[1:-1]:
-        # Python 3.8 has no atomic groups. A lookahead keeps its match too.
-        regex += '(?=(?P<{0}>{1}{2}))(?P={0})'.format(
-            'piece%d' % next(_PIECE_NUMBERS), _SHORTEST[wildcard],
-            ''.join(rest))
+        regex += '(?:(?!{1}){0})*{1}'.format(
+            _ONE_STEP[wildcard], ''.join(rest))
     return regex + ''.join(pieces[-1] if pieces[1:] else ())
 
 
