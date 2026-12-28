@@ -17,7 +17,18 @@ class _NullableQuestionMark(str):
     is_optional = True
 
 
+class _NullableOperandQuestionMark(_NullableQuestionMark):
+    """The `?` in the type of a cast, a type test or a loop variable.
+
+    The condition counter skips it.
+    """
+
+    is_member_name = True
+
+
 _NULLABLE_QUESTION = _NullableQuestionMark('?')
+_NULLABLE_OPERAND_QUESTION = _NullableOperandQuestionMark('?')
+_AFTER_DECLARATION_NAME = frozenset((',', ')', ']', '}', ';', '='))
 # None of these can start the first branch of a ternary.
 _AFTER_NULLABLE_OPERAND = frozenset((')', ']', '}', '>', ',', ';', ':', '?', '??', '&&', '||'))
 _QUESTION_AFTER_TYPE_OR_BLOCK = re.compile(r'(?:>|\*/)\s*\?(?![?.])')
@@ -131,7 +142,9 @@ class DartReader(CLikeReader):
             tokens = clike_tokens(source_code, patterns, token_class)
         # Nullable metric markers belong to the default string token stream.
         if token_class is None and _may_have_nullable_generic(source_code):
-            return _mark_nullable_questions(tokens)
+            # A caller's pattern can split a comment or a name, so the token
+            # after a `?` tells less there.
+            return _mark_nullable_questions(tokens, mark_operands=not addition)
         return tokens
 
 
@@ -145,7 +158,7 @@ def _may_have_nullable_generic(source):
                for comment in _LINE_COMMENT.finditer(source))
 
 
-def _mark_nullable_questions(tokens):
+def _mark_nullable_questions(tokens, mark_operands):
     pending = deque()
     previous = ''
     # Count open '<' tokens only in a comparison operand or tear-off.
@@ -155,13 +168,15 @@ def _mark_nullable_questions(tokens):
         while True:
             if not (token.isspace() or token[:2] in ('//', '/*')):
                 # The shared tokenizer can keep a group such as `<int?>` whole.
-                # A ternary can follow type arguments only at the end of an operand.
-                if token == '?' and (previous == '>' or _is_packed_type_arguments(previous)) and (
-                        expression_depth != 0
-                        or _peek_code_token(tokens, pending) in _AFTER_NULLABLE_OPERAND):
-                    token = _NULLABLE_QUESTION
+                if token == '?' and (previous == '>' or _is_packed_type_arguments(previous)):
+                    name = _peek_code_token(tokens, pending)
+                    after_name = _peek_code_token(tokens, pending) if name.isidentifier() else ''
+                    if expression_depth != 0 and after_name in _AFTER_DECLARATION_NAME:
+                        token = _NULLABLE_QUESTION
+                    elif mark_operands and _ends_nullable_operand(name, after_name, tokens, pending):
+                        token = _NULLABLE_OPERAND_QUESTION
                 # A type literal or a generic tear-off can end a comparison.
-                # Only at the outermost '>' can '?' start a branch.
+                # Only at the outermost '>' does '? name =' start a branch.
                 if previous in {'is', 'as', '==', '!=', '<=', '>=', '?.'} or (
                         previous in {'<', '>'} and expression_depth is None) or (
                         previous in {')', ']', '!'} and (
@@ -176,9 +191,7 @@ def _mark_nullable_questions(tokens):
                         # A relational '<' has no matching '>'.
                         expression_depth = None
                     elif not expression_depth and not (
-                            token in ('.', '!', '$') or token.isidentifier() or _is_packed_type_arguments(token)
-                            # The tokenizer splits `$0.Stream` into `$`, `0.` and `Stream`.
-                            or previous == '$' and token[0].isdigit()):
+                            token in ('.', '!', '$') or token.isidentifier() or _is_packed_type_arguments(token)):
                         expression_depth = None
                 previous = token
             yield token
@@ -197,6 +210,21 @@ def _peek_code_token(tokens, pending):
         if not _is_trivia(token):
             return token
     return ''
+
+
+def _ends_nullable_operand(name, after_name, tokens, pending):
+    if name not in _AFTER_NULLABLE_OPERAND and (after_name != 'in' or (
+            # `in$x` is one name.
+            _peek_code_token(tokens, pending) == '$' and pending[-2] == 'in')):
+        return False
+    return not any(map(_hides_code, pending))
+
+
+def _hides_code(token):
+    # The tokenizer ends a nested comment too early, and a line comment
+    # at `\r` too late.
+    return (token.startswith('/*') and '/*' in token[2:]
+            or token.startswith('//') and '\r' in token[:-1])
 
 
 def _is_trivia(token):
