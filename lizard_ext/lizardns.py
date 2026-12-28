@@ -126,25 +126,31 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         `if`. Each function counts its own structures, so set those of the
         enclosing function aside, with the head that the function is in."""
         self._start_file(reader)
-        enclosing = []
+        context, enclosing, function = self.context, [], None
         for token in tokens:
-            depth = len(self.context.stacked_functions)
-            while len(enclosing) > depth:
-                self.structure_piles, head = enclosing.pop()
-                if head:
-                    self._state, self.br_count = head
-                elif token in (',', ')', ']') and reader.previous_code_token != '}':
-                    self._state = self._state_global
-                else:  # As after a block, also for an `else` of the enclosing function.
-                    self._state = self._block_ending
-            if len(enclosing) < depth:
-                head = (self._state, self.br_count) if self.br_count else None
-                enclosing.append((self.structure_piles, head))
-                self.structure_piles = [0]
-                if head:
-                    self._state, self.br_count = self._state_global, 0
+            if context.current_function is not function:
+                function = context.current_function
+                self._change_function(enclosing, token, reader)
             self._state(token)
             yield token
+
+    def _change_function(self, enclosing, token, reader):
+        """Several functions can end before one token."""
+        depth = len(self.context.stacked_functions)
+        while len(enclosing) > depth:
+            self.structure_piles, head = enclosing.pop()
+            if head:
+                self._state, self.br_count = head
+            elif token in (',', ')', ']') and reader.previous_code_token != '}':
+                self._state = self._state_global
+            else:  # As after a block, also for an `else` of the enclosing function.
+                self._state = self._block_ending
+        if len(enclosing) < depth:
+            head = (self._state, self.br_count) if self.br_count else None
+            enclosing.append((self.structure_piles, head))
+            self.structure_piles = [0]
+            if head:
+                self._state, self.br_count = self._state_global, 0
 
     def _indented_structures(self, tokens, reader):
         self.context = reader.context
