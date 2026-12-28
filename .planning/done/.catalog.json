@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-103_ad-hoc-work.json",
+      "identity": "SEED-103#ad-hoc-work",
+      "completedAt": "2026-12-28T03:23:05.226Z",
+      "blob": "bf2ee77589befef1f7ebdfe2fe49201657c8c850"
+    },
+    {
       "fileName": "SEED-102_go-declaration-without-body.json",
       "identity": "SEED-102#go-declaration-without-body",
       "completedAt": "2026-12-27T07:39:45.821Z",
