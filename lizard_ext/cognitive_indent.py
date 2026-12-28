@@ -4,7 +4,7 @@ from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
 from .cognitive_c_family import _CFamilyCounter
-from .cognitive_counter import _Counter
+from .cognitive_counter import _BRACKETS, _CLOSER_OF, _Counter
 from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
@@ -186,6 +186,27 @@ class _GoCounter(_StatementCounter):
         return self._ends_operand(previous)
 
 
+class _RCounter(_BraceCounter):
+    """A line break ends an R expression, also in a block inside a call."""
+
+    def _process(self, token):
+        super()._process(token)
+        if token in _BRACKETS:
+            if token in _CLOSER_OF:
+                self.openers.append((token, self.function))
+            elif self.openers:
+                self.openers.pop()
+        if not token.isspace():
+            self.previous = token
+
+    def _new_line(self, line, token):
+        state = self.state
+        if (state.logical and (not self.openers or self.openers[-1][0] == '{')
+                and self.reader.ends_operand(self.previous)):
+            state.logical.pop(state.pdepth, None)
+        super()._new_line(line, token)
+
+
 class _InterpolationCounter(_InfixCounter):
     """Count decisions in substitutions without ending the surrounding statement."""
 
@@ -231,6 +252,8 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
+    if name == 'r':
+        return _RCounter(reader, profile, gated=False)
     if name in ('cpp', 'objectivec'):
         counter = _CFamilyCounter
     elif getattr(reader, 'interpolation_braces', None):

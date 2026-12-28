@@ -32,8 +32,12 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     @staticmethod
     def ends_branch(previous, token):
         return (token != 'else' and previous not in ('if', 'while', 'for', 'else', 'repeat')
-                and (is_r_identifier_token(previous) or previous in (')', ']', '}')
-                     or previous[-1] in '"\'`'))
+                and RReader.ends_operand(previous))
+
+    @staticmethod
+    def ends_operand(token):
+        return (is_r_identifier_token(token) or token in (')', ']', '}')
+                or token[-1] in '"\'`')
 
     def __init__(self, context):
         super(RReader, self).__init__(context)
