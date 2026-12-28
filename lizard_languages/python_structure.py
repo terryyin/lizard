@@ -14,21 +14,32 @@ class PythonIndents:  # pylint: disable=R0902
         self.context = context
 
     def set_nesting(self, spaces, token=""):
-        while self.indents[-1] > spaces and (not token.startswith(")")):
-            self.indents.pop()
-            self.context.pop_nesting()
+        if not token.startswith(")"):
+            self.close_blocks(spaces)
         if self.indents[-1] < spaces:
             self.indents.append(spaces)
             self.context.add_bare_nesting()
+
+    def close_blocks(self, spaces):
+        while self.indents[-1] > spaces:
+            self.indents.pop()
+            self.context.pop_nesting()
+
+    def place_comments(self, comment_lines, spaces):
+        """Yield the comment lines above a code line with these spaces. The
+        blocks that ended before a comment line close first, so that a forgive
+        directive does not reach the function above it."""
+        for comment_spaces, comment in comment_lines:
+            self.close_blocks(max(comment_spaces, spaces))
+            yield comment
+        comment_lines.clear()
 
     def reset(self):
         self.set_nesting(0)
 
 
 class PythonStates(CodeStateMachine):  # pylint: disable=R0903
-    read_return_annotations = True
     reading_return_annotation = False
-    supports_inline_suites = True
     inline_suite = False
 
     def __init__(self, context, reader):
@@ -118,12 +129,12 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
     def _state_colon(self, token):
         if token == ':':
             self.next(self._state_first_line)
-        elif self.read_return_annotations and token == '->':
+        elif token == '->':
             self.reading_return_annotation = True
             self.br_count = 0
             self.lambda_heads = 0
             self.next(self._state_return_annotation)
-        elif self.read_return_annotations and token == '\\\n':
+        elif token == '\\\n':
             return
         else:
             self.next(self._state_global)
@@ -150,7 +161,7 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
 
     def _state_first_line(self, token):
         self.inline_suite = (
-            self.supports_inline_suites and token != '\n' and
+            token != '\n' and
             self.context.pending_function is self.context.current_function)
         body_state = self._state_global
         if self.inline_suite:

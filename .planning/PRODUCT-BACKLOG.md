@@ -6,8 +6,9 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 ## Taken
 
-- [Use the process pr and process issue skills to process the new or updated issues and PRs in the past week that are open and not draft](seeds/SEED-099-ad-hoc-work.md#ad-hoc-work) — SEED-099#ad-hoc-work
+- [login](seeds/SEED-100-ad-hoc-work.md#ad-hoc-work) — SEED-100#ad-hoc-work
 
 ## Backlog list
 
 - [Restore access to the public Lizard analyzer](seeds/SEED-093-website-availability.md#website-availability) — SEED-093#website-availability
+- [Skip the files that git ignores](seeds/SEED-104-gitignore-as-git.md#gitignore-as-git) — SEED-104#gitignore-as-git

@@ -35,7 +35,7 @@ class LuaReader(RubylikeReader):
 
     def get_comment_from_token(self, token):
         if token.startswith("--"):
-            return token
+            return token.lstrip("-[=")
 
     def __init__(self, context):
         super(LuaReader, self).__init__(context)
@@ -131,6 +131,13 @@ class LuaStateMachine(RubylikeStateMachine):
         # The caller records this token after the state runs.
         self._state = self._state_global
         self._state(token)
+
+    def _def_continue(self, token):
+        if token == ":" and self.last_token != ")":
+            self.context.add_to_function_name(token)
+            self.next(self._def_class_method)
+        else:
+            super()._def_continue(token)
 
     def _def_parameters(self, token):
         if token != ")":

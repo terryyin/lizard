@@ -44,6 +44,7 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
 
     ext = ["sql", "pks", "pkb", "pls", "plb", "pck"]
     language_names = ["plsql", "pl/sql"]
+    keeps_spaces = True
 
     # Separated condition categories
     # Note: 'loop' is NOT in this set because LOOP has special handling:
@@ -90,12 +91,9 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         """
         Override to recognize PL/SQL's -- line comments in addition to /* */ block comments.
         PL/SQL uses -- for single-line comments (like SQL standard).
-
-        Note: This method correctly identifies -- comments, but due to a limitation in
-        the NLOC calculation, these comments may still be counted in NLOC.
         """
         if token.startswith("--"):
-            return token  # Return full comment token (like Lua does)
+            return token[2:]
         # Delegate to parent for /* */ and // comments
         return super().get_comment_from_token(token)
 
