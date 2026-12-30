@@ -34,10 +34,10 @@ def _unicode_token(match):
 
 
 def _unicode_matches(source, addition):
-    pattern = clike_token_pattern(_JAVA_TEXT_BLOCK + addition)
-    baseline = clike_token_pattern(_JAVA_TEXT_BLOCK) if addition else pattern
+    pattern = clike_token_pattern(_JAVA_TEXT_BLOCK + addition, source)
+    baseline = clike_token_pattern(_JAVA_TEXT_BLOCK, source) if addition else pattern
     # Match corrected spans on the original string with the caller's capture groups.
-    whole_span = clike_token_pattern(r'|.+' + addition)
+    whole_span = clike_token_pattern(r'|.+' + addition, source)
     matches = pattern.finditer(source)
     match = next(matches, None)
     for start, end in _unicode_spans(source):

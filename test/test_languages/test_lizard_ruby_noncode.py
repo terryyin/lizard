@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from time import process_time
 
 import lizard
 import pytest
@@ -143,6 +144,252 @@ end
     assert (function.end_line, function.cyclomatic_complexity) == (7, 2)
 
 
+@pytest.mark.parametrize('call', [
+    'checker.verify(<<~RUBY.squish)',
+    'checker.verify "rules.rb", <<~RUBY',
+    'checker.verify(<<~"RUBY")',
+    'checker.verify(<<~RUBY) # generated help',
+])
+def test_heredoc_keeps_text_in_command_arguments_and_receiver_calls(call):
+    source = f'''def prepare(checker)
+  {call}
+    verify if configured
+  RUBY
+  use_fallback if enabled?
+end
+'''
+
+    function, = analyze_file.analyze_source_code('verify.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (6, 2)
+
+
+def test_heredoc_counts_expressions_and_skips_surrounding_text():
+    source = '''def status(enabled)
+  format(<<~BODY)
+    try again if the service is busy
+    result: #{enabled ? "on" : "off"}
+    end
+  BODY
+end
+
+def ready
+  true
+end
+'''
+
+    result = analyze_file.analyze_source_code('status.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in result.function_list] == [('status', 1, 7, 2), ('ready', 9, 11, 1)]
+
+
+def test_bare_heredoc_command_and_shift_by_a_local():
+    source = '''def install
+  run <<-RUBY
+    use_defaults if configured?
+  RUBY
+  restore if failed?
+end
+
+def by_assignment(pages)
+  size = 16
+  pages <<-size
+  reload if changed?
+  size
+end
+'''
+
+    result = analyze_file.analyze_source_code('install.rb', source)
+
+    assert [(f.name, f.end_line, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('install', 6, 2), ('by_assignment', 13, 2),
+    ]
+
+
+def test_a_command_with_the_name_of_a_parameter_starts_a_heredoc():
+    source = '''def output_from(puts)
+  puts
+end
+
+def generated_help
+  puts <<~TEXT
+    Report if the order shipped.
+  TEXT
+end
+'''
+
+    result = analyze_file.analyze_source_code('report.rb', source)
+
+    assert [(f.name, f.cyclomatic_complexity) for f in result.function_list] == [
+        ('output_from', 1), ('generated_help', 1)]
+
+
+@pytest.mark.parametrize('parameters', [
+    '(pages, ready, size:)', ' pages, ready, size = 1', '(pages, ready,\n         size)',
+    '(\n  ready, # the guard\n  size: 1,\n  pages: []\n)',
+])
+def test_every_parameter_can_be_the_operand_of_a_shift(parameters):
+    source = f'''def mask{parameters}
+  pages <<~size
+  save if ready
+  size
+end
+'''
+
+    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 2)
+
+
+def test_a_block_parameter_can_be_the_operand_of_a_shift():
+    source = '''def mask(ready, books)
+  books.each { |pages, size|
+    log "Mask #{pages}"
+    pages <<~size
+    save if ready
+    size
+  }
+end
+'''
+
+    function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (8, 2)
+
+
+@pytest.mark.parametrize('block', [
+    '{ |puts| log puts }', '{ |puts| log "Job #{puts}" }', '{ |puts| puts.each { |job| log job } }',
+    'do |puts|\n    log puts\n  end',
+])
+def test_a_block_parameter_does_not_outlive_its_block(block):
+    source = f'''def explain(jobs)
+  jobs.each {block}
+  puts <<~HELP
+    Skip the job if enabled.
+  HELP
+end
+'''
+
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (source.count('\n'), 1)
+
+
+@pytest.mark.parametrize('pattern', [
+    '{ body: copy }', '{ body:\n      copy }', 'body: copy',
+    '{\n    copy: ^(body())\n  }',
+])
+def test_heredoc_receiver_can_share_a_nonbinding_pattern_name(pattern):
+    source = '''def email_body(payload)
+  case payload
+  in PATTERN
+    render(copy)
+  else
+    return
+  end
+  body <<~TEXT
+    return copy if ready
+  TEXT
+end
+'''.replace('PATTERN', pattern)
+
+    function, = analyze_file.analyze_source_code('email.rb', source).function_list
+
+    assert function.cyclomatic_complexity == 1
+
+
+def test_a_hash_pair_does_not_hide_a_heredoc():
+    source = '''def archive(response)
+  handlers = {
+    response => { body: }
+  }
+  body <<~TEXT
+    Skip if already archived.
+  TEXT
+end
+'''
+
+    function, = analyze_file.analyze_source_code('archive.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (8, 1)
+
+
+@pytest.mark.parametrize('call', [
+    'configure :report,\n    format => default_format',
+    'configure :report, # Explicit format\n    format => default_format',
+    'configure(\n    format => default_format\n  )',
+    'configure \\' '\n    format => default_format',
+])
+def test_continued_hash_argument_does_not_bind_a_heredoc_receiver(call):
+    source = '''def render_report(format)
+  CALL
+  default_format <<~TEXT
+    skip if disabled?
+  TEXT
+end
+'''.replace('CALL', call)
+
+    function, = analyze_file.analyze_source_code('report.rb', source).function_list
+
+    assert function.cyclomatic_complexity == 1
+
+
+@pytest.mark.parametrize('last_argument', ['<<~\'FOOTER\'', 'footer: <<~\'FOOTER\''])
+def test_multiple_heredoc_bodies_keep_the_call_guard_and_interpolation(last_argument):
+    source = '''def status(enabled)
+  format(<<~HEADER, <<~BODY, ARGUMENT) if enabled
+    Include the report if available.
+  HEADER
+    Status: #{enabled ? "on" : "off"}
+    end
+  BODY
+    #{warn("offline") if enabled}
+  FOOTER
+end
+
+def ready
+  true
+end
+'''.replace('ARGUMENT', last_argument)
+
+    result = analyze_file.analyze_source_code('status.rb', source)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in result.function_list] == [('status', 1, 10, 3), ('ready', 12, 14, 1)]
+
+
+def test_bare_command_can_use_several_heredocs():
+    source = '''def command
+  format <<~FIRST, <<~SECOND
+    Cancel if the order shipped.
+  FIRST
+    Report if requested.
+  SECOND
+end
+'''
+
+    function, = analyze_file.analyze_source_code('command.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity, function.token_count) == (7, 1, 6)
+
+
+def test_bare_queue_keeps_single_quoted_body_interpolation_literal():
+    source = '''def generated_help(show_details)
+  format <<~'TEMPLATE', <<~DETAILS
+    Show #{show_details ? 'account' : 'summary'}.
+  TEMPLATE
+    Account details.
+  DETAILS
+end
+'''
+
+    analyzer = lizard.FileAnalyzer(lizard.get_extensions(['nd']))
+    function, = analyzer.analyze_source_code('help.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity, function.max_nesting_depth) == (7, 1, 0)
+
+
 def test_documentation_quote_does_not_hide_following_regex():
     source = "=begin\nWhat's this?\n=end\ndef real\n if /if/ =~ x\n  1\n end\nend\n"
     result = analyze_file.analyze_source_code('sample.rb', source)
@@ -249,6 +496,32 @@ end
     function, = analyze_file.analyze_source_code('pages.rb', source).function_list
 
     assert (function.end_line, function.cyclomatic_complexity) == (6, 2)
+
+
+def test_many_shifts_do_not_search_the_file_again_for_a_closing_label():
+    def cost(shifts):
+        source = 'def mask(pages)\n' + '  pages <<~MASK\n' * shifts + '  save if ready\nend\n'
+        start = process_time()
+        function, = analyze_file.analyze_source_code('pages.rb', source).function_list
+        assert (function.end_line, function.cyclomatic_complexity) == (shifts + 3, 2)
+        return process_time() - start
+
+    # Four times the lines take about four times as long in a single pass,
+    # and more than ten times when each shift reads the rest of the file.
+    assert min(cost(8000) for _ in range(2)) < 8 * min(cost(2000) for _ in range(3))
+
+
+def test_a_guarded_command_heredoc_keeps_its_text_out_of_the_method():
+    source = '''def explain(enabled)
+  puts <<~HELP.strip if enabled # it's optional
+    Skip the job if disabled.
+  HELP
+end
+'''
+
+    function, = analyze_file.analyze_source_code('explain.rb', source).function_list
+
+    assert (function.end_line, function.cyclomatic_complexity) == (5, 2)
 
 
 @pytest.mark.parametrize('opener', [

@@ -158,7 +158,7 @@ class SwiftReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        pattern = compiled_token_pattern(_SWIFT_TOKEN_ADDITION + addition)
+        pattern = compiled_token_pattern(_SWIFT_TOKEN_ADDITION + addition, source_code)
         if token_class is None and '?' in source_code:
             token_class = _swift_token
         return _swift_tokens(

@@ -4,7 +4,7 @@ from lizard_languages.python import PythonReader
 
 from .cognitive_brace import _BraceCounter
 from .cognitive_c_family import _CFamilyCounter
-from .cognitive_counter import _Counter
+from .cognitive_counter import _BRACKETS, _CLOSER_OF, _Counter
 from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
 from .cognitive_heads import _ConditionalHeads
 from .cognitive_profile import (
@@ -187,6 +187,39 @@ class _GoCounter(_StatementCounter):
         return self._ends_operand(previous)
 
 
+class _RCounter(_BraceCounter):
+    """A line break ends an R expression, also in a block inside a call."""
+
+    def process(self, token, line=None, function=None):
+        """Also track the brackets and the last code token across functions.
+        A second call for each token is too slow, so this repeats the shared
+        steps that R uses. R needs no candidates, gate or case conversion."""
+        if function is None:
+            context = self.context
+            line, function = context.current_line, context.current_function
+        if function is not self.function:
+            self._switch_function(function)
+        self.line = line
+        state = self.state
+        self._process(token)
+        state.prev2, state.prev = state.prev, token
+        if token in _BRACKETS:
+            if token in _CLOSER_OF:
+                self.openers.append((token, function))
+            elif self.openers:
+                self.openers.pop()
+        if not token.isspace():
+            self.previous = token
+        return token
+
+    def _new_line(self, line, token):
+        state = self.state
+        if (state.logical and (not self.openers or self.openers[-1][0] == '{')
+                and self.reader.ends_operand(self.previous)):
+            state.logical.pop(state.pdepth, None)
+        super()._new_line(line, token)
+
+
 class _InterpolationCounter(_InfixCounter):
     """Count decisions in substitutions without ending the surrounding statement."""
 
@@ -232,6 +265,8 @@ def _counter_for(reader):
     profile = _PROFILES.get(name, _Profile()).for_reader(reader)
     if name == 'go':
         return _GoCounter(reader, profile, gated=False)
+    if name == 'r':
+        return _RCounter(reader, profile, gated=False)
     if name in ('cpp', 'objectivec'):
         counter = _CFamilyCounter
     elif getattr(reader, 'interpolation_braces', None):

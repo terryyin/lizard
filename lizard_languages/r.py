@@ -22,7 +22,8 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     # R has both short-circuit (&&, ||) and element-wise (&, |) operators
     # Both types count toward CCN as they represent conditional logic (vectorized or not)
     # Users can use -Enonstrict to exclude logical operators if desired
-    _logical_operators = {'&&', '||', '&', '|'}
+    # `x %||% y` is null coalescing: `if (is.null(x)) y else x`
+    _logical_operators = {'&&', '||', '&', '|', '%||%'}
     _case_keywords = set()
     _ternary_operators = set()
 
@@ -31,8 +32,12 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     @staticmethod
     def ends_branch(previous, token):
         return (token != 'else' and previous not in ('if', 'while', 'for', 'else', 'repeat')
-                and (is_r_identifier_token(previous) or previous in (')', ']', '}')
-                     or previous[-1] in '"\'`'))
+                and RReader.ends_operand(previous))
+
+    @staticmethod
+    def ends_operand(token):
+        return (is_r_identifier_token(token) or token in (')', ']', '}')
+                or token[-1] in '"\'`')
 
     def __init__(self, context):
         super(RReader, self).__init__(context)
@@ -58,7 +63,8 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|`(?:\\.|[^`\\])*`"  # Backtick-quoted identifiers
             r"|<-"          # Assignment operator <-
             r"|->"          # Assignment operator ->
-            r"|%[a-zA-Z_*/>]+%"  # Special operators like %in%, %*%, %>%, %/%, etc.
+            r"|%[^%\n]*%"  # Special operators: %%, %in%, %>%, %||% and any other %text%
+            r"|\|>"        # Pipe
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
