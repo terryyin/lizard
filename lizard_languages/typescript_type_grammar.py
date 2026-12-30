@@ -10,9 +10,10 @@ _KEYWORD_TYPES = TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES
 # These types cannot be the first name in `Panel.Size`.
 _UNQUALIFIED_TYPES = frozenset(('this', 'void', 'null', 'true', 'false'))
 # TSX keeps a whole template in one token. TypeScript splits it at each
-# interpolation: `slot-${Name & string}`.
-_INTERPOLATED_TYPE = r'(?!\s*this\b)[\w\s.&|]+'
+# interpolation: `slot-${Name & string}`. Only names joined by `&` or `|` pass.
+_INTERPOLATED_TYPE = r'\s*[\w$]+(?:\s*[&|]\s*[\w$]+)*\s*'
 _TEMPLATE_TYPE = re.compile(r'`(?:[^`$]|\$\{' + _INTERPOLATED_TYPE + r'\})+`')
+_LINE_BREAK = re.compile('[\r\n\u2028\u2029]')
 _TYPE_OPERATORS = frozenset(('keyof', 'readonly', 'unique'))
 _AFTER_BINDING = frozenset((',', ':', '}', ']'))
 _MODIFIERS = frozenset(('readonly', 'get', 'set'))
@@ -47,7 +48,7 @@ class _TypeReader:
         self._line_starts = set()
         for token in tokens:
             if token.isspace() or token.startswith(('//', '/*')):
-                if '\n' in token:
+                if _LINE_BREAK.search(token):
                     self._line_starts.add(len(self._tokens))
             elif token[0] == '<' and len(token) > 2:    # TSX packs `<Name>`
                 self._tokens += ['<', *_dotted_name(token[1:-1]), '>']
