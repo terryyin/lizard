@@ -176,6 +176,19 @@ def test_php_name_with_a_no_break_space_is_not_the_part_before_or_after_it(call)
     assert _flatten_and_first("return %s;" % call)[0] == 0
 
 
+@pytest.mark.parametrize("class_name", ["phpself", "phpstatic"])
+def test_php_class_name_after_a_short_tag_keeps_its_prefix(class_name):
+    assert _flatten_and_first("?><?%s::flatten($items);" % class_name) == [0, 1]
+
+
+@pytest.mark.parametrize("directive", ["__halt_compiler", "__HALT_COMPILER"])
+def test_php_data_after_the_code_is_no_call(directive):
+    assert cogc("installer.php", """<?php
+        class Arr { static function flatten($items) { return self::flatten($items); } }
+        %s(); class Str { static function limit($text) { self::limit($text); } }
+    """ % directive) == [1, 0]
+
+
 def test_php_static_calls_in_a_trait_and_in_a_class_inside_a_function():
     assert cogc("Macroable.php", """<?php
         trait Macroable { static function mixin($m) { self::mixin($m); } }
