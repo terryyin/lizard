@@ -54,10 +54,16 @@ class JavaInitializerStates(JavaStates):
     def __init__(self, context):
         super().__init__(context)
         self.in_method_body = True
+        self._in_case_label = False
         self._open_brackets = 0
 
     def _state_global(self, token):
-        if self._consume_java_expression_tokens(token) or self._try_start_a_class(token):
+        if self._consume_java_expression_tokens(token):
+            return
+        if token in ('case', '->', ':'):
+            self._in_case_label = token == 'case'
+        # `case String record when ...` names a variable, and declares no record.
+        if not self._in_case_label and self._try_start_a_class(token):
             return
         if token == 'new' and not isinstance(token, MemberName):
             self.next(self._state_new)

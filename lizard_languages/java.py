@@ -4,6 +4,7 @@ Language parser for Java
 
 import re
 from bisect import bisect_right
+from unicodedata import category
 
 from lizard_core.function_info import FunctionInfo, Namespace
 from lizard_languages.code_reader import CodeStateMachine, MemberName
@@ -21,12 +22,17 @@ _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 # An escaped ( ) . ; = [ ] { or } outside comments and literals, e.g. \u003b for ;
 _JAVA_ESCAPED_SEPARATOR = re.compile(r'\\u+00(?:2[89eE]|3[bBdD]|[57][bBdD])')
-# The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
+# The tokenizer splits a name at $, other currency signs, escapes and characters that
+# Java ignores in a name (JLS 3.8), so $new and class$ need a check of their neighbors.
 _JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
-# Starts at the sign, because a search for one character is faster than for the words.
-_JAVA_SIGN_NEXT_TO_KEYWORD = re.compile(
-    r'[^\x00-#%-\x7f\w\s\ufeff](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
+# Starts at the split, because a search for one character is faster than for the words.
+_JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
+    r'[^\t-\r\x1c-#%-\[\]-~\w\s](?:(?:u+[0-9a-fA-F]{4})?(?:' +
+    '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
     '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
+_JAVA_CHARACTER = re.compile(r'\\u+([0-9a-fA-F]{4})|.', re.S)
+_JAVA_IGNORED_CONTROL = re.compile(r'[\x00-\x08\x0e-\x1b\x7f-\x9f]')
+_JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
 
 
 class _UnicodeSpace(str):
@@ -41,15 +47,30 @@ def _java_token(match):
             return _UnicodeSpace(token)
         if _JAVA_ESCAPED_SEPARATOR.fullmatch(token):
             return chr(int(token[-4:], 16))
-    elif token in _JAVA_SPLIT_KEYWORDS and (
-            _JAVA_SIGN_NEXT_TO_KEYWORD.match(match.string, match.start() - 1)
-            or _JAVA_SIGN_NEXT_TO_KEYWORD.match(match.string, match.end())):
-        return MemberName(token)
+    elif token in _JAVA_SPLIT_KEYWORDS:
+        source, start = match.string, match.start()
+        before = list(_JAVA_CHARACTER.finditer(source, max(0, start - 64), start))
+        after = _JAVA_CHARACTER.finditer(source, match.end())
+        if _starts_in_a_name(reversed(before)) or _starts_in_a_name(after):
+            return MemberName(token)
     return token
 
 
 def _has_split_keyword(source):
-    return ('$' in source or not source.isascii()) and _JAVA_SIGN_NEXT_TO_KEYWORD.search(source)
+    # Most sources have none of these characters, and these checks are faster than the pattern.
+    can_split = (
+        '$' in source or r'\u' in source or not source.isascii()
+        or len(source.encode().translate(None, _JAVA_IGNORED_ASCII)) < len(source))
+    return can_split and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source)
+
+
+def _starts_in_a_name(characters):
+    """Whether the first character that Java doesn't ignore can be part of a name."""
+    for match in characters:
+        char = chr(int(match.group(1), 16)) if match.group(1) else match.group()
+        if category(char) != 'Cf' and not _JAVA_IGNORED_CONTROL.match(char):
+            return category(char) in ('Sc', 'Cs') or ('a' + char).isidentifier()
+    return False
 
 
 def _unicode_matches(source, addition):
@@ -178,12 +199,13 @@ class JavaReader(CLikeReader):
     def generate_tokens(source_code, addition='', token_class=None):
         has_raw_delimiter = '"""' in source_code
         has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
-        if token_class is None and (
-                has_escaped_quote or _JAVA_ESCAPED_SEPARATOR.search(source_code)
-                or _has_split_keyword(source_code)):
-            addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern
-            token_class = _java_token
-        if has_escaped_quote:
+        needs_view = has_escaped_quote
+        if token_class is None:
+            needs_view = needs_view or _JAVA_ESCAPED_SEPARATOR.search(source_code)
+            if needs_view or _has_split_keyword(source_code):
+                addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern
+                token_class = _java_token
+        if needs_view:
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
