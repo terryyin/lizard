@@ -43,18 +43,20 @@ def test_csharp_nullable_types_add_nothing(body):
 
 
 @pytest.mark.parametrize("directives", [
-    "#else", "#elif NET8_0", "# else", "#endif\n#if !DEBUG",
+    "\n#else", "\n#elif NET8_0", "\n# else", "\n#endif\n#if !DEBUG",
     # The backslash joins the two directives into one token.
-    "#warning Copy to C:\\copy\\\n#else",
-    "#region Copy\n#endregion C:\\copy\\\n#else"])
+    "\n#warning Copy to C:\\copy\\\n#else",
+    "\n#region Copy\n#endregion C:\\copy\\\n#else",
+    # These also end a line in C#, but not in Lizard.
+    "\u2028#else", "\u2029#else", "\u0085#else",
+    "// old\u2028#else", "// old\u2029#else", "// old\u0085#else"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
             object Run() {
                 return Read(value
 #if DEBUG
-                    , out int? size
-%s
+                    , out int? size%s
                     : 42
 #endif
                 );
@@ -66,6 +68,7 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
 @pytest.mark.parametrize("body", [
     "#if DEBUG\n return active ? on : off;\n#endif",
     "#if DEBUG\n#endif\n return active ? on\n : off;",
+    "#if DEBUG\n#endif\n return active ? on // old\n : off;",
 ])
 def test_csharp_ternary_near_a_directive(body):
     assert cogc("Example.cs", """
