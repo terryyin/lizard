@@ -277,6 +277,23 @@ macro_rules! joined_search {
     };
 }
 joined_search!(+ true);
+macro_rules! arrow_joined_search {
+    ($($operator:tt)+) => {
+        pub fn arrow_separator(mode: Mode, threads: usize) -> usize {
+            match mode {
+                Mode::Search(level) if threads == 1 => 1 $($operator)=>+ if level > 1 { 2 } else { 3 },
+                _ => 0,
+            }
+        }
+        pub fn arrow_separator_in_guard(mode: Mode, threads: usize) -> usize {
+            match mode {
+                Mode::Search(level) if threads $($operator)=>+ level > 1 => if level > 2 { 2 } else { 3 },
+                _ => 0,
+            }
+        }
+    };
+}
+arrow_joined_search!(+);
 macro_rules! define_joined_search {
     ($dollar:tt) => {
         macro_rules! nested_joined_search {
@@ -325,7 +342,8 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
     assert nested_structures(source) == [
         ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
         ('nested_operator', 3), ('keyword_variable', 3), ('twice_nested_operator', 3),
-        ('repeated_operator', 3), ('if_separator', 3), ('nested_if_separator', 3),
+        ('repeated_operator', 3), ('if_separator', 3), ('arrow_separator', 3),
+        ('arrow_separator_in_guard', 3), ('nested_if_separator', 3),
         ('interpolated_operator', 3), ('spaced_interpolation', 3),
         ('interpolated_if_separator', 3), ('split_label', 3)]
 
