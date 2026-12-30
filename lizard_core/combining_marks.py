@@ -6,10 +6,8 @@ A source with marks needs a pattern that reads them as part of a word.
 """
 import re
 from functools import lru_cache
-from itertools import chain
 from unicodedata import category
 
-_FIRST_MARK = 0x300
 _ASCII = bytes(range(128))
 _PATTERN_PARTS = re.compile(r'\\.|\[\^?\]?|\]', re.S)
 # A custom pattern can hold a comment, or limit `\w` to ASCII.
@@ -18,9 +16,10 @@ _CUSTOM_GROUP = re.compile(r'\(\?(?:#|[a-zL]*[axL])')
 
 def reading_marks(pattern, source):
     """The compiled pattern, or one that reads the marks in this source."""
-    if source.isascii() or not any(map(_is_mark, _other_characters(source))):
+    if source.isascii():
         return pattern
-    return _with_marks(pattern)
+    marks = _ranges_around(filter(_is_mark, _other_characters(source)))
+    return _with_marks(pattern, marks) if marks else pattern
 
 
 def _other_characters(source):
@@ -33,12 +32,32 @@ def _is_mark(character):
     return category(character)[0] == 'M'
 
 
+def _ranges_around(marks):
+    """The ranges that hold these marks. A pattern with every mark takes long
+    to compile, so a source gets only the ranges of its own marks."""
+    return ''.join(sorted(set(map(_range_around, marks))))
+
+
 @lru_cache(maxsize=None)
-def _with_marks(pattern):
+def _range_around(mark):
+    """The marks and word characters next to a mark, as a range for a set."""
+    first = last = ord(mark)
+    while _is_in_word(chr(first - 1)):
+        first -= 1
+    while _is_in_word(chr(last + 1)):
+        last += 1
+    return f'{chr(first)}-{chr(last)}'
+
+
+def _is_in_word(character):
+    return character.isalnum() or _is_mark(character)
+
+
+@lru_cache(maxsize=None)
+def _with_marks(pattern, marks):
     """Add the marks to each `\\w`."""
     if pattern.flags & (re.A | re.L | re.X) or _CUSTOM_GROUP.search(pattern.pattern):
         return pattern
-    marks = _mark_ranges()
     word = r'[\w' + marks + ']'
     boundary = rf'(?:(?<!{word})(?={word})|(?<={word})(?!{word}))'
     in_set = False
@@ -56,15 +75,3 @@ def _with_marks(pattern):
         return part
 
     return re.compile(_PATTERN_PARTS.sub(replace, pattern.pattern), pattern.flags)
-
-
-@lru_cache(maxsize=None)
-def _mark_ranges():
-    ranges = []
-    for code in chain(range(_FIRST_MARK, 0x20000), range(0xe0000, 0xe0200)):
-        if _is_mark(chr(code)):
-            if ranges and ranges[-1][1] == code - 1:
-                ranges[-1][1] = code
-            else:
-                ranges.append([code, code])
-    return ''.join(f'{chr(first)}-{chr(last)}' for first, last in ranges)

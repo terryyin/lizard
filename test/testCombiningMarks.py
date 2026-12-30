@@ -48,6 +48,19 @@ class TestCombiningMarks(unittest.TestCase):
 
                     self.assertEqual(expected, metrics(filename, name, 'ค่า'))
 
+    def test_punctuation_between_two_scripts_with_marks_is_not_part_of_a_name(self):
+        # The danda lies between the marks of Devanagari and those of Bengali.
+        def token_count(code):
+            return [function.token_count for function in analyze('a.py', code).function_list]
+
+        self.assertEqual(token_count('def check(a।b):\n    return 1\n'),
+                         token_count('def check(कु।কঁ):\n    return 1\n'))
+
+    def test_names_of_two_scripts_in_one_file_are_each_one_word(self):
+        code = 'def नमस्ते(a):\n    return a\n\ndef สวัสดี(b):\n    return b\n\ndef café(c):\n    return c\n'
+
+        self.assertEqual(['नमस्ते', 'สวัสดี', 'café'], [f.name for f in analyze('a.py', code).function_list])
+
     def test_a_keyword_after_a_mark_belongs_to_the_name(self):
         functions = analyze('a.py', 'def check(a):\n    cafe\u0301if = a\n    return cafe\u0301if\n').function_list
 
