@@ -149,7 +149,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._state = self._member_name
         elif token == self._template_opening:
             self._state = self._template_expression
-        elif token in self._structure_keywords and not getattr(token, 'is_member_name', False):
+        elif (token in self._structure_keywords and not getattr(token, 'is_member_name', False)
+              and not getattr(token, 'adds_no_nesting', False)):
             self._start_structure(token)
 
     def _start_structure(self, token):

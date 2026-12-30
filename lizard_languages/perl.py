@@ -18,8 +18,17 @@ _DOCUMENTATION = (
 _BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
 # A hash key or a label ends with one of these. A condition never starts with `;`.
 _AFTER_NAME = frozenset(('=>', '}', ':', ';'))
-# In `$main'until`, the `'` is an old form of `::`.
-_BEFORE_NAME = frozenset(('sub', 'package', 'use', 'no', 'my', 'our', "'"))
+_SIGILS = NAME_PREFIXES - frozenset(('->', '::'))
+# These can declare `until`. In `$main'until`, the `'` is an old form of `::`.
+_DECLARATIONS = frozenset((
+    'sub', 'method', 'package', 'class', 'use', 'no', 'my', 'our', 'state', "'"))
+
+
+class _UnclearWord(str):
+    """A name or a control word: `$total % * until + 1` or `return % * until $ready`.
+    It is a decision, but adds no nesting."""
+
+    adds_no_nesting = True
 
 
 class PerlCommentsMixin(object):
@@ -68,6 +77,8 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
 
     def handle_nesting_boundary(self, token):
         """A `}` ends a modifier as a `;` does: `{ return unless $ready }`."""
+        if getattr(token, 'adds_no_nesting', False):
+            return True
         # Each function has its own modifier: `return unless any(sub { $_ > 5 }, @late)`.
         function = self.context.current_function
         if token in ('{', '}', ';'):
@@ -105,35 +116,32 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
 
     @classmethod
     def _mark_branch_word_names(cls, tokens):
-        """`$until`, `$options{until}`, `until => 5`, `until:`, `until::next` and `sub until` are names."""
+        """`$until`, `$options{until}`, `until => 5`, `until:` and `until::next` are names."""
         for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
             if (cls._next_code(tokens, range(index + 1, len(tokens)))[0] in _AFTER_NAME
-                    or tokens[index + 1:index + 2] == ['::']  # `until ::next()` calls main::next.
-                    or cls._follows_name_prefix(tokens, index)):
+                    or tokens[index + 1:index + 2] == ['::']):  # `until ::next()` calls main::next.
                 tokens[index] = MemberName(tokens[index])
+            else:
+                tokens[index] = cls._after_name_prefix(tokens, index)
 
     @classmethod
-    def _follows_name_prefix(cls, tokens, index):
+    def _after_name_prefix(cls, tokens, index):
+        word = tokens[index]
         before, position = cls._next_code(tokens, range(index - 1, -1, -1))
-        if before == '*':
-            return cls._is_glob(tokens, position)
-        if before == ':':
-            return tokens[max(index - 2, 0):index] == ['$:', ':']  # `$::until`
-        if before not in _BEFORE_NAME and before not in NAME_PREFIXES:
-            return False
-        earlier = cls._next_code(tokens, range(position - 1, -1, -1))[0]
-        if before in _BEFORE_NAME:
-            return earlier not in NAME_PREFIXES
-        # A space keeps the process ID in `$$ unless $ready` apart.
-        return before != '$' or earlier != '$' or position == index - 1
-
-    @classmethod
-    def _is_glob(cls, tokens, star):
-        """`* until` is a glob, but `%*` is a variable and `$list->@*` is a dereference."""
-        sigil = tokens[star - 1] if star else None
-        if sigil == '&':  # `$mask &* until` has an operator and a glob.
-            return cls._next_code(tokens, range(star - 2, -1, -1))[0] != '->'
-        return sigil not in NAME_PREFIXES
+        earlier, start = cls._next_code(tokens, range(position - 1, -1, -1))
+        if before in _SIGILS:
+            if earlier not in _SIGILS and earlier != '*' or before == '$' and position == index - 1:
+                return MemberName(word)  # `@until` or `@$until`
+            is_control_word = before == earlier == '$'  # `$$ until $ready` reads the process ID.
+        elif before == '*':  # `$list->@* until $ready`
+            is_control_word = earlier in _SIGILS and cls._next_code(tokens, range(start - 1, -1, -1))[0] == '->'
+        elif before in _DECLARATIONS:  # `$state until $ready`
+            is_control_word = earlier in _SIGILS or earlier == '->'
+        elif before == '->':
+            return MemberName(word)
+        else:  # `main:: until $ready` or `$::until`
+            is_control_word = before != '::' and (before != ':' or earlier != '$:')
+        return word if is_control_word else _UnclearWord(word)
 
     @staticmethod
     def _next_code(tokens, positions):
