@@ -2,6 +2,7 @@
 Language parser for Perl
 '''
 
+import re
 from itertools import compress
 
 from .code_reader import CodeReader, MemberName
@@ -25,6 +26,8 @@ _VARIABLES = tuple('$@%&*')
 _DECLARATIONS = frozenset(('sub', 'method', 'package', 'class', 'use', 'no', 'my', 'our', 'state'))
 # After one of these, `%` and `&` start a variable or a call. Elsewhere they can be operators.
 _BEFORE_TERM = frozenset(('\\', '(', ',', '=', 'return'))
+# No modifier follows an operator, so the tokens before the word hide a name.
+_OPERATOR = re.compile(r"(?!(?:[;,:(){}\[\]]|\+\+|--)$)[^\w\s$'\"`]+$")
 
 
 class _UnclearWord(str):
@@ -121,7 +124,10 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     def _mark_branch_word_names(cls, tokens):
         """`$until`, `$options{until}`, `until => 5`, `until:` and `until::next` are names."""
         for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
-            if (cls._next_code(tokens, range(index + 1, len(tokens)))[0] in _AFTER_NAME
+            after = cls._next_code(tokens, range(index + 1, len(tokens)))[0]
+            if (after in _AFTER_NAME
+                    or (after in ('[', '{')  # `${until[0]}`
+                        and cls._next_code(tokens, range(index - 1, -1, -1))[0] == '{')
                     or tokens[index + 1:index + 2] == ['::']):  # `until ::next()` calls main::next.
                 tokens[index] = MemberName(tokens[index])
             else:
@@ -135,18 +141,22 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         first = cls._next_code(tokens, range(start - 1, -1, -1))[0]
         before, earlier = before or '', earlier or ''
         touches = position == index - 1
+        joined = start == position - 1  # `$$` and `$my`, but not `$ $` and `$$ my`
         if before == '->' or before in _SIGILS and touches and (before == '$' or not earlier.endswith(_VARIABLES)):
             return MemberName(word)  # `@until` or `@$until`, but not `@@until`
         if before == '*':  # `$list->@* until $ready`
             is_control_word = earlier in _SIGILS and first == '->'
         elif before in _SIGILS:
-            is_control_word = before == earlier == '$'  # `$$ until $ready` reads the process ID.
+            # `$$ until $ready` reads the process ID. `$$ $ until` has a variable.
+            is_control_word = before == earlier == '$' and joined and first != '$'
         elif before in _DECLARATIONS:  # `$state until $ready`
-            is_control_word = (earlier in ('$', '@') or earlier in _SIGILS and first in _BEFORE_TERM
+            is_control_word = (joined and (earlier in ('$', '@') or earlier in _SIGILS and first in _BEFORE_TERM)
                                or earlier == '->' and first not in _SIGILS)
-        else:  # `main:: until $ready`, `$main'until`, `$::until` or `$$->until`
-            is_control_word = (before not in ('::', '>') and before.lstrip('*') not in _DECLARATIONS
-                               and not (touches and before.endswith(("'", ':'))))
+        else:  # `$main'until`, `$::until`, `$$@until` or `new until'next`
+            is_control_word = (not _OPERATOR.match(before) and before.lstrip('*0123456789') not in _DECLARATIONS
+                               and not (earlier == '$' and before.endswith(_VARIABLES))
+                               and not (touches and before.endswith(("'", ':')))
+                               and not ''.join(tokens[index + 1:index + 2]).startswith("'"))
         return word if is_control_word else _UnclearWord(word)
 
     @staticmethod
