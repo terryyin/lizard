@@ -2,7 +2,7 @@
 Java method-body and class-body nesting state machines.
 '''
 
-from lizard_languages.code_reader import CodeStateMachine
+from lizard_languages.code_reader import CodeStateMachine, MemberName
 from .java import JavaStates, _JAVA_BRACE_COUNT
 
 
@@ -29,7 +29,7 @@ class JavaFunctionBodyStates(JavaStates):
         if self.ignore_tokens:
             self.ignore_tokens = False
             return
-        if token == "new":
+        if token == "new" and not isinstance(token, MemberName):
             self.next(self._state_new)
         else:
             if self._exit_with_brace_depth:
@@ -59,7 +59,7 @@ class JavaInitializerStates(JavaStates):
     def _state_global(self, token):
         if self._consume_java_expression_tokens(token) or self._try_start_a_class(token):
             return
-        if token == 'new':
+        if token == 'new' and not isinstance(token, MemberName):
             self.next(self._state_new)
         elif token in ('(', '[', '{', '~('):  # The reader joins `~` and the next token.
             self._open_brackets += 1

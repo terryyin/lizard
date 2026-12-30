@@ -6,7 +6,7 @@ import re
 from bisect import bisect_right
 
 from lizard_core.function_info import FunctionInfo, Namespace
-from lizard_languages.code_reader import CodeStateMachine
+from lizard_languages.code_reader import CodeStateMachine, MemberName
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_tokens, clike_token_pattern
 from .token_pattern import tokens_from_matches
@@ -19,6 +19,11 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
+# An escaped ( ) . ; = [ ] { or } outside comments and literals, e.g. \u003b for ;
+_JAVA_ESCAPED_SEPARATOR = re.compile(r'\\u+00(?:2[89eE]|3[bBdD]|[57][bBdD])')
+# The tokenizer splits a name at $ and other currency signs: $new is one name.
+_JAVA_KEYWORD_IN_NAME = re.compile(
+    r'[^\x00-#%-\x7f\w\s\ufeff](?:new|class|enum|interface|record)\b')
 
 
 class _UnicodeSpace(str):
@@ -26,11 +31,20 @@ class _UnicodeSpace(str):
         return True
 
 
-def _unicode_token(match):
+def _java_token(match):
     token = match.group()
-    if token.startswith(r'\u') and _JAVA_ESCAPED_SPACE.fullmatch(token):
-        return _UnicodeSpace(token)
+    if token.startswith(r'\u'):
+        if _JAVA_ESCAPED_SPACE.fullmatch(token):
+            return _UnicodeSpace(token)
+        if _JAVA_ESCAPED_SEPARATOR.fullmatch(token):
+            return chr(int(token[-4:], 16))
+    elif match.start() and _JAVA_KEYWORD_IN_NAME.fullmatch(match.string, match.start() - 1, match.end()):
+        return MemberName(token)
     return token
+
+
+def _has_keyword_in_name(source):
+    return ('$' in source or not source.isascii()) and _JAVA_KEYWORD_IN_NAME.search(source)
 
 
 def _unicode_matches(source, addition):
@@ -158,9 +172,13 @@ class JavaReader(CLikeReader):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         has_raw_delimiter = '"""' in source_code
-        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
-            if token_class is None:
-                token_class = _unicode_token
+        has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
+        if token_class is None and (
+                has_escaped_quote or _JAVA_ESCAPED_SEPARATOR.search(source_code)
+                or _has_keyword_in_name(source_code)):
+            addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern
+            token_class = _java_token
+        if has_escaped_quote:
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
@@ -275,6 +293,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
+            if isinstance(token, MemberName):
+                return False
             self._java_after_unqualified_annotation = False
             self.class_name = None
             self.is_record = False
@@ -282,7 +302,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.in_record_constructor = False
             self._state = self._state_class_declaration
             return True
-        if token == "record":
+        if token == "record" and not isinstance(token, MemberName):
             if self.in_method_body:
                 self._state = self._state_local_record_name
                 return True
