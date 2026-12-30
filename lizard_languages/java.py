@@ -18,6 +18,10 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
     r'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[ \t\f\r\n]''', re.S)
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
+# An escaped line end, single quote, comment mark or backslash can move a lexical boundary.
+_JAVA_BOUNDARY_ESCAPE = re.compile(r'u00(?:0[aAdD]|2[7aAfF]|5[cC])')
+_JAVA_LONE_CARRIAGE_RETURN = re.compile(r'\r(?!\n)')
+_NO_ADDITION = ''
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 
 
@@ -156,9 +160,15 @@ class JavaReader(CLikeReader):
                 TemplateIdentifierNestingStackStates(context)]
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None):
+    def generate_tokens(source_code, addition=_NO_ADDITION, token_class=None):
+        # A custom pattern or token class keeps its matches in the original source.
+        is_custom = addition is not _NO_ADDITION or token_class is not None
+        if '\r' in source_code and not is_custom:
+            source_code = _JAVA_LONE_CARRIAGE_RETURN.sub('\n', source_code)
         has_raw_delimiter = '"""' in source_code
-        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
+        if r'\u' in source_code and (
+                has_raw_delimiter or 'u0022' in source_code
+                or not is_custom and _JAVA_BOUNDARY_ESCAPE.search(source_code)):
             if token_class is None:
                 token_class = _unicode_token
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
