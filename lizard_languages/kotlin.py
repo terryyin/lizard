@@ -255,12 +255,13 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         template = dollar and '${' in source_code
         if template or '"""' in source_code or dollar and '$$"' in source_code:
             pattern = compiled_token_pattern(
-                _KOTLIN_TOKENS + addition if addition else _COMMON_TOKENS + _KOTLIN_TOKENS)
+                _KOTLIN_TOKENS + addition if addition else _COMMON_TOKENS + _KOTLIN_TOKENS,
+                source_code)
             tokens = string_tokens(source_code, pattern)
             return TemplateTokens(tokens) if template else tokens
         source = _flatten_nested_comments(source_code)
         if not addition:
-            matches = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS).finditer(source)
+            matches = compiled_token_pattern(_COMMON_TOKENS + _KOTLIN_TOKENS, source).finditer(source)
             if '#' in source:
                 return tokens_from_matches(matches, itemgetter(0))
             return (match[0] for match in matches)
