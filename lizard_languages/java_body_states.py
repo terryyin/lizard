@@ -3,7 +3,7 @@ Java method-body and class-body nesting state machines.
 '''
 
 from lizard_languages.code_reader import CodeStateMachine, MemberName
-from .java import JavaStates, _JAVA_BRACE_COUNT
+from .java import JavaStates, _JAVA_BRACE_COUNT, _is_in_a_name, _significant_text
 
 
 class JavaFunctionBodyStates(JavaStates):
@@ -54,6 +54,7 @@ class JavaInitializerStates(JavaStates):
     def __init__(self, context):
         super().__init__(context)
         self.in_method_body = True
+        self._record_name = ''
         self._open_brackets = 0
 
     def _state_global(self, token):
@@ -71,10 +72,22 @@ class JavaInitializerStates(JavaStates):
             self.statemachine_return()
 
     def _state_local_record_name(self, token):
-        if token == 'when' and not isinstance(token, MemberName):
-            self._state = self._state_record_when
+        if token in ('w', 'wh', 'whe', 'when') and not isinstance(token, MemberName):
+            self._record_name = token
+            self._state = self._state_rest_of_record_name
         else:
             super()._state_local_record_name(token)
+
+    def _state_rest_of_record_name(self, token):
+        # The tokenizer splits wh\u0065n into wh, a backslash and u0065n.
+        if '\\' in (token, self.last_token):
+            self._record_name += token
+            return
+        text = _significant_text(self._record_name)
+        if text.startswith('when') and not _is_in_a_name(text[4:5]):
+            self._state_record_when(token)
+        else:
+            self._declare_record(token)
 
     def _state_record_when(self, token):
         """`record when(int hour) {` declares a record. `case String record when (small) ->` does not."""
@@ -82,18 +95,18 @@ class JavaInitializerStates(JavaStates):
             self._state = self._state_record_when_brackets
             self.sub_state(JavaInitializerStates(self.context))
         elif token.startswith('<'):
-            self._declare_record_when(token)
+            self._declare_record(token)
         else:
             self.next(self._state_global, token)
 
     def _state_record_when_brackets(self, token):
         if token in ('{', 'implements'):
-            self._declare_record_when(token)
+            self._declare_record(token)
         else:
             self.next(self._state_global, token)
 
-    def _declare_record_when(self, token):
-        super()._state_local_record_name('when')
+    def _declare_record(self, token):
+        super()._state_local_record_name(self._record_name.split('\\')[0])
         self._state(token)
 
 

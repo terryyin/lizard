@@ -418,6 +418,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for label in ("case String record when !record.isEmpty()", "case String record when (record.isEmpty())",
                       "case String record when (small) && (~(size) < 2)", "case @Tag({1}) String record when true",
                       r"case String record wh\u0065n small", r"case String record w\u0068\u0065n (small)",
+                      r"case String record when\u0020small", r"case String record when\u0021small",
                       r"cas\u0065 @Tag(true ? 1 : 0) String record when small"):
             with self.subTest(label=label):
                 self.assertEqual(
