@@ -89,7 +89,7 @@ class _BraceActions(object):
         else:
             state.pending_ternary = 0
             if token in self.profile.nullable_followers or \
-                    token == ':' and self.reader.branches_after_nullable_type:
+                    token == ':' and self.reader.has_split_name:
                 return
         self._start_ternary()
 

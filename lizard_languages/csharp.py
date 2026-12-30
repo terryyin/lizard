@@ -103,26 +103,22 @@ def _mark_switch_arms(tokens):
         yield token
 
 
-# C# also ends a line, and so a ``//`` comment, at these characters.
-_LINE_ENDS = r"\r\x85\u2028\u2029"
-_BLOCK_COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
-# ``? name`` before a directive, or before a comment that can hide one: a
-# ``:`` after the directive can be in another branch than ``T? name``.
-_BRANCHES_AFTER_NULLABLE_TYPE = re.compile(
-    r"\?(?:\s|" + _BLOCK_COMMENT + r")*[^\W\d][^\s!-/:-?\[-^`{-~]*"
-    r"(?:\s|" + _BLOCK_COMMENT + r"|//[^\n" + _LINE_ENDS + r"]*(?=\r?\n))*"
-    r"(?:(?<=[\n" + _LINE_ENDS + r"])[^\S\n]*#|//[^\n]*[" + _LINE_ENDS + r"][^\n])")
+# What can start another #if branch inside a directive or a ``//`` comment. Lizard
+# joins a line that ends with a backslash, but not at the last characters, where C#
+# also ends a line.
+_BRANCH = re.compile(
+    r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]")
+_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*:")
 
 
 class _CheckedTokens:
     """A token iterator with what its source can contain."""
 
-    def __init__(self, tokens, branches, switch_expressions,
-                 branches_after_nullable_type):
+    def __init__(self, tokens, branches, switch_expressions, split_names):
         self.raw = tokens
         self.branches = branches
         self.switch_expressions = switch_expressions
-        self.branches_after_nullable_type = branches_after_nullable_type
+        self.split_names = split_names
 
     def __iter__(self):
         return self
@@ -143,7 +139,7 @@ def _check_source(tokenize):
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
                 switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
-                branches_after_nullable_type=_BRANCHES_AFTER_NULLABLE_TYPE.search(source_code))
+                split_names=_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
         return tokens
     return generate_tokens
 
@@ -160,8 +156,8 @@ class CSharpReader(CLikeReader):
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
 
-    # A custom tokenizer can hide the branches, so expect them by default.
-    branches_after_nullable_type = True
+    # Whether a branch started between ``? name`` and ``:`` so far in the file.
+    has_split_name = False
 
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)
@@ -171,17 +167,35 @@ class CSharpReader(CLikeReader):
         ]
 
     def preprocess(self, tokens):
-        branches = switch_expressions = True
+        branches = switch_expressions = split_names = True
         if isinstance(tokens, _CheckedTokens):
             branches, switch_expressions = tokens.branches, tokens.switch_expressions
-            self.branches_after_nullable_type = tokens.branches_after_nullable_type
+            split_names = tokens.split_names
             tokens = tokens.raw
+        if split_names:
+            tokens = self._find_split_names(tokens)
         if branches:
             expression = self.parallel_states[0].expression
             tokens = expression.before_code(self._preprocess(tokens, expression))
         else:
             tokens = self._preprocess(tokens, None)
         return _mark_switch_arms(tokens) if switch_expressions else tokens
+
+    def _find_split_names(self, tokens):
+        """Note a ``:`` that can be in another ``#if`` branch than ``T? name``.
+        Later extensions can hold or copy tokens, so note it before them."""
+        names, split = 2, False     # the tokens after the last ``?``
+        for token in tokens:
+            if token == '?':
+                names, split = 0, False
+            elif names < 2 and not token.isspace():
+                if token.startswith(('#', '//')):
+                    split = split or _BRANCH.search(token)
+                elif not token.startswith('/*'):
+                    names += 1
+                    if names == 2 and token == ':' and split:
+                        self.has_split_name = True
+            yield token
 
     @staticmethod
     @_check_source
