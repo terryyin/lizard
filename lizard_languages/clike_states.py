@@ -20,7 +20,8 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
 
     This must hold on every path through the conditionals. A path is its open
     groups, and whether it just closed a brace that the type must continue.
-    Another spelling of a directive hides the paths, so it stops the search.
+    Another spelling of a directive hides the paths, so it stops the search. So
+    does code on the line of a directive, after a comment of several lines.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
@@ -31,8 +32,8 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     for token in tokens:
         groups, after_brace = path
         if token.startswith("#"):
-            directive = directive_pattern.match(token)
-            directive = directive and directive.group(1)
+            macro = directive_pattern.match(token)
+            directive = macro and macro.group(1)
             if directive in CPP_CONDITIONAL_START:
                 conditionals.append((path, [path]))
             elif conditionals and directive in CPP_CONDITIONAL_ALTERNATIVES:
@@ -46,9 +47,14 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                 if any(other[0] != groups for other in others):
                     return False
                 path = groups, after_brace or any(other[1] for other in others)
-            else:
+            elif not macro or directive in CPP_CONDITIONAL_DIRECTIVES or macro.group(2).startswith("\\"):
                 return False
-        elif not token.isspace() and not token.startswith(("//", "/*")):
+            previous = "#"
+        elif previous == "#" and token[0] != "\n":
+            return False
+        elif token.isspace():
+            previous = ""
+        elif not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
             if token.startswith("\\") or previous + token in ("%:", "??") or _stops_return_type(token, groups) or (
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
