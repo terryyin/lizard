@@ -47,7 +47,7 @@ def comment_counter(tokens, reader):
                     metrics = {m.strip() for m in match.group(1).split(',') if m.strip()}
                     reader.context.forgive_metrics(metrics)
             elif stripped.startswith("#lizard forgive"):
-                reader.context.forgive = True
+                reader.context.forgive_next_function()
             if ("GENERATED CODE" in comment or
                     GO_GENERATED_CODE_MARKER.match(token.rstrip('\r'))):
                 return

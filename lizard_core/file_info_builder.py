@@ -154,6 +154,13 @@ class FileInfoBuilder(object):
             self.forgive = False
         self._forgive_waiting = None
 
+    def forgive_next_function(self):
+        '''Forgive the next function that ends. A declaration that already
+        began does not spend this directive when it has no body.'''
+        self.forgive = True
+        if self._forgive_waiting:
+            self._forgive_waiting = False
+
     def forgive_metrics(self, metrics):
         '''Forgive these metrics of the current function. Outside of a function
         body, they also wait in self.forgive for the next function.'''
