@@ -145,6 +145,134 @@ function after() {}""")
         ('show', 4, 4, 1), ('hide', 6, 6, 1), ('build', 1, 8, 3), ('after', 9, 9, 1)]
 
 
+@SUFFIXES
+@pytest.mark.parametrize('separator, line', [(', ', 4), (',\n        ', 5)])
+def test_comma_ends_an_arrow_declaration_in_a_case_block(suffix, separator, line):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function build(kind) {
+  switch (kind) {
+    case 'pair': {
+      const first = item => item ? 1 : 0%ssecond = (item) => item || 0;
+      return first(kind) + second(kind);
+    }
+  }
+}
+function after() {}""" % separator)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('first', 4, 4, 2), ('second', line, line, 2),
+        ('build', 1, line + 4, 2), ('after', line + 5, line + 5, 1)]
+
+
+@SUFFIXES
+@pytest.mark.parametrize('call', [
+    'handlers[kind](item, ', '`${kind}`.split(item, ', 'load(item)(item, ', 'new Loader(item, '])
+def test_callback_of_any_call_in_a_case_block_is_a_function(suffix, call):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function run(kind, item) {
+  switch (kind) {
+    case 'load': {
+      %s(value) => value ? 1 : 0);
+    }
+  }
+}
+function after() {}""" % call)
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('(anonymous)', 4, 4, 2), ('run', 1, 7, 2), ('after', 8, 8, 1)]
+
+
+@SUFFIXES
+@pytest.mark.parametrize('block', ['if (ready)\n      {', 'if (ready) {', 'try {', '{'])
+def test_blocks_inside_a_case_block_hold_statements(suffix, block):
+    analyze = createTestContext(suffix)
+    end = 'catch { }' if block == 'try {' else ''
+
+    functions = analyze("""function run(kind, ready) {
+  switch (kind) {
+    case 'load': {
+      %s
+        const size = ready ? measure(kind) : 0;
+        load(size, (value) => value || 0);
+      } %s
+    }
+  }
+}
+function after() {}""" % (block, end))
+
+    first = 6 + block.count('\n')
+    decisions = 3 + ('if' in block) + ('try' in block)
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('(anonymous)', first, first, 2), ('run', 1, first + 4, decisions),
+        ('after', first + 5, first + 5, 1)]
+
+
+@SUFFIXES
+@pytest.mark.parametrize('brace', [' {', '\n      {'])
+def test_class_in_a_case_block_keeps_its_methods(suffix, brace):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function build(kind, Base) {
+  switch (kind) {
+    case 'local': {
+      class Local extends mixin(Base)%s
+        show(item) { return item ? 1 : 0; }
+        hide = (item) => item || 0;
+      }
+      return new Local(kind);
+    }
+  }
+}
+function after() {}""" % brace)
+
+    first = 5 + brace.count('\n')
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('show', first, first, 2), ('hide', first + 1, first + 1, 2),
+        ('build', 1, first + 6, 2), ('after', first + 7, first + 7, 1)]
+
+
+@SUFFIXES
+def test_destructuring_defaults_in_a_case_block_are_decisions(suffix):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function run(kind, options) {
+  switch (kind) {
+    case 'load': {
+      const { size = 1, name = kind } = options;
+      load(size, (value) => value || name);
+    }
+  }
+}
+function after() {}""")
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('(anonymous)', 5, 5, 2), ('run', 1, 8, 4), ('after', 9, 9, 1)]
+
+
+@SUFFIXES
+@pytest.mark.parametrize('prefix', [
+    'return ready ? null : ', 'return void ', 'return kind in\n        ', 'load(kind, '])
+def test_object_in_a_case_block_keeps_its_methods(suffix, prefix):
+    analyze = createTestContext(suffix)
+    end = ')' if prefix.startswith('load') else ''
+
+    functions = analyze("""function build(kind, ready) {
+  switch (kind) {
+    case 'lazy': {
+      %s{ load(item) { return item || 0; } }%s;
+    }
+  }
+}
+function after() {}""" % (prefix, end))
+
+    line = 4 + prefix.count('\n')
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('load', line, line, 2), ('build', 1, line + 3, 2 + prefix.count('?')),
+        ('after', line + 4, line + 4, 1)]
+
+
 def createTestContext(suffix):
     analyzer = FileAnalyzer(get_extensions([]))
 
