@@ -6,7 +6,7 @@ from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 
 
 _BRACKETS = {'(': ')', '[': ']', '{': '}'}
-_KEYWORD_TYPES = TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES
+KEYWORD_TYPES = TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES
 # These types cannot be the first name in `Panel.Size`.
 _UNQUALIFIED_TYPES = frozenset(('this', 'void', 'null', 'true', 'false'))
 # TSX keeps a whole template in one token. TypeScript splits it at each
@@ -15,11 +15,11 @@ _INTERPOLATED_TYPE = r'\s*[\w$]+(?:\s*[&|]\s*[\w$]+)*\s*'
 _TEMPLATE_TYPE = re.compile(r'`(?:[^`$]|\$\{' + _INTERPOLATED_TYPE + r'\})+`')
 _LINE_BREAK = re.compile('[\r\n\u2028\u2029]')
 _RESERVED = frozenset((
-    'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',
-    'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'finally',
-    'for', 'function', 'if', 'import', 'in', 'infer', 'instanceof', 'new',
-    'return', 'super', 'switch', 'throw', 'try', 'typeof', 'var', 'while',
-    'with', 'yield'))
+    'asserts', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
+    'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends',
+    'finally', 'for', 'function', 'if', 'import', 'in', 'infer', 'instanceof',
+    'new', 'return', 'super', 'switch', 'throw', 'try', 'typeof', 'unique',
+    'var', 'while', 'with', 'yield'))
 
 
 def is_type_list(tokens):
@@ -150,7 +150,7 @@ class _TypeReader:
         while self._take('.'):
             self._name()
         if self._next == '<' and self._same_line and (
-                query or qualified or token not in _KEYWORD_TYPES):
+                query or qualified or token not in KEYWORD_TYPES):
             self._at += 1
             self.items(self.type, '>')
 

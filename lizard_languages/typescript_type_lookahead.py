@@ -8,7 +8,7 @@ from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
 from .typescript_type_arguments import TypeArguments, _read_type_arguments
-from .typescript_type_grammar import is_type_list
+from .typescript_type_grammar import KEYWORD_TYPES, is_type_list
 
 
 _GENERIC_ARROW_PREFIXES = frozenset((
@@ -73,11 +73,22 @@ def confirmed_call_type_list(tokens, state):
     return tokens, False, _marked_type_list(tokens, length, CallTypeArgument)
 
 
+def _names_a_callee(state):
+    """Whether '<' can only specialize the token before it when types follow.
+    `size as number < limit` compares, and so does `size as Size` when '<' is
+    on the next line."""
+    callee, context = state.last_token, state.context
+    return callee == '?.' or (
+        callee not in KEYWORD_TYPES and callee not in (')', ']', '!')
+        and callee is not context.token_before_break
+        and context.current_function.end_line == context.current_line)
+
+
 def call_type_argument_list(tokens, state, property_value=False):
     """The length of the type arguments after an accepted '<' and before '('
     or a template, or 0, and whether they are plain references. A property
-    value also accepts other types, and a list with a function type is
-    accepted when all of it can only be types."""
+    value also accepts other types. After a name, a list with a function type
+    is accepted when all of it can only be types."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
     import_specifier_depth = 0
@@ -112,7 +123,8 @@ def call_type_argument_list(tokens, state, property_value=False):
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
                 takes_types = (accepted and follower == '('
-                               or function_type and follower[0] in '(`' and is_type_list(code))
+                               or function_type and follower[0] in '(`'
+                               and _names_a_callee(state) and is_type_list(code))
                 return (len(code) if takes_types else 0), simple
             break
         if arguments is None:
