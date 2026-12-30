@@ -43,6 +43,20 @@ _BRANCH_WORDS = _spellings((
 _STATEMENT_ENDS = (';', '}', ':', '')
 
 
+class _NullableQuestionMark(MemberName):
+    """The `?` of a nullable type, `?int $id`: no metric counts it as a ternary."""
+
+
+def _is_nullable_type(tokens, index, prefix):
+    if prefix in ('(', ',', ':'):
+        return True
+    # After a modifier or an attribute, only a type has a variable right after its name.
+    end = index + 1
+    while end < len(tokens) and (tokens[end] == '\\' or tokens[end].isidentifier()):
+        end += 1
+    return index + 1 < end < len(tokens) and tokens[end].startswith('$')
+
+
 @lru_cache(maxsize=1)
 def _member_keywords(keywords, structures):
     # Reuse the case spellings across files with the same reader settings.
@@ -154,7 +168,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         source = list(tokens)
         tokens = [token for token in source if not token.isspace() or token == '\n']
         keywords = (_STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | frozenset(_WORD_OPERATORS)
-                    | self.control_flow_keywords | self.case_keywords)
+                    | self.control_flow_keywords | self.case_keywords | self.ternary_operators)
         keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
         word_positions = (
             position for position, token in enumerate(source) if token in _WORD_OPERATORS)
@@ -167,6 +181,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                         or prefix in _BEFORE_WORD_NAME and not isinstance(prefix, MemberName)
                         or _adjacent_php_code(tokens, index, 1) in _AFTER_WORD_NAME):
                     tokens[index] = _WORD_OPERATORS[token]
+            elif token == '?':
+                if _is_nullable_type(tokens, index, prefix):
+                    tokens[index] = _NullableQuestionMark(token)
             elif prefix in _BEFORE_MEMBER_NAME or (
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(token)
