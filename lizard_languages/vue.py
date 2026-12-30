@@ -23,6 +23,10 @@ _ATTRIBUTE = re.compile(
     r'''([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?''')
 _SCRIPT_END_LOWERCASE = re.compile(r'</script(?=[\s/>]|\Z)')
 _SCRIPT_END = re.compile(r'</(?ai:script)(?=[\t\n\f\r >])')
+# The tags whose code Vue surely compiles as TypeScript. It ignores `LANG`.
+_TAG_OPTIONS = r'(?:\s+(?:setup|generic="[^"]*"))*'
+_TYPESCRIPT_TAG = re.compile(
+    '<script' + _TAG_OPTIONS + r'\s+lang="tsx?"' + _TAG_OPTIONS + r'\s*>')
 # In a script, a closing tag in a string, a comment or a template is text.
 _SCRIPT_TEXT_OR_END = re.compile(
     r'/\*.*?\*/|' + LINE_COMMENT
@@ -193,6 +197,7 @@ class VueReader(TypeScriptReader):
 
     def __init__(self, context):
         super(VueReader, self).__init__(context)
+        self.context.surely_typescript = False
 
     @classmethod
     def generate_tokens(cls, source_code, addition='', token_class=None):
@@ -230,6 +235,7 @@ class VueReader(TypeScriptReader):
             if token.__class__ is _ScriptTag:
                 self.context.class_field_annotations = token.lang in (
                     'ts', 'tsx', 'typescript')
+                self.context.surely_typescript = bool(_TYPESCRIPT_TAG.fullmatch(token))
                 yield from repeat('\n', token.count('\n'))
             else:
                 yield token
