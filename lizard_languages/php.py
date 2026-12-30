@@ -4,7 +4,7 @@ Language parser for PHP
 
 import re
 from functools import lru_cache
-from itertools import chain, compress, islice, product
+from itertools import compress, product
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
@@ -18,6 +18,8 @@ _COMMENT_STARTS = ('//', '/*', '#')
 _OPENING = frozenset(('(', '[', '{'))
 _CLOSING = frozenset((')', ']', '}'))
 _OWN_CLASS = frozenset(('self', 'static'))
+_INTERPOLATION_START = re.compile(r"\{\$|\$\{")
+_WHOLE_INTERPOLATION = re.compile(r"\{\$(?:[^{}'\\]|'[^'\\]*')*\}|\$\{\w+\}")
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -40,22 +42,42 @@ def _spellings(words):
     return {''.join(spelling): word for word in words for spelling in product(*zip(word, word.upper()))}
 
 
-def _calls_own_method(tokens, index):
-    """``self::f($x)``, but not ``self::f(...)`` or ``self::f(?)``, which make a callable."""
-    code = (token for token in islice(tokens, index + 1, None)
-            if token != '\n' and not token.startswith(_COMMENT_STARTS))
-    operator, _, previous = islice(chain(code, ('', '', '')), 3)
-    if operator != '::' or previous != '(':
-        return False
-    depth = 1
-    for token in code:
+def _declared_method(tokens, index):
+    """The name in ``function f(``, or an empty string if the tokenizer split the name."""
+    by_reference = _adjacent_php_code(tokens, index, 1) == '&'
+    if _adjacent_php_code(tokens, index, 1, skip=by_reference + 1) != '(':
+        return ''
+    return _adjacent_php_code(tokens, index, 1, skip=int(by_reference))
+
+
+def _own_call_end(tokens, index, method):
+    """The end of ``self::f($x)`` and whether it calls the method.  ``self::f(...)``
+    and ``self::f(?)`` make a callable."""
+    if [_adjacent_php_code(tokens, index, 1, skip) for skip in range(3)] != ['::', method, '(']:
+        return index, False
+    depth = 0
+    previous = ''
+    for end in range(index + 1, len(tokens)):
+        token = tokens[end]
+        if token == '\n' or token.startswith(_COMMENT_STARTS):
+            continue
         if depth == 1 and previous in ('...', '?') and token in (',', ')'):
-            return False
+            return end, False
         depth += (token in _OPENING) - (token in _CLOSING)
-        if not depth:
-            break
+        if token == ')' and not depth:
+            return end, True
         previous = token
-    return True
+    return len(tokens), False
+
+
+def _first_split_text(tokens):
+    """The index of the first backtick or part of a string such as ``"{$row["key"]}"``.
+    The tokenizer reads text after it as code."""
+    for index, token in enumerate(tokens):
+        if token == '`' or token.startswith('"') and _INTERPOLATION_START.search(
+                _WHOLE_INTERPOLATION.sub('', token)):
+            return index
+    return len(tokens)
 
 
 def _inner_scope_end(tokens, index):
@@ -100,9 +122,9 @@ class _AttributeStart(str):
     starts_attribute = True
 
 
-class _OwnClass(str):
-    """``self`` or ``static`` before a call, outside closures and anonymous classes."""
-    names_own_class = True
+class _OwnMethodReceiver(str):
+    """``self`` or ``static`` where a method calls itself."""
+    calls_own_method = True
 
 
 class _WordOperator(str):
@@ -203,7 +225,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
         word_positions = (
             position for position, token in enumerate(source) if token in _WORD_OPERATORS)
+        method = ''
         inner_scope_end = 0
+        split_text = None
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             token = tokens[index]
             prefix = _adjacent_php_code(tokens, index, -1)
@@ -217,12 +241,21 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(token)
             elif token in _SCOPE_WORDS:
+                # Closure::bind can give a closure another class.
                 if index >= inner_scope_end:
                     inner_scope_end = _inner_scope_end(tokens, index)
+                    if token == 'function' and inner_scope_end == index:
+                        method = _declared_method(tokens, index)
             elif token in _OWN_CLASS:
-                # Closure::bind can give a closure another class.
-                if index >= inner_scope_end and prefix != '\\' and _calls_own_method(tokens, index):
-                    tokens[index] = _OwnClass(token)
+                if method and index >= inner_scope_end and prefix != '\\' and prefix[-1:].isascii():
+                    end, calls = _own_call_end(tokens, index, method)
+                    if calls:
+                        if split_text is None:
+                            split_text = _first_split_text(tokens)
+                        if end < split_text:
+                            tokens[index] = _OwnMethodReceiver(token)
+                        method = ''     # The first call decides.
+                    inner_scope_end = max(inner_scope_end, end)
             elif _BRANCH_WORDS.get(token) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
                     not getattr(prefix, 'is_inline_text', False)
                     or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):

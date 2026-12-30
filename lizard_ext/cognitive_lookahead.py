@@ -25,7 +25,7 @@ class _NextTokenJudgments(object):
                     previous == '?.' and profile.optional_chaining
                     and state.prev2 not in (')', '!')):
                 if previous == '::':
-                    calls = (getattr(state.prev2, 'names_own_class', False)
+                    calls = (getattr(state.prev2, 'calls_own_method', False)
                              and '::' in function.name)
                 else:
                     calls = (state.prev2 in profile.self_references
