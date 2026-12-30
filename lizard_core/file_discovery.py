@@ -7,6 +7,7 @@ import hashlib
 from fnmatch import fnmatch
 from lizard_languages import get_reader_for
 from lizard_ext import auto_open, auto_read
+from .gitignore_rules import GitignoreRules
 
 
 def md5_hash_file(full_path_name):
@@ -24,30 +25,8 @@ def md5_hash_file(full_path_name):
 
 
 def _build_gitignore_spec(patterns):
-    '''
-    Builds a PathSpec from gitignore patterns, tolerating lines pathspec
-    can't parse (e.g. Windows-style paths with unescaped backslashes) by
-    normalizing separators or, failing that, dropping just that line.
-    '''
-    try:
-        import pathspec
-        from pathspec.patterns.gitwildmatch import GitWildMatchPatternError
-    except ImportError:
-        return None
-
-    def _valid_form(pattern):
-        for candidate in (pattern, pattern.replace('\\', '/')):
-            try:
-                pathspec.PathSpec.from_lines('gitwildmatch', [candidate])
-                return candidate
-            except GitWildMatchPatternError:
-                continue
-        return None
-
-    valid_patterns = [p for p in (_valid_form(p) for p in patterns) if p]
-    if not valid_patterns:
-        return None
-    return pathspec.PathSpec.from_lines('gitwildmatch', valid_patterns)
+    '''Builds the matcher from the lines of a .gitignore file.'''
+    return GitignoreRules(patterns)
 
 
 def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
@@ -68,11 +47,12 @@ def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
         for path in paths:
             gitignore_path = os.path.join(path, '.gitignore')
             if os.path.exists(gitignore_path):
-                gitignore_file = auto_read(gitignore_path)
-                # Read lines and strip whitespace and empty lines
-                patterns = [line.strip() for line in gitignore_file.splitlines()]
-                patterns = [p for p in patterns if p and not p.startswith('#')]
-                gitignore_spec = _build_gitignore_spec(patterns)
+                # Only a line feed ends a line in git.
+                gitignore_file = auto_read(
+                    gitignore_path, newline='',
+                    encoding='utf-8', errors='surrogateescape')
+                gitignore_spec = _build_gitignore_spec(
+                    gitignore_file.split('\n'))
                 base_path = path
                 break
 
@@ -80,13 +60,19 @@ def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
         return not lans or set(lans).intersection(
             reader.language_names)
 
-    def _validate_file(pathname):
-        if gitignore_spec is not None and base_path is not None:
+    def _is_ignored(pathname):
+        if gitignore_spec is None:
+            return False
+        try:
             rel_path = os.path.relpath(pathname, base_path)
-            # Normalize path separators for consistent matching
-            rel_path = rel_path.replace(os.sep, '/')
-            if gitignore_spec.match_file(rel_path):
-                return False
+        except ValueError:  # It is on another Windows drive.
+            return False
+        # Normalize path separators for consistent matching
+        return gitignore_spec.match_file(rel_path.replace(os.sep, '/'))
+
+    def _validate_file(pathname):
+        if _is_ignored(pathname):
+            return False
         return (
             pathname in paths or (
                 get_reader_for(pathname) and
