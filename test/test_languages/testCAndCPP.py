@@ -1800,11 +1800,12 @@ class Test_Preprocessing(unittest.TestCase):
         for subscript in ("[0]", "<:0:>", "[0:>"):
             with self.subTest(subscript=subscript):
                 result = get_cpp_function_list(
+                    "int data[3];\n"
                     "auto first() -> decltype(data" + subscript + ") { return data[0]; }\n"
                     "int neighbor() { return 7; }\n")
 
                 self.assertEqual(
-                    [("first", 1, 1), ("neighbor", 2, 2)],
+                    [("first", 2, 2), ("neighbor", 3, 3)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_closing_bracket_in_another_spelling_in_trailing_return_type(self):
@@ -1902,7 +1903,7 @@ auto make_tag() -> Tag<
 int neighbor() { return 0; }
 """
         for wide, narrow, end in (
-                ("int{8}", "int{4}", ">"), ("int{8}, Tag<int", "int{4}, Tag<char", ">>")):
+                ("int{8}", "int{4}", ">"), ("int{8}, Tag<8", "int{4}, Tag<4", ">{}>")):
             with self.subTest(wide=wide):
                 result = get_cpp_function_list(
                     source.replace("WIDE_ARGUMENT", wide)
@@ -1910,6 +1911,24 @@ int neighbor() { return 0; }
 
                 self.assertEqual(
                     [("make_tag", 2, 10), ("neighbor", 11, 11)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_body_before_alternative_declaration_in_trailing_return_type(self):
+        source = """template<int, int = 0> using Nothing = void;
+RETURN_TYPE
+#endif
+int neighbor() { return 0; }
+"""
+        for return_type in (
+                "auto reset() ->\n#if WIDE\nNothing<1 < 2> {}\n#else\nvoid;",
+                "auto reset() -> Nothing<\n#if WIDE\n1 < 2> {}\n#else\n1>;",
+                "auto reset() ->\n#if WIDE\nNothing<1 < 2> {}\n#else\nvoid\n#endif\n#if WIDE\n#else\n;",
+                "auto reset() ->\n#if WIDE\nNothing<1 < 2> { if (true) {} }\n#elif TALL\nNothing<2>;\n#else\nvoid;"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
+
+                self.assertEqual(
+                    [("reset", 2, 4), ("neighbor", 4 + return_type.count("\n"), 4 + return_type.count("\n"))],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_alternative_groups_in_trailing_return_type(self):
