@@ -29,8 +29,6 @@ _WHOLE_TOKEN = re.compile(
     r"|<<<(?!.*\r[^\n])(?:[ \t]*'.*|" + _WHOLE_TEXT + r")"
     r"|[/<][/<=>]*|(?!(?i:__halt_compiler)\Z)"
     r"(?:\$?[^\W\d]\w*|[^\"'`/\#<\x80-\U0010ffff][\x00-\x7f]*)", re.S)
-# ``?><?php`` ends a statement.  The preprocessing drops this space, and no whole token matches it.
-_CLOSING_TAG_SPACE = '\u00a0'
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -86,7 +84,8 @@ def _whole_tokens_end(source):
     count = 0
     for index, token in enumerate(source):
         if source[index:index + 3] == ['<', '<', '<'] or not (
-                _WHOLE_TOKEN.fullmatch(token) or getattr(token, 'is_inline_text', False)):
+                type(token) is str and _WHOLE_TOKEN.fullmatch(token)
+                or isinstance(token, (_InlineText, _AttributeStart))):
             break
         count += token == '\n' or not token.isspace()
     return count
@@ -129,6 +128,10 @@ def _member_keywords(keywords, structures):
 
 class _AfterClosingTag(str):
     ends_statement = True
+
+
+class _AfterAdjacentTags(str):
+    """The first code after ``?><?php``, which ends a statement but gives no token."""
 
 
 class _InlineText(str):
@@ -198,13 +201,14 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
         pattern = compiled_token_pattern(addition, source_code)
         current_pos = 0
+        after_tags = False
         # A short tag can come before a class name: ``<?phpself::f()``.
         opening_tag = re.compile(r"\<\?(?:php(?!(?:self|static)\b))?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
-            elif current_pos and not token_class:
-                yield _CLOSING_TAG_SPACE
+            elif current_pos:
+                after_tags = special_tokens = True
             for token_match in pattern.finditer(source_code, match.end()):
                 token = token_match[0]
                 if token == '?>':
@@ -212,11 +216,13 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                     break
                 if special_tokens:
                     if token_class:
-                        yield token_class(token_match)
-                        continue
-                    if token_match.lastgroup == 'attribute_start':
-                        yield _AttributeStart(token)
-                        continue
+                        token = token_class(token_match)
+                    elif token_match.lastgroup == 'attribute_start':
+                        token = _AttributeStart(token)
+                    if after_tags and type(token) is str and not (
+                            token.isspace() or token.startswith(_COMMENT_STARTS)):
+                        token = _AfterAdjacentTags(token)
+                        after_tags = False
                 yield token
             else:
                 return
