@@ -2,6 +2,8 @@
 Language parser for Scala
 '''
 import re
+from copy import copy
+from itertools import tee
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -23,6 +25,9 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
+# A directive, or a mark after which comment_counter reads no more tokens.
+_DIRECTIVE = re.compile(
+    r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -86,10 +91,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
+        # A copy of this iterator reads ahead.
+        tokens, = tee(tokens, 1)
+        has_using = False
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3: after a comment at a line start, which is no blank.
         after_line_break = (1, 2, 2, 1)
-        line_start = 1
+        line_start = 0
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 or /% must be adjacent.
@@ -117,10 +125,18 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
+                elif token == 'using' and not has_using:
+                    has_using = True
+                    open_bodies.has_reliable_braces = not _has_quote_or_xml(copy(tokens))
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
-                        open_bodies.end_before_line(token, line_start == 2)
-                        open_bodies.line_start = token
+                        if open_bodies:
+                            open_bodies[-1].end_body_before_line(
+                                token, line_start == 2)
+                            # In `end if`, the second word is no condition.
+                            if (token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body()
+                                    and _is_end_marker(copy(tokens))):
+                                name_part = ''
                         if '_' in token and line_start != 2:
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
@@ -131,28 +147,50 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                                 continue
                         line_start = 0
                     else:
-                        if '#lizard forgive' in token:
-                            # It belongs to what follows, as an annotation does.
-                            open_bodies.end_before_line('@', line_start == 2)
+                        if open_bodies and _DIRECTIVE.search(token):
+                            open_bodies[-1].end_body_before_comment()
                         if line_start == 1:
                             line_start = 3
-                if '\n' in token and token.startswith('/*'):
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
+                if line_start == 3 and '\n' in token:
                     last_line = token.rpartition('\n')[2]
-                    open_bodies.indent = len(last_line) - len(last_line.lstrip())
+                    open_bodies.indent = last_line[:-len(last_line.lstrip())]
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
-                open_bodies.indent = 0
+                open_bodies.indent = ''
                 yield token
             elif line_start in (1, 2):
-                open_bodies.indent = len(token)
+                open_bodies.indent = token
         if pending is not None:
             yield pending
-        # Close complete bodies before an extension closes the global code.
-        open_bodies.indent = -1
-        open_bodies.end_before_line('def', False)
+
+
+def _has_quote_or_xml(tokens):
+    """Whether the tokens hold a macro quote such as `'{ $x }` or an XML
+    literal. The tokenizer reads neither, so it can lose their braces."""
+    before = previous = ' '
+    for token in tokens:
+        if token[0] == "'" and (len(token) == 1 or len(token) > 3 and token[1] != '\\'):
+            return True
+        if previous == '<' and (token[0].isalpha() or token[0] in '_!?') and (before.isspace() or before in '({'):
+            return True
+        before, previous = previous, token
+    return False
+
+
+def _is_end_marker(tokens):
+    """Whether one word is all that follows `end` on its line."""
+    words = 0
+    for token in tokens:
+        if '\n' in token and token.startswith(('\n', '/*')):
+            break
+        words += not token.isspace() and not token.startswith(_COMMENT_STARTS)
+        if words > 1:
+            return False
+    return words == 1
 
 
 class _LeadingInfixName(str):
