@@ -1,7 +1,10 @@
 """Cognitive ternaries in C#, where `?` also marks a nullable type."""
 
+from itertools import islice
+
 import pytest
 
+from lizard import FileAnalyzer, get_extensions
 from .testCognitiveComplexity import cogc
 
 
@@ -43,7 +46,7 @@ def test_csharp_nullable_types_add_nothing(body):
 
 
 @pytest.mark.parametrize("directives", [
-    "\n#else", "\n#elif NET8_0", "\n# else", "\n#endif\n#if !DEBUG",
+    "\n#else", " // old\n /* a\n */\n#else", "\n#elif NET8_0", "\n# else", "\n#endif\n#if !DEBUG",
     # The backslash joins the two directives into one token.
     "\n#warning Copy to C:\\copy\\\n#else",
     "\n#region Copy\n#endregion C:\\copy\\\n#else",
@@ -65,10 +68,35 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
         }""" % directives) == [0, 0]
 
 
+def test_csharp_branches_with_an_extension_that_reads_ahead():
+    def read_ahead(tokens, _):
+        for token in tokens:
+            following = list(islice(tokens, 2)) if token == "?" else ()
+            yield token
+            for held in following:
+                yield held
+
+    analyze = FileAnalyzer(get_extensions([read_ahead, "cognitive"]))
+    result = analyze.analyze_source_code("Example.cs", """
+        class Example {
+            object Run() {
+                return Read(value
+#if DEBUG
+                    , out int? size
+#else
+                    : 42
+#endif
+                );
+            }
+        }""")
+    assert [f.cognitive_complexity for f in result.function_list] == [0]
+
+
 @pytest.mark.parametrize("body", [
     "#if DEBUG\n return active ? on : off;\n#endif",
     "#if DEBUG\n#endif\n return active ? on\n : off;",
     "#if DEBUG\n#endif\n return active ? on // old\n : off;",
+    "#if DEBUG\n#endif\n return active ? on /* old\n */ : off;",
 ])
 def test_csharp_ternary_near_a_directive(body):
     assert cogc("Example.cs", """
