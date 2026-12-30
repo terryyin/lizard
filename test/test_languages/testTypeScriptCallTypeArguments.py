@@ -274,12 +274,17 @@ class Panel {
     'check(size < [() => limit ? 1 : 0].length, limit > (size))',
     'check(size < [() => limit].length, limit > (size))',
     'check(size < [() => { return limit; }], limit > (size))',
-    'check(size < [(item = limit) => item], limit > (size))',
+    'check(size < [(item = limit) => item].length, limit > (size))',
     'check(size < limit < 1, (item) => item ? 1 : 2, limit >> (size))',
     'check(size < await [() => limit], limit > (size))',
     'check(size < [() => { -limit; }], limit > (size))',
     'check(size < [() => { limit -\n size; }], limit > (size))',
-    'check(size < [() => { sort([limit as number]); }], limit > (size))',
+    'check(size < [() => { sort([limit as const]); }], limit > (size))',
+    'check(size < limit, () => `${size || limit}`, limit > (size))',
+    'check(size < limit, () => `${size && limit}`, limit > (size))',
+    'check(size < limit, () => `${void size}`, limit > (size))',
+    'check(size < limit, () => `${size as string}`, limit > (size))',
+    'check(size < [() => `${this.size}`], limit > (size))',
     'size < [() => limit ? 1 : 0].length > (limit)',
     'size < (() => limit)() > (limit)',
 ])
@@ -295,12 +300,24 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('line_break', [
+    '\n', '\r', '\u2028', '\u2029', '/*\n*/', '/*\r*/', '/*\u2028*/', '/*\u2029*/'])
+def test_index_on_a_new_line_after_a_callback_is_not_an_array_type(suffix, line_break):
+    source = f"check(size < limit, () => sizes{line_break}[size] > (limit));"
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [f.name for f in result.function_list] == ['(anonymous)']
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('literal', [
     '{ open: () => { return limit; } }', '{ ...sizes, open: () => limit }',
     '{ size: sizes.at(0), open: () => limit }', '{ open() { return limit; } }',
 ])
 def test_function_in_a_compared_object_literal_is_a_function(suffix, literal):
-    source = f"""function measure(size: any, limit: number) {{ return check(size < {literal}, limit > (size)); }}
+    source = f"""function measure(size: any, limit: number) {{ return check(size < {literal}.size, limit > (size)); }}
 function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
     analyzer, filename, code = createTestContext(source, suffix)
 
