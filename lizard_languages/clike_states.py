@@ -421,13 +421,25 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
         self._saved_tokens.append(token)
 
     def _state_after_alignment(self, token):
+        if token == "[":
+            self._state = self._state_attribute_or_array_size
+        elif token == "{":
+            # Inner parentheses can be the parameters of a function.
+            self._end_alignment(")" not in self._saved_tokens[:-1], token)
+        else:
+            self._end_alignment(token[0].isalpha() or token[0] in "_:", token)
+
+    def _state_attribute_or_array_size(self, token):
+        self._end_alignment(token == "[", "[", token)
+
+    def _end_alignment(self, in_class_head, *tokens):
         self._state = self._state_global
-        if not (token[0].isalpha() or token[0] in "_{:["):
-            # No class head continues this way: alignas is a tag before a parenthesized declarator.
+        if not in_class_head:
+            # alignas is a C tag before a parenthesized declarator.
             self._state = self._state_function
-            for saved_token in self._saved_tokens:
-                self._state(saved_token)
-        self._state(token)
+            tokens = (*self._saved_tokens, *tokens)
+        for token in tokens:
+            self._state(token)
 
     def _state_entering_imp(self, token):
         if self._function_try is self.context.current_function:

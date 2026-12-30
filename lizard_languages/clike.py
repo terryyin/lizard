@@ -203,9 +203,23 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
             self._state("alignas")
         self._state(token)
 
-    @CodeStateMachine.read_inside_brackets_then("()", "_read_namespace")
+    @CodeStateMachine.read_inside_brackets_then("()", "_read_after_alignment")
     def _read_alignment(self, _):
         """Resume the class head after the alignment specifier."""
+
+    def _read_after_alignment(self, token):
+        if token == "[":
+            self._state = self._read_attribute_or_array_size
+        elif token == "{":
+            # Without a class name, the brace can also start a function body.
+            self._state = self._state_global
+        else:
+            self._state = self._read_namespace
+        self._state(token)
+
+    @CodeStateMachine.read_inside_brackets_then("[]", "_read_after_alignment")
+    def _read_attribute_or_array_size(self, _):
+        """Skip the brackets after the alignment specifier."""
 
     @CodeStateMachine.read_until_then(')({;')
     def _read_namespace_name(self, token, saved):
