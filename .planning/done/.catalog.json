@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-104_gitignore-as-git.json",
+      "identity": "SEED-104#gitignore-as-git",
+      "completedAt": "2026-12-30T02:57:25.340Z",
+      "blob": "a45939bd8907ad7418d37a7413a6845c6687c212"
+    },
+    {
       "fileName": "SEED-103_ad-hoc-work.json",
       "identity": "SEED-103#ad-hoc-work",
       "completedAt": "2026-12-28T03:23:05.226Z",
@@ -306,12 +312,6 @@
       "identity": "SEED-081#ad-hoc-work",
       "completedAt": "2026-11-30T12:55:23.198Z",
       "blob": "fe1f39dc907f903832e9fe1a5cce950f68b9dbed"
-    },
-    {
-      "fileName": "SEED-080_ad-hoc-work.json",
-      "identity": "SEED-080#ad-hoc-work",
-      "completedAt": "2026-11-29T03:06:06.281Z",
-      "blob": "aeafa84a7a337e19dde5f7e23985d0db33f54efa"
     }
   ],
   "unreadable": []
