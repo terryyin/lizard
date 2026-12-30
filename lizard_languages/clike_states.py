@@ -285,6 +285,8 @@ class CLikeStates(CodeStateMachine):
 
 class CppStates(CLikeStates):  # pylint: disable=R0903
     _initializer_type = None
+    _function_try = None
+    _handler_end = None
 
     def _state_function(self, token):
         if token == "=":
@@ -299,13 +301,61 @@ class CppStates(CLikeStates):  # pylint: disable=R0903
             self._initializer_type = self.context.current_function
 
     def _state_dec_to_imp(self, token):
-        if token == "{" and self.context.current_function is self._initializer_type:
+        if token == "try":
+            # A function-try-block: the handlers after the body belong
+            # to the function, so it stays open until they end.
+            self._function_try = self.context.current_function
+            self.context.confirm_new_function()
+            self.context.add_bare_nesting()
+        elif token == "{" and self.context.current_function is self._initializer_type:
             # An operand in an initializer can resemble a function declaration.
             self._initializer_type = None
             self.br_count = 1
             self._state = self._state_initializer
         else:
             super()._state_dec_to_imp(token)
+
+    def _state_entering_imp(self, token):
+        if self._function_try is self.context.current_function:
+            self.next(self._state_try_body, token)
+        else:
+            super()._state_entering_imp(token)
+
+    @CodeStateMachine.read_inside_brackets_then("{}", "_state_handlers")
+    def _state_try_body(self, _):
+        if not self.br_count:
+            function = self.context.current_function
+            self._handler_end = (
+                function.end_line, function.nloc, function.token_count)
+
+    def _state_handlers(self, token):
+        if token == "catch":
+            self._state = self._state_handler
+        else:
+            self._end_function_try()
+            self.next(self._state_global, token)
+
+    @CodeStateMachine.read_until_then("{")
+    def _state_handler(self, token, _):
+        self.next(self._state_try_body, token)
+
+    def _end_function_try(self):
+        """End the function at its last handler. The token after it has
+        already been counted in the function: it counts outside instead."""
+        function = self.context.current_function
+        end_line, nloc, token_count = self._handler_end
+        extra_nloc = function.nloc - nloc
+        extra_tokens = function.token_count - token_count
+        function.end_line, function.nloc = end_line, nloc
+        function.token_count = token_count
+        self._function_try = None
+        self.context.pop_nesting()
+        self.context.current_function.nloc += extra_nloc
+        self.context.current_function.token_count += extra_tokens
+
+    def statemachine_before_return(self):
+        if self._state == self._state_handlers:
+            self._end_function_try()
 
     def _state_template_in_name(self, token):
         if token == "<":
