@@ -34,7 +34,7 @@ from .code_reader import CodeReader, CodeStateMachine
 from .clike import CCppCommentsMixin
 from .plsql_declarations import PLSQLDeclarationStates
 from .plsql_keywords import merge_compound_keywords
-from .plsql_nesting import PLSQLNesting
+from .plsql_open_ifs import PLSQLOpenIfs
 
 
 class PLSQLReader(CodeReader, CCppCommentsMixin):
@@ -58,7 +58,8 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
 
     def __init__(self, context):
         super(PLSQLReader, self).__init__(context)
-        self.parallel_states = [PLSQLStates(context)]
+        self.open_ifs = PLSQLOpenIfs(context)
+        self.parallel_states = [self.open_ifs, PLSQLStates(context)]
         self._keyword_tokens = {
             keyword.upper() for keyword in self._build_conditions()}
 
@@ -69,10 +70,6 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         conditions that extensions such as nonstrict change.
         """
         return merge_compound_keywords(tokens, self._keyword_tokens)
-
-    def use_reader_nesting(self, metric):
-        """Read each END before the parser ends the function there."""
-        self.parallel_states.insert(0, PLSQLNesting(self.context, metric))
 
     @staticmethod
     def generate_tokens(source_code, addition="", token_class=None):
@@ -97,6 +94,8 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         Override to recognize PL/SQL's -- line comments in addition to /* */ block comments.
         PL/SQL uses -- for single-line comments (like SQL standard).
         """
+        if token.startswith("//"):  # 5//* is a division before a block comment
+            self.open_ifs.is_file_in_doubt = True
         if token.startswith("--"):
             return token[2:]
         # Delegate to parent for /* */ and // comments
