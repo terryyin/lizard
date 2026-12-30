@@ -72,7 +72,7 @@ def test_an_if_stays_open_until_its_end_if(statements, expected):
     'late := a != b or c ^= d or e <> f or g <= h', 'id := cast(job as jobs.id%type)',
     'job := cast(job as jobs%rowtype)', 'late := jobs%found or jobs%notfound or jobs%isopen or jobs%rowcount = 1',
     'id := sql%bulk_rowcount(1) + sql%bulk_exceptions.count', 'ids(id).name := job_type(name => null)',
-    "log(case when late then 'late' else 'ok' end_name)",
+    "log(case when late then 'late' else 'ok' end_name)", 'q := 1',
 ])
 def test_plain_package_code_keeps_the_level(statement):
     assert nesting_of(OPEN_IF + '\n' + statement + ';') == (2, 2)
@@ -82,7 +82,8 @@ def test_plain_package_code_keeps_the_level(statement):
     '&finish', '&&finish', '&finish..stop', 'id := &finish', 'insert into &&owner..jobs values (1)',
     '%finish', '$finish', '*finish', '-finish', '<finish', '=finish', '(finish)', '<<finish', '/finish',
     *(f'id := job {symbol}finish' for symbol in '^~!?@\\}|[]`:_%$'),
-    "text := '&finish'", "text := q'&quote.x'", "text := q'^quote.x'", 'stop; -- &finish\nstop', 'stop /* &finish */',
+    "text := '&finish'", "text := q'&quote.x'", "text := q'^quote.x'", "text := nq'^quote.x'",
+    'stop; -- &finish\nstop', 'stop /* &finish */',
 ])
 def test_a_symbol_that_can_stand_for_other_text_adds_no_level(statement):
     """SQL*Plus replaces &finish, or the symbol that SET DEFINE selects. The text can be an END IF."""
