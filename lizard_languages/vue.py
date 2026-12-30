@@ -24,9 +24,9 @@ _ATTRIBUTE = re.compile(
 _SCRIPT_END_LOWERCASE = re.compile(r'</script(?=[\s/>]|\Z)')
 _SCRIPT_END = re.compile(r'</(?ai:script)(?=[\t\n\f\r >])')
 # The tags whose code Vue surely compiles as TypeScript. It ignores `LANG`.
-_TAG_OPTIONS = r'(?:\s+(?:setup|generic="[^"]*"))*'
+_TAG_OPTIONS = r'(?:[\t\n\f\r ]+(?:setup|generic="[^"]*"))*'
 _TYPESCRIPT_TAG = re.compile(
-    '<script' + _TAG_OPTIONS + r'\s+lang="tsx?"' + _TAG_OPTIONS + r'\s*>')
+    '<script' + _TAG_OPTIONS + r'[\t\n\f\r ]+lang="tsx?"' + _TAG_OPTIONS + r'[\t\n\f\r ]*>')
 # In a script, a closing tag in a string, a comment or a template is text.
 _SCRIPT_TEXT_OR_END = re.compile(
     r'/\*.*?\*/|' + LINE_COMMENT

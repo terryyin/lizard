@@ -80,7 +80,7 @@ def _names_a_callee(state):
     callee, context = state.last_token, state.context
     return context.surely_typescript and (callee == '?.' or (
         callee not in KEYWORD_TYPES and callee not in (')', ']', '!')
-        and callee is not context.token_before_break
+        and context.fileinfo.token_count != context.tokens_before_break
         and context.current_function.end_line == context.current_line))
 
 
