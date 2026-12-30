@@ -29,6 +29,8 @@ _WHOLE_TOKEN = re.compile(
     r"|<<<(?!.*\r[^\n])(?:[ \t]*'.*|" + _WHOLE_TEXT + r")"
     r"|[/<][/<=>]*|(?!(?i:__halt_compiler)\Z)"
     r"(?:\$?[^\W\d]\w*|[^\"'`/\#<\x80-\U0010ffff][\x00-\x7f]*)", re.S)
+# ``?><?php`` ends a statement.  The preprocessing drops this space, and no whole token matches it.
+_CLOSING_TAG_SPACE = '\u00a0'
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -80,7 +82,7 @@ def _own_call_end(tokens, index, method):
 def _whole_tokens_end(source):
     """How many tokens, without the spaces, come before the first one that can be a
     part of a PHP token, such as ``"{$row["`` in ``"{$row["key"]}"``.  The tokenizer
-    can read text after it as code."""
+    can read text after it as code, or join the statements around ``?><?php``."""
     count = 0
     for index, token in enumerate(source):
         if source[index:index + 3] == ['<', '<', '<'] or not (
@@ -201,6 +203,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
+            elif current_pos and not token_class:
+                yield _CLOSING_TAG_SPACE
             for token_match in pattern.finditer(source_code, match.end()):
                 token = token_match[0]
                 if token == '?>':
