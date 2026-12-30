@@ -99,13 +99,15 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
+        if self._starts_match_arm:
+            self._global_tokens |= {'=>'}
 
     def _set_structure_keywords(self, structures):
         self._structure_keywords = structures
         self._matching_structure_keywords = self.matching_structures & structures
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
-            '{', ';', '}', 'else', '.', '?.')) | frozenset(('=>',) if self._starts_match_arm else ())
+            '{', ';', '}', 'else', '.', '?.'))
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -166,16 +168,16 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
                              and not self.structure_piles[-1])
             self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
 
-    def _end_earlier_arms(self, token):
-        """The guard of a match arm has no block. Its level ends when the next arm starts."""
-        if self.structure_piles[-1] and self._starts_match_arm(token):
-            self.structure_piles[-1] = 0
-
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
         self._state = self._state_global
         if token not in self._structure_keywords:
             self._state(token)
+
+    def _end_earlier_arms(self, token):
+        """The guard of a match arm has no block. Its level ends when the next arm starts."""
+        if self.structure_piles[-1] and self._starts_match_arm(token):
+            self.structure_piles[-1] = 0
 
     def _after_else(self, token):
         """Continue an `else if` chain or reuse an open `if` for plain `else`."""
