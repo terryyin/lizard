@@ -135,6 +135,15 @@ pub fn character_guards(letter: char, threads: usize) -> usize {
         _ => 0,
     }
 }
+pub fn range_guards(level: usize, threads: usize) -> usize {
+    match level {
+        0 if threads == 1 => 1,
+        2..5 if threads == 2 => 2,
+        mut limit if threads == 3 => { limit += 1; limit }
+        ref limit if threads == 4 => *limit,
+        _ => 0,
+    }
+}
 pub fn accented_guards(letter: Option<char>, threads: usize) -> usize {
     match letter {
         None if threads == 1 => 1,
@@ -145,7 +154,7 @@ pub fn accented_guards(letter: Option<char>, threads: usize) -> usize {
 """
     assert nested_structures(source) == [
         ('raw_place', 3), ('break_label', 3), ('range_end', 3),
-        ('range_after_commas', 3), ('character_guards', 2), ('accented_guards', 2)]
+        ('range_after_commas', 3), ('character_guards', 2), ('range_guards', 2), ('accented_guards', 2)]
 
 
 def test_an_if_after_a_macro_variable_is_not_a_guard():
@@ -191,6 +200,22 @@ macro_rules! define_search {
 }
 define_search!($);
 nested_search!(+);
+macro_rules! define_keyword_search {
+    ($mut:tt) => {
+        macro_rules! keyword_search {
+            ($mut operator:tt) => {
+                pub fn keyword_variable(mode: Mode, threads: usize) -> usize {
+                    match mode {
+                        Mode::Search(level) if threads == 1 => 1 $mut operator if level > 1 { 2 } else { 3 },
+                        _ => 0,
+                    }
+                }
+            };
+        }
+    };
+}
+define_keyword_search!($);
+keyword_search!(+);
 macro_rules! define_repeated_search {
     ($($dollar:tt)*) => {
         macro_rules! repeated_search {
@@ -232,7 +257,7 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
 """
     assert nested_structures(source) == [
         ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
-        ('nested_operator', 3), ('repeated_operator', 3),
+        ('nested_operator', 3), ('keyword_variable', 3), ('repeated_operator', 3),
         ('interpolated_operator', 3), ('spaced_interpolation', 3), ('split_label', 3)]
 
 
