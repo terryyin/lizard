@@ -118,6 +118,18 @@ pub fn pair(read: for<'a> fn(&'a u8)) { for (a, b) in pairs() { if a > b { read(
     ]
 
 
+def test_a_loop_with_a_hash_in_macro_input_still_counts():
+    source = """\
+pub fn all_empty(shapes: [Unit; 2], ready: bool) {
+    run!(for <#Unit as Shape>::EMPTY in shapes { if ready { run(); } });
+}
+"""
+
+    result = metrics(source)
+
+    assert result == [('all_empty', 3, 2, 2, 3)]
+
+
 def test_comments_with_the_word_for_are_read_in_linear_time():
     source = "// for //\n" * 20000 + "pub fn next(ready: bool) { if ready { run(); } }\n"
     start = process_time()
@@ -125,6 +137,16 @@ def test_comments_with_the_word_for_are_read_in_linear_time():
     result = metrics(source)
 
     assert result == [('next', 2, 1, 1, 1)]
+    assert process_time() - start < 2
+
+
+def test_open_comments_in_a_shebang_are_read_in_linear_time():
+    source = "#!/bin/echo " + "for /* " * 5000 + "\npub fn next(ready: bool) { if ready { run(); } }\n"
+    start = process_time()
+
+    result = metrics(source)
+
+    assert result[-1] == ('next', 2, 1, 1, 1)
     assert process_time() - start < 2
 
 
