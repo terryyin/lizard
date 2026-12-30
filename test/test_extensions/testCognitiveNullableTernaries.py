@@ -55,8 +55,8 @@ def test_csharp_nullable_types_add_nothing(body):
     "// old\u2028#else", "// old\u2029#else", "// old\u0085#else",
     "// old\u2028\n#else",
     # C# has no comment in a directive, so this one hides code only from Lizard.
-    "\n#region src/*\n#else\n/* limit */",
-    "\n#region src/*\n, limit /* new */"])
+    "\n#region Copy\n#endregion src/*\n#else\n/* limit */",
+    "\n#region Copy\n#endregion src/*\n, limit /* new */"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
@@ -72,7 +72,12 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
         }""" % directives) == [0, 0]
 
 
-def test_csharp_branches_with_an_extension_that_reads_ahead():
+@pytest.mark.parametrize("branches", [
+    "value, out int? size\n#else\n: 42",
+    "value as int?\n#else\nlimit: 42",
+    "value as int?\n#else\n/* new */ limit: 42",
+])
+def test_csharp_branches_with_an_extension_that_reads_ahead(branches):
     def read_ahead(tokens, _):
         for token in tokens:
             following = list(islice(tokens, 2)) if token == "?" else ()
@@ -84,15 +89,13 @@ def test_csharp_branches_with_an_extension_that_reads_ahead():
     result = analyze.analyze_source_code("Example.cs", """
         class Example {
             object Run() {
-                return Read(value
+                return Read(
 #if DEBUG
-                    , out int? size
-#else
-                    : 42
+                    %s
 #endif
                 );
             }
-        }""")
+        }""" % branches)
     assert [f.cognitive_complexity for f in result.function_list] == [0]
 
 
