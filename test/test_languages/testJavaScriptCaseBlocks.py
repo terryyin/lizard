@@ -185,28 +185,48 @@ function after() {}""" % call)
 
 
 @SUFFIXES
-@pytest.mark.parametrize('block', ['if (ready)\n      {', 'if (ready) {', 'try {', '{'])
-def test_blocks_inside_a_case_block_hold_statements(suffix, block):
+@pytest.mark.parametrize('head, decisions', [
+    ('if (ready)\n', 1), ('if (ready) load(kind); else', 1), ('try', 0), ('try { load(kind); } catch', 1),
+    ('try { load(kind); } finally', 0), ('do { load(kind); } while (ready);', 1),
+    ('if (ready) { load(kind); }', 1), ('load(kind)\n', 0), ('', 0)])
+def test_blocks_inside_a_case_block_hold_statements(suffix, head, decisions):
     analyze = createTestContext(suffix)
-    end = 'catch { }' if block == 'try {' else ''
+    tail = 'finally { load(kind); }' if head == 'try' else ''
 
     functions = analyze("""function run(kind, ready) {
   switch (kind) {
     case 'load': {
-      %s
+      %s {
         const size = ready ? measure(kind) : 0;
         load(size, (value) => value || 0);
       } %s
     }
   }
 }
-function after() {}""" % (block, end))
+function after() {}""" % (head, tail))
 
-    first = 6 + block.count('\n')
-    decisions = 3 + ('if' in block) + ('try' in block)
+    line = 6 + head.count('\n')
     assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
-        ('(anonymous)', first, first, 2), ('run', 1, first + 4, decisions),
-        ('after', first + 5, first + 5, 1)]
+        ('(anonymous)', line, line, 2), ('run', 1, line + 4, 3 + decisions),
+        ('after', line + 5, line + 5, 1)]
+
+
+@SUFFIXES
+def test_call_after_a_block_in_a_case_block_is_no_function(suffix):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function run(kind, ready) {
+  switch (kind) {
+    case 'load': {
+      if (ready) { load(kind); }
+      (async () => { await load(kind || ready); })();
+    }
+  }
+}
+function after() {}""")
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('(anonymous)', 5, 5, 2), ('run', 1, 8, 3), ('after', 9, 9, 1)]
 
 
 @SUFFIXES
