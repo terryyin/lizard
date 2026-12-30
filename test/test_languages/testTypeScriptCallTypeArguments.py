@@ -198,6 +198,7 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'filter<(value: Panel) => value is (Panel & Closed)>(isClosed)',
     'load<() => import("./panel").Panel>(Panel)',
     'read?.<(key: string) => void>(key)',
+    'sizes.function<(key: string) => void>(key)',
     'vi.fn<(key: string) => void>()',
     'mergeProps<(size: number) => Panel, () => void, Panel>(sizes)',
     'mergeProps<Array<(size: number) => Panel>, Panel>(sizes)',
@@ -320,6 +321,8 @@ def test_index_on_a_new_line_after_a_callback_is_not_an_array_type(suffix, line_
     *(f'return [type as Size{line_break}< size, () => size, size > (0)];' for line_break in (
         '\n', '\r', ' \u2028 ', '\u2029', '/*\n*/', '/*\r*/', '/*\u2028*/', '/*\u2029*/',
         ' // size\n', ' // size\u2028')),
+    *(f'return [type as typeof sizes.function{line_break}< size, () => size, size > (0)];'
+      for line_break in ('\n', '\r', '\u2028', '\u2029', '/*\u2028*/')),
 ])
 def test_callback_after_a_compared_assertion_is_a_function(suffix, statement):
     source = f"""function measure(type: unknown, size: number) {{ {statement} }}
@@ -456,7 +459,7 @@ def test_callback_in_svelte_javascript_markup_is_a_function(before, after):
 
 @pytest.mark.parametrize('tag', (
     '<script>', '<script LANG="ts">', '<script lang="TS">', '<script lang="typescript">',
-    '<script LANG="ts" lang="js">', '<script title=\' lang="ts" \' LANG="ts">'))
+    '<script setup\u00a0lang="ts">', '<script LANG="ts" lang="js">', '<script title=\' lang="ts" \' LANG="ts">'))
 def test_callback_in_a_vue_javascript_block_is_a_function(tag):
     analyzer, _, _ = createTestContext('', 'vue')
 
