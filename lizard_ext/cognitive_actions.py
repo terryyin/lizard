@@ -71,7 +71,6 @@ class _BraceActions(object):
                 state.prev != '?' and self._after_operator_name()):
             state.pending_ternary = 1
             state.pending_ternary_line = self.line
-            self.reader.branch_may_change = False
 
     # -- one and two token lookaheads ----------------------------------------------
 
@@ -90,7 +89,7 @@ class _BraceActions(object):
         else:
             state.pending_ternary = 0
             if token in self.profile.nullable_followers or \
-                    token == ':' and self.reader.branch_may_change:
+                    token == ':' and self.reader.branches_after_nullable_type:
                 return
         self._start_ternary()
 

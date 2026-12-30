@@ -85,9 +85,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     def has_expression_blocks(self):
         return 'cpp' in self.language_names
 
-    def start_directive(self):
-        """Called for each preprocessor directive, before it is read."""
-
     def _read_macro_directive(self, directive, definition):
         for state in self.parallel_states:
             if isinstance(state, CppRValueRefStates):
@@ -114,7 +111,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 macro = pattern.match(token) if custom or token[:1] == '#' else None
                 if macro:
                     directive = macro.group(1)
-                    self.start_directive()
                     if branches is not None:
                         _conditional_branch(directive, branches)
                     if directive in CPP_CONDITIONAL_DIRECTIVES:

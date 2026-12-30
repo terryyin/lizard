@@ -103,13 +103,26 @@ def _mark_switch_arms(tokens):
         yield token
 
 
+# C# also ends a line, and so a ``//`` comment, at these characters.
+_LINE_ENDS = r"\r\x85\u2028\u2029"
+_BLOCK_COMMENT = r"/\*(?:[^*]|\*(?!/))*\*/"
+# ``? name`` before a directive, or before a comment that can hide one: a
+# ``:`` after the directive can be in another branch than ``T? name``.
+_BRANCHES_AFTER_NULLABLE_TYPE = re.compile(
+    r"\?(?:\s|" + _BLOCK_COMMENT + r")*[^\W\d][^\s!-/:-?\[-^`{-~]*"
+    r"(?:\s|" + _BLOCK_COMMENT + r"|//[^\n" + _LINE_ENDS + r"]*(?=\r?\n))*"
+    r"(?:(?<=[\n" + _LINE_ENDS + r"])[^\S\n]*#|//[^\n]*[" + _LINE_ENDS + r"][^\n])")
+
+
 class _CheckedTokens:
     """A token iterator with what its source can contain."""
 
-    def __init__(self, tokens, branches, switch_expressions):
+    def __init__(self, tokens, branches, switch_expressions,
+                 branches_after_nullable_type):
         self.raw = tokens
         self.branches = branches
         self.switch_expressions = switch_expressions
+        self.branches_after_nullable_type = branches_after_nullable_type
 
     def __iter__(self):
         return self
@@ -129,7 +142,8 @@ def _check_source(tokenize):
             return _CheckedTokens(
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
-                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code))
+                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
+                branches_after_nullable_type=_BRANCHES_AFTER_NULLABLE_TYPE.search(source_code))
         return tokens
     return generate_tokens
 
@@ -146,7 +160,8 @@ class CSharpReader(CLikeReader):
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
 
-    branch_may_change = False
+    # A custom tokenizer can hide the branches, so expect them by default.
+    branches_after_nullable_type = True
 
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)
@@ -155,18 +170,11 @@ class CSharpReader(CLikeReader):
             _CSharpNestingStackStates(context)
         ]
 
-    def start_directive(self):
-        """The next token can be in another branch, after ``#else``."""
-        self.branch_may_change = True
-
-    def multiline_comment(self, _):
-        """C# ends a ``//`` comment at U+2028, so it can hide an ``#else``."""
-        self.branch_may_change = True
-
     def preprocess(self, tokens):
         branches = switch_expressions = True
         if isinstance(tokens, _CheckedTokens):
             branches, switch_expressions = tokens.branches, tokens.switch_expressions
+            self.branches_after_nullable_type = tokens.branches_after_nullable_type
             tokens = tokens.raw
         if branches:
             expression = self.parallel_states[0].expression
