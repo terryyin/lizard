@@ -568,6 +568,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for method in (
             r"int width\u200b(int scale) { return scale; }",
             r"int width\u0000(int scale) { return scale; }",
+            r"int width\udb40\udc01(int scale) { return scale; }",
             r"int width(int scale\u200d) { return scale; }",
             r"int width(int scale\ufeff\u200d) { return scale; }",
             r"int width(int scale) { /* *\u200b/ { */ return scale; }",
