@@ -378,6 +378,10 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "boolean small = old\x01new < 2;",
             "boolean small = old\x85new < 2;",
             r"Object layer = layers[new\u0078];",
+            "boolean small = old" + "\u200b" * 64 + "new < 2;",
+            # Python 3.8 doesn't know these characters.
+            "boolean small = old\u20c0new < 2;",
+            "boolean small = old\ua7c0new < 2;",
             "Runnable redraw = () -> { Layer$class layer = null; };",
         ):
             with self.subTest(field=field):
@@ -398,12 +402,17 @@ class TestJavaFieldInitializers(unittest.TestCase):
                     [(f.name, f.start_line) for f in result])
 
     def test_ignored_character_next_to_new_keeps_the_anonymous_class(self):
-        for new in ("new\u200b", "new\u00ad", r"new\u200b"):
-            with self.subTest(new=new):
+        long_escaped_space = "\\" + "u" * 60 + "0020"
+        for start in ("Runnable redraw = new\u200b", "Runnable redraw = new\u00ad",
+                      # Python 3.8 doesn't know this character.
+                      "Runnable redraw = new\u0890",
+                      r"Runnable redraw = new\u200b", r"Runnable redraw = new\ud804\udcbd",
+                      r"String name = \u0022\u0022; Runnable redraw =" + long_escaped_space + "new"):
+            with self.subTest(start=start):
                 self.assertEqual(
                     [("(anonymous)::run", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
                     [method[:2] for method in self.methods_after(
-                        f"Runnable redraw = {new} Runnable() {{ public void run() {{ draw(); }} }};")])
+                        f"{start} Runnable() {{ public void run() {{ draw(); }} }};")])
 
     def test_pattern_variable_named_record_in_a_field_keeps_the_next_methods(self):
         for guard in ("!record.isEmpty()", "(record.isEmpty())"):
@@ -413,6 +422,18 @@ class TestJavaFieldInitializers(unittest.TestCase):
                      ("Texture::layers", 4, 4, 2, ["byName"])],
                     self.methods_after(
                         f"int size = switch (name) {{ case String record when {guard} -> 0; default -> 1; }};"))
+
+    def test_local_type_after_a_case_in_a_field_owns_its_methods(self):
+        for before in ("int old$case;", r"switch (1) { case 1 -\u003e {", "switch (1) { case 1:"):
+            for local in ("class Pen", "enum Pen { RED;", "interface Pen", "record Pen()"):
+                with self.subTest(before=before, local=local):
+                    body = local if local.endswith(";") else local + " {"
+                    closing = "}" * before.count("{")
+                    self.assertEqual(
+                        [("Pen::width", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+                        [method[:2] for method in self.methods_after(
+                            f"Runnable redraw = () -> {{ {before} {body} "
+                            f"public static int width() {{ return 1; }} }} {closing} }};")])
 
     def test_local_record_named_when_in_a_field_owns_its_methods(self):
         methods = self.methods_after(
