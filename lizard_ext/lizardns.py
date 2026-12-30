@@ -205,7 +205,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         elif self._block_closers and token == ':':
             self._after_head(token)
         elif self._guard_body and self._if_head and token == ')':
-            self._state = partial(self._in_guard, self._guard_body(self._global_tokens))
+            self._state = partial(self._in_guard, self._guard_body(self.context, self._global_tokens))
         else:
             self._state = self._state_global
             self._state(token)
