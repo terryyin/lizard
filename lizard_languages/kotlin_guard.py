@@ -1,6 +1,7 @@
 """Find where a Kotlin guard such as `if (closed) return port` ends."""
 
 _JUMPS = frozenset(('return', 'throw', 'break', 'continue'))
+_NON_OPERANDS = _JUMPS | {'in'}  # `return in ports` tests a `return` without a value.
 _MEMBER_ACCESS = frozenset(('.', '?.'))
 _BEFORE_OPERAND = _MEMBER_ACCESS | {
     'return', 'throw', '=', '==', '!=', '===', '!==', '<', '<=', '>=',
@@ -48,5 +49,5 @@ class KotlinGuard:
         if token in _OPERANDS or token.startswith(_LITERAL_STARTS):
             return True
         # Elsewhere, a name can be an infix function or a type after `as`.
-        return (self._previous in _BEFORE_OPERAND and token not in _JUMPS
+        return (self._previous in _BEFORE_OPERAND and token not in _NON_OPERANDS
                 and (token.isidentifier() or token.startswith('`')))
