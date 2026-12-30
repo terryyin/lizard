@@ -3,7 +3,7 @@ Language parser for Java
 '''
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 from lizard_core.function_info import FunctionInfo, Namespace
 from lizard_languages.code_reader import CodeStateMachine, MemberName
@@ -18,6 +18,7 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
     r'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[ \t\f\r\n]''', re.S)
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
+_JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 # Java ignores these characters in a name: Character.isIdentifierIgnorable in Java 21.
 _JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
 _JAVA_IGNORED = re.compile(
@@ -42,9 +43,20 @@ class _UnicodeSpace(str):
         return True
 
 
-def _java_tokens(source):
+def _unicode_token(match):
+    token = match.group()
+    if token.startswith(r'\u') and _JAVA_ESCAPED_SPACE.fullmatch(token):
+        return _UnicodeSpace(token)
+    return token
+
+
+class _CustomToken(str):
+    pass
+
+
+def _java_tokens(source, by_start=None):
     # Java replaces the escapes first, so an escaped character makes the same tokens as the character.
-    addition, token_class = '', None
+    addition, token_class, escape_ends, offsets = '', None, [], [0]
     if r'\u' in source:
         raw_source = source
         source, escape_ends, offsets = _unicode_view(source)
@@ -55,6 +67,8 @@ def _java_tokens(source):
         token_class = _name_class(token_class)
     if '"""' in source:
         addition = _JAVA_TEXT_BLOCK + addition
+    if by_start is not None:
+        token_class = _by_start_class(token_class, by_start, escape_ends, offsets)
     return clike_tokens(source, addition, token_class)
 
 
@@ -89,6 +103,51 @@ def _name_class(token_class):
 def _is_split(char):
     # Outside comments and literals, non-ASCII characters belong to names.
     return char == '$' or (char > '\x7f' and not char.isspace()) or _JAVA_IGNORED.match(char)
+
+
+class _JavaTokenStates:  # pylint: disable=R0903
+    """Gives the Java tokens of each custom token to the states."""
+
+    def __init__(self, states):
+        self._states = states
+        self.statemachine_before_return = states.statemachine_before_return
+
+    def __call__(self, token):
+        for java_token in getattr(token, 'java_tokens', (token,)):
+            self._states(java_token)
+
+
+def _by_start_class(token_class, by_start, escape_ends, offsets):
+    # Adds the code tokens to `by_start` with their offsets in the raw source.
+    def by_start_class(match):
+        token = token_class(match) if token_class else match.group()
+        if not token.isspace() and JavaReader.get_comment_from_token(token) is None:
+            by_start.append((match.start() + offsets[bisect_right(escape_ends, match.start())], token))
+        return token
+    return by_start_class
+
+
+def _custom_class(source, token_class):
+    # Custom tokens keep their text and type. If Java reads a part of the source differently, because of an
+    # escape or a split name, the states read the Java tokens that start in the custom token.
+    by_start = []
+    for _ in _java_tokens(source, by_start):
+        pass
+
+    def custom_class(match):
+        token = token_class(match) if token_class else match.group()
+        if token != match.group():
+            return token
+        first, last = (bisect_left(by_start, (offset,)) for offset in match.span())
+        java_tokens = tuple(java_token for _, java_token in by_start[first:last])
+        if ''.join(java_tokens) == ''.join(token.split()) and MemberName not in map(type, java_tokens):
+            return token
+        if type(token) is str:  # pylint: disable=C0123
+            token = _CustomToken(token)
+        if hasattr(token, '__dict__'):
+            token.java_tokens = java_tokens
+        return token
+    return custom_class
 
 
 def _has_split_name(source):
@@ -228,12 +287,24 @@ class JavaReader(CLikeReader):
                 JavaStates(context),
                 TemplateIdentifierNestingStackStates(context)]
 
+    def process_token(self, token):
+        if type(token) is not str and hasattr(token, 'java_tokens'):  # pylint: disable=C0123
+            self.parallel_states = [
+                state if isinstance(state, _JavaTokenStates) else _JavaTokenStates(state)
+                for state in self.parallel_states]
+        return False
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         if not addition and token_class is None:
             return _java_tokens(source_code)
         has_raw_delimiter = '"""' in source_code
-        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
+        has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
+        if has_escaped_quote and token_class is None:
+            token_class = _unicode_token
+        if r'\u' in source_code or _has_split_name(source_code):
+            token_class = _custom_class(source_code, token_class)
+        if has_escaped_quote:
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
