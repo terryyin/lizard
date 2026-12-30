@@ -21,16 +21,18 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     This must hold on every path through the conditionals. A path is its open
     groups, and whether it just closed a brace that the type must continue.
     Another spelling of a directive hides the paths, so it stops the search. So
-    does code on the line of a directive, after a comment of several lines.
+    does a line splice, or code after a comment on the line of a directive.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
     # current alternative. The first one skips all alternatives. It is None if
     # it does not contain the brace.
     conditionals = [((branch, False), [None]) for branch in branches]
-    previous = ""
+    previous = "{"
     for token in tokens:
         groups, after_brace = path
+        if token.startswith("\\") or "??/" in token:
+            return False
         if token.startswith("#"):
             path = _return_path_after_directive(directive_pattern.match(token), path, conditionals)
             if path is None:
@@ -39,10 +41,11 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
         elif previous == "#" and token[0] != "\n":
             return False
         elif token.isspace():
-            previous = ""
+            if previous == "#":
+                previous = token
         elif not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
-            if token.startswith("\\") or previous + token in ("%:", "??") or _stops_return_type(token, groups) or (
+            if _stops_return_type(token, previous, groups) or (
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
                 return False
             if not groups and token in ("{", ";"):
@@ -71,18 +74,20 @@ def _return_path_after_directive(directive, path, conditionals):
         if any(other[0] != groups for other in others):
             return None
         path = groups, after_brace or any(other[1] for other in others)
-    elif not name or name in CPP_CONDITIONAL_DIRECTIVES or directive.group(2).startswith("\\"):
+    elif not name or name in CPP_CONDITIONAL_DIRECTIVES or "\\" in directive.group(2):
         return None
     return path
 
 
-def _stops_return_type(token, groups):
+def _stops_return_type(token, previous, groups):
     """Whether the token cannot belong to a return type with these open groups."""
     if not groups:
         return not _TYPE_OR_BODY_TOKEN.match(token)
+    if groups[-1] == "}" and groups[-2] != "}" and (token == ";" or _STATEMENT.match(previous[-1:] + token)):
+        return True
     if token == ";":
-        return groups[-1] != ")" and groups[-2:] != ("}", "}")
-    return groups[-1] == ">" and token in (")", "]", "}")
+        return groups[-1] not in (")", "}")
+    return previous + token in ("%:", "??") or groups[-1] == ">" and token in (")", "]", "}")
 
 
 def _next_return_groups(groups, token):
@@ -91,13 +96,17 @@ def _next_return_groups(groups, token):
         return groups[:-1]
     end = _RETURN_GROUP_END.get(token)
     inside = groups[-1] if groups else None
-    # Inside these two, a macro or a digraph can close any other bracket.
-    if end is None or (inside in (")", "}") and end != inside) or (inside == "]" and end == ">"):
+    # A macro or a digraph can close any other bracket inside these. An angle
+    # still open at a closing brace shows that this brace closes another one.
+    if end is None or end not in _RETURN_GROUPS_INSIDE.get(inside, _RETURN_GROUP_END.values()):
         return groups
     return groups + (end,)
 
 
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
+_RETURN_GROUPS_INSIDE = {")": ")", "}": "}>", "]": ")]}"}
+# Two words without an operator start a statement, or one is a macro.
+_STATEMENT = re.compile(r"[\w)\]}>]\w")
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
 
