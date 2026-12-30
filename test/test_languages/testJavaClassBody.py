@@ -376,6 +376,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "Runnable redraw = () -> { Layer$record layer = null; record$Row row = null; };",
             "boolean small = old\ufeffnew < 2;",
             "boolean small = old\x01new < 2;",
+            "boolean small = old\x85new < 2;",
             r"Object layer = layers[new\u0078];",
             "Runnable redraw = () -> { Layer$class layer = null; };",
         ):
