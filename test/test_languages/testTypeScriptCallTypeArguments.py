@@ -202,6 +202,7 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'vi.fn<(key: string) => void>()',
     'mergeProps<(size: number) => Panel, () => void, Panel>(sizes)',
     'mergeProps<Array<(size: number) => Panel>, Panel>(sizes)',
+    'mergeProps<Panel, (size: number) => Panel>(sizes)',
     'load<(sizes: Set<number>) => (() => void)>(sizes)',
     'useState<(() => void) | null,>(null)',
     'items[0]<() => void>(sizes)',
@@ -212,6 +213,13 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'run<<T extends Array<number>>(value: T) => T>(sizes)',
     'run<{ new <T>(value: T): T; close: () => void }>(sizes)',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
+    'load<{ readonly [Name in keyof Sizes as `on-${Name & string}`]?: () => Sizes[Name] }>(sizes)',
+    'load<{\n  1: () => void\n  "open": () => void\n  [name: string]: () => void\n  get size(): number\n}>(sizes)',
+    'load<[open: () => void, close?: () => void, ...rest: (() => void)[]]>(sizes)',
+    'load<({ size, limit: [first] }: Sizes, ...rest: unknown[]) => unique symbol>(sizes)',
+    'load<(this: Panel, size: -1 | 2n | "auto") => typeof this.size>(sizes)',
+    'load<Panel extends [infer First extends () => void, ...infer Rest] ? First : Rest>(panel)',
+    'load<() => typeof of<number>, Panel>(sizes)',
 ])
 def test_function_type_in_call_type_arguments_is_not_a_function(suffix, call):
     source = f"""const setting = {call}
@@ -263,25 +271,69 @@ class Panel {
     'size < Array.of(() => 1).length > (limit)',
     'size < sizes[item => item.ok] > (limit)',
     'size < (import("./sizes").then(() => limit)) > (limit)',
+    'check(size < [() => limit ? 1 : 0].length, limit > (size))',
+    'check(size < [() => limit].length, limit > (size))',
+    'check(size < [() => { return limit; }], limit > (size))',
+    'check(size < [(item = limit) => item], limit > (size))',
+    'check(size < limit < 1, (item) => item ? 1 : 2, limit >> (size))',
+    'check(size < await [() => limit], limit > (size))',
+    'check(size < [() => { -limit; }], limit > (size))',
+    'check(size < [() => { limit -\n size; }], limit > (size))',
+    'check(size < [() => { sort([limit as number]); }], limit > (size))',
+    'size < [() => limit ? 1 : 0].length > (limit)',
+    'size < (() => limit)() > (limit)',
 ])
 def test_callback_between_two_comparisons_is_a_function(suffix, comparison):
-    source = f"""function measure(size: number, limit: number) {{ return {comparison}; }}
+    source = f"""async function measure(size: number, limit: number) {{ return {comparison}; }}
 function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
     analyzer, filename, code = createTestContext(source, suffix)
 
     result = analyzer.analyze_source_code(filename, code)
 
     assert [(f.name, f.start_line) for f in result.function_list] == [
-        ('(anonymous)', 1), ('measure', 1), ('after', 2)]
+        ('(anonymous)', 1), ('measure', 1), ('after', 2 + comparison.count('\n'))]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('literal', [
+    '{ open: () => { return limit; } }', '{ ...sizes, open: () => limit }',
+    '{ size: sizes.at(0), open: () => limit }', '{ open() { return limit; } }',
+])
+def test_function_in_a_compared_object_literal_is_a_function(suffix, literal):
+    source = f"""function measure(size: any, limit: number) {{ return check(size < {literal}, limit > (size)); }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [
+        ('open', 1), ('measure', 1), ('after', 2)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('call', [
+    'create<() => typeof of<number>, string>()', 'create<string, () => typeof of<number>>()',
+    'create<() => void, string>()', 'create<string, () => void>()',
+])
+def test_function_type_in_a_property_value_is_not_a_function(suffix, call):
+    source = f"""const setting = {{ handler: {call} }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [('after', 2)]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('statement', [
     'sizes.sort((item) => item.ok)', '$emit((item) => item.ok)',
     'notify?.((item) => item.ok)', 'count<Item>((item) => item.ok)',
+    'is((item) => item.ok)', 'readonly((item) => item.ok)', 'yield ((item) => item.ok)',
+    'yield (() => limit)', '[() => limit].length', 'asserts(() => limit)',
 ])
 def test_callback_in_a_statement_between_two_comparisons_is_a_function(suffix, statement):
-    source = f"""function measure(size: number, limit: number) {{
+    source = f"""async function* measure(size: number, limit: number) {{
   inside = size < limit
   {statement}
   return size > (limit)
