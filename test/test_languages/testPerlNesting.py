@@ -221,6 +221,15 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'Template::%s(5);',
                 '%s::check(5);',
                 'my $handle = \\* %s;',
+                'my $bits = $mask & * %s . "x";',
+                'my $bits = $mask &* %s . "x";',
+                'my $rest = $sum %%* %s;',
+                "my $value = $main'%s . 5;",
+                "&main'%s(5);",
+                'my $value = $::%s . 5;',
+                'use %s qw(check);',
+                'no %s;',
+                'my %s $parcel = 5;',
                 '&%s(5);',
                 'my $ %s = 5;',
                 'my %%options = (%s # the state\n => 5);',
@@ -245,6 +254,10 @@ class TestPerlNamesInNesting(unittest.TestCase):
     def test_modifiers_that_look_like_names(self):
         for statement in (
                 '$name = $sub unless $name;', '$name = $package unless $name;',
-                'return unless ::ready();', 'return $parcels->@* unless $paid;'):
+                'return unless ::ready();', 'return $parcels->@* unless $paid;',
+                'return $parcels->&* unless $paid;',
+                'return %* unless $paid;',
+                'return $no unless $paid;',
+                'return $parcels->use unless $paid;'):
             with self.subTest(statement=statement):
                 self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
