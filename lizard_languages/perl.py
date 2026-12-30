@@ -16,10 +16,10 @@ _DOCUMENTATION = (
 )
 # Control words that the nesting extensions do not know.
 _BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
-# A hash key or a label ends with one of these.
-_AFTER_NAME = frozenset(('=>', '}', ':'))
-# `* until` is a glob. After one of NAME_PREFIXES these are names or, in `$list->@*`, a dereference.
-_BEFORE_NAME = frozenset(('sub', 'package', '*'))
+# A hash key or a label ends with one of these. A condition never starts with `;`.
+_AFTER_NAME = frozenset(('=>', '}', ':', ';'))
+# In `$main'until`, the `'` is an old form of `::`.
+_BEFORE_NAME = frozenset(('sub', 'package', 'use', 'no', 'my', 'our', "'"))
 
 
 class PerlCommentsMixin(object):
@@ -115,6 +115,10 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     @classmethod
     def _follows_name_prefix(cls, tokens, index):
         before, position = cls._next_code(tokens, range(index - 1, -1, -1))
+        if before == '*':
+            return cls._is_glob(tokens, position)
+        if before == ':':
+            return tokens[max(index - 2, 0):index] == ['$:', ':']  # `$::until`
         if before not in _BEFORE_NAME and before not in NAME_PREFIXES:
             return False
         earlier = cls._next_code(tokens, range(position - 1, -1, -1))[0]
@@ -122,6 +126,14 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
             return earlier not in NAME_PREFIXES
         # A space keeps the process ID in `$$ unless $ready` apart.
         return before != '$' or earlier != '$' or position == index - 1
+
+    @classmethod
+    def _is_glob(cls, tokens, star):
+        """`* until` is a glob, but `%*` is a variable and `$list->@*` is a dereference."""
+        sigil = tokens[star - 1] if star else None
+        if sigil == '&':  # `$mask &* until` has an operator and a glob.
+            return cls._next_code(tokens, range(star - 2, -1, -1))[0] != '->'
+        return sigil not in NAME_PREFIXES
 
     @staticmethod
     def _next_code(tokens, positions):
