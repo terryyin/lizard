@@ -169,7 +169,7 @@ _PYTHON = _Profile(switches=('match',))
 _GATED_LANGUAGES = frozenset(('cpp', 'java', 'csharp', 'objectivec', 'ttcn'))
 
 _UNARY_OR_COALESCING = frozenset((
-    'not', '!', 'orelse', '.NOT.', '.not.', '??'))
+    'not', '!', 'orelse', '.NOT.', '.not.', '??', '%||%'))
 
 # After these the memory of the current logical operator sequence is
 # dropped, so that ``a && b; c && d`` counts as two sequences.
