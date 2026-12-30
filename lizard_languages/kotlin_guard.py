@@ -30,8 +30,10 @@ class KotlinGuard:
         if previous is None:
             if token not in _JUMPS:
                 return False
-        elif token == '@' or (token in self._stops and token not in _MEMBER_ACCESS
-                              and not (previous in _MEMBER_ACCESS and token.isalpha())):
+        elif token == '@' or token == previous == '.':
+            return False  # The tokens of a range are two dots: `1..if (b) 2 else 3`.
+        elif (token in self._stops and token not in _MEMBER_ACCESS
+              and not (previous in _MEMBER_ACCESS and token.isalpha())):
             return False
         self._depth += _BRACKETS.get(token, 0)
         self._complete = self._completes_operand(token)
