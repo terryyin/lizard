@@ -27,7 +27,7 @@ _DECLARATIONS = frozenset(('sub', 'method', 'package', 'class', 'use', 'no', 'my
 # After one of these, `%` and `&` start a variable or a call. Elsewhere they can be operators.
 _BEFORE_TERM = frozenset(('\\', '(', ',', '=', 'return'))
 # No modifier follows an operator, so the tokens before the word hide a name.
-_OPERATOR = re.compile(r"(?!(?:[;,:(){}\[\]]|\+\+|--)$)[^\w\s$'\"`]+$")
+_OPERATOR = re.compile(r"(?!(?:[;,:(){}\[\]]|\+\+|--|/.+/)$)[^\w$'\"`]+$")
 
 
 class _UnclearWord(str):
@@ -154,7 +154,7 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
                                or earlier == '->' and first not in _SIGILS)
         else:  # `$main'until`, `$::until`, `$$@until` or `new until'next`
             is_control_word = (not _OPERATOR.match(before) and before.lstrip('*0123456789') not in _DECLARATIONS
-                               and not (earlier == '$' and before.endswith(_VARIABLES))
+                               and not (earlier == '$' and not re.match(r'\w', before))
                                and not (touches and before.endswith(("'", ':')))
                                and not ''.join(tokens[index + 1:index + 2]).startswith("'"))
         return word if is_control_word else _UnclearWord(word)
