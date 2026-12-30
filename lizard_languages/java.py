@@ -21,25 +21,26 @@ _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 # An escaped ( ) . ; = [ ] { or } outside comments and literals, e.g. \u003b for ;
 _JAVA_ESCAPED_SEPARATOR = re.compile(r'\\u+00(?:2[89eE]|3[bBdD]|[57][bBdD])')
-# The tokenizer splits a name at $, other currency signs, escapes and characters that
-# Java ignores in a name (JLS 3.8), so $new and class$ need a check of their neighbors.
-_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record', 'when')
-# Starts at the split, because a search for one character is faster than for the words.
-_JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
-    r'[^\t-\r\x1c-#%-\[\]-~\w](?:(?:u+[0-9a-fA-F]{4})?(?:' +
-    '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
-    '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
-_JAVA_ESCAPE = re.compile(r'\\u+([0-9a-fA-F]{4})')
+_JAVA_ESCAPED_SEPARATOR_OR_LETTER = re.compile(r'\\u+00(?:2[489eE]|3[bBdD]|[4-7][0-9a-fA-F])')
+# Java ignores these characters in a name: Character.isIdentifierIgnorable in Java 21.
 _JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
-# Character.isIdentifierIgnorable in Java 21. The unicodedata of Python 3.8 is older.
 _JAVA_IGNORED = re.compile(
     '[\x00-\x08\x0e-\x1b\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e'
     '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd'
     '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
-# Characters that Java can ignore, or that can belong to an escape of such a character.
-_JAVA_MAYBE_IGNORED = r'[\x00-\x08\x0e-\x1b\\u0-9a-fA-F\x7f-\U0010ffff]'
-_JAVA_MAYBE_IGNORED_CHARACTER = re.compile(_JAVA_MAYBE_IGNORED)
-_JAVA_AFTER_KEYWORD = re.compile(_JAVA_MAYBE_IGNORED + '*.?', re.S)
+_JAVA_ESCAPE = re.compile(r'\\u+([0-9a-fA-F]{4})')
+_JAVA_ESCAPE_IN_NAME = (
+    r'\\u+(?:(?!00)[0-9a-fA-F]{4}|00(?:0[0-8eEfF]|1[0-9aAbB]|24|3[0-9]|[46][1-9a-fA-F]|5[0-9aAfF]|7[0-9aAfF]'
+    r'|[89a-fA-F][0-9a-fA-F]))')
+# A name with an escape or an ignored character, e.g. cl\u0061ss
+_JAVA_ESCAPED_NAME = re.compile(
+    rf'(?![0-9])(?=\w*(?:{_JAVA_IGNORED.pattern}|\\))(?:\w|{_JAVA_IGNORED.pattern}|{_JAVA_ESCAPE_IN_NAME})+')
+# The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
+_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
+# Starts at the split, because a search for one character is faster than for the words.
+_JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
+    r'[^\x00-#%-\[\]-\x7f\w](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
+    '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
 
 
 class _UnicodeSpace(str):
@@ -49,41 +50,40 @@ class _UnicodeSpace(str):
 
 def _java_token(match):
     token = match.group()
-    if token.startswith(r'\u'):
-        if _JAVA_ESCAPED_SPACE.fullmatch(token):
-            return _UnicodeSpace(token)
-        if _JAVA_ESCAPED_SEPARATOR.fullmatch(token):
-            return chr(int(token[-4:], 16))
-    elif token in _JAVA_SPLIT_KEYWORDS:
-        source, start = match.string, match.start()
-        while start > 0 and _JAVA_MAYBE_IGNORED_CHARACTER.match(source, start - 1):
-            start -= 1
-        before = _significant_text(source[max(0, start - 1):match.start()])
-        after = _significant_text(_JAVA_AFTER_KEYWORD.match(source, match.end()).group())
-        if _is_in_a_name(before[-1:]) or _is_in_a_name(after[:1]):
+    if _JAVA_ESCAPED_SPACE.fullmatch(token):
+        return _UnicodeSpace(token)
+    if _JAVA_ESCAPED_SEPARATOR.fullmatch(token):
+        return chr(int(token[-4:], 16))
+    if _JAVA_ESCAPED_NAME.fullmatch(token):
+        token = _java_name(token)
+    if token in _JAVA_SPLIT_KEYWORDS:
+        start, end = match.span()
+        if _is_split(match.string[max(0, start - 1):start]) or _is_split(match.string[end:end + 1]):
             return MemberName(token)
     return token
 
 
-def _has_split_keyword(source):
-    # Most sources have none of these characters, and these checks are faster than the pattern.
-    can_split = (
-        '$' in source or r'\u' in source or not source.isascii()
-        or len(source.encode().translate(None, _JAVA_IGNORED_ASCII)) < len(source))
-    return can_split and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source)
-
-
-def _significant_text(source):
-    """The text without escapes and without the characters that Java ignores in a name."""
-    text = _JAVA_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), source)
+def _java_name(token):
+    name = _JAVA_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), token)
     # Two escapes can make one character.
-    text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
-    return _JAVA_IGNORED.sub('', text)
+    name = name.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+    return _JAVA_IGNORED.sub('', name) or token
 
 
-def _is_in_a_name(char):
-    # Outside comments and literals, all other non-ASCII characters belong to names.
-    return char.isalnum() or char in ('$', '_') or char > '\x7f'
+def _is_split(char):
+    # Outside comments and literals, non-ASCII characters belong to names.
+    return char == '$' or (char > '\x7f' and not char.isspace())
+
+
+def _has_split_name(source):
+    # Most sources have none of these characters, and these checks are faster than the pattern.
+    if source.isascii():
+        has_ignored = len(source.encode().translate(None, _JAVA_IGNORED_ASCII)) < len(source)
+        can_split = '$' in source or r'\u' in source
+    else:
+        has_ignored = _JAVA_IGNORED.search(source)
+        can_split = True
+    return has_ignored or (can_split and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source))
 
 
 def _unicode_matches(source, addition):
@@ -214,9 +214,9 @@ class JavaReader(CLikeReader):
         has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
         needs_view = has_escaped_quote
         if token_class is None:
-            needs_view = needs_view or _JAVA_ESCAPED_SEPARATOR.search(source_code)
-            if needs_view or _has_split_keyword(source_code):
-                addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern
+            needs_view = needs_view or _JAVA_ESCAPED_SEPARATOR_OR_LETTER.search(source_code)
+            if needs_view or _has_split_name(source_code):
+                addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern + '|' + _JAVA_ESCAPED_NAME.pattern
                 token_class = _java_token
         if needs_view:
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
