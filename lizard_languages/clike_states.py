@@ -17,37 +17,43 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     An argument has no top-level statement, and its template continues after it.
     The whole return type must also close before its body. Otherwise a macro or
     a digraph hides a bracket, and the body would go unnoticed.
+
+    This must hold on every path through the conditionals. A path is its open
+    groups, and whether it just closed a brace that the type must continue.
     """
-    groups += ("}",)
-    after_brace = False
-    # Where the brace is on the other paths through each open conditional: when
-    # it skips all alternatives, and at the end of its earlier alternatives.
-    # The type must also continue after the brace on those paths.
-    unsettled = [(_SETTLED, _SETTLED)] * len(branches)
+    path = groups + ("}",), False
+    # The path at the start of each open conditional, and the paths around the
+    # current alternative. The first one skips all alternatives. It is None if
+    # it does not contain the brace.
+    conditionals = [((branch, False), [None]) for branch in branches]
     for token in tokens:
         directive = directive_pattern.match(token)
+        groups, after_brace = path
         if directive:
             directive = directive.group(1)
-            position = _AFTER_BRACE if after_brace else _INSIDE_BRACE if "}" in groups else _SETTLED
             if directive in CPP_CONDITIONAL_START:
-                unsettled.append((position, _SETTLED))
-            elif branches and directive in CPP_CONDITIONAL_ALTERNATIVES:
-                start, end = unsettled.pop()
-                after_brace = start == _AFTER_BRACE
-                unsettled.append((_SETTLED if directive == "else" else start, max(end, position)))
-            elif branches and directive == "endif":
-                position = max(position, *unsettled.pop())
-                after_brace = position == _AFTER_BRACE or (position == _INSIDE_BRACE and "}" not in groups)
-            groups = _return_groups_at_directive(directive, groups, branches)
+                conditionals.append((path, [path]))
+            elif conditionals and directive in CPP_CONDITIONAL_ALTERNATIVES:
+                start, others = conditionals[-1]
+                others.append(path)
+                if directive == "else":
+                    others[0] = None
+                path = start
+            elif conditionals and directive == "endif":
+                others = [other for other in conditionals.pop()[1] if other]
+                if any(other[0] != groups for other in others):
+                    return False
+                path = groups, after_brace or any(other[1] for other in others)
         elif not token.isspace() and not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
             if _stops_return_type(token, groups) or (
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
                 return False
             if not groups and token in ("{", ";"):
-                return not any(map(any, unsettled))
+                return not any(
+                    other and (other[1] or "}" in other[0]) for _, others in conditionals for other in others)
             groups = _next_return_groups(groups, token)
-            after_brace = token == "}" and groups[-1] in (">", "]")
+            path = groups, token == "}" and groups[-1] in (">", "]")
     return False
 
 
@@ -72,18 +78,6 @@ def _next_return_groups(groups, token):
     return groups + (end,)
 
 
-def _return_groups_at_directive(directive, groups, branches):
-    """Each alternative starts with the groups open before the first one."""
-    if directive in CPP_CONDITIONAL_START:
-        branches.append(groups)
-    elif branches and directive == "endif":
-        branches.pop()
-    elif branches and directive in CPP_CONDITIONAL_ALTERNATIVES:
-        return branches[-1]
-    return groups
-
-
-_SETTLED, _INSIDE_BRACE, _AFTER_BRACE = range(3)
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
@@ -227,15 +221,19 @@ class CLikeStates(CodeStateMachine):
 
     def check_return_brace(self, following, directive_pattern):
         if not _starts_return_argument(
-                following, self._return_groups, list(self._return_branches), directive_pattern):
+                following, self._return_groups, self._return_branches, directive_pattern):
             self._return_groups = ()
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return
-        groups = _return_groups_at_directive(
-            directive, self._return_groups if in_return_type else (), self._return_branches)
-        if in_return_type:
-            self._return_groups = groups
+        if directive in CPP_CONDITIONAL_START:
+            self._return_branches.append(self._return_groups if in_return_type else ())
+        elif self._return_branches:
+            if directive == "endif":
+                self._return_branches.pop()
+            elif in_return_type:
+                # Each alternative starts with the groups open before the first one.
+                self._return_groups = self._return_branches[-1]
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
