@@ -5,8 +5,7 @@ from lizard_languages.python import PythonReader
 from .cognitive_brace import _BraceCounter
 from .cognitive_c_family import _CFamilyCounter
 from .cognitive_counter import _BRACKETS, _CLOSER_OF, _Counter
-from .cognitive_frames import BODY, _EXPRESSION_FRAMES, _Frame
-from .cognitive_heads import _ConditionalHeads
+from .cognitive_frames import BODY, HEAD, _EXPRESSION_FRAMES, _Frame
 from .cognitive_profile import (
     _EXPRESSION_BREAKERS, _GATED_LANGUAGES, _PROFILES, _PYTHON, _Profile,
     _is_word)
@@ -130,7 +129,7 @@ class _StatementCounter(_BraceCounter):
                      or token in (')', ']', '}', '++', '--')))
 
 
-class _InfixCounter(_ConditionalHeads, _StatementCounter):
+class _InfixCounter(_StatementCounter):
     """A named infix operator can continue on the next line."""
 
     def _logical_operator(self, token):
@@ -150,6 +149,46 @@ class _InfixCounter(_ConditionalHeads, _StatementCounter):
             and (_is_word(token) or token.startswith('`'))
             and self._ends_operand(state.prev))
         return False
+
+    def _switch(self):
+        super()._switch()
+        self.state.frames[-1].conditionals = []
+
+    def _in_head_expression(self, top, token):
+        """Count the ``if`` in Kotlin's ``when (if (a) b else c)``. Code in
+        braces keeps its value, and so does every other structure."""
+        if (top.kind == 'switch' and top.depth == self.state.depth
+                and 'when' in self.profile.switches):
+            self._subject_conditional(top, token)
+        return super()._in_head_expression(top, token)
+
+    def _subject_conditional(self, top, token):
+        state = self.state
+        pdepth = state.pdepth
+        conditionals = top.conditionals     # (bracket depth, part) of each open `if`
+        if state.prev == 'else' and token in ('if', '{'):
+            conditionals.pop()      # `else if` is flat. A block ends its `else`.
+        if token == 'if':
+            if state.prev != 'else':
+                branches = sum(part != HEAD for _, part in conditionals)
+                self._add(1 + state.frames.index(top) + branches)
+            conditionals.append((pdepth, HEAD))
+        elif token == 'else':
+            self._hybrid()
+            while conditionals and conditionals[-1][0] == pdepth:
+                if conditionals.pop()[1] == BODY:
+                    break
+            conditionals.append((pdepth, 'else'))
+        elif token in (')', ']', ','):
+            self._end_operand(conditionals, token)
+
+    def _end_operand(self, conditionals, token):
+        pdepth = self.state.pdepth
+        innermost = pdepth - (token == ',')
+        while conditionals and conditionals[-1][0] > innermost:
+            conditionals.pop()
+        if token == ')' and (pdepth, HEAD) in conditionals[-1:]:
+            conditionals[-1] = (pdepth, BODY)       # The end of a condition.
 
 
 class _GoCounter(_StatementCounter):

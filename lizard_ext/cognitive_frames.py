@@ -11,7 +11,7 @@ class _Frame(object):  # pylint: disable=R0903
     """An open control structure (or lambda / ternary) nesting its body."""
 
     __slots__ = ('kind', 'phase', 'braced', 'depth', 'pdepth', 'level',
-                 'closing', 'conditional_alternate', 'follows_keyword')
+                 'closing', 'conditional_alternate', 'conditionals')
 
     def __init__(self, kind, phase, depth=0, pdepth=0, level=0):
         self.kind = kind
