@@ -99,11 +99,16 @@ def _inner_scope_end(tokens, index):
         return index
     ends = (',', ';') if tokens[index].lower() == 'fn' else ('}',)
     depth = 0
+    in_interfaces = False       # ``fn() => new class implements A, B {}``
     for end in range(index + 1, len(tokens)):
         token = tokens[end]
         depth += (token in _OPENING) - (token in _CLOSING)
-        if depth < 0 or not depth and token in ends:
+        if depth < 0 or not depth and token in ends and not (in_interfaces and token == ','):
             return end
+        if not depth and token.lower() == 'implements':
+            in_interfaces = True
+        elif token == '{':
+            in_interfaces = False
     return len(tokens)
 
 
@@ -191,7 +196,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
         pattern = compiled_token_pattern(addition, source_code)
         current_pos = 0
-        opening_tag = re.compile(r"\<\?(?:php(?!\w))?")
+        # A short tag can come before a class name: ``<?phpself::f()``.
+        opening_tag = re.compile(r"\<\?(?:php(?!(?:self|static)\b))?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
