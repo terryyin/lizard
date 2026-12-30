@@ -76,6 +76,14 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
             def g(x: Int) = x
             '''))
 
+    def test_selection_on_the_enclosing_object(self):
+        for body in ('    1;\n', '    print(1)\n    1\n', '    print(1);\n    1;\n'):
+            with self.subTest(body=body):
+                last = 2 + body.count('\n')
+                self.assertEqual([('f', 2, last, 1), ('g', last + 2, last + 2, 1)], methods(
+                    'val x = new Object:\n  def f(using Context) =\n' + body +
+                    '.equals(if true then 1 else 2)\ndef g(x: Int) = x\n'))
+
     def test_code_below_the_body_is_outside_the_method(self):
         for line in ('val a = if b then 1 else 2', '{ if (b) print(1) }', 'while (b) print(1)',
                      'given Int = if b then 1 else 2'):
