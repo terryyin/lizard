@@ -417,6 +417,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
     def test_pattern_variable_named_record_in_a_field_keeps_the_next_methods(self):
         for label in ("case String record when !record.isEmpty()", "case String record when (record.isEmpty())",
                       "case String record when (small) && (~(size) < 2)", "case @Tag({1}) String record when true",
+                      r"case String record wh\u0065n small", r"case String record w\u0068\u0065n (small)",
                       r"cas\u0065 @Tag(true ? 1 : 0) String record when small"):
             with self.subTest(label=label):
                 self.assertEqual(
@@ -446,6 +447,13 @@ class TestJavaFieldInitializers(unittest.TestCase):
                 self.assertEqual(
                     [("when::next", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
                     [method[:2] for method in methods])
+
+    def test_local_record_with_an_escape_in_its_name_owns_its_methods(self):
+        methods = self.methods_after(
+            r"Runnable redraw = () -> { record w\u00e9(int hour) { int next() { return 1; } } };")
+        self.assertEqual(
+            [("w::next", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [method[:2] for method in methods])
 
     def test_guard_of_a_pattern_variable_named_record_keeps_its_anonymous_class(self):
         methods = self.methods_after(
