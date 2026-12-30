@@ -213,6 +213,9 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'my $last = $#%s;',
                 'my $first = $$%s;',
                 'my $value = ${%s};',
+                'my $value = ${%s[0]};',
+                'my $value = ${ %s {parcel} };',
+                'my @values = @{%s[0, 1]};',
                 'my $value = $options{%s};',
                 'my $value = $options->{ %s };',
                 'my %%options = (%s => 5);',
@@ -238,6 +241,13 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 "my $value = $'%s . 5;",
                 'my $rest = $sum %%my %s $parcel;',
                 '$$->%s(5);',
+                'print $$ $ %s, 5;',
+                'return $ $ $ %s . 5;',
+                'return $$ my %s $parcel;',
+                'return $1my %s $parcel;',
+                'return $$@%s . 5;',
+                'return $$&&&%s . 5;',
+                "return new %s'next . 5;",
                 '&%s(5);',
                 'my $ %s = 5;',
                 'my %%options = (%s # the state\n => 5);',
@@ -266,9 +276,26 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'return $parcels->&* unless $paid;',
                 'return \\%state unless $paid;',
                 'return $no unless $paid;',
+                'return $$state unless $paid;',
+                'return @$state unless $paid;',
+                'return $@ unless $paid;',
+                '$sent++ unless $paid;',
+                'return "" unless $paid;',
+                'report(5), unless $paid;',
+                'SEND: unless ($paid) { fly(); }',
+                'return <STDIN> unless $paid;',
                 'return $parcels->use unless $paid;'):
             with self.subTest(statement=statement):
                 self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
+
+    def test_names_in_braces_are_no_decisions(self):
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+        for name in ('${%s[0]}', '${%s{parcel}}', '@{%s[0, 1]}'):
+            for word in ('unless', 'until', 'elsif'):
+                with self.subTest(name=name % word):
+                    code = 'sub deliver { return ' + name % word + '; }'
+                    function = analyzer.analyze_source_code('delivery.pl', code).function_list[0]
+                    self.assertEqual((1, 0), (function.cyclomatic_complexity, function.cognitive_complexity))
 
     def test_unclear_words_still_count_as_decisions(self):
         """`* no unless $paid` is a modifier, but `no unless "check"` is not. Add no depth here."""
