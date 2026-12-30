@@ -41,7 +41,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         state = self
         while isinstance(state._state, RustStates):
             state = state._state
-        if not state._in_match_arms or state._paren_depth or state._match_subject_nesting:
+        if not state._in_match_arms or state._paren_depth or state._state != state._state_global:
             return False
         if token == '=>':
             return not state._guarded
@@ -55,7 +55,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         # A macro variable can be an operator or a label: 1 $plus if a { 1 } else { 2 }.
         # A character that the tokenizer does not know can split a label: 'a·b.
         before = state._token_before_last
-        if last[0] == '#' or before == '$' or not before.isascii():
+        if last[0] == '#' or before in ('$', '#') or not before.isascii():
             return False
         return last[-1].isalnum() or last[-1] in '_)]}"\'#'
 
