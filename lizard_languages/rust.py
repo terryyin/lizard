@@ -26,14 +26,19 @@ _RAW_STRING_TOKEN = (
 
 
 # Rust permits whitespace and comments between the tokens of an opener.
-_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
+_ATTRIBUTE_TRIVIA = r'(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*'
 _ATTRIBUTE_OPEN = (
-    r'|(?P<rust_attribute_hash>\#)(?=' + _TRIVIA +
-    r'(?:!' + _TRIVIA + r')?\[)'
+    r'|(?P<rust_attribute_hash>\#)(?=' + _ATTRIBUTE_TRIVIA +
+    r'(?:!' + _ATTRIBUTE_TRIVIA + r')?\[)'
 )
 # A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
 # The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
-_BINDER = r"(?P<rust_binder>for)(?=" + _TRIVIA + "<" + _TRIVIA + r"['>\#])"
+# A comment stops at the next opener, so many open comments take linear time.
+_BINDER_TRIVIA = r'(?:\s|/\*(?:[^*/]|\*(?!/)|/(?!\*))*\*/|//[^\n]*\n)*'
+_BINDER = (
+    r"(?P<rust_binder>for)(?=" + _BINDER_TRIVIA + "<" + _BINDER_TRIVIA +
+    r"(?:['>]|\#" + _BINDER_TRIVIA + r"\[))"
+)
 # This search also reads comments, so it does not skip them. That keeps it linear.
 _MAY_HAVE_BINDER = re.compile(r"\bfor\s*(?:/|<\s*['>\#/])")
 
