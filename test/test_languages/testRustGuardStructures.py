@@ -216,6 +216,27 @@ macro_rules! define_keyword_search {
 }
 define_keyword_search!($);
 keyword_search!(+);
+macro_rules! define_twice {
+    ($dollar:tt) => {
+        macro_rules! define_once {
+            ($dollar ref:tt) => {
+                macro_rules! twice_nested_search {
+                    ($dollar ref operator:tt) => {
+                        pub fn twice_nested_operator(mode: Mode, threads: usize) -> usize {
+                            match mode {
+                                Mode::Search(level) if threads == 1 => 1 $dollar ref operator if level > 1 { 2 } else { 3 },
+                                _ => 0,
+                            }
+                        }
+                    };
+                }
+            };
+        }
+    };
+}
+define_twice!($);
+define_once!($);
+twice_nested_search!(+);
 macro_rules! define_repeated_search {
     ($($dollar:tt)*) => {
         macro_rules! repeated_search {
@@ -257,7 +278,8 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
 """
     assert nested_structures(source) == [
         ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
-        ('nested_operator', 3), ('keyword_variable', 3), ('repeated_operator', 3),
+        ('nested_operator', 3), ('keyword_variable', 3), ('twice_nested_operator', 3),
+        ('repeated_operator', 3),
         ('interpolated_operator', 3), ('spaced_interpolation', 3), ('split_label', 3)]
 
 
