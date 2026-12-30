@@ -181,7 +181,7 @@ def test_php_name_with_a_no_break_space_is_not_the_part_before_or_after_it(call)
 
 @pytest.mark.parametrize("class_name", ["phpself", "phpstatic"])
 def test_php_class_name_after_a_short_tag_keeps_its_prefix(class_name):
-    assert _flatten_and_first("?><?%s::flatten($items);" % class_name) == [0, 1]
+    assert _flatten_and_first("?>Items<?%s::flatten($items);" % class_name) == [0, 1]
 
 
 @pytest.mark.parametrize("body", [
