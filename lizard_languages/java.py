@@ -18,28 +18,18 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
     r'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[ \t\f\r\n]''', re.S)
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
-# An escaped ASCII character, except for quotes, backslashes, letters and digits.
-_JAVA_ESCAPED_PUNCTUATION = re.compile(
-    r'\\u+00(?:0[9aAcCdD]|2[0135689a-fA-F]|3[a-fA-F]|40|5[bBdDeE]|60|7[b-eB-E])')
-_JAVA_ESCAPED_ASCII = re.compile(r'\\u+00(?:0[9aAcCdD]|[2-7][0-9a-fA-F])')
 # Java ignores these characters in a name: Character.isIdentifierIgnorable in Java 21.
 _JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
 _JAVA_IGNORED = re.compile(
     '[\x00-\x08\x0e-\x1b\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e'
     '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd'
     '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
-_JAVA_ESCAPE = re.compile(r'\\u+([0-9a-fA-F]{4})')
-_JAVA_ESCAPE_IN_NAME = (
-    r'\\u+(?:(?!00)[0-9a-fA-F]{4}|00(?:0[0-8eEfF]|1[0-9aAbB]|24|3[0-9]|[46][1-9a-fA-F]|5[0-9aAfF]|7[0-9aAfF]'
-    r'|[89a-fA-F][0-9a-fA-F]))')
-# A name with an escape or an ignored character, e.g. cl\u0061ss
-_JAVA_ESCAPED_NAME = re.compile(
-    rf'(?![0-9])(?=\w*(?:{_JAVA_IGNORED.pattern}|\\))(?:\w|{_JAVA_IGNORED.pattern}|{_JAVA_ESCAPE_IN_NAME})+')
 # The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
 _JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
-# An ignored character inside a word or after a keyword, e.g. in the first word of new\u200b Box()
+# A name with an ignored character inside a word or after a keyword, e.g. new\u200b
 _JAVA_IGNORED_IN_NAME = re.compile(
-    _JAVA_IGNORED.pattern + r'(?:\w|' + '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
+    rf'(?![0-9])(?:\w|{_JAVA_IGNORED.pattern})*{_JAVA_IGNORED.pattern}\w+{_JAVA_IGNORED.pattern}*'
+    rf'|(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+')
 # Starts at the split, because a search for one character is faster than for the words.
 _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
     r'[^\x00-#%-\x7f\w](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
@@ -51,24 +41,46 @@ class _UnicodeSpace(str):
         return True
 
 
-def _java_token(match):
-    token = match.group()
-    if _JAVA_ESCAPED_PUNCTUATION.fullmatch(token):
-        char = _unescaped(token)
-        return _UnicodeSpace(token) if char.isspace() else char
-    if _JAVA_ESCAPED_NAME.fullmatch(token):
-        token = _JAVA_IGNORED.sub('', _unescaped(token)) or token
-    if token in _JAVA_SPLIT_KEYWORDS:
+def _java_tokens(source, addition):
+    # Java replaces the escapes first, so an escaped character makes the same tokens as the character.
+    token_class = None
+    if r'\u' in source:
+        raw_source = source
+        source, escape_ends, offsets = _unicode_view(source)
+        addition += r'|//[^\r\n]*'
+        token_class = _raw_text_class(raw_source, escape_ends, offsets)
+    if _has_split_name(source):
+        addition += '|' + _JAVA_IGNORED_IN_NAME.pattern
+        token_class = _name_class(token_class)
+    if '"""' in source:
+        addition = _JAVA_TEXT_BLOCK + addition
+    return clike_tokens(source, addition, token_class)
+
+
+def _raw_text_class(raw_source, escape_ends, offsets):
+    def token_class(match):
+        token = match.group()
+        # Comments, literals and spaces keep their text, because it sets the line numbers.
+        if token[0] not in '/"\'' and not token.isspace() or token in ('/', '/='):
+            return token
         start, end = match.span()
-        if _is_split(match.string[max(0, start - 1):start]) or _is_split(match.string[end:end + 1]):
-            return MemberName(token)
-    return token
+        raw = raw_source[start + offsets[bisect_right(escape_ends, start)]:
+                         end + offsets[bisect_right(escape_ends, end)]]
+        return _UnicodeSpace(raw) if token.isspace() else raw
+    return token_class
 
 
-def _unescaped(text):
-    text = _JAVA_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), text)
-    # Two escapes can make one character.
-    return text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+def _name_class(token_class):
+    def name_class(match):
+        token = token_class(match) if token_class else match.group()
+        if _JAVA_IGNORED_IN_NAME.fullmatch(token):
+            token = _JAVA_IGNORED.sub('', token)
+        if token in _JAVA_SPLIT_KEYWORDS:
+            start, end = match.span()
+            if _is_split(match.string[max(0, start - 1):start]) or _is_split(match.string[end:end + 1]):
+                return MemberName(token)
+        return token
+    return name_class
 
 
 def _is_split(char):
@@ -78,11 +90,9 @@ def _is_split(char):
 
 def _has_split_name(source):
     # Most sources have none of these characters, and the first checks are faster than the patterns.
-    if r'\u' in source:
-        source = _unescaped(source)
     is_ascii = source.isascii()
     can_ignore = not is_ascii or len(source.encode().translate(None, _JAVA_IGNORED_ASCII)) < len(source)
-    return (can_ignore and _JAVA_IGNORED_IN_NAME.search(source)) or (
+    return (can_ignore and _JAVA_IGNORED.search(source)) or (
         (not is_ascii or '$' in source) and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source))
 
 
@@ -142,7 +152,13 @@ def _unicode_view(source):
         previous_escape = len(raw) > 1 and (previous_escape or backslashes % 2 == 0)
         if previous_escape:
             char = chr(int(raw[-4:], 16))
-            offsets.append(offsets[-1] + len(raw) - 1)
+            if '\udc00' <= char <= '\udfff' and chunks and '\ud800' <= chunks[-1] <= '\udbff':
+                # Two escapes make one character.
+                chunks[-1] = (chunks[-1] + char).encode('utf-16', 'surrogatepass').decode('utf-16')
+                char = ''
+            elif char == '\n':
+                char = '\r'  # Ends a comment, but adds no line to the source.
+            offsets.append(offsets[-1] + len(raw) - len(char))
             escape_ends.append(end - offsets[-1])
         else:
             char = raw
@@ -210,15 +226,10 @@ class JavaReader(CLikeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        has_raw_delimiter = '"""' in source_code
-        has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
-        needs_view = has_escaped_quote
         if token_class is None:
-            needs_view = needs_view or _JAVA_ESCAPED_ASCII.search(source_code)
-            if needs_view or _has_split_name(source_code):
-                addition += '|' + _JAVA_ESCAPED_PUNCTUATION.pattern + '|' + _JAVA_ESCAPED_NAME.pattern
-                token_class = _java_token
-        if needs_view:
+            return _java_tokens(source_code, addition)
+        has_raw_delimiter = '"""' in source_code
+        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
