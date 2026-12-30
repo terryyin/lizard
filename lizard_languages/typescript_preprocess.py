@@ -245,7 +245,7 @@ class TypeScriptPreprocessMixin:
                     if arrows or awaiting_line_token(state):
                         line_start = True
                     yield token
-                elif token.strip(' \t'):    # U+2028 also breaks a line
+                elif token != ' ' and token.strip(' \t'):   # such as U+2028
                     self.context.token_before_break = state.last_token
             else:
                 if keyword is not None:

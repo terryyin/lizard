@@ -782,6 +782,7 @@ class SvelteReader(VueReader):
         state = self.parallel_states[0]
         units = _Units(context)
         context.script_ends = 0     # the number of scripts that have ended
+        context.language_unknown = True     # until the first script tag
         newlines = 1        # since the last code token
         first = True        # the next code token is the first of a region
         # The start of the last line with code: its number, and the NLOC of
@@ -800,6 +801,7 @@ class SvelteReader(VueReader):
                             context.script_ends += 1
                         else:
                             context.class_field_annotations = token.typescript
+                            context.language_unknown = False
                         if units.switch(token.module,
                                         context.current_line - newlines, line):
                             first = True

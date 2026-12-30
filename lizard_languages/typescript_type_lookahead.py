@@ -76,12 +76,12 @@ def confirmed_call_type_list(tokens, state):
 def _names_a_callee(state):
     """Whether '<' can only specialize the token before it when types follow.
     `size as number < limit` compares, and so does `size as Size` when '<' is
-    on the next line."""
+    on the next line. Svelte markup before a script can be JavaScript."""
     callee, context = state.last_token, state.context
-    return callee == '?.' or (
+    return not context.language_unknown and (callee == '?.' or (
         callee not in KEYWORD_TYPES and callee not in (')', ']', '!')
         and callee is not context.token_before_break
-        and context.current_function.end_line == context.current_line)
+        and context.current_function.end_line == context.current_line))
 
 
 def call_type_argument_list(tokens, state, property_value=False):
