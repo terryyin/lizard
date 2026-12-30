@@ -20,20 +20,22 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     """
     groups += ("}",)
     after_brace = False
-    # For each open conditional, whether an alternative ended at or inside a
-    # brace. The type continues after that brace only behind the conditional.
-    waiting = [False] * len(branches)
+    # Where each open conditional can leave the brace. Its other alternatives,
+    # and a conditional after it, do not show that the type continues.
+    unsettled = [_SETTLED] * len(branches)
     for token in tokens:
         directive = directive_pattern.match(token)
         if directive:
             directive = directive.group(1)
+            position = _AFTER_BRACE if after_brace else _INSIDE_BRACE if "}" in groups else _SETTLED
             if directive in CPP_CONDITIONAL_START:
-                waiting.append(False)
+                unsettled.append(position)
             elif branches and directive in CPP_CONDITIONAL_ALTERNATIVES:
-                waiting[-1] |= after_brace or "}" in groups[len(branches[-1]):]
+                unsettled[-1] = max(unsettled[-1], position)
                 after_brace = False
             elif branches and directive == "endif":
-                after_brace |= waiting.pop() and groups[-1:] not in ((")",), ("}",))
+                position = max(unsettled.pop(), position)
+                after_brace = position == _AFTER_BRACE or (position == _INSIDE_BRACE and "}" not in groups)
             groups = _return_groups_at_directive(directive, groups, branches)
         elif not token.isspace() and not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
@@ -41,7 +43,7 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
                 return False
             if not groups and token in ("{", ";"):
-                return not any(waiting)
+                return not any(unsettled)
             groups = _next_return_groups(groups, token)
             after_brace = token == "}" and groups[-1] in (">", "]")
     return False
@@ -79,6 +81,7 @@ def _return_groups_at_directive(directive, groups, branches):
     return groups
 
 
+_SETTLED, _INSIDE_BRACE, _AFTER_BRACE = range(3)
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
