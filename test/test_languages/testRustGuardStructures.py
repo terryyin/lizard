@@ -151,6 +151,12 @@ macro_rules! search_jobs {
                 _ => 0,
             }
         }
+        pub fn macro_match_subject(mode: Mode, threads: usize) -> usize {
+            match mode {
+                Mode::Search(level) if threads == 1 => match 1 $operator if level > 1 { 2 } else { 3 } { _ => 4 },
+                _ => 0,
+            }
+        }
         pub fn macro_label(mode: Mode, threads: usize) -> usize {
             $search: {
                 match mode {
@@ -169,6 +175,12 @@ generate! {
             _ => 0,
         }
     }
+    pub fn spaced_interpolation(mode: Mode, threads: usize) -> usize {
+        match mode {
+            Mode::Search(level) if threads == 1 => 1 # /* plus */ operator if level > 1 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
 }
 pub fn split_label(mode: Mode, threads: usize) -> usize {
     'col·lecció: {
@@ -180,7 +192,8 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
 }
 """
     assert nested_structures(source) == [
-        ('macro_operator', 3), ('macro_label', 3), ('interpolated_operator', 3), ('split_label', 3)]
+        ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
+        ('interpolated_operator', 3), ('spaced_interpolation', 3), ('split_label', 3)]
 
 
 def test_commas_inside_an_arm_keep_its_structures_open():
