@@ -65,6 +65,7 @@ fun check() {{
     'if (a) return x == y or\n        if (b) { 1 } else { 2 }',
     'if (a) return throw if (b) { c } else { d }',
     'if (a) throw\n        if (b) { c } else { d }',
+    'if (a) return in\n        if (b) { c } else { d }',
     'if (a) return f(if (b) { 1 } else { 2 })',
     'if (a) return f(x, if (b) { 1 } else { 2 })',
     'if (a) return "${if (b) { 1 } else { 2 }}"',
