@@ -21,9 +21,12 @@ _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 # An escaped ( ) . ; = [ ] { or } outside comments and literals, e.g. \u003b for ;
 _JAVA_ESCAPED_SEPARATOR = re.compile(r'\\u+00(?:2[89eE]|3[bBdD]|[57][bBdD])')
-# The tokenizer splits a name at $ and other currency signs: $new is one name.
-_JAVA_KEYWORD_IN_NAME = re.compile(
-    r'[^\x00-#%-\x7f\w\s\ufeff](?:new|class|enum|interface|record)\b')
+# The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
+_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
+# Starts at the sign, because a search for one character is faster than for the words.
+_JAVA_SIGN_NEXT_TO_KEYWORD = re.compile(
+    r'[^\x00-#%-\x7f\w\s\ufeff](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
+    '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
 
 
 class _UnicodeSpace(str):
@@ -38,13 +41,15 @@ def _java_token(match):
             return _UnicodeSpace(token)
         if _JAVA_ESCAPED_SEPARATOR.fullmatch(token):
             return chr(int(token[-4:], 16))
-    elif match.start() and _JAVA_KEYWORD_IN_NAME.fullmatch(match.string, match.start() - 1, match.end()):
+    elif token in _JAVA_SPLIT_KEYWORDS and (
+            _JAVA_SIGN_NEXT_TO_KEYWORD.match(match.string, match.start() - 1)
+            or _JAVA_SIGN_NEXT_TO_KEYWORD.match(match.string, match.end())):
         return MemberName(token)
     return token
 
 
-def _has_keyword_in_name(source):
-    return ('$' in source or not source.isascii()) and _JAVA_KEYWORD_IN_NAME.search(source)
+def _has_split_keyword(source):
+    return ('$' in source or not source.isascii()) and _JAVA_SIGN_NEXT_TO_KEYWORD.search(source)
 
 
 def _unicode_matches(source, addition):
@@ -175,7 +180,7 @@ class JavaReader(CLikeReader):
         has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
         if token_class is None and (
                 has_escaped_quote or _JAVA_ESCAPED_SEPARATOR.search(source_code)
-                or _has_keyword_in_name(source_code)):
+                or _has_split_keyword(source_code)):
             addition += '|' + _JAVA_ESCAPED_SEPARATOR.pattern
             token_class = _java_token
         if has_escaped_quote:

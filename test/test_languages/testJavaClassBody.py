@@ -408,6 +408,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
             r"int size = (1\u0029;",
             r"int[] sizes = {1, 2\u007d;",
             r"int size = sizes[0\u005d;",
+            r"int size = sizes\u005bnew$];",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
