@@ -167,7 +167,8 @@ class _InfixCounter(_StatementCounter):
         pdepth = state.pdepth
         conditionals = top.conditionals     # (bracket depth, part) of each open `if`
         if state.prev == 'else' and token in ('if', '{'):
-            conditionals.pop()      # `else if` is flat. A block ends its `else`.
+            # `else if` is flat. A block ends its `else` and the whole chain.
+            conditionals.pop()
         if token == 'if':
             if state.prev != 'else':
                 branches = sum(part != HEAD for _, part in conditionals)
