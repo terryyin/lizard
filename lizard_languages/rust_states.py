@@ -68,8 +68,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     def _state_global(self, token):
         if self._in_match_arms and not self._paren_depth:
             self._token_before_last = self.last_token or ''
-            # `#name` and `#(` are the variables of `quote!`. The `)` ends a `#(`.
-            if token[0] in '$#' or token == ')':
+            # `quote!` uses `#` for its variables.
+            if token[0] in '$#':
                 self._after_macro_variable = True
             elif self.last_token in (',', '}') and token[0] not in '*+':
                 self._after_macro_variable = False
