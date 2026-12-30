@@ -407,14 +407,25 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
 
     def _state_alignment_or_function(self, token):
         if token == "(":
+            self._saved_tokens = []
             self._state = self._state_class_alignment
         else:
             self._state = self._state_function
         self._state(token)
 
-    @CodeStateMachine.read_inside_brackets_then("()", "_state_global")
-    def _state_class_alignment(self, _):
+    @CodeStateMachine.read_inside_brackets_then("()", "_state_after_alignment")
+    def _state_class_alignment(self, token):
         """Skip the alignment specifier before looking for a function."""
+        self._saved_tokens.append(token)
+
+    def _state_after_alignment(self, token):
+        self._state = self._state_global
+        if token == "(":
+            # In C, alignas can be a tag before a parenthesized declarator.
+            self._state = self._state_function
+            for saved_token in self._saved_tokens:
+                self._state(saved_token)
+        self._state(token)
 
     def _state_entering_imp(self, token):
         if self._function_try is self.context.current_function:
