@@ -14,15 +14,12 @@ _UNQUALIFIED_TYPES = frozenset(('this', 'void', 'null', 'true', 'false'))
 _INTERPOLATED_TYPE = r'\s*[\w$]+(?:\s*[&|]\s*[\w$]+)*\s*'
 _TEMPLATE_TYPE = re.compile(r'`(?:[^`$]|\$\{' + _INTERPOLATED_TYPE + r'\})+`')
 _LINE_BREAK = re.compile('[\r\n\u2028\u2029]')
-_TYPE_OPERATORS = frozenset(('keyof', 'readonly', 'unique'))
-_AFTER_BINDING = frozenset((',', ':', '}', ']'))
-_MODIFIERS = frozenset(('readonly', 'get', 'set'))
 _RESERVED = frozenset((
     'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',
     'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'finally',
-    'for', 'function', 'if', 'import', 'in', 'instanceof', 'new', 'return',
-    'super', 'switch', 'throw', 'try', 'typeof', 'var', 'while', 'with',
-    'yield'))
+    'for', 'function', 'if', 'import', 'in', 'infer', 'instanceof', 'new',
+    'return', 'super', 'switch', 'throw', 'try', 'typeof', 'var', 'while',
+    'with', 'yield'))
 
 
 def is_type_list(tokens):
@@ -70,28 +67,18 @@ class _TypeReader:
                 self._expect(closer)
                 return
 
-    def type(self, conditional=True):
-        if self._starts_signature():
-            self._take('abstract')
+    def type(self):
+        if self._next in ('new', '<') or (
+                self._next == '(' and self._tokens[self._closers[self._at] + 1] == '=>'):
             self._take('new')
             self._parameters()
             self._expect('=>')
-            self._return_type(conditional)
+            self._return_type()
             return
-        self._union()
-        if conditional and self._same_line and self._take('extends'):
-            self.type(conditional=False)
-            self._expect('?')
-            self.type()
-            self._expect(':')
-            self.type()
-
-    def _starts_signature(self):
-        if self._next in ('new', '<'):
-            return True
-        if self._next == 'abstract':
-            return self._after_next == 'new'
-        return self._next == '(' and self._tokens[self._closers[self._at] + 1] == '=>'
+        self._take('|') or self._take('&')
+        self._operand()
+        while self._take('|') or self._take('&'):
+            self._operand()
 
     def _parameters(self):
         if self._take('<'):
@@ -100,52 +87,33 @@ class _TypeReader:
         self.items(self._parameter, ')')
 
     def _type_parameter(self):
-        self._take('const')
         self._name()
         if self._take('extends'):
-            self.type()
-        if self._take('='):
             self.type()
 
     def _parameter(self):
         self._take('...')
         if self._next in ('{', '['):
-            self._binding_pattern()
+            start, self._at = self._at, self._closers[self._at] + 1
+            if '=' in self._tokens[start:self._at]:
+                raise _NotAType
         else:
             self._name()
         self._take('?')
         if self._take(':'):
             self.type()
 
-    def _binding_pattern(self):
-        """`{ size, limits: [first] }`, but not `[size as number]`."""
-        end = self._closers[self._at]
-        while self._at < end:
-            after_name = _is_name(self._advance())
-            if self._next not in _AFTER_BINDING and (after_name or not (
-                    _is_name(self._next) or self._next in ('{', '[', '...'))):
-                raise _NotAType
-        self._at += 1
-
-    def _return_type(self, conditional=True):
-        if self._next == 'asserts' and _is_name(self._after_next):
-            self._at += 1
-        if (_is_name(self._next) and self._after_next == 'is'
-                and self._at + 1 not in self._line_starts):
+    def _return_type(self):
+        """`string` or `value is string`."""
+        if (self._after_next == 'is' and _is_name(self._next)
+                and self._next not in _RESERVED and self._next != 'void'
+                and self._line_starts.isdisjoint((self._at + 1, self._at + 2))):
             self._at += 2
-        self.type(conditional)
-
-    def _union(self):
-        if self._next in ('|', '&'):
-            self._at += 1
-        self._operand()
-        while self._next in ('|', '&'):
-            self._at += 1
-            self._operand()
+        self.type()
 
     def _operand(self):
-        while self._next in _TYPE_OPERATORS:
-            self._at += 1
+        while self._take('keyof') or self._take('readonly'):
+            pass
         token = self._advance()
         if token == '(':
             self.type()
@@ -156,14 +124,8 @@ class _TypeReader:
             self._members()
         elif token == '`':
             self._template()
-        elif token == 'infer':
-            self._name()
-            if self._take('extends'):
-                self.type(conditional=False)
         elif token == 'typeof':
             self._reference(self._advance(), query=True)
-        elif token == '-' and self._next.isdigit():
-            self._at += 1
         elif not (token[:1] in ('"', "'") or token[:1].isdigit()
                   or _TEMPLATE_TYPE.fullmatch(token)):
             self._reference(token)
@@ -213,18 +175,42 @@ class _TypeReader:
         self._take('?')
 
     def _members(self):
+        """Each member needs its type. A bare `sort([size])` is a statement."""
+        if self._tokens[self._at + (self._next == 'readonly') + 2] == 'in':
+            self._mapped_member()
+            self._expect('}')
+            return
         while not self._take('}'):
             self._member()
             if not (self._take(';') or self._take(',')
                     or self._next == '}' or self._at in self._line_starts):
                 raise _NotAType
 
+    def _mapped_member(self):
+        """`[Name in Names as Other]?: Size`, the only member of its type."""
+        self._take('readonly')
+        self._expect('[')
+        self._name()
+        self._expect('in')
+        self.type()
+        if self._take('as'):
+            self.type()
+        self._expect(']')
+        self._take('?')
+        self._expect(':')
+        self.type()
+        self._take(';')
+
     def _member(self):
-        if self._next in _MODIFIERS and (
-                _is_name(self._after_next) or self._after_next[:1] in ('[', '"', "'")):
+        if self._next == 'readonly' and self._after_next not in (':', '?', '(', '<'):
             self._at += 1
-        if self._take('['):
-            self._computed_name()
+        if self._take('['):    # `[name: string]` or `[Symbol.iterator]`
+            self._name()
+            if self._take(':'):
+                self.type()
+            while self._take('.'):
+                self._name()
+            self._expect(']')
         elif self._next[:1] in ('"', "'") or self._next.isdigit():
             self._at += 1
         elif self._next not in ('(', '<'):
@@ -232,23 +218,8 @@ class _TypeReader:
         self._take('?')
         if self._next in ('(', '<'):
             self._parameters()
-            if self._take(':'):
-                self._return_type()
-        elif self._take(':'):
-            self.type()
-
-    def _computed_name(self):
-        """`[name: string]`, `[Name in Names as Other]` or `[Symbol.iterator]`."""
-        self._name()
-        if self._take(':'):
-            self.type()
-        elif self._take('in'):
-            self.type()
-            if self._take('as'):
-                self.type()
-        while self._take('.'):
-            self._name()
-        self._expect(']')
+        self._expect(':')
+        self._return_type()
 
     @property
     def _next(self):
