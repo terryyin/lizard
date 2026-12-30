@@ -141,6 +141,48 @@ pub fn character_guards(letter: char, threads: usize) -> usize {
         ('range_after_commas', 3), ('character_guards', 2)]
 
 
+def test_an_if_after_a_macro_variable_is_not_a_guard():
+    source = """\
+macro_rules! search_jobs {
+    ($operator:tt, $search:lifetime) => {
+        pub fn macro_operator(mode: Mode, threads: usize) -> usize {
+            match mode {
+                Mode::Search(level) if threads == 1 => 1 $operator if level > 1 { 2 } else { 3 },
+                _ => 0,
+            }
+        }
+        pub fn macro_label(mode: Mode, threads: usize) -> usize {
+            $search: {
+                match mode {
+                    Mode::Search(level) if threads == 1 => break $search if level > 1 { 2 } else { 3 },
+                    _ => 0,
+                }
+            }
+        }
+    };
+}
+search_jobs!(+, 'search);
+generate! {
+    pub fn interpolated_operator(mode: Mode, threads: usize) -> usize {
+        match mode {
+            Mode::Search(level) if threads == 1 => 1 #operator if level > 1 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
+}
+pub fn split_label(mode: Mode, threads: usize) -> usize {
+    'col·lecció: {
+        match mode {
+            Mode::Search(level) if threads == 1 => break 'col·lecció if level > 1 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
+}
+"""
+    assert nested_structures(source) == [
+        ('macro_operator', 3), ('macro_label', 3), ('interpolated_operator', 3), ('split_label', 3)]
+
+
 def test_commas_inside_an_arm_keep_its_structures_open():
     source = """\
 pub fn type_arguments(mode: Mode, threads: usize) -> bool {
