@@ -18,8 +18,15 @@ _COMMENT_STARTS = ('//', '/*', '#')
 _OPENING = frozenset(('(', '[', '{'))
 _CLOSING = frozenset((')', ']', '}'))
 _OWN_CLASS = frozenset(('self', 'static'))
-_INTERPOLATION_START = re.compile(r"\{\$|\$\{")
-_WHOLE_INTERPOLATION = re.compile(r"\{\$(?:[^{}'\\]|'[^'\\]*')*\}|\$\{\w+\}")
+# Text with interpolations that hold no comment, heredoc, block or nested interpolation.
+_WHOLE_TEXT = (
+    r"(?:\\.|\{\$(?:[\w$\[\]()>?:,. -]|'[^'\\\n]*'|\"[^\"\\\n${]*\")*\}"
+    r"|\$\{\w+\}|(?!\{\$|\$\{)[^\\])*")
+# PHP ends a line at a lone carriage return too, but the tokenizer does not.
+_WHOLE_TOKEN = re.compile(
+    r"'.*'|\"" + _WHOLE_TEXT + r"\"|/\*.*\*/|(?://|\#)[^\r]*\r?"
+    r"|<<<(?!.*\r[^\n])(?:[ \t]*'.*|" + _WHOLE_TEXT + r")"
+    r"|\$?[^\W\d]\w*|[/<][/<=>]*|[^\"'`/\#<\x80-\U0010ffff][\x00-\x7f]*", re.S)
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -43,11 +50,9 @@ def _spellings(words):
 
 
 def _declared_method(tokens, index):
-    """The name in ``function f(``, or an empty string if the tokenizer split the name."""
-    by_reference = _adjacent_php_code(tokens, index, 1) == '&'
-    if _adjacent_php_code(tokens, index, 1, skip=by_reference + 1) != '(':
-        return ''
-    return _adjacent_php_code(tokens, index, 1, skip=int(by_reference))
+    """The name in ``function f(`` or ``function &f(``."""
+    following = _adjacent_php_code(tokens, index, 1)
+    return _adjacent_php_code(tokens, index, 1, skip=1) if following == '&' else following
 
 
 def _own_call_end(tokens, index, method):
@@ -70,14 +75,17 @@ def _own_call_end(tokens, index, method):
     return len(tokens), False
 
 
-def _first_split_text(tokens):
-    """The index of the first backtick or part of a string such as ``"{$row["key"]}"``.
-    The tokenizer reads text after it as code."""
-    for index, token in enumerate(tokens):
-        if token == '`' or token.startswith('"') and _INTERPOLATION_START.search(
-                _WHOLE_INTERPOLATION.sub('', token)):
-            return index
-    return len(tokens)
+def _whole_tokens_end(source):
+    """How many tokens, without the spaces, come before the first one that can be a
+    part of a PHP token, such as ``"{$row["`` in ``"{$row["key"]}"``.  The tokenizer
+    can read text after it as code."""
+    count = 0
+    for index, token in enumerate(source):
+        if source[index:index + 3] == ['<', '<', '<'] or not (
+                _WHOLE_TOKEN.fullmatch(token) or getattr(token, 'is_inline_text', False)):
+            break
+        count += token == '\n' or not token.isspace()
+    return count
 
 
 def _inner_scope_end(tokens, index):
@@ -227,7 +235,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             position for position, token in enumerate(source) if token in _WORD_OPERATORS)
         method = ''
         inner_scope_end = 0
-        split_text = None
+        whole_tokens_end = None
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             token = tokens[index]
             prefix = _adjacent_php_code(tokens, index, -1)
@@ -247,12 +255,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                     if token == 'function' and inner_scope_end == index:
                         method = _declared_method(tokens, index)
             elif token in _OWN_CLASS:
-                if method and index >= inner_scope_end and prefix != '\\' and prefix[-1:].isascii():
+                if method and index >= inner_scope_end and prefix != '\\':
                     end, calls = _own_call_end(tokens, index, method)
                     if calls:
-                        if split_text is None:
-                            split_text = _first_split_text(tokens)
-                        if end < split_text:
+                        if whole_tokens_end is None:
+                            whole_tokens_end = _whole_tokens_end(source)
+                        if end < whole_tokens_end:
                             tokens[index] = _OwnMethodReceiver(token)
                         method = ''     # The first call decides.
                     inner_scope_end = max(inner_scope_end, end)
