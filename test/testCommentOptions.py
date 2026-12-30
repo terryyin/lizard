@@ -1,6 +1,7 @@
 import unittest
 import pytest
 from lizard import analyze_file
+from lizard_core.file_info_builder import FileInfoBuilder
 from unittest.mock import Mock, patch
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
@@ -198,6 +199,20 @@ def test_directive_inside_a_signature_does_not_reach_another_function(
     functions = analyze_file.analyze_source_code(filename, code).function_list
     assert [(f.name, f.forgiven_metrics) for f in functions] == [
         (name, set()) for name in expected]
+
+
+def test_directive_in_nested_bodyless_declarations_is_repeated_once_for_each():
+    depth = 8
+    declaration = "abstract fun read(/* #lizard forgives(length) */)"
+    for _ in range(depth):
+        declaration = ('abstract fun read(x: String = "${run {\n'
+                       'abstract class A { %s }\n1 }}")' % declaration)
+    code = "abstract class A {\n%s\nfun next() {}\n}" % declaration
+    with patch.object(FileInfoBuilder, "forgive_metrics", autospec=True,
+                      side_effect=FileInfoBuilder.forgive_metrics) as forgive_metrics:
+        functions = analyze_file.analyze_source_code("a.kt", code).function_list
+    assert [f.forgiven_metrics for f in functions] == [{"length"}]
+    assert forgive_metrics.call_count == depth + 2
 
 
 def reported_names(filename, code):
