@@ -83,12 +83,18 @@ def test_a_hash_in_a_binder():
     source = """\
 pub fn raw() { let _: for<'r#a> fn(&'r#a u8) = read; }
 pub fn attribute() { let _: for<#[allow(unused)] 'a> fn(&'a u8) = read; }
+pub fn attributes() { let _: for<#[cfg(unix)] /* any */ # [allow(unused)] 'a> fn(&'a u8) = read; }
 pub fn next(ready: bool) { if ready { run(); } }
 """
 
     result = metrics(source)
 
-    assert result == [('raw', 1, 0, 0, 0), ('attribute', 1, 0, 0, 0), ('next', 2, 1, 1, 1)]
+    assert result == [
+        ('raw', 1, 0, 0, 0),
+        ('attribute', 1, 0, 0, 0),
+        ('attributes', 1, 0, 0, 0),
+        ('next', 2, 1, 1, 1),
+    ]
 
 
 def test_a_binder_in_a_match_subject_keeps_the_arms():
@@ -123,11 +129,14 @@ def test_a_loop_with_a_hash_in_macro_input_still_counts():
 pub fn all_empty(shapes: [Unit; 2], ready: bool) {
     run!(for <#Unit as Shape>::EMPTY in shapes { if ready { run(); } });
 }
+pub fn all_empty_slices(shapes: [Slice; 2], ready: bool) {
+    run!(for <#[Unit] as Shape>::EMPTY in shapes { if ready { run(); } });
+}
 """
 
     result = metrics(source)
 
-    assert result == [('all_empty', 3, 2, 2, 3)]
+    assert result == [('all_empty', 3, 2, 2, 3), ('all_empty_slices', 3, 2, 2, 3)]
 
 
 def test_comments_with_the_word_for_are_read_in_linear_time():
