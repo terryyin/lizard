@@ -425,6 +425,28 @@ class Renderer
         ''')
         self.assertEqual(2, result[0].cyclomatic_complexity)
 
+    def test_foreach_is_a_decision(self):
+        result = get_csharp_function_list('''
+            class Report
+            {
+                int Total(List<int> amounts)
+                {
+                    int total = 0;
+                    foreach (int amount in amounts) { total += amount; }
+                    return total;
+                }
+                async Task Send(IAsyncEnumerable<Line> lines)
+                {
+                    await foreach (var line in lines)
+                        if (line.Ready) Post(line);
+                }
+                int Count(int @foreach) { return @foreach; }
+            }
+        ''')
+        self.assertEqual(
+            [('Report::Total', 2), ('Report::Send', 3), ('Report::Count', 1)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_interpolated_string_with_quoted_brace(self):
         result = get_csharp_function_list(r'''
             class Labels
