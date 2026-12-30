@@ -434,3 +434,25 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
     assert [(f.name, f.start_line) for f in result.function_list] == [
         ('above', 3), ('measure', 1), ('after', 6)]
+
+
+@pytest.mark.parametrize('scripts', ('', '<script>let limit = 1;</script>'))
+def test_callback_in_svelte_markup_before_a_script_is_a_function(scripts):
+    source = '{[Math.PI < 0, () => 1, Math.PI > (0)].length}\n' + scripts
+    analyzer, filename, code = createTestContext(source, 'svelte')
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [f.name for f in result.function_list] == ['(anonymous)', '(component)']
+
+
+def test_function_type_in_svelte_code_after_a_typescript_tag_is_not_a_function():
+    source = """<script lang="ts">
+const close = signal<() => void>(stop);
+</script>
+{read<() => void>(close)}"""
+    analyzer, filename, code = createTestContext(source, 'svelte')
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [f.name for f in result.function_list] == ['(component)']
