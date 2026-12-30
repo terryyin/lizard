@@ -160,7 +160,14 @@ def test_directive_after_a_bodyless_declaration_began_forgives_the_next_function
     assert [f.forgiven_metrics for f in functions] == [{"parameter_count"}, set()]
 
 
-# The directive belongs to a part of the signature, so no function gets it.
+KOTLIN_NESTED_FUNCTION = (
+    'interface I {\nfun read(x: String = "${run {\n%s\nfun local() = 1\nlocal()\n}}")\n'
+    'fun next(): Int { return 1 }\n}')
+GO_NESTED_FUNCTION = (
+    "package p\nfunc read() [len([1]any{%s func() {}})][len((*[1]func())(nil))]byte\n"
+    "func next() int { return 1 }\n")
+
+# The directive belongs to a part of the signature, so no later function gets it.
 DIRECTIVES_INSIDE_A_SIGNATURE = [
     ("TypeScript overload", "a.ts",
      "function f(/* #lizard forgives(length) */ x: string): string;\n"
@@ -173,6 +180,14 @@ DIRECTIVES_INSIDE_A_SIGNATURE = [
      "<?php\ninterface I {\n/* #lizard forgives */\n"
      "function read(#[Hidden(/* #lizard forgives */)] $x);\n}\n"
      "function f() { return 1; }", ["f"]),
+    ("Kotlin function in a default argument", "a.kt", KOTLIN_NESTED_FUNCTION
+     % "/* #lizard forgives */", ["next"]),
+    ("Kotlin function in a default argument, metric", "a.kt", KOTLIN_NESTED_FUNCTION
+     % "/* #lizard forgives(length) */", ["local", "next"]),
+    ("Go function literal in a result", "a.go", GO_NESTED_FUNCTION
+     % "/* #lizard forgives */", ["next"]),
+    ("Go function literal in a result, metric", "a.go", GO_NESTED_FUNCTION
+     % "/* #lizard forgives(length) */", ["anonymous__0", "next"]),
 ]
 
 
