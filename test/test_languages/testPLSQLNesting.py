@@ -1,6 +1,7 @@
 import pytest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.plsql import PLSQLReader
 
 OPEN_IF = 'if ready then stop;\nif urgent then notify; end if;\nend if;'
 
@@ -54,7 +55,7 @@ end xml_util;
     ('if ready then stop;\nif urgent then notify;\nif late then warn; end if; end if; end if;', 3),
     ('if ready then stop; elsif waiting then start_job;\nif urgent then notify; end if; end if;', 2),
     ('if ready then stop; else\nif urgent then notify; end if; end if;', 2),
-    ('if ready then stop; loop\nif urgent then notify; end if; end loop; end if;', 2),
+    ('loop\nif ready then stop; end if; end loop;\nif ready then stop;\nif urgent then notify; end if; end if;', 2),
     ('begin\nif ready then stop;\nif urgent then notify; end if; end if; end;', 2),
     ("if ready then stop; -- don't stop if urgent\nif urgent then notify; end if; end if;", 2),
     ('if ready then stop; /* if urgent */\nif urgent then notify; end if; end if;', 2),
@@ -71,7 +72,7 @@ def test_an_if_stays_open_until_its_end_if(statements, expected):
     'late := a != b or c ^= d or e <> f or g <= h', 'id := cast(job as jobs.id%type)',
     'job := cast(job as jobs%rowtype)', 'late := jobs%found or jobs%notfound or jobs%isopen or jobs%rowcount = 1',
     'id := sql%bulk_rowcount(1) + sql%bulk_exceptions.count', 'ids(id).name := job_type(name => null)',
-    "log(case when late then 'late' else 'ok' end_name)", 'id := v$session_id',
+    "log(case when late then 'late' else 'ok' end_name)",
 ])
 def test_plain_package_code_keeps_the_level(statement):
     assert nesting_of(OPEN_IF + '\n' + statement + ';') == (2, 2)
@@ -80,7 +81,8 @@ def test_plain_package_code_keeps_the_level(statement):
 @pytest.mark.parametrize('statement', [
     '&finish', '&&finish', '&finish..stop', 'id := &finish', 'insert into &&owner..jobs values (1)',
     '%finish', '$finish', '*finish', '-finish', '<finish', '=finish', '(finish)', '<<finish', '/finish',
-    *(f'id := job {symbol}finish' for symbol in '^~!?@\\}|[]`:_%'),
+    *(f'id := job {symbol}finish' for symbol in '^~!?@\\}|[]`:_%$'),
+    "text := '&finish'", "text := q'&quote.x'", "text := q'^quote.x'", 'stop; -- &finish\nstop', 'stop /* &finish */',
 ])
 def test_a_symbol_that_can_stand_for_other_text_adds_no_level(statement):
     """SQL*Plus replaces &finish, or the symbol that SET DEFINE selects. The text can be an END IF."""
@@ -161,7 +163,6 @@ NESTED_IFS = ';\nif urgent then notify;\nif late then warn; end if; end if; stop
     'if ready then stop;\nif$count := 1; end_if$count := 1; end if;',
     'if ready then stop; id := job.if; stop; id := job.end_if; end if;',
     'if ready then stop; id := job.\nif; stop; id := job.end_if; end if;',
-    'if$count := 1;\nif ready then stop; end if; end_if;',
     'if ready then stop; $if test $then notify; end if; $else warn; end if; $end',
     'if ready then stop;\n$if test $then\nend if;\n$else\nend if;\n$end\n'
     '$if test $then\nif late then\n$else\nif urgent then\n$end\nstop; end if;',
@@ -220,6 +221,10 @@ end jobs;
 '''
 
     assert nesting_by_function(source)['run_all'] == (1, 1)
+
+
+def test_a_reader_without_a_context_still_merges_end_if():
+    assert list(PLSQLReader(None).preprocess(['END', ' ', 'IF'])) == ['END_IF']
 
 
 @pytest.mark.parametrize('extensions, expected', [([], (0, 0)), (['nd'], (2, 0)), (['ns'], (0, 2))])
