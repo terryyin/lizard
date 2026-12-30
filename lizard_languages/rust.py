@@ -36,8 +36,9 @@ _ATTRIBUTE_OPEN = (
 # A comment stops at the next opener, and an attribute at a quote or a comment.
 # So the searches of two `for` tokens overlap at most inside one attribute.
 _BINDER_TRIVIA = r'(?:\s|/\*(?:[^*/]|\*(?!/)|/(?!\*))*\*/|//[^\n]*\n)*'
+# Start with the plain word, so that `re` rejects other tokens at once.
 _BINDER = (
-    r"(?P<rust_binder>for)(?=" + _BINDER_TRIVIA + "<" + _BINDER_TRIVIA +
+    r"|for(?P<rust_binder>)(?=" + _BINDER_TRIVIA + "<" + _BINDER_TRIVIA +
     r"(?:>|(?:\#" + _BINDER_TRIVIA + r"\[[^\[\]/\"']*\]" + _BINDER_TRIVIA + ")*'))"
 )
 # This search also reads comments, so it does not skip them. That keeps it linear.
@@ -93,18 +94,17 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if raw_strings:
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
-        binder = ''
-        if token_class is None and _MAY_HAVE_BINDER.search(source_code):
-            binder = '|' + _BINDER
+        if token_class is None:
+            addition += _BINDER  # in every file, to compile no second pattern
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN + binder, source_code)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN + binder, source_code)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _rust_tokens(pattern.finditer(source_code))
-        if token_class is None and (raw_strings or binder):
+        if token_class is None and (raw_strings or _MAY_HAVE_BINDER.search(source_code)):
             token_class = _rust_token_text
-        return CodeReader.generate_tokens(source_code, addition + binder, token_class)
+        return CodeReader.generate_tokens(source_code, addition, token_class)
 
     def preprocess(self, tokens):
         """Normalize macro interpolations, empty closure openers and tuple fields."""
