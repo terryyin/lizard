@@ -194,12 +194,14 @@ def test_php_closing_tag_ends_the_statement_before_a_call(body):
     assert _flatten_and_first(body)[0] == 0
 
 
-def test_php_closing_tag_ends_the_statement_for_a_custom_token_hook(monkeypatch):
+def test_php_tags_with_a_custom_token_hook(monkeypatch):
     generate_tokens = PHPReader.generate_tokens
     monkeypatch.setattr(PHPReader, "generate_tokens", staticmethod(
-        lambda code: generate_tokens(code, token_class=lambda match: match[0])))
+        lambda code: generate_tokens(code, token_class=lambda match: match[0].lower())))
     assert _flatten_and_first("echo self::flatten ?><?php (1);")[0] == 0
-    assert _flatten_and_first("self::flatten($items);") == [1, 1]
+    assert _flatten_and_first("?>Items<?phpSELF::flatten($items);")[0] == 0
+    assert _flatten_and_first("?>Items<?phpStatic::flatten($items);")[0] == 0
+    assert _flatten_and_first("SELF::flatten($items);") == [1, 1]
 
 
 def test_php_adjacent_tags_add_no_token():
