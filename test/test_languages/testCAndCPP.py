@@ -1958,6 +1958,32 @@ int neighbor() { return 0; }
                     [("reset", 2, end), ("neighbor", neighbor, neighbor)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_macro_directives_in_trailing_return_type(self):
+        result = get_cpp_function_list("""template<auto...> struct Tag {};
+auto make_tag() -> Tag<int{
+#define SIZE 6
+SIZE
+#undef SIZE
+}>;
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("neighbor", 7, 7)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_macro_after_multiline_comment_in_trailing_return_type(self):
+        result = get_cpp_function_list("""template<int> using Nothing = void;
+auto reset() -> Nothing<1 < 2> {
+#define END /* closes
+the list */ }>;
+}
+""")
+
+        self.assertEqual(
+            [("reset", 2, 4)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_brace_split_by_two_conditionals_in_trailing_return_type(self):
         result = get_cpp_function_list("""template<auto...> struct Tag {};
 auto make_tag() -> Tag<
