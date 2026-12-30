@@ -42,13 +42,13 @@ class _UnicodeSpace(str):
         return True
 
 
-def _java_tokens(source, addition):
+def _java_tokens(source):
     # Java replaces the escapes first, so an escaped character makes the same tokens as the character.
-    token_class = None
+    addition, token_class = '', None
     if r'\u' in source:
         raw_source = source
         source, escape_ends, offsets = _unicode_view(source)
-        addition += r'|//[^\r\n]*'
+        addition = r'|//[^\r\n]*'
         token_class = _raw_text_class(raw_source, escape_ends, offsets)
     if _has_split_name(source):
         addition += '|' + _JAVA_NAME.pattern
@@ -65,8 +65,10 @@ def _raw_text_class(raw_source, escape_ends, offsets):
         if token[0] not in '/"\'' and not token.isspace() or token in ('/', '/='):
             return token
         start, end = match.span()
-        raw = raw_source[start + offsets[bisect_right(escape_ends, start)]:
-                         end + offsets[bisect_right(escape_ends, end)]]
+        escape = bisect_right(escape_ends, start)
+        if escape == len(escape_ends) or escape_ends[escape] > end:
+            return token
+        raw = raw_source[start + offsets[escape]:end + offsets[bisect_right(escape_ends, end)]]
         return _UnicodeSpace(raw) if token.isspace() else raw
     return token_class
 
@@ -228,8 +230,8 @@ class JavaReader(CLikeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is None:
-            return _java_tokens(source_code, addition)
+        if not addition and token_class is None:
+            return _java_tokens(source_code)
         has_raw_delimiter = '"""' in source_code
         if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
