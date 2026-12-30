@@ -38,7 +38,7 @@ pub fn pattern_ends(byte: u8, base: usize, line: Line) -> usize {
     match byte {
         b'a' if base > 10 => return 1,
         b'b'..=b'f' if base > 11 => return 2,
-        b'x'.. if base > 12 => return 3,
+        b'x'..=b'z' if base > 12 => return 3,
         _ => {}
     }
     match line {
@@ -97,6 +97,48 @@ pub fn nested_match(mode: Mode, threads: usize) -> usize {
     assert nested_structures(source) == [
         ('block_arm', 3), ('operand', 3), ('after_commas', 3),
         ('after_subject_commas', 4), ('nested_match', 4)]
+
+
+def test_an_if_in_the_body_of_an_arm_is_not_a_guard():
+    source = """\
+pub fn raw_place(mode: Mode, threads: usize) -> usize {
+    match mode {
+        Mode::Search(level) if threads == 1 => *&mut if level > 1 { 2 } else { 3 },
+        _ => 0,
+    }
+}
+pub fn break_label(mode: Mode, threads: usize) -> usize {
+    'search: {
+        match mode {
+            Mode::Search(level) if threads == 1 => break 'search if level > 1 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
+}
+pub fn range_end(mode: Mode, threads: usize) -> Range<usize> {
+    match mode {
+        Mode::Search(level) if threads == 1 => 0..if level > 1 { 2 } else { 3 },
+        _ => 0..1,
+    }
+}
+pub fn range_after_commas(mode: Mode, threads: usize) -> Range<usize> {
+    match mode {
+        Mode::Search(level) if threads == 1 => add::<usize, usize>(level)..if level > 1 { 2 } else { 3 },
+        _ => 0..1,
+    }
+}
+pub fn character_guards(letter: char, threads: usize) -> usize {
+    match letter {
+        'a' if threads == 1 => 1,
+        'b' if threads == 2 => 2,
+        '\\'' if threads == 3 => 3,
+        _ => 0,
+    }
+}
+"""
+    assert nested_structures(source) == [
+        ('raw_place', 3), ('break_label', 3), ('range_end', 3),
+        ('range_after_commas', 3), ('character_guards', 2)]
 
 
 def test_commas_inside_an_arm_keep_its_structures_open():
