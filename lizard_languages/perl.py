@@ -18,6 +18,8 @@ _DOCUMENTATION = (
 _BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
 # A hash key or a label ends with one of these.
 _AFTER_NAME = frozenset(('=>', '}', ':'))
+# `* until` is a glob. After one of NAME_PREFIXES these are names or, in `$list->@*`, a dereference.
+_BEFORE_NAME = frozenset(('sub', 'package', '*'))
 
 
 class PerlCommentsMixin(object):
@@ -69,19 +71,29 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         # Each function has its own modifier: `return unless any(sub { $_ > 5 }, @late)`.
         function = self.context.current_function
         if token in ('{', '}', ';'):
-            if (token != '{' and getattr(function, 'modifier_parentheses', None) == function.condition_depth
-                    and not self._in_loop_header(function)):
+            if token == '{':
+                self._block_parentheses(function)[len(function.block_levels)] = function.condition_depth
+            elif getattr(function, 'in_modifier', False) and self._ends_modifier(function):
                 self.context.end_statement()
-            function.modifier_parentheses = None
+            function.in_modifier = False
         elif token in self.nested_structure_keywords and not getattr(token, 'is_member_name', False):
-            function.modifier_parentheses = function.condition_depth
+            function.in_modifier = True
         return False
 
-    @staticmethod
-    def _in_loop_header(function):
-        """The block in `for (map { $_ if $ready } @parcels)` took the level of the loop."""
+    def _ends_modifier(self, function):
+        depth = function.condition_depth
         levels = function.block_levels
-        return function.condition_depth > 0 and bool(levels and levels[-1])
+        if depth != self._block_parentheses(function).get(len(levels) - 1, 0):
+            return False  # A `;` in `for (my $i = 0; ...)`.
+        # The block in `for (map { $_ if $ready } @parcels)` took the level of the loop.
+        return not (depth and levels and levels[-1])
+
+    @staticmethod
+    def _block_parentheses(function):
+        """The number of open parentheses around each block."""
+        if not hasattr(function, 'block_parentheses'):
+            function.block_parentheses = {}
+        return function.block_parentheses
 
     def preprocess(self, tokens):
         # The default tokenizer already keeps each comment together.
@@ -93,19 +105,20 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
 
     @classmethod
     def _mark_branch_word_names(cls, tokens):
-        """`$until`, `$options{until}`, `until => 5`, `until:` and `sub until` are names."""
+        """`$until`, `$options{until}`, `until => 5`, `until:`, `until::next` and `sub until` are names."""
         for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
             if (cls._next_code(tokens, range(index + 1, len(tokens)))[0] in _AFTER_NAME
+                    or tokens[index + 1:index + 2] == ['::']  # `until ::next()` calls main::next.
                     or cls._follows_name_prefix(tokens, index)):
                 tokens[index] = MemberName(tokens[index])
 
     @classmethod
     def _follows_name_prefix(cls, tokens, index):
         before, position = cls._next_code(tokens, range(index - 1, -1, -1))
-        if before != 'sub' and before not in NAME_PREFIXES:
+        if before not in _BEFORE_NAME and before not in NAME_PREFIXES:
             return False
         earlier = cls._next_code(tokens, range(position - 1, -1, -1))[0]
-        if before == 'sub':
+        if before in _BEFORE_NAME:
             return earlier not in NAME_PREFIXES
         # A space keeps the process ID in `$$ unless $ready` apart.
         return before != '$' or earlier != '$' or position == index - 1
