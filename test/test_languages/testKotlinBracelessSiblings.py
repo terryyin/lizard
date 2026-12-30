@@ -30,6 +30,7 @@ suspend fun ByteReadChannel.skipCrLf() {
     'return first or second(1)',
     'return first == second',
     'return total - discount',
+    'return first..last',
     'return order ?: first',
     'return (names as Set<String>).first()',
     'continue',
@@ -71,6 +72,7 @@ fun check() {{
     'if (a) return f(if (b) { 1 } else { 2 })',
     'if (a) return f(x, if (b) { 1 } else { 2 })',
     'if (a) return "${if (b) { 1 } else { 2 }}"',
+    'if (a) return listOf if (b) { 1 } else { 2 }, 3)',
     'return (if (a) return\n        if (b) { 1 } else { 2 } else { 3 })',
     'if (a) return @Suppress("X") if (b) { 1 } else { 2 }',
 ])
@@ -102,12 +104,13 @@ fun check() {
     assert nested_structures(source) == [('check', 2)]
 
 
-def test_an_if_after_a_range_does_not_end_the_guard():
-    source = '''
-fun check(): IntRange {
-    if (a) return 1..if (b) if (c) { 2 } else 3 else 4
+@pytest.mark.parametrize('dots', ['..', '.'])
+def test_an_if_after_a_range_does_not_end_the_guard(dots):
+    source = f'''
+fun check(): IntRange {{
+    if (a) return 1{dots}if (b) if (c) {{ 2 }} else 3 else 4
     return 0..0
-}
+}}
 '''
 
     assert nested_structures(source) == [('check', 3)]
