@@ -1,7 +1,6 @@
 """Recognize type argument lists and the operands that can take them."""
 
-from .javascript_expression import (
-    JSXMarkup, OPERAND_WORDS, ends_expression, starts_statement)
+from .javascript_expression import JSXMarkup, OPERAND_WORDS, starts_statement
 from .typescript_type_annotation import TypeScriptTypeAnnotationStates
 
 
@@ -12,11 +11,9 @@ _EXPRESSION_PREFIXES = OPERAND_WORDS | frozenset((
     'const', 'let', 'var', 'export', 'async', 'extends'))
 _NON_TYPE_OPERATORS = frozenset((
     '+', '*', '/', '%', '**', '&&', '||', '??', '++', '--', '!',
-    '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^', '?.'))
+    '==', '!=', '===', '!==', '<=', '>=', '<<=', '>>=', '^'))
 _TYPE_SEPARATORS = frozenset(('<', '>', ',', '|', '&'))
 _TYPE_PREFIXES = frozenset(('<', ',', '.', '|', '&', 'keyof', 'readonly'))
-# A type in parentheses can follow these words.
-_TYPE_GROUP_PREFIXES = frozenset(('extends', 'readonly', 'is', 'import'))
 # These tokens cannot be operands of a greater-than comparison.
 _STATEMENTS_ONLY = frozenset((
     'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'try',
@@ -86,12 +83,6 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
         self._previous = '<'
         self.simple = True
         self.several = False
-        self.holds_function_type = False
-        # Whether '(' after the previous token starts a call. For each open
-        # '<' whether it came after such a token, and for each open '('
-        # whether it came after type parameters.
-        self._callable = self._generic_signature = False
-        self._open = []
         # Call lookahead only: `typeof this.min` stays a qualified reference.
         self._qualify_query_operand = qualify_query_operand
         self._query_operand = False
@@ -113,19 +104,14 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             self._qualify_query_operand and self._previous == 'typeof'
             and token not in _EXPRESSION_PREFIXES
             and token.replace('$', '_').isidentifier())
+        self._previous = token
         argument = self._argument
-        previous, self._previous = self._previous, token
         if argument is None:
             if token == '>':  # An optional trailing comma.
                 return None, True
             if token == '...':  # `{ low: a < b, ...rest }`
                 return None, False
             argument = self._argument = TypeScriptTypeAnnotationStates(None)
-        if self._has_runtime_code(previous, token, argument):
-            return None, False
-        # `check(a < b, () => { return c; }, d > (e))` has a callback.
-        if token == '=>' and not self.several:
-            self.holds_function_type = True
         if argument.mismatched_closer(token):
             return None, False
         if argument(token):
@@ -135,30 +121,6 @@ class TypeArguments:  # pylint: disable=too-few-public-methods
             else:
                 return None, token == '>' and argument.has_complete_type()
         return self, False
-
-    def _has_runtime_code(self, previous, token, argument):
-        """Whether these two tokens cannot be neighbors in a type."""
-        after_callable = self._callable
-        after_signature, self._generic_signature = self._generic_signature, False
-        after_parameters = previous[-1] == '>' and previous != '=>' and not after_callable
-        self._callable = (previous == '.' or token not in _TYPE_GROUP_PREFIXES
-                          and ends_expression(token))
-        if token[0] == '<':
-            self._open.append(after_callable)
-        elif token == '(':
-            self._open.append(after_parameters)
-        if token[-1] == '>' and token != '=>' and self._open:
-            self._callable = self._open.pop()
-        elif token == ')' and self._open:
-            self._generic_signature = self._open.pop()
-        if after_signature and token not in ('=>', ':'):
-            return True     # `1 << size` and later `size > (0)`
-        if token == '(':    # `sizes.filter((item) => item.ok)`
-            return after_callable and not argument.in_type_literal
-        if token == '=>':   # `item => item.ok`
-            return previous != ')'
-        # `1 << size` and a later `>>`, but not `<T>(value: T) => T`
-        return after_parameters
 
 
 def _simple_type_token(previous, token):
