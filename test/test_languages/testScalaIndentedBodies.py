@@ -193,7 +193,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
 
     def test_body_without_more_indentation(self):
         for start in ('object A {\n  def f(using Context) =\n  1\n', 'object A { def f(using Context) =\n\n  1\n',
-                      'object A {\n  type B\ndef f(using Context) =\n  1\n', '\n  type B\ndef f(using Context) =\n  1\n',
+                      'object A {\n  type B\ndef f(using Context) =\n  1\n',
+                      '\n  type B\ndef f(using Context) =\n  1\n',
                       '  def f(using Context) =\n  1\n'):
             with self.subTest(start=start):
                 last = start.count('\n')
