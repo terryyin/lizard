@@ -351,13 +351,15 @@ class TestJavaFieldInitializers(unittest.TestCase):
         final int mask = SIZE << 2;
         int shift() { return mask; }
     },
-    BLUE(SIZE << 4);
+    BLUE(Channel.SIZE << 4);
+    static final int SIZE = 1;
     final int offset = SIZE < 8 ? 1 : 2;
     Channel(int bits) { }
-    abstract int shift();
+    int shift() { return 0; }
 }""")
         self.assertEqual(
-            [("Channel::Channel", 8)], [(f.name, f.start_line) for f in result if f.start_line > 4])
+            [("Channel::shift", 4), ("Channel::Channel", 9), ("Channel::shift", 10)],
+            [(f.name, f.start_line) for f in result])
 
     def test_name_with_a_keyword_next_to_a_currency_sign_keeps_the_next_methods(self):
         for field in (
@@ -372,6 +374,9 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "Class<?> layer = class$(\"Layer\");",
             "int size = enum\u20ac + old$new$size;",
             "Runnable redraw = () -> { Layer$record layer = null; record$Row row = null; };",
+            "boolean small = old\ufeffnew < 2;",
+            "boolean small = old\x01new < 2;",
+            r"Object layer = layers[new\u0078];",
             "Runnable redraw = () -> { Layer$class layer = null; };",
         ):
             with self.subTest(field=field):
@@ -390,6 +395,30 @@ class TestJavaFieldInitializers(unittest.TestCase):
                 self.assertEqual(
                     [("Texture::small", 2), ("Texture::width", 3)],
                     [(f.name, f.start_line) for f in result])
+
+    def test_ignored_character_next_to_new_keeps_the_anonymous_class(self):
+        for new in ("new\u200b", "new\u00ad", r"new\u200b"):
+            with self.subTest(new=new):
+                self.assertEqual(
+                    [("(anonymous)::run", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+                    [method[:2] for method in self.methods_after(
+                        f"Runnable redraw = {new} Runnable() {{ public void run() {{ draw(); }} }};")])
+
+    def test_pattern_variable_named_record_in_a_field_keeps_the_next_methods(self):
+        for guard in ("!record.isEmpty()", "(record.isEmpty())"):
+            with self.subTest(guard=guard):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(
+                        f"int size = switch (name) {{ case String record when {guard} -> 0; default -> 1; }};"))
+
+    def test_local_record_named_when_in_a_field_owns_its_methods(self):
+        methods = self.methods_after(
+            "Runnable redraw = () -> { record when(int hour) { int next() { return hour + 1; } } };")
+        self.assertEqual(
+            [("when::next", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [method[:2] for method in methods])
 
     def test_type_after_an_annotation_that_ends_in_a_currency_sign_owns_its_methods(self):
         methods = self.methods_after(
@@ -421,6 +450,19 @@ class TestJavaFieldInitializers(unittest.TestCase):
         \u003b void hidden() { } """ + ";\u003b" + ';'\u003b''')
         self.assertEqual(
             [("Texture::Texture", 4), ("Texture::layers", 5)], [method[:2] for method in methods])
+
+    def test_escaped_separator_in_a_comment_or_literal_is_not_code(self):
+        for text in (r"/\u002f \u007d", r"/\u002a \u007d */", r"char close = \u0027\u007d\u0027;"):
+            with self.subTest(text=text):
+                result = get_java_function_list(f"""class Texture {{
+    int width(int scale) {{ {text}
+        return scale < 1 ? 2 : 3; }}
+    char open = \\u0027\\u007b\\u0027;
+    int height() {{ return 1; }}
+}}""")
+                self.assertEqual(
+                    [("Texture::width", 2, 3, 2), ("Texture::height", 5, 5, 1)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
     def test_anonymous_class_next_to_an_escaped_separator_owns_its_methods(self):
         for field in (
