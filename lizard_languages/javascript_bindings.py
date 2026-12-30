@@ -177,7 +177,7 @@ class JavaScriptBindingsMixin(JavaScriptOptionalRecursionMixin):
         if not pending:
             return
         if token in ('=', 'of', 'in'):
-            if self._binding_candidate and not self._case_block:
+            if self._binding_candidate:
                 self._confirmed_binding_defaults += pending.defaults
             else:
                 self.context.add_condition(pending.defaults)
