@@ -193,6 +193,7 @@ class TestPerlNesting(unittest.TestCase):
         self.assert_nesting(2, 2, """
             for (my $i = 0; $i < 5; $i++) { retry() unless $sent; }
         """)
+        self.assert_nesting(2, 2, "for (; $else; ) { if ($paid) { fly(); } }")
 
     def test_loop_outside_subs(self):
         code = """
@@ -218,6 +219,8 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'my $options = {\n %s\n => 5 };',
                 '$options->%s(5);',
                 'Template::%s(5);',
+                '%s::check(5);',
+                'my $handle = \\* %s;',
                 '&%s(5);',
                 'my $ %s = 5;',
                 'my %%options = (%s # the state\n => 5);',
@@ -234,5 +237,14 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 code = "sub %s {\n if ($ready) { report(); }\n}" % word
                 self.assertEqual([(word, 1, 1), ('*global*', 0, 0)], nesting(code, 'outside'))
 
-    def test_modifier_after_a_variable_named_sub(self):
-        self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting("$name = $sub unless $name;"))
+    def test_package_with_the_name_of_a_control_word(self):
+        for word in ('unless', 'until', 'elsif'):
+            with self.subTest(word=word):
+                self.assertEqual([('*global*', 0, 0)], nesting("package %s; fly();" % word, 'outside'))
+
+    def test_modifiers_that_look_like_names(self):
+        for statement in (
+                '$name = $sub unless $name;', '$name = $package unless $name;',
+                'return unless ::ready();', 'return $parcels->@* unless $paid;'):
+            with self.subTest(statement=statement):
+                self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
