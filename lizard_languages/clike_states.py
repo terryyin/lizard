@@ -20,21 +20,23 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     """
     groups += ("}",)
     after_brace = False
-    # Where each open conditional can leave the brace. Its other alternatives,
-    # and a conditional after it, do not show that the type continues.
-    unsettled = [_SETTLED] * len(branches)
+    # Where the brace is on the other paths through each open conditional: when
+    # it skips all alternatives, and at the end of its earlier alternatives.
+    # The type must also continue after the brace on those paths.
+    unsettled = [(_SETTLED, _SETTLED)] * len(branches)
     for token in tokens:
         directive = directive_pattern.match(token)
         if directive:
             directive = directive.group(1)
             position = _AFTER_BRACE if after_brace else _INSIDE_BRACE if "}" in groups else _SETTLED
             if directive in CPP_CONDITIONAL_START:
-                unsettled.append(position)
+                unsettled.append((position, _SETTLED))
             elif branches and directive in CPP_CONDITIONAL_ALTERNATIVES:
-                unsettled[-1] = max(unsettled[-1], position)
-                after_brace = False
+                start, end = unsettled.pop()
+                after_brace = start == _AFTER_BRACE
+                unsettled.append((_SETTLED if directive == "else" else start, max(end, position)))
             elif branches and directive == "endif":
-                position = max(unsettled.pop(), position)
+                position = max(position, *unsettled.pop())
                 after_brace = position == _AFTER_BRACE or (position == _INSIDE_BRACE and "}" not in groups)
             groups = _return_groups_at_directive(directive, groups, branches)
         elif not token.isspace() and not token.startswith(("//", "/*")):
@@ -43,7 +45,7 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
                 return False
             if not groups and token in ("{", ";"):
-                return not any(unsettled)
+                return not any(map(any, unsettled))
             groups = _next_return_groups(groups, token)
             after_brace = token == "}" and groups[-1] in (">", "]")
     return False
