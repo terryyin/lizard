@@ -135,10 +135,17 @@ pub fn character_guards(letter: char, threads: usize) -> usize {
         _ => 0,
     }
 }
+pub fn accented_guards(letter: Option<char>, threads: usize) -> usize {
+    match letter {
+        None if threads == 1 => 1,
+        Some('é') if threads == 2 => 2,
+        _ => 0,
+    }
+}
 """
     assert nested_structures(source) == [
         ('raw_place', 3), ('break_label', 3), ('range_end', 3),
-        ('range_after_commas', 3), ('character_guards', 2)]
+        ('range_after_commas', 3), ('character_guards', 2), ('accented_guards', 2)]
 
 
 def test_an_if_after_a_macro_variable_is_not_a_guard():
@@ -168,6 +175,38 @@ macro_rules! search_jobs {
     };
 }
 search_jobs!(+, 'search);
+macro_rules! define_search {
+    ($dollar:tt) => {
+        macro_rules! nested_search {
+            ($dollar operator:tt) => {
+                pub fn nested_operator(mode: Mode, threads: usize) -> usize {
+                    match mode {
+                        Mode::Search(level) if threads == 1 => 1 $dollar operator if level > 1 { 2 } else { 3 },
+                        _ => 0,
+                    }
+                }
+            };
+        }
+    };
+}
+define_search!($);
+nested_search!(+);
+macro_rules! define_repeated_search {
+    ($($dollar:tt)*) => {
+        macro_rules! repeated_search {
+            ($($dollar)* operator:tt) => {
+                pub fn repeated_operator(mode: Mode, threads: usize) -> usize {
+                    match mode {
+                        Mode::Search(level) if threads == 1 => 1 $($dollar)* operator if level > 1 { 2 } else { 3 },
+                        _ => 0,
+                    }
+                }
+            };
+        }
+    };
+}
+define_repeated_search!($);
+repeated_search!(+);
 generate! {
     pub fn interpolated_operator(mode: Mode, threads: usize) -> usize {
         match mode {
@@ -193,6 +232,7 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
 """
     assert nested_structures(source) == [
         ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
+        ('nested_operator', 3), ('repeated_operator', 3),
         ('interpolated_operator', 3), ('spaced_interpolation', 3), ('split_label', 3)]
 
 
