@@ -21,7 +21,7 @@ _ALLOWED_AFTER = {
     "%": ("type", "rowtype", "found", "notfound", "isopen", "rowcount",
           "bulk_rowcount", "bulk_exceptions"),
 }
-_FOREIGN_SYMBOLS = "&^~!?@\\{}`|[]:_"
+_FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_"
 _OPERATORS = (":=", "||", "!=", "^=")
 _IN_DOUBT = float("inf")
 
@@ -32,13 +32,13 @@ class PLSQLOpenIfs(CodeStateMachine):
         super().__init__(context)
         self.open_ifs = Counter()
         self.deepest = Counter()
-        self.is_file_in_doubt = not context.fileinfo.filename.lower().endswith(".pkb")
+        self.is_file_in_doubt = False
         self.words = ("", ";", "/")  # A file begins like the code after a unit.
         self.line = 0
         self.function = None
 
     def _state_global(self, token):
-        if token.isspace():
+        if self.is_file_in_doubt or token.isspace():
             return
         word = token.lower()
         self.words = self.words[1:] + (word,)
@@ -64,10 +64,11 @@ class PLSQLOpenIfs(CodeStateMachine):
             return word not in _ALLOWED_AFTER[last]
         if begins_statement and not (word[0].isalnum() or word[0] == "'"):
             return (last, word) != (";", "/")
-        return (last, word) == ("if", "$") or _is_foreign(word)
+        is_incomplete_quote = last in ("q", "nq") and word[0] == "'"
+        return is_incomplete_quote or _is_foreign(word)
 
     def statemachine_before_return(self):
-        if self.is_file_in_doubt:
+        if self.is_file_in_doubt or not self.context.fileinfo.filename.lower().endswith(".pkb"):
             return
         for function, depth in self.deepest.items():
             for metric in _METRICS:
