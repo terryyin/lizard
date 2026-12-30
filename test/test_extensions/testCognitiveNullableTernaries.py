@@ -53,7 +53,10 @@ def test_csharp_nullable_types_add_nothing(body):
     # These also end a line in C#, but not in Lizard.
     "\u2028#else", "\u2029#else", "\u0085#else",
     "// old\u2028#else", "// old\u2029#else", "// old\u0085#else",
-    "// old\u2028\n#else"])
+    "// old\u2028\n#else",
+    # C# has no comment in a directive, so this one hides code only from Lizard.
+    "\n#region src/*\n#else\n/* limit */",
+    "\n#region src/*\n, limit /* new */"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
@@ -99,6 +102,7 @@ def test_csharp_branches_with_an_extension_that_reads_ahead():
     "#if DEBUG\n#endif\n return active ? on // old\n : off;",
     "#if DEBUG\n#endif\n return active ? on /* old\n */ : off;",
     "#if DEBUG\n#endif\n return active ? on\n#pragma warning disable\n : off;",
+    "#if DEBUG\n#endif\n return active ? on // not in #if DEBUG\n : off;",
 ])
 def test_csharp_ternary_near_a_directive(body):
     assert cogc("Example.cs", """
