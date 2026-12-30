@@ -136,6 +136,13 @@ def test_php_self_in_another_scope_is_not_the_own_class(scope):
     """$first = "{$items['a"b']}"; return trim('self::flatten()', "x");""",
     'return self::flatten("{$items["("]}", ...);',
     "return `echo self::flatten()`;",
+    'return "{$items[/* } */ "self::flatten()"]}";',
+    "return <<<'\u20ac'\nself::flatten()\n\u20ac;",
+    "return <<<END\nEND\u20ac self::flatten()\nEND;",
+    "return <<<END\n{$items[<<<'KEY'\nEND self::flatten()\nKEY]}\nEND;",
+    "return <<<END\rself::flatten()\rEND;",
+    "return <<<END\n\rEND . '\nEND . self::flatten()';",
+    "// The key\r$first = '\nself::flatten()\n';",
 ])
 def test_php_text_in_a_split_string_is_no_call(body):
     assert _flatten_and_first(body)[0] == 0
@@ -143,6 +150,8 @@ def test_php_text_in_a_split_string_is_no_call(body):
 
 @pytest.mark.parametrize("string", [
     '"{$items[0]} of ${count}"', r'''"{$items['}']}\n\""''', '"{ $items[0] }"',
+    """<<<END\n{$items['a']} {$items["b"]} \\{$count\nEND""", "<<<'END'\n{$items\nEND", "'{$items' /* {$items */",
+    "$caf\u00e9->men\u00fc . '\u20ac'",
 ])
 def test_php_counts_a_call_after_a_complete_string(string):
     assert _flatten_and_first("echo %s; self::flatten($items);" % string) == [1, 1]
@@ -160,6 +169,11 @@ def test_php_name_with_a_symbol_is_not_the_part_before_or_after_it():
             static function total($items) { return 1; }
         }
     """) == [0, 0, 0]
+
+
+@pytest.mark.parametrize("call", ["Arr\u00a0self::flatten($items)", "self::flatten\u00a0($items)"])
+def test_php_name_with_a_no_break_space_is_not_the_part_before_or_after_it(call):
+    assert _flatten_and_first("return %s;" % call)[0] == 0
 
 
 def test_php_static_calls_in_a_trait_and_in_a_class_inside_a_function():
