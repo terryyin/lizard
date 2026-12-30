@@ -192,9 +192,12 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                     'object A {\n  def f' + clause + ' =\n    print(1)\n    if (b) print(2)\n  def g(x: Int) = x\n}\n'))
 
     def test_body_without_more_indentation(self):
-        for start in ('object A {\n  def f(using Context) =\n  1\n', 'object A { def f(using Context) =\n\n  1\n'):
+        for start in ('object A {\n  def f(using Context) =\n  1\n', 'object A { def f(using Context) =\n\n  1\n',
+                      'object A {\n  type B\ndef f(using Context) =\n  1\n', '\n  type B\ndef f(using Context) =\n  1\n',
+                      '  def f(using Context) =\n  1\n'):
             with self.subTest(start=start):
-                self.assertEqual([('f', 3), ('g', 5)], [(name, end) for name, _, end, _ in methods(
+                last = start.count('\n')
+                self.assertEqual([('f', last), ('g', last + 2)], [(f.name, f.end_line) for f in get_scala_function_list(
                     start + '  val y = if b then 1 else 2\n  def g(x: Int) = x\n}\n')])
 
     def test_file_with_a_macro_quote_or_an_xml_literal(self):
