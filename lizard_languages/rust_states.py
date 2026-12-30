@@ -14,7 +14,11 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
     # In a match arm, an `if` after one of these is not a guard.
     _OPERAND_KEYWORDS = frozenset((
-        'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut', 'const'))
+        'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut'))
+    # In a pattern, one of these comes before the last name or number.
+    # The first arm has no token before it.
+    _BEFORE_PATTERN_NAME = frozenset((
+        '', ',', '}', '|', '::', '&', '&&', '@', '-', '..=', 'ref', 'mut'))
     # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
     # In match arms, the token before the last one.
@@ -48,16 +52,14 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         # The "if" of a guard follows a pattern. Any other "if" starts an operand.
         # It can end the range `0..if a { 1 } else { 2 }`, so a `..` does not tell.
         last = state.last_token
-        if last is None or last in self._OPERAND_KEYWORDS:
+        if last is None:
             return False
-        if last[0] == "'" and last[-1] != "'":  # break 'label if a { 1 } else { 2 }
-            return False
-        # A macro variable can be an operator or a label: 1 $plus if a { 1 } else { 2 }.
-        # A character that the tokenizer does not know can split a label: 'a·b.
-        before = state._token_before_last
-        if last[0] == '#' or before in ('$', '#') or not before.isascii():
-            return False
-        return last[-1].isalnum() or last[-1] in '_)]}"\'#'
+        if not (last[-1].isalnum() or last[-1] == '_'):
+            return last[-1] in ')]}"\'#'
+        # A label or a macro variable can also come before an operand:
+        # break 'label if a { 1 } else { 2 }, 1 $plus if a { 1 } else { 2 }.
+        return (last[0] not in "'#" and last not in self._OPERAND_KEYWORDS
+                and state._token_before_last in self._BEFORE_PATTERN_NAME)
 
     def _state_global(self, token):
         if self._in_match_arms:
