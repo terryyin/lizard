@@ -212,7 +212,7 @@ def test_directive_around_two_bodyless_declarations(source, expected):
 
 def test_enclosing_function_owns_a_directive_in_a_declaration_without_a_body():
     # The reader takes this conversion as a declaration.
-    source = f'func convert(f any) {{\n    f = func(x int) int(f) %s\n    var y int\n}}\n{SIGN}'
+    source = f'func convert(f func(int) int) {{\n    f = func(x int) int(f) %s\n    var _ int\n}}\n{SIGN}'
     assert forgiven(source % ALL) == [('sign', [])]
     assert forgiven(source % CCN) == [('convert', ['cyclomatic_complexity']), ('sign', [])]
 

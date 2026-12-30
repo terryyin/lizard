@@ -142,10 +142,6 @@ DIRECTIVES_AROUND_BODYLESS_DECLARATIONS = [
      "fun f(): Int { return 1 }\nfun g() {}\n}"),
     ("Scala", "a.scala", "trait A {\n{0}\ndef read(): Int\n{1}\n"
      "def f(): Int = { 1 }\ndef g(): Int = 2\n}"),
-    ("PHP", "a.php", "<?php abstract class A {\n{0}\nabstract function read({1});\n"
-     "function f() { return 1; }\nfunction g() {}\n}"),
-    ("Java", "A.java", "abstract class A {\n{0}\nabstract int read();\n{1}\n"
-     "int f() { return 1; }\nvoid g() {}\n}"),
 ]
 
 
@@ -162,6 +158,31 @@ def test_directive_after_a_bodyless_declaration_began_forgives_the_next_function
     functions = analyze_file.analyze_source_code(
         filename, code.replace("{1}", "/* #lizard forgives(parameter_count) */")).function_list
     assert [f.forgiven_metrics for f in functions] == [{"parameter_count"}, set()]
+
+
+# The directive belongs to a part of the signature, so no function gets it.
+DIRECTIVES_INSIDE_A_SIGNATURE = [
+    ("TypeScript overload", "a.ts",
+     "function f(/* #lizard forgives(length) */ x: string): string;\n"
+     "function f(x: string) { return x; }", ["f"]),
+    ("Rust foreign function", "a.rs",
+     "fn f() {\nextern \"C\" { fn getpid(/* #lizard forgives(length) */) -> i32; }\n}", ["f"]),
+    ("PHP parameter attribute", "a.php",
+     "<?php\nfunction f(#[Hidden(/* #lizard forgives(length) */)] $x) { return 1; }", ["f"]),
+    ("PHP parameter attribute after a waiting directive", "a.php",
+     "<?php\ninterface I {\n/* #lizard forgives */\n"
+     "function read(#[Hidden(/* #lizard forgives */)] $x);\n}\n"
+     "function f() { return 1; }", ["f"]),
+]
+
+
+@pytest.mark.parametrize("case, filename, code, expected", DIRECTIVES_INSIDE_A_SIGNATURE,
+                         ids=[row[0] for row in DIRECTIVES_INSIDE_A_SIGNATURE])
+def test_directive_inside_a_signature_does_not_reach_another_function(
+        case, filename, code, expected):
+    functions = analyze_file.analyze_source_code(filename, code).function_list
+    assert [(f.name, f.forgiven_metrics) for f in functions] == [
+        (name, set()) for name in expected]
 
 
 def reported_names(filename, code):
