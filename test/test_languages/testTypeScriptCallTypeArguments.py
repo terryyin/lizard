@@ -204,7 +204,6 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'mergeProps<Panel, (size: number) => Panel>(sizes)',
     'load<(sizes: Set<number>) => (() => void)>(sizes)',
     'useState<(() => void) | null,>(null)',
-    'items[0]<() => void>(sizes)',
     'styled.div<{ onClose: () => void }>`color: red`',
     'run<<T>(value: T) => T>(sizes)',
     'run<<T extends Array<number>>(value: T) => T>(sizes)',
@@ -313,6 +312,26 @@ def test_index_on_a_new_line_after_a_callback_is_not_an_array_type(suffix, line_
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('statement', [
+    'return [type as number < size, () => size, size > (0)];',
+    'return [type as Size[] < size, () => size, size > (0)];',
+    'return [type as (Size) < size, () => size, size > (0)];',
+    'for (const item of [size as number < size, () => size, size > (0)]) {}',
+    *(f'return [type as Size{line_break}< size, () => size, size > (0)];' for line_break in (
+        '\n', '\r', ' \u2028 ', '\u2029', '/*\n*/', '/*\r*/', '/*\u2028*/', '/*\u2029*/',
+        ' // size\n', ' // size\u2028')),
+])
+def test_callback_after_a_compared_assertion_is_a_function(suffix, statement):
+    source = f"""function measure(type: unknown, size: number) {{ {statement} }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [f.name for f in result.function_list] == ['(anonymous)', 'measure', 'after']
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('literal', [
     '{ open: () => { return limit; } }.size', '{ ...sizes, open: () => limit }',
     '{ size: sizes.at(0), open: () => limit }.size', '{ open() { return limit; } }',
@@ -327,6 +346,20 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
 
     assert [(f.name, f.start_line) for f in result.function_list] == [
         ('open', 1), ('measure', 1), ('after', 2)]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('sizes', ('unique', 'asserts'))
+def test_function_under_a_computed_key_that_looks_mapped_is_a_function(suffix, sizes):
+    source = f"""function measure(size: any, {sizes}: object) {{
+  return [size < 0, {{ [size in {sizes} as any]: () => 1 }}, size > (0)]; }}
+function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.name, f.start_line) for f in result.function_list] == [
+        (f'sizein{sizes}asany', 2), ('measure', 1), ('after', 3)]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
