@@ -62,7 +62,7 @@ class TestReadWithoutUTF8Locale(unittest.TestCase):
                 kwargs.setdefault('encoding', 'cp1252')
             return real_open(file, mode, **kwargs)
 
-        patcher = patch('lizard_ext.auto_open.io.open', cp1252_open)
+        patcher = patch('io.open', cp1252_open)
         patcher.start()
         self.addCleanup(patcher.stop)
 
