@@ -257,8 +257,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._has_more_lines = self._has_more_lines or not continues
                 return
             if self._has_more_lines:
-                continues = token == '.' or (
-                    token in _CONTINUES_INDENTED_BODY and indent.startswith(self._indent))
+                continues = token in _CONTINUES_INDENTED_BODY and indent.startswith(self._indent)
             if not continues:
                 self._end_function_body()
 
