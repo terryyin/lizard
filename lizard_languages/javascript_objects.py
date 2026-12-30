@@ -102,9 +102,10 @@ class JavaScriptObjectsMixin(JavaScriptObjectEntryMixin, JavaScriptClassMembersM
             return True
         elif token == '(':
             if (self._prev_token in ('.', 'new') or self.last_token == ')'
-                    or self._case_block and self._calls_operand()):
+                    or self._case_block and not parameter_group(self.last_token)):
                 # Calls, including calls through a grouped value, own
-                # their arguments and closing parenthesis.
+                # their arguments and closing parenthesis.  A block has no
+                # methods, so there a "(" after any operand is a call.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
@@ -157,12 +158,6 @@ class JavaScriptObjectsMixin(JavaScriptObjectEntryMixin, JavaScriptClassMembersM
                 self.last_tokens = token
                 return True
         return False
-
-    def _calls_operand(self):
-        """Whether a '(' here is a call: a block has no methods, so it is
-        one after any operand, `run(`, `handlers[kind](`."""
-        previous = self.last_token
-        return previous not in ('async', '}') and not parameter_group(previous)
 
     def _collect_computed_name(self):
         # Collect tokens between [ and its ]
