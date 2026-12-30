@@ -1913,6 +1913,28 @@ int neighbor() { return 0; }
                     [("make_tag", 2, 10), ("neighbor", 11, 11)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_angle_shared_by_body_and_trailing_return_type(self):
+        source = """template<int> using Nothing = void;
+auto reset() -> Nothing<
+#if WIDE
+1 < 2> { using Other = Nothing<1
+#else
+ARGUMENT
+#endif
+>;
+#if WIDE
+}
+#endif
+int neighbor() { return 0; }
+"""
+        for argument in ("1", "int{1}"):
+            with self.subTest(argument=argument):
+                result = get_cpp_function_list(source.replace("ARGUMENT", argument))
+
+                self.assertEqual(
+                    [("reset", 2, 10), ("neighbor", 12, 12)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_brace_split_by_two_conditionals_in_trailing_return_type(self):
         result = get_cpp_function_list("""template<auto...> struct Tag {};
 auto make_tag() -> Tag<
