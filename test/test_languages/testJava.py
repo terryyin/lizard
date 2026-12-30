@@ -104,11 +104,15 @@ class Help {
                     [(function.name, function.cyclomatic_complexity, function.token_count)
                      for function in result])
 
-    def test_custom_pattern_can_match_no_text(self):
-        for code in ("class A { int size = 1; }", r"class A { int size = 1\u003b }", "class A { int $new; }"):
+    def test_custom_pattern_reads_the_source_text(self):
+        for code, pattern, expected in (
+            (r"x = 1\u003b", r"|\\u003b", ["x", " ", "=", " ", "1", r"\u003b"]),
+            (r"caf\u00e9", r"|\\u00e9", ["caf", r"\u00e9"]),
+            (r"class\u003b", "|(?=class)", ["", "class", "\\", "u003b"]),
+            ("class $new", "|(?=class)", ["", "class", " ", "$", "new"]),
+        ):
             with self.subTest(code=code):
-                tokens = list(JavaReader.generate_tokens(code, r'|(?=class)'))
-                self.assertEqual(['', 'class', ' ', 'A'], tokens[:4])
+                self.assertEqual(expected, list(JavaReader.generate_tokens(code, pattern)))
 
     def test_unicode_escapes_respect_comments_and_literal_boundaries(self):
         code = r'''class Comments {
