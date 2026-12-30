@@ -1,0 +1,120 @@
+"""Nested structures of Kotlin guards without braces."""
+import pytest
+
+from lizard import FileAnalyzer, get_extensions
+
+
+def test_guards_on_consecutive_lines_are_siblings():
+    source = '''
+suspend fun ByteReadChannel.skipCrLf() {
+    if (readByte() != CR) throw IOException("Expected CR")
+    if (readByte() != LF) throw IOException("Expected LF")
+}
+'''
+
+    assert nested_structures(source) == [('skipCrLf', 1)]
+
+
+@pytest.mark.parametrize('guard', [
+    'return',
+    'return // nothing to do',
+    'throw error',
+    'throw errors.closed',
+    'throw IllegalStateException("Port ${ports[0]} is closed")',
+    'return null',
+    'return -1',
+    'return "closed"',
+    'return "${host}:closed"',
+    'return ports[0]',
+    'return order?.total',
+    'return load(first, second)',
+    'return ports.filter(isOpen).size',
+    'return first or second(1)',
+    'return first == second',
+    'return total - discount',
+    'return order ?: first',
+    'return (names as Set<String>).first()',
+    'continue',
+    'break',
+])
+def test_a_guard_ends_before_the_next_if(guard):
+    source = f'''
+fun check() {{
+    while (isRunning) {{
+        if (isClosed) {guard}
+        if (isEmpty)
+            {guard}
+        if (isFull) {guard} // no space
+        if (isReady) start()
+    }}
+}}
+'''
+
+    assert nested_structures(source) == [('check', 2)]
+
+
+@pytest.mark.parametrize('body', [
+    'if (a) return x or\n        if (b) { 1 } else { 2 }',
+    'if (a) return f() or\n        if (b) { 1 } else { 2 }',
+    'if (a) return x!! or\n        if (b) { 1 } else { 2 }',
+    'if (a) return f()!! or\n        if (b) { 1 } else { 2 }',
+    'if (a) return x as Set<Int> union\n        if (b) { c } else { d }',
+    'if (a) return x +\n        if (b) { 1 } else { 2 }',
+    'if (a) return x ?:\n        if (b) { 1 } else { 2 }',
+    'if (a) return if (b) { 1 } else { 2 }',
+    'if (a) return /* note */ if (b) { 1 } else { 2 }',
+    'if (a) return /* note\n */ if (b) { 1 } else { 2 }',
+    'if (a) return x == y or\n        if (b) { 1 } else { 2 }',
+    'if (a) return throw if (b) { c } else { d }',
+    'if (a) throw\n        if (b) { c } else { d }',
+    'if (a) return f(if (b) { 1 } else { 2 })',
+    'if (a) return f(x, if (b) { 1 } else { 2 })',
+    'if (a) return "${if (b) { 1 } else { 2 }}"',
+    'if (a) return @Suppress("X") if (b) { 1 } else { 2 }',
+])
+def test_an_if_inside_a_guard_is_nested(body):
+    source = f'fun check() {{\n    {body}\n}}\n'
+
+    assert nested_structures(source) == [('check', 2)]
+
+
+def test_a_loop_with_a_guard_does_not_contain_the_next_if():
+    source = '''
+fun check() {
+    for (order in orders) if (order.isPaid) return order
+    if (isEmpty) return null
+}
+'''
+
+    assert nested_structures(source) == [('check', 2)]
+
+
+def test_a_guard_in_a_template_keeps_the_guard_around_it():
+    source = '''
+fun check() {
+    if (a) throw Closed("${run { if (b) return c }}")
+    if (d) return e
+}
+'''
+
+    assert nested_structures(source) == [('check', 2)]
+
+
+def test_an_unfinished_guard_does_not_reach_the_next_function():
+    source = '''
+fun check() {
+    if (a) throw Closed(
+}
+fun next() {
+    if (b) return c
+    if (d) return e
+}
+'''
+
+    assert nested_structures(source) == [('check', 1), ('next', 1)]
+
+
+def nested_structures(source):
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+    functions = analyzer.analyze_source_code('Order.kt', source).function_list
+    return [(function.name, function.max_nested_structures) for function in functions]
