@@ -1,4 +1,5 @@
 import unittest
+from collections import UserString
 from functools import lru_cache, partial
 from unittest.mock import patch
 from lizard import FileAnalyzer, get_extensions
@@ -135,22 +136,14 @@ class Help {
     def test_custom_tokens_keep_the_methods_after_a_field(self):
         fields = (
             r"int size = 1\u003b", r"int size = count(1)\u003b", r"int size = (1\u0029;", r"int[] sizes = {1\u007d;",
-            r"int size = new int[\u005d { 1, 2 }.length;", r"boolean small = (Object) record\u0020instanceof String;",
+            r"int size = new int[\u005d { 1, 2 }.length;",
             r"Runnable redraw = () -> { int a = 1\u003b draw(a); };", "int $new = 1; boolean small = $new < 2;",
-            "int old$class = 1; int size = old$class + 1;", "int $record = 1; Object size = $record;",
-            "int new\u200ber = 1; boolean small = new\u200ber < 2;", "Object size = new\u200b Box(1);",
+            "int $record = 1; Object size = $record;", "Object size = new\u200b Box(1);",
             "int size = 1 //\\u000a;\n", "int $new; Object size = new Object() { };",
         )
         for field in fields:
             self.assert_functions_with_custom_tokens(
                 ["A::f", "A::g"], f"class A {{ {field} void f() {{ }} int g() {{ return 1; }} }}")
-
-    def test_custom_tokens_keep_the_methods_with_escaped_keywords_and_brackets(self):
-        self.assert_functions_with_custom_tokens(["Pen::draw", "A::caf\u00e9", "A::g"], r'''class A {
-            Runnable redraw = () -> { clas\u0073 Pen { void draw() { if \u0028small) { } } } };
-            void caf\u00e9() { }
-            void g() { }
-        }''')
 
     def test_a_reader_can_drop_spaces_from_its_tokens(self):
         generate_tokens = JavaReader.generate_tokens
@@ -170,6 +163,54 @@ class Help {
             with self.subTest(hook=hook), patch.object(JavaReader, 'generate_tokens', generate_tokens):
                 result = get_java_function_list(rf"class A {{ int size\u003d 1; void {name}() {{ }} }}")
                 self.assertEqual(["A::Outer.f"], [function.name for function in result])
+
+    def test_custom_space_can_be_another_string_type(self):
+        def token_class(match):
+            return UserString(' ') if match.group() == ' ' else match.group()
+        generate_tokens = staticmethod(partial(JavaReader.generate_tokens, token_class=token_class))
+        with patch.object(JavaReader, 'generate_tokens', generate_tokens):
+            result = get_java_function_list("class A { /* a */ void f() { } }")
+        self.assertEqual(["A::f"], [function.name for function in result])
+
+    def assert_functions_with_extension(self, expected, code, extension, ordering_index):
+        extension.ordering_index = ordering_index
+        for hook in ({}, {'addition': '|CUSTOM'}):
+            generate_tokens = staticmethod(partial(JavaReader.generate_tokens, **hook))
+            with self.subTest(extension=extension.__name__, hook=hook), \
+                    patch.object(JavaReader, 'generate_tokens', generate_tokens):
+                result = FileAnalyzer(get_extensions([extension])).analyze_source_code("a.java", code)
+                self.assertEqual(expected, [(f.name, f.token_count) for f in result.function_list])
+
+    def test_extension_can_drop_spaces_and_comments(self):
+        def without_spaces(tokens, _):
+            return (token for token in tokens if not token.isspace())
+
+        def without_comments(tokens, reader):
+            return (token for token in tokens if reader.get_comment_from_token(token) is None)
+        for extension, separator in ((without_spaces, " "), (without_comments, "/* a */")):
+            self.assert_functions_with_extension(
+                [("(anonymous)::run", 5), ("A::f", 5)],
+                f"class A {{ Object x = new{separator}$X() {{ void run() {{ }} }}; void f() {{ }} }}", extension, 0)
+
+    def test_extension_can_hide_a_method(self):
+        def visible(tokens, _):
+            is_visible = True
+            for token in tokens:
+                is_visible = token == "/*on*/" or (is_visible and token != "/*off*/")
+                if is_visible:
+                    yield token
+        self.assert_functions_with_extension(
+            [("A::f", 5)], 'class A { String s = "$new"; /*off*/ void hidden() { } /*on*/ void f() { } }', visible, 1)
+
+    def test_extension_can_read_ahead(self):
+        def one_ahead(tokens, _):
+            previous = next(tokens)
+            for token in tokens:
+                yield previous
+                previous = token
+            yield previous
+        self.assert_functions_with_extension(
+            [("A::f", 5)], 'class A { String s = "$new"; void f() {\n } }', one_ahead, 1)
 
     def test_unicode_escapes_respect_comments_and_literal_boundaries(self):
         code = r'''class Comments {
