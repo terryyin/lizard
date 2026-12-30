@@ -2025,6 +2025,31 @@ int neighbor(void) { return 1; }
 
                 self.assertEqual([("Storage::size", 2)], [(fn.name, fn.start_line) for fn in result])
 
+    def test_class_alignment_from_a_plain_call(self):
+        for code in (
+                "class [[nodiscard]] alignas(max(kSmall, kLarge)) Matrix {",
+                "namespace math { struct alignas(cache_line()) Matrix {",
+                "namespace math { class alignas(unsigned __int128) Matrix {"):
+            with self.subTest(code=code):
+                result = analyze_file.analyze_source_code("matrix.h", code + """
+    int size() const { return 1; }
+};""").function_list
+
+                self.assertEqual(
+                    [("Matrix::size", 2)],
+                    [(fn.name.replace("math::", ""), fn.start_line) for fn in result])
+
+    def test_c_tag_named_alignas_in_extern_c(self):
+        result = analyze_file.analyze_source_code("settings.h", """extern "C" {
+struct alignas (read_value(int bytes)) NO_INLINE {
+    return bytes ? data : fallback;
+}
+int neighbor(void) { return 1; }
+}
+""").function_list
+
+        self.assertEqual([(2, 4), (5, 5)], [(fn.start_line, fn.end_line) for fn in result])
+
     def test_function_returning_c_tag_array_from_another_header(self):
         result = analyze_file.analyze_source_code("settings.h", """struct alignas (*find_values(int bytes))[2] {
     return bytes ? values : 0;
