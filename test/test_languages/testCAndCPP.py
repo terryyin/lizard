@@ -1935,6 +1935,29 @@ int neighbor() { return 0; }
                     [("reset", 2, 10), ("neighbor", 12, 12)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_directive_in_another_spelling_in_trailing_return_type(self):
+        source = """template<int> using Nothing = void;
+auto reset() -> Nothing<1
+IF WIDE
+< 2> {}
+ELSE
+>;
+#endif
+int neighbor() { return 0; }
+"""
+        for start, alternative in (
+                ("#/**/if", "#else"), ("%:if", "#else"), ("#\\\nif", "#else"), ("#if", "#el\\\nse"),
+                ("#if", "%:else"), ("#if", "%\\\n:else")):
+            with self.subTest(start=start, alternative=alternative):
+                result = get_cpp_function_list(
+                    source.replace("IF", start).replace("ELSE", alternative))
+
+                end = 4 + start.count("\n")
+                neighbor = 8 + (start + alternative).count("\n")
+                self.assertEqual(
+                    [("reset", 2, end), ("neighbor", neighbor, neighbor)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_brace_split_by_two_conditionals_in_trailing_return_type(self):
         result = get_cpp_function_list("""template<auto...> struct Tag {};
 auto make_tag() -> Tag<
