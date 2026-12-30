@@ -4,7 +4,7 @@ Language parser for PHP
 
 import re
 from functools import lru_cache
-from itertools import compress, product
+from itertools import chain, compress, islice, product
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
@@ -15,6 +15,9 @@ from .token_pattern import compiled_token_pattern
 _BEFORE_MEMBER_NAME = MEMBER_ACCESS | {'function'}
 _DECLARATION_KEYWORDS = {'class', 'trait', 'use', 'function'}
 _COMMENT_STARTS = ('//', '/*', '#')
+_OPENING = frozenset(('(', '[', '{'))
+_CLOSING = frozenset((')', ']', '}'))
+_OWN_CLASS = frozenset(('self', 'static'))
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -37,6 +40,42 @@ def _spellings(words):
     return {''.join(spelling): word for word in words for spelling in product(*zip(word, word.upper()))}
 
 
+def _calls_own_method(tokens, index):
+    """``self::f($x)``, but not ``self::f(...)`` or ``self::f(?)``, which make a callable."""
+    code = (token for token in islice(tokens, index + 1, None)
+            if token != '\n' and not token.startswith(_COMMENT_STARTS))
+    operator, _, previous = islice(chain(code, ('', '', '')), 3)
+    if operator != '::' or previous != '(':
+        return False
+    depth = 1
+    for token in code:
+        if depth == 1 and previous in ('...', '?') and token in (',', ')'):
+            return False
+        depth += (token in _OPENING) - (token in _CLOSING)
+        if not depth:
+            break
+        previous = token
+    return True
+
+
+def _inner_scope_end(tokens, index):
+    """Where an anonymous class or a closure ends, or the index of a named one."""
+    following = _adjacent_php_code(tokens, index, 1)
+    if following == '&':
+        following = _adjacent_php_code(tokens, index, 1, skip=1)
+    if following.lower() not in ('(', '{', 'extends', 'implements'):
+        return index
+    ends = (',', ';') if tokens[index].lower() == 'fn' else ('}',)
+    depth = 0
+    for end in range(index + 1, len(tokens)):
+        token = tokens[end]
+        depth += (token in _OPENING) - (token in _CLOSING)
+        if depth < 0 or not depth and token in ends:
+            return end
+    return len(tokens)
+
+
+_SCOPE_WORDS = frozenset(_spellings(('class', 'function', 'fn')))
 _BRANCH_WORDS = _spellings((
     'if', 'elseif', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally',
     'endif', 'endfor', 'endforeach', 'endwhile', 'endswitch'))
@@ -59,6 +98,11 @@ class _InlineText(str):
 
 class _AttributeStart(str):
     starts_attribute = True
+
+
+class _OwnClass(str):
+    """``self`` or ``static`` before a call, outside closures and anonymous classes."""
+    names_own_class = True
 
 
 class _WordOperator(str):
@@ -154,10 +198,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         source = list(tokens)
         tokens = [token for token in source if not token.isspace() or token == '\n']
         keywords = (_STRUCTURE_KEYWORDS | _DECLARATION_KEYWORDS | frozenset(_WORD_OPERATORS)
+                    | _SCOPE_WORDS | _OWN_CLASS
                     | self.control_flow_keywords | self.case_keywords)
         keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
         word_positions = (
             position for position, token in enumerate(source) if token in _WORD_OPERATORS)
+        inner_scope_end = 0
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             token = tokens[index]
             prefix = _adjacent_php_code(tokens, index, -1)
@@ -170,6 +216,13 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             elif prefix in _BEFORE_MEMBER_NAME or (
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(token)
+            elif token in _SCOPE_WORDS:
+                if index >= inner_scope_end:
+                    inner_scope_end = _inner_scope_end(tokens, index)
+            elif token in _OWN_CLASS:
+                # Closure::bind can give a closure another class.
+                if index >= inner_scope_end and prefix != '\\' and _calls_own_method(tokens, index):
+                    tokens[index] = _OwnClass(token)
             elif _BRANCH_WORDS.get(token) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
                     not getattr(prefix, 'is_inline_text', False)
                     or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
