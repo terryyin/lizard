@@ -1,460 +1,244 @@
+import textwrap
 import unittest
 
 from lizard import FileAnalyzer, get_extensions
-
 from .scala_helpers import get_scala_function_list
 
 
-def bodies(source):
+def methods(source):
     return [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
-            for f in get_scala_function_list(source)]
+            for f in get_scala_function_list(textwrap.dedent(source))]
 
 
-class TestScalaIndentedBodies(unittest.TestCase):
+class TestIndentedBodyAfterUsingClause(unittest.TestCase):
+    """Only Scala 3 has a `(using Context)` clause, so the indentation of
+    the body that follows is significant."""
 
-    def test_an_indented_body_holds_all_its_statements(self):
-        source = '''object Primitives:
-  def getPrimitive(fun: Tree)(using Context): Option[Int] =
-    val sym = fun.symbol
-    if sym == NoSymbol then
-      fun match
-        case Select(_, nme.arrayUpdate) => Some(UPDATE)
-        case Apply(s, _) => getPrimitive(s)
-        case _ => None
-    else
-      getPrimitive(sym)
+    def test_scala3_primitive_lookup(self):
+        # From compiler/src/dotty/tools/backend/ScalaPrimitives.scala in scala3.
+        result = methods('''\
+            def getPrimitive(fun: Tree)(using Context): Option[Int] =
+              val sym = fun.symbol
+              if sym == NoSymbol then
+                // the only trees that do not have a symbol assigned are array.{update,select,length,clone}
+                fun match
+                  case Select(_, nme.primitive.arrayUpdate) => Some(UPDATE)
+                  case Select(_, nme.primitive.arrayLength) => Some(LENGTH)
+                  case Select(_, nme.primitive.arrayApply) => Some(APPLY)
+                  case Select(_, nme.clone_) => None // but array.clone is NOT a primitive op
+                  case Apply(s, _) => getPrimitive(s)
+                  case _ => throw new AssertionError("Tried to get the primitive of an unknown function")
+              else
+                getPrimitive(sym)
 
-  def isPrimitive(sym: Symbol): Boolean = primitives.contains(sym)
-'''
-        self.assertEqual([("getPrimitive", 2, 10, 5), ("isPrimitive", 12, 12, 1)], bodies(source))
+            def next(x: Int) = x
+            ''')
 
-    def test_indented_cases_after_a_match_on_the_signature_line(self):
-        source = '''def label(tp: Type): String = tp.dealias match
-  case _: TypeRef => "ref"
-  // both sides
-  case tp: AndType =>
-    val left = label(tp.left)
+        self.assertEqual([('getPrimitive', 1, 13, 8), ('next', 15, 15, 1)], result)
 
-    left + label(tp.right)
-  case _ => "other"
-val after = if ready then 1 else 0
-'''
-        self.assertEqual([("label", 1, 8, 4)], bodies(source))
+    def test_forms_of_the_clause(self):
+        for signature in (
+                'def f(using Context): Int =',
+                'def f(x: Int)(using ctx: Context, tree: Tree) =',
+                'def f(x: Int)( /* scope */ using\n    Context\n  ): Int =',
+                'def f(using Context)(x: Int): Int =',
+                'def f(using (Int, String)): Int =',
+                'def f(using `type`: Context): Int =',
+                '@tailrec private def f(using Context): Int = // start'):
+            with self.subTest(signature=signature):
+                source = ('object A {\n  ' + signature + '\n    val x = 1\n    if x > 0 then 1 else 2\n'
+                          '  def g(x: Int) = x\n}\n')
+                last = 4 + signature.count('\n')
 
-    def test_a_local_function_is_nested_in_the_indented_body(self):
-        source = '''object Reader:
-  def total(lines: List[String]): Int =
-    def parse(line: String): Int =
-      val text = line.trim
-      if text.isEmpty then 0 else text.toInt
-    val limit = if strict then 10 else 20
-    inline def capped(n: Int): Int = if n > limit then limit else n
-    lines.map(parse).map(capped).sum
-  def count(lines: List[String]): Int = lines.size
-'''
-        self.assertEqual(
-            [("parse", 3, 5, 2), ("capped", 7, 7, 2), ("total", 2, 8, 2), ("count", 9, 9, 1)],
-            bodies(source))
+                self.assertEqual([('f', 2, last, 2), ('g', last + 1, last + 1, 1)], methods(source))
 
-    def test_a_branch_after_a_local_function_belongs_to_the_outer_body(self):
-        source = '''def run(ready: Boolean, retry: Boolean): Any =
-  if ready then
-    def twice(n: Int): Int = n * 2
-    twice(4)
-  else if retry then
-    def half(n: Int): Int = n / 2
-  else 0
-def stop(): Unit = ()
-'''
-        self.assertEqual(
-            [("twice", 3, 3, 1), ("half", 6, 6, 1), ("run", 1, 7, 3), ("stop", 8, 8, 1)],
-            bodies(source))
+    def test_statements_on_one_line(self):
+        self.assertEqual([('f', 1, 3, 2), ('g', 4, 4, 1)], methods('''\
+            def f(using Context) =
+              val x = 1; val y = 2
+              if x > y then 1 else 2
+            def g(x: Int) = x
+            '''))
 
-    def test_a_local_member_without_parameters_counts_in_the_outer_body(self):
-        source = '''def width(n: Int): Int =
-  def base = if n > 0 then n else 1
-  val factor = 2
-  base * factor
-def height(n: Int): Int = n
-'''
-        self.assertEqual([("width", 1, 4, 2), ("height", 5, 5, 1)], bodies(source))
+    def test_lines_inside_parentheses_need_no_indentation(self):
+        for line in ('extension,', '; y <- ys', '@unchecked', 'private'):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 1, 5, 2), ('g', 6, 6, 1)], methods(
+                    'def f(using Context) =\n  val x = 1\n  call(x\n' + line +
+                    '\n  , if x > 0 then 1 else 2)\ndef g(x: Int) = x\n'))
 
-    def test_methods_of_a_local_class(self):
-        source = '''def build(n: Int): Shape =
-  class Square extends Shape:
-    def area(): Int = n * n
-    def name(): String =
-      val prefix = "square"
-      prefix + n
-  trait Named { def id(): Int; val kind = 1 }
-  Square()
-val next = 1
-'''
-        self.assertEqual([("area", 3, 3, 1), ("name", 4, 6, 1), ("build", 1, 8, 1)], bodies(source))
+    def test_selection_with_less_indentation_continues_the_body(self):
+        self.assertEqual([('f', 1, 4, 2), ('g', 5, 5, 1)], methods('''\
+            def f(using Context) =
+                val x = List(1)
+                x
+              .map(y => if y > 0 then 1 else 2)
+            def g(x: Int) = x
+            '''))
 
-    def test_an_operator_at_a_line_break_continues_the_body(self):
-        source = '''class Finder {
-  def find(name: String): Either[String, File] =
-    files filter (_ hasName name) map (Right(_)) getOrElse
-      Left(if (name.isEmpty) "no name" else name)
-  def isRecovery(sel: Select): Boolean =
-    sel.isSynthetic
-      && sel.name == unknown
-    || sel.isError
-  val after = if (ready) 1 else 0
-}
-'''
-        self.assertEqual([("find", 2, 4, 2), ("isRecovery", 5, 8, 3)], bodies(source))
+    def test_code_below_the_body_is_outside_the_method(self):
+        for line in ('val a = if b then 1 else 2', '{ if (b) print(1) }', 'while (b) print(1)',
+                     'given Int = if b then 1 else 2'):
+            with self.subTest(line=line):
+                source = ('object A:\n  def f(using Context) =\n    val x = 1\n    x match\n'
+                          '      case 1 => 2\n      case _ =>\n  ' + line + '\n  def g(x: Int) = x\n')
 
-    def test_statements_of_the_class_after_a_method_on_its_line(self):
-        source = '''class Task { def run(n: Int): Int = n
-    val limit = if (strict) 1 else 2
-    def stop(n: Int): Int = n }
-'''
-        self.assertEqual([("run", 1, 1, 1), ("stop", 3, 3, 1)], bodies(source))
+                self.assertEqual([('f', 2, 6, 3), ('g', 8, 8, 1)], methods(source))
 
-    def test_a_body_that_ends_in_a_block(self):
-        source = '''object Worker {
-  def add(level: Int): Unit =
-    if (magic) {
-      raise(level)
-    } else {
-      addCode()
-    }
-    imports.clear()
-  def size(): Int = {
-    imports.size
-  }
-}
-'''
-        self.assertEqual([("add", 2, 8, 2), ("size", 9, 11, 1)], bodies(source))
+    def test_else_of_the_enclosing_condition(self):
+        self.assertEqual([('f', 4, 6, 1), ('g', 9, 9, 1)], methods('''\
+            def outer(x: Int) =
+              if x > 0 then
+                new A:
+                  def f(using Context) =
+                    val y = 1
+                    y
+              else
+                new A
+            def g(x: Int) = x
+            ''')[-2:])
 
-    def test_a_semicolon_in_an_indented_body(self):
-        source = '''def bump(key: String): Int =
-  var next = 1; next += key.size
-  if next > 9 then 9 else next
-def reset(n: Int): Int = n; val limit = if strict then 1 else 2
-'''
-        self.assertEqual([("bump", 1, 3, 2), ("reset", 4, 4, 1)], bodies(source))
+    def test_brace_below_the_body_closes_the_enclosing_scope(self):
+        for indent in ('', '  ', '    ', '      '):
+            with self.subTest(indent=indent):
+                source = ('object A {\n  def f(using Context) =\n    val x = 1\n    x\n'
+                          + indent + '}\nobject B { def g(x: Int) = x }\n')
 
-    def test_a_local_function_after_a_line_that_ends_in_a_string(self):
-        source = '''def report(line: String): String =
-  val indent = "    "
-  def strip(text: String): String = text.replace("#", "")
-  def pad(text: String): String = if text.isEmpty then indent else text
-  pad(strip(line))
-'''
-        self.assertEqual([("strip", 3, 3, 1), ("pad", 4, 4, 2), ("report", 1, 5, 1)], bodies(source))
+                self.assertEqual([('f', 2, 4, 1), ('g', 6, 6, 1)], methods(source))
 
-    def test_a_local_function_at_the_end_of_the_file(self):
-        source = '''def tupled(f: Handler): Handler =
-  new Handler:
-    def close(n: Int): Int = n
-    def run(n: Int): Int = if n > 0 then n else 0'''
-        self.assertEqual([("close", 3, 3, 1), ("run", 4, 4, 2), ("tupled", 1, 4, 1)], bodies(source))
-
-    def test_a_leading_operator_before_the_column_of_the_body(self):
-        source = '''def index(isGiven: Boolean): Int =
-    (if isGiven then 1 else 0)
-  + (if isPure then 2 else 0)
-def next(): Int = 1
-'''
-        self.assertEqual([("index", 1, 3, 3), ("next", 4, 4, 1)], bodies(source))
-
-    def test_a_case_without_a_body_at_the_end(self):
-        source = '''object Log:
-  def write(level: Level): Unit = level match
-    case Warning => print("warning")
-    case Silent =>
-  val limit = if strict then 1 else 2
-'''
-        self.assertEqual([("write", 2, 4, 3)], bodies(source))
-
-    def test_a_declaration_with_one_more_space_than_the_method_before_it(self):
-        source = '''class Profiler {
-  def before(id: Int): Int = id
-   inline def after(id: Int): Int = if (id > 0) id else 0
-
-  def traced(id: Int): Int =
-      try run(id)
-      finally close(id)
-    val limit = if (strict) 1 else 2
-}
-'''
-        self.assertEqual([("before", 2, 2, 1), ("after", 3, 3, 2), ("traced", 5, 7, 1)], bodies(source))
-
-    def test_a_line_after_a_block_comment_that_ends_on_it(self):
-        source = '''def first(n: Int): Int =
-  start(n) /* the
-  first */ if ready then 1 else 2
-def second(n: Int): Int =
-  start(n) /* the
-*/ def third(n: Int): Int = n
-'''
-        self.assertEqual([("first", 1, 3, 2), ("second", 4, 5, 1), ("third", 6, 6, 1)], bodies(source))
-
-    def test_a_directive_before_the_outer_method_does_not_forgive_the_nested_one(self):
-        for name, source in (
-                ('before the signature', '''// #lizard forgives
-def total(orders: List[Order]) =
-  val fee = 4
-  def price(order: Order) = order.price + fee
-  def tax(order: Order) = order.price / 5
-  orders.map(price).sum
-'''),
-                ('in the signature', '''def total(orders: List[Order]) = // #lizard forgives
-  val fee = 4
-
-  def price(order: Order) = order.price + fee
-  def tax(order: Order) = order.price / 5
-  orders.map(price).sum
-''')):
-            with self.subTest(name):
-                self.assertEqual([("price", 4, 4, 1), ("tax", 5, 5, 1)], bodies(source))
-
-    def test_a_directive_before_the_nested_method_forgives_only_that_one(self):
-        source = '''def total(orders: List[Order]) =
-  val fee = 4
-  // #lizard forgives
-  def price(order: Order) = order.price + fee
-  orders.map(price).sum
-'''
-        self.assertEqual([("total", 1, 5, 1)], bodies(source))
-
-    def test_a_directive_after_a_body_forgives_the_next_method(self):
-        for name, body, end in (
-                ('indented body', '\n  val fee = 4\n  fee', 3),
-                ('body on the next line', '\n  4', 2),
-                ('body on the same line', ' 4', 1)):
-            for separator in ('\n', '\n\n'):
-                with self.subTest(name, separator=separator):
-                    source = ('def fee(order: Order) =' + body + separator
-                              + '// #lizard forgives\ndef tax(order: Order) = 5\n')
-                    self.assertEqual([("fee", 1, end, 1)], bodies(source))
-
-    def test_a_directive_in_the_last_lines_of_a_body_forgives_that_body(self):
-        source = '''object Orders:
-  def fee(order: Order) =
-    val base = 4
-    // #lizard forgives
-    base
-
-  def tax(order: Order) = 5
-'''
-        self.assertEqual([("tax", 7, 7, 1)], bodies(source))
-
-    def test_the_do_of_a_loop_without_parentheses_needs_no_while(self):
-        for head in ('while left < 9 do', 'while (left < 9) && open do', 'for order <- orders do',
-                     'while\n      left < 9\n    do'):
-            with self.subTest(head):
-                source = f'''def drain(orders: List[Order]): Unit =
-  var left = 0
-  def step(): Unit =
-    {head} left += 1
-    left -= 1
-  while left > 0 do step()
-'''
-                last = source.count('\n')
-                self.assertEqual(
-                    [("step", 3, last - 1), ("drain", 1, last)], [body[:3] for body in bodies(source)])
-
-    def test_a_directive_forgives_the_last_method_of_the_file_next_to_the_global_code(self):
-        for name, method in (
-                ('one line', 'def fee(order: Order) = if order.paid then 0 else 4\n'),
-                ('indented body', 'def fee(order: Order) =\n  val base = 4\n  base\n'),
-                ('braces', 'def fee(order: Order) = {\n  4\n}\n')):
-            with self.subTest(name):
-                self.assertEqual(
-                    [("*global*", set())], forgiven_metrics('// #lizard forgives\n' + method))
-                self.assertEqual(
-                    ("fee", {'cyclomatic_complexity'}),
-                    forgiven_metrics('// #lizard forgives(cyclomatic_complexity)\n' + method)[0])
-
-    def test_a_directive_before_the_outer_method_when_a_nested_one_ends_the_file(self):
-        source = '''// #lizard forgives
-def total(orders: List[Order]) =
-  val fee = 4
-  def price(order: Order) = order.price + fee
-'''
-        self.assertEqual([("price", set()), ("*global*", set())], forgiven_metrics(source))
-
-    def test_a_directive_before_a_local_member_that_is_no_function(self):
-        for name, member in (
-                ('without parameters', '  // #lizard forgives\n  def fee = 4\n'),
-                ('without a body', '  trait Priced:\n    // #lizard forgives\n    def price(): Int\n')):
-            with self.subTest(name):
-                source = ('def total(orders: List[Order]) =\n  val base = 4\n' + member
-                          + '  def tax(order: Order) = order.price / 5\n  orders.map(tax).sum\n')
-                self.assertEqual(["tax", "total"], [body[0] for body in bodies(source)])
-
-    def test_an_indented_line_after_a_complete_body_on_the_signature_line(self):
-        source = '''object Orders {
-  def fee() = 1
-    println(if ready then 1 else 2)
-  def tax() = if ready then 1
-    else 2
-    println(if ready then 1 else 2)
-  def next() = 0
-}
-'''
-        self.assertEqual([("fee", 2, 2, 1), ("tax", 4, 5, 2), ("next", 7, 7, 1)], bodies(source))
-
-    def test_a_block_that_starts_after_the_signature_line(self):
-        for head, complexity in (
-                ('if (ready)', 2), ('if ready then', 2), ('for (order <- orders)', 2), ('new Order:', 1),
-                ('orders.map: order =>', 1), ('try', 1), ('(order: Order) ?=>', 1)):
-            with self.subTest(head):
-                source = 'def fee(): Any = ' + head + '\n  start()\n  stop()\ndef next() = 0\n'
-                self.assertEqual([("fee", 1, 3, complexity), ("next", 4, 4, 1)], bodies(source))
-
-    def test_enumerators_after_the_signature_line(self):
-        source = '''def fee(): Option[Int] = for
-    order <- current
-    if order.open
-yield
-    val base = 4
-    base
-def next() = 0
-'''
-        self.assertEqual([("fee", 1, 6, 3), ("next", 7, 7, 1)], bodies(source))
-
-    def test_an_operator_at_a_line_start_after_the_signature_line(self):
-        for operator in ('+', '&&', '++', '|>'):
-            with self.subTest(operator):
-                source = ('def fee() = base(4)\n    .total\n    ' + operator
-                          + ' (if ready then 1 else 2)\ndef next() = 0\n')
-                first, last = bodies(source)
-                self.assertEqual((("fee", 1, 3), ("next", 4, 4)), (first[:3], last[:3]))
-
-    def test_a_result_type_that_continues_on_a_line_with_less_indentation(self):
-        for rest in ('| String = 1', '& Matchable = 1', '=> Int = identity', '?=> Int = 1',
-                     '=:= Int = summon[Int =:= Int]', '*: EmptyTuple = 1 *: EmptyTuple',
-                     '\u2295 String = combine', '.type = Int'):
-            with self.subTest(rest):
-                source = 'object A {\n  def fee(): Int\n' + rest + '\n  def next() = 0\n}\n'
-                self.assertEqual([("fee", 2, 3, 1), ("next", 4, 4, 1)], bodies(source))
-
-    def test_a_statement_after_the_operand_of_an_operator_at_a_line_end(self):
-        for head in ('base +', 'base ||', 'base.'):
-            with self.subTest(head):
-                source = ('def fee() = ' + head + '\n    rate\n    println(if ready then 1 else 2)\n'
-                          'def next() = 0\n')
-                self.assertEqual([("fee", 1, 2), ("next", 4, 4)], [body[:3] for body in bodies(source)])
-
-    def test_a_deeper_line_after_a_block_that_ended(self):
-        for end in ('else stop()', 'catch case _ => stop()'):
-            with self.subTest(end):
-                head = 'if (ready)' if end.startswith('else') else 'try'
-                source = ('def fee() = ' + head + '\n    start()\n' + end + '\n    println("done")\n'
-                          'def next() = 0\n')
-                self.assertEqual([("fee", 1, 3), ("next", 5, 5)], [body[:3] for body in bodies(source)])
-
-    def test_an_end_marker_closes_the_body(self):
-        for body, marker in (
-                ('try send()\n  catch case _ => stop()', 'try'), ('rate match\n    case _ => 1', 'match'),
-                ('if ready then\n    start()', 'if'), ('while ready do\n    start()', 'while')):
-            with self.subTest(marker):
-                source = ('object A {\n  def fee() =\n  ' + '  ' + body.replace('\n', '\n  ') + '\n    end ' + marker
-                          + '\n  val size = if ready then 1 else 0\n  def next() = 0\n}\n')
-                last = 4 + body.count('\n')
-                self.assertEqual([("fee", 2, last), ("next", last + 2, last + 2)],
-                                 [body[:3] for body in bodies(source)])
-
-    def test_a_tuple_after_an_end_marker(self):
-        source = 'def fee() =\n  if ready then\n    start()\n  end if\n  (base, rate)\nval size = 1\ndef next() = 0\n'
-        self.assertEqual([("fee", 1, 5), ("next", 7, 7)], [body[:3] for body in bodies(source)])
-
-    def test_a_brace_after_a_local_method_without_a_body(self):
-        source = '''def fee() =
-  locally {
-    trait T:
-      def id(): Int
-  }
-def next() = 0
-'''
-        self.assertEqual([("fee", 1, 5, 1), ("next", 6, 6, 1)], bodies(source))
-
-    def test_a_match_on_a_value_named_end(self):
-        source = 'def fee(end: Int) = end match\n  case 0 => 1\n  case _ => 2\ndef next() = 0\n'
-        self.assertEqual([("fee", 1, 3, 3), ("next", 4, 4, 1)], bodies(source))
-
-    def test_a_parenthesis_at_the_line_start_after_a_condition_opens_no_block(self):
-        source = 'def fee() = while (ready)\n    (base + rate).send()\n    stop()\ndef next() = 0\n'
-        self.assertEqual([("fee", 1, 2, 2), ("next", 4, 4, 1)], bodies(source))
-
-    def test_a_body_that_ends_with_a_local_method_after_a_condition(self):
-        source = '''def tax() = if (ready) 1 else 2
-def fee() =
-  def rate() = base(1)
-def next() = 0
-'''
-        self.assertEqual([("tax", 1, 1, 2), ("rate", 3, 3, 1), ("fee", 2, 3, 1), ("next", 4, 4, 1)],
-                         bodies(source))
-
-    def test_a_negated_statement_after_a_complete_body_on_the_signature_line(self):
-        source = 'def enabled() = true\n    !enabled() && enabled()\ndef next() = 0\n'
-        self.assertEqual([("enabled", 1, 1, 1), ("next", 3, 3, 1)], bodies(source))
-
-    def test_a_negated_statement_after_a_local_method_without_a_body(self):
-        source = 'def fee() =\n  trait T:\n    def id(): Int\n  !ready && open\ndef next() = 0\n'
-        self.assertEqual([("fee", 1, 4, 2), ("next", 5, 5, 1)], bodies(source))
-
-    def test_a_directive_in_a_signature_before_the_equals_sign(self):
-        source = '''object A {
-  def fee(): Int
-    // #lizard forgives
-    = 1
-  def next() = 0
-}
-'''
-        self.assertEqual([("next", 5, 5, 1)], bodies(source))
-
-    def test_a_local_method_whose_result_type_is_a_literal(self):
-        for literal in ('"abc"', "'a'", '42', '1.5', 'true'):
-            with self.subTest(literal):
-                source = 'def fee() =\n  trait T:\n    def id(): ' + literal + '\n  if true then 42 else 0\n'
-                self.assertEqual([("fee", 1, 4, 2)], bodies(source))
-
-    def test_a_directive_after_a_local_method_without_a_body(self):
-        for name, end, expected in (
-                ('next member', '    // #lizard forgives\n    def tax(order: Order) = 5\n', ["total"]),
-                ('next method', '// #lizard forgives\ndef tax(order: Order) = 5\n', ["total"])):
-            with self.subTest(name):
-                source = 'def total() =\n  trait Priced:\n    def price(): Int\n' + end
-                self.assertEqual(expected, [body[0] for body in bodies(source)])
-
-    def test_an_expression_after_a_local_method_without_a_body(self):
-        for result in ('42', '"none"', '(4, 2)', '-1', '`type`', '!ready'):
-            for end in ('', '\n', '\ndef tax(order: Order) = 5\n'):
-                with self.subTest(result, end=end):
-                    source = 'def total() =\n  trait Priced:\n    def price(): Int\n  ' + result + end
-                    self.assertEqual(("total", 1, 4, 1), bodies(source)[0])
-
-    def test_a_local_method_without_a_body_at_the_end_of_the_file(self):
-        source = '''def total() =
-  trait Priced:
-    def price(): Int
-'''
-        self.assertEqual([("total", 1, 3, 1)], bodies(source))
-
-    def test_an_indented_method_on_the_first_line_of_the_file(self):
-        source = '''  def fee(order: Order): Int = if order.paid then 0
-  else 4
-  def tax(order: Order): Int = 5
-'''
-        self.assertEqual([("fee", 1, 2, 2), ("tax", 3, 3, 1)], bodies(source))
-
-    def test_the_do_of_a_do_while_after_a_loop_in_an_else_branch(self):
-        for loop in ('while (open) drop()', 'while (open) { drop() }', 'for (order <- orders) drop()'):
-            for start, indent in ((' ', ''), ('\n  ', '  ')):
-                with self.subTest(loop, indent=indent):
-                    body = 'if (ready) ' + loop + ' else do step()\n' + indent + 'while (left > 0)\n'
-                    source = 'def drain() =' + start + body + 'def next() = 0\n'
-                    last = source.count('\n')
-                    self.assertEqual([("drain", 1, last - 1, 5), ("next", last, last, 1)], bodies(source))
+    def test_inner_method_still_ends_the_outer_one(self):
+        self.assertEqual([('f', 1, 3, 2), ('g', 4, 4, 2), ('h', 6, 6, 1)], methods('''\
+            def f(using Context) =
+              val x = 1
+              val y = if x > 0 then 1 else 2
+              def g(z: Int) = if z > 0 then 1 else 2
+              g(y)
+            def h(x: Int) = x
+            '''))
 
 
-def forgiven_metrics(source):
-    analyzer = FileAnalyzer(get_extensions(['outside']))
-    return [(f.name, f.forgiven_metrics)
-            for f in analyzer.analyze_source_code('a.scala', source).function_list]
+class TestEndMarkersInAnIndentedBody(unittest.TestCase):
+
+    def test_end_marker_is_no_condition(self):
+        for marker in ('end if', 'end if // done', 'end /* the */ if /* done */', 'end while', 'end for'):
+            with self.subTest(marker=marker):
+                self.assertEqual([('f', 1, 5, 2), ('g', 6, 6, 1)], methods(
+                    'def f(using Context) =\n  val x = 1\n  if x > 0 then\n    print(x)\n  ' + marker +
+                    '\ndef g(x: Int) = x\n'))
+
+    def test_end_as_a_name(self):
+        for line in ('end && x', 'end && /* next */ x', 'end /* next */ && x', 'end\n  if x then 1 else 2'):
+            with self.subTest(line=line):
+                last = 3 + line.count('\n')
+                self.assertEqual([('f', 1, last, 2), ('g', last + 1, last + 1, 1)], methods(
+                    'def f(using Context) =\n  val x = true\n  ' + line + '\ndef g(x: Int) = x\n'))
+
+    def test_guard_after_end_on_the_same_line(self):
+        self.assertEqual([('f', 1, 4, 3), ('g', 5, 5, 1)], methods('''\
+            def f(using Context) =
+              val end = 2
+              for i <- List(1, 2); x =
+                end if /* guard */ x > 0 yield x
+            def g(x: Int) = x
+            '''))
+
+
+class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
+
+    BODY = 'def f(using Context) =\n  val x = 1\n  x\n'
+
+    def names(self, source):
+        return [method[0] for method in methods(source)]
+
+    def test_directive_below_the_body_is_for_the_next_method(self):
+        for comment in ('// #lizard forgives', '/* #lizard forgives */', '  // #lizard forgives\n// text'):
+            with self.subTest(comment=comment):
+                self.assertEqual(['f', 'h'], self.names(
+                    self.BODY + comment + '\ndef g(x: Int) = x\ndef h(x: Int) = x\n'))
+
+    def test_directive_above_an_inner_method(self):
+        for method in ('def g(x: Int) = x', '@tailrec\n  def g(x: Int) = x'):
+            with self.subTest(method=method):
+                self.assertEqual(['f', 'h'], self.names(
+                    self.BODY + '  // #lizard forgives\n  ' + method + '\n  g(x)\ndef h(x: Int) = x\n'))
+
+    def test_directive_inside_the_body(self):
+        for body in ('  // #lizard forgives\n  val x = 1\n  x\n',
+                     '  val x = 1 // #lizard forgives\n  x\n',
+                     '  val x = 1\n  x // #lizard forgives\n',
+                     '  List(1)\n// #lizard forgives\n    .map(_ + 1)\n'):
+            with self.subTest(body=body):
+                self.assertEqual(['g'], self.names('def f(using Context) =\n' + body + 'def g(x: Int) = x\n'))
+
+    def test_other_comments_inside_the_body(self):
+        for comment in ('// #lizard forgive global', '// see #lizard forgives', '/* text\n*/'):
+            with self.subTest(comment=comment):
+                last = 5 + comment.count('\n')
+                self.assertEqual([('f', 1, last, 1), ('g', last + 1, last + 1, 1)], methods(
+                    'def f(using Context) =\n  val x = 1\n  print(x)\n' + comment + '\n  x\ndef g(x: Int) = x\n'))
+
+    def test_generated_code_below_the_body(self):
+        for comment in ('// GENERATED CODE', '// #lizard forgives GENERATED CODE'):
+            with self.subTest(comment=comment):
+                self.assertEqual([('f', 1, 3, 1)], methods(self.BODY + comment + '\ndef g(x: Int) = x\n'))
+
+
+class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
+
+    def test_code_that_scala2_accepts(self):
+        for clause in ('(x: Int)', '(using: Int)', '(x: Int, using: Int)', '(using$ctx: Int)', '(implicit c: Context)'):
+            with self.subTest(clause=clause):
+                self.assertEqual([('f', 2, 3, 1), ('g', 5, 5, 1)], methods(
+                    'object A {\n  def f' + clause + ' =\n    print(1)\n    if (b) print(2)\n  def g(x: Int) = x\n}\n'))
+
+    def test_body_without_more_indentation(self):
+        for start in ('object A {\n  def f(using Context) =\n  1\n', 'object A { def f(using Context) =\n\n  1\n'):
+            with self.subTest(start=start):
+                self.assertEqual([('f', 3), ('g', 5)], [(name, end) for name, _, end, _ in methods(
+                    start + '  val y = if b then 1 else 2\n  def g(x: Int) = x\n}\n')])
+
+    def test_file_with_a_macro_quote_or_an_xml_literal(self):
+        # The tokenizer can lose a brace of these.
+        for value in ("'{ $x }", "'[Int]", "'{ 1 }; val c = 'c'", "'{\n  1 }\nval c = 'c'",
+                      '<a>http://a.b</a>', '{ <br/> }', 'foo(<!-- a -->)'):
+            with self.subTest(value=value):
+                self.assertEqual(('f', 1, 2, 1), methods(
+                    'def f(using Quotes) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n')[0])
+
+    def test_characters_and_comparisons_are_no_quotes_or_xml(self):
+        for value in ("'{'", "'['", "'\\''", "'\\u007b'", '1 < x', 'a[B <: C]', 'x <- y',
+                      "// don't '{ <a>\n", '"\'{ <a>"'):
+            with self.subTest(value=value):
+                self.assertEqual([('f', 1, 3, 2)], methods(
+                    'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
+
+    def test_brace_below_a_body_with_one_expression(self):
+        self.assertEqual([('f', 1, 4, 1)], methods('def f(using Context) =\n    call\n  {\n    1 }\n'))
+
+
+class TestUnfinishedIndentedBody(unittest.TestCase):
+
+    def test_file_ends_inside_the_body(self):
+        self.assertEqual([('f', 1, 3, 2)], methods('def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2'))
+
+    def test_unmatched_bracket_does_not_hide_the_next_method(self):
+        for argument in ('x', '"x"'):
+            with self.subTest(argument=argument):
+                self.assertEqual([('f', 1, 3, 1), ('g', 4, 4, 1)], methods(
+                    'def f(using Context) =\n  val x = 1\n  call(' + argument + '\ndef g(x: Int) = x\n'))
+
+    def test_unclosed_brace_does_not_hide_the_method(self):
+        body = 'def f(using Context) =\n    val x = 1\n    foo { x\n'
+        for start, end in (('', ''), ('object A {\n  ', '  }\n'), ('', 'def g(x: Int) = x\n'), ('', 'def g(x: Int)')):
+            for extensions in ([], ['outside']):
+                with self.subTest(start=start, end=end, extensions=extensions):
+                    result = FileAnalyzer(get_extensions(extensions)).analyze_source_code(
+                        'a.scala', start + body + end)
+
+                    self.assertIn('f', [method.name for method in result.function_list])
+
+    def test_unclosed_brace_below_the_method_reports_the_global_scope_once(self):
+        result = FileAnalyzer(get_extensions(['outside'])).analyze_source_code(
+            'a.scala', 'def f(using Context) =\n  val x = 1\n  x\nobject A {\n')
+
+        self.assertEqual(['f', '*global*'], [method.name for method in result.function_list])
