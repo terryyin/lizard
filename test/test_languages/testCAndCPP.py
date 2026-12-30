@@ -1958,18 +1958,48 @@ unsigned capacity() { return CacheLine{}.size(); }
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
 
     def test_c_tag_named_alignas(self):
-        result = analyze_file.analyze_source_code("settings.c", """struct alignas { int bytes; };
-struct alignas (read_value)(int bytes) {
-    if (bytes < 0)
-        bytes = 0;
-    return (struct alignas){bytes};
+        source = """struct alignas { int bytes; } defaults;
+DECLARATION {
+    return defaults;
 }
 int neighbor(void) { return 1; }
+"""
+        for filename in ("settings.c", "settings.h"):
+            for declaration, parameter_count in (
+                    ("struct alignas (read_value)(int bytes)", 1), ("struct alignas (read_value(void))", 1)):
+                with self.subTest(filename=filename, declaration=declaration):
+                    result = analyze_file.analyze_source_code(
+                        filename, source.replace("DECLARATION", declaration)).function_list
+                    self.assertEqual(
+                        [(2, 4, parameter_count), (5, 5, 0)],
+                        [(fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
+
+    def test_c_tag_named_alignas_from_another_header(self):
+        for declaration in ("(read_value)(void);", "(read_value(void));", "(value) = {1};", "(value), other;"):
+            for filename in ("settings.c", "settings.h"):
+                with self.subTest(filename=filename, declaration=declaration):
+                    result = analyze_file.analyze_source_code(filename, f"""// #lizard forgives
+struct alignas {declaration}
+int neighbor(void) {{ return 1; }}
 """).function_list
+                    self.assertEqual(["neighbor"], [fn.name for fn in result])
+
+    def test_alternative_alignments_in_a_function(self):
+        result = get_cpp_function_list("""void open() {
+    struct
+#if WIDE
+    alignas(64
+#else
+    alignas(32
+#endif
+    ) Line {};
+}
+void close() {}
+""")
 
         self.assertEqual(
-            [(2, 6, 2, ["bytes"]), (7, 7, 1, [])],
-            [(fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in result])
+            [("open", 1, 9), ("close", 10, 10)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_function(self):
         result = get_cpp_function_list("void foo() [[noreturn]] {}")
