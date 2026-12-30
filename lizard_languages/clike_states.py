@@ -25,7 +25,8 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
 
     The brace can also be the body, because the open angle is a comparison or
     belongs to another path. A name in it may then be a macro that opens another
-    brace, so only a brace without names is an argument.
+    brace, and a quote may start in the middle of a number. So an argument has
+    only tokens that cannot hide a bracket.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
@@ -90,7 +91,7 @@ def _stops_return_type(token, previous, groups):
     """Whether the token cannot belong to a return type with these open groups."""
     if not groups:
         return not _TYPE_OR_BODY_TOKEN.match(token)
-    if token == ";" and groups[-1] != ")" or "}" in groups and _NAME.match(token):
+    if token == ";" and groups[-1] != ")" or "}" in groups and not _PLAIN_VALUE.match(token):
         return True
     return previous + token in ("%:", "??", "<%") or groups[-1] == ">" and token in (")", "]", "}")
 
@@ -108,8 +109,8 @@ def _next_return_groups(groups, token):
 
 
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
-# Some identifier characters, such as U+2118, are not word characters.
-_NAME = re.compile(r"(?!(?:true|false|nullptr)$)[^\W\d]|[^\0-\x7f]|\$")
+# A number, an operator, a bracket, a constant, or quoted text without punctuation.
+_PLAIN_VALUE = re.compile(r"""[\d.,:?!~^&|=<>+\-*/%(){}\[\]]|(?:true|false|nullptr|(['"])[\w ]*\1)$""")
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
 
