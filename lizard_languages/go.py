@@ -38,7 +38,7 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, state=None):
         # Match common delimiters and whitespace before the shared operator list.
-        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
+        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+", source_code)
         matches = pattern.finditer(source_code)
         if state is None or not state.reading_tokens or addition or token_class is not None:
             yield from mark_header_braces(matches, token_class)
@@ -72,7 +72,7 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
                 yield from mark_header_braces(matches, None, token, function)
 
     def preprocess(self, tokens):
-        """Drop spaces. A line break can end a declaration that has no body."""
+        """Drop spaces. A line break can end an `array_literal` result with no body."""
         state = self.parallel_states[0]
         directives = self._directives
         for token in tokens:
@@ -135,10 +135,10 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
     """Distinguish declarations, literals and function types before opening one."""
 
     _PARAMETER_BRACKETS = {'(': 1, ')': -1, '[': 1, ']': -1, '{': 1, '}': -1}
-    # Without a body, a function ends before the next top-level declaration.
-    _DECLARATION_ENDS = frozenset((';', 'type', 'var', 'const'))
     # In a result such as `[size(Header{})]byte`. Every brace makes a new state.
     array_literal = False
+    # None of these can continue a signature that waits for its body.
+    _NEXT_ITEM_STARTS = frozenset((';', 'type', 'var', 'const', 'import'))
 
     def _state_global(self, token):
         if token == 'func':
@@ -155,8 +155,13 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         elif token == '}':
             self.statemachine_return()
 
+    @staticmethod
+    def _func_signature(token):
+        # The tokenizer leaves a `func` with a name after it plain.
+        return token.signature if isinstance(token, GoToken) else ('declaration', 0, 0)
+
     def _start_function(self, token, name=''):
-        kind, count, parameters = self._signature(token)
+        kind, count, parameters = self._func_signature(token)
         if kind == 'type' or (kind == 'literal' and
                               self.last_token in (']', 'chan', '*')):
             self._signature_tokens = count
@@ -182,10 +187,6 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         if metrics:
             # They were read after the declaration began.
             self.context.forgive_metrics(metrics)
-
-    @staticmethod
-    def _signature(token):
-        return token.signature if isinstance(token, GoToken) else ('declaration', 0, 0)
 
     def _function_type(self, _):
         self._signature_tokens -= 1
@@ -242,9 +243,8 @@ class GoStates(GoLikeStates):  # pylint: disable=R0903
         elif self.array_literal:
             if token == ';':
                 self._finish_result()
-        elif token in self._DECLARATION_ENDS or (
-                # A function type can be a part of the result.
-                token == 'func' and self._signature(token)[0] == 'declaration'):
+        elif token in self._NEXT_ITEM_STARTS or (
+                token == 'func' and self._func_signature(token)[0] == 'declaration'):
             self._abandon_bodyless_declaration(token)
 
     @GoLikeStates.read_inside_brackets_then('[]', '_expect_function_impl')

@@ -6,6 +6,7 @@ The tag cloud is generated on an HTML5 canvas. So it will eventually save
 the result to an HTML file and open the browser to show it.
 '''
 
+import json
 import webbrowser
 from os.path import abspath
 from lizard_ext.keywords import IGNORED_WORDS
@@ -80,10 +81,8 @@ class LizardExtension(object):
             tags = sorted(tags, key=self.result.get, reverse=True)[:400]
             for k in tags:
                 html_file.write(
-                    ' ' * 40 + '["%s", %d],\n' % (
-                        k.replace('"', '\\\"')
-                        .replace("'", "\\\\'").replace("\\", "\\\\"),
-                        self.result[k]))
+                    ' ' * 40 + '[%s, %d],\n' % (
+                        self._script_string(k), self.result[k]))
             html_file.write('''
                                     ]);
                                 }
@@ -96,6 +95,11 @@ class LizardExtension(object):
             </html>''')
 
             webbrowser.open("file://" + abspath(self.HTML_FILENAME))
+
+    @staticmethod
+    def _script_string(word):
+        # "</script>" or "<!--" in a word would change the script element
+        return json.dumps(word).replace('<', '\\u003c')
 
     TAG_CLOUD_JAVASCRIPT = '''
 

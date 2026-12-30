@@ -212,7 +212,7 @@ class CodeReader:
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        pattern = compiled_token_pattern(addition)
+        pattern = compiled_token_pattern(addition, source_code)
         return tokens_in_span(
             pattern, source_code, 0, len(source_code), token_class)
 

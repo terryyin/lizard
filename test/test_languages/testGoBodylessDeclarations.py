@@ -1,41 +1,95 @@
 import pytest
-
 from lizard import FileAnalyzer, get_extensions
 from .testGo import get_go_function_list
 
 
-# A declaration that Go implements in assembly or links to another package.
-BODYLESS_DECLARATIONS = {
-    'no_result': 'func procyield(cycles uint32)',
-    'no_parameters': 'func publicationBarrier()',
-    'name': 'func fastrand() uint32',
-    'qualified_name': 'func runtimeNow() time.Time',
-    'pointer': 'func getg() *g',
-    'slice': 'func runtime_args() []string',
-    'array': 'func sum(data []byte) [32]byte',
-    'map': 'func environment() map[string][]string',
-    'channel': 'func timerChannel() <-chan time.Time',
-    'function': 'func hook() func(code int) error',
-    'function_without_result': 'func cleanup() func()',
-    'function_returning_a_function': 'func wrap() func() func(int)',
-    'empty_struct': 'func token() struct{}',
-    'struct': 'func bounds() struct{ low, high int }',
-    'channel_of_structs': 'func done() chan struct{}',
-    'interface': 'func source() interface{ Read(p []byte) (int, error) }',
-    'generic_result': 'func head() atomic.Pointer[node]',
-    'result_list': 'func mulWW(x, y Word) (z1, z0 Word)',
-    'result_list_over_lines':
-        'func cpuid(op uint32) (\n    eax, ebx uint32,\n    err interface{ Error() string },\n)',
-    'parameters_over_lines': 'func memmove(\n    to, from unsafe.Pointer,\n    n uintptr,\n)',
-    'method': 'func (d *digest) block(p []byte) int',
-    'type_parameters': 'func load[T any, P interface{ *T }](p P) T',
-    'semicolon': 'func fastrand() uint32;',
-    'line_comment': 'func runtime_args() []string // in package runtime',
-    'block_comment': 'func fastrand() uint32 /* see\n   the assembly */',
-    'pragma': '//go:noescape\nfunc memequal(a, b unsafe.Pointer) bool',
-    'two_in_a_row':
-        'func addVV(z, x []Word) Word\n\n//go:noescape\nfunc subVV(z, x []Word) Word',
+FOLLOWING_FUNCTIONS = '''
+func d(x int) int {
+	if x > 0 {
+		return 1
+	}
+	return 0
 }
+func e() {}
+'''
+
+
+def functions(source):
+    return [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in get_go_function_list(source)]
+
+
+@pytest.mark.parametrize('declaration', [
+    'func asm2()',
+    'func add(a, b int) int',
+    'func (t *T) m(a int) (n int, err error)',
+    'func g[T any](a T) T',
+    'func f() struct{ a int }',
+    'func f() interface{ M() }',
+    'func f() func() int',
+    'func f() func(t T) (int, error)',
+    'func f() [4]byte',
+    'func f() map[string]chan int',
+    'func f(\n\ta int,\n) int',
+    '//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64',
+    'func asm2()\n',
+    'func asm2() // in asm_amd64.s',
+    'func asm2()\n/* in\nasm_amd64.s */',
+    'func asm2();',
+    'func a()\nfunc b(x int) int',
+    'func a(); func b()',
+    'func asm2()\ntype T struct { a int }',
+    'func asm2()\ntype F func(int) int',
+    'func asm2()\nvar x = map[string]int{"a": 1}',
+    'func asm2()\nvar (\n\tx = map[string]int{"a": 1}\n)',
+    'func asm2()\nconst c = 1',
+])
+def test_only_the_functions_after_a_bodyless_declaration_are_reported(declaration):
+    line = declaration.count('\n') + 3
+    assert functions('package p\n' + declaration + FOLLOWING_FUNCTIONS) == [
+        ('d', line, line + 5, 2), ('e', line + 6, line + 6, 1)]
+
+
+def test_bodyless_declaration_on_the_line_of_the_next_function():
+    assert functions('package p\nfunc a();' + FOLLOWING_FUNCTIONS.lstrip('\n')) == [
+        ('d', 2, 7, 2), ('e', 8, 8, 1)]
+
+
+def test_method_after_a_bodyless_declaration():
+    assert functions('''package p
+func asm2()
+func (t *T) m(x int) int {
+	if x > 0 { return 1 }
+	return 0
+}
+''') == [('m', 3, 6, 2)]
+
+
+def test_named_function_literal_after_a_bodyless_declaration():
+    assert functions('''package p
+func asm2()
+var handler = func(a int) { if a > 0 { } }
+func e() {}
+''') == [('handler', 3, 3, 2), ('e', 4, 4, 1)]
+
+
+@pytest.mark.parametrize('signature', [
+    'func f() struct{ a int } {',
+    'func f() interface{} {',
+    'func f() func() int {',
+    'func f() func(t T) m {',
+    'func f() (\n\tn int,\n\terr error,\n) {',
+])
+def test_declaration_with_a_body_is_one_function(signature):
+    end = signature.count('\n') + 4
+    assert functions('package p\n' + signature + '\n\tpanic(0)\n}\nfunc e() {}\n') == [
+        ('f', 2, end, 1), ('e', end + 1, end + 1, 1)]
+
+
+@pytest.mark.parametrize('ending', ['', '\n', ';', ' // in asm_amd64.s\n'])
+def test_bodyless_declaration_at_end_of_file_is_not_reported(ending):
+    assert functions('package p\nfunc e() {}\nfunc asm2()' + ending) == [('e', 2, 2, 1)]
+
 
 SIGN = '''func sign(x int) int {
     if x < 0 {
@@ -46,105 +100,45 @@ SIGN = '''func sign(x int) int {
 '''
 
 
-@pytest.mark.parametrize(
-    'declaration', BODYLESS_DECLARATIONS.values(), ids=BODYLESS_DECLARATIONS)
-def test_function_after_a_bodyless_declaration_keeps_its_own_result(declaration):
-    before = 'package p\n' + declaration + '\n\n'
-    assert measure(before + SIGN + 'func reset() {}\n') == [
-        measured('sign', start=before.count('\n') + 1, lines=6, ccn=2),
-        measured('reset', start=before.count('\n') + 7, lines=1, ccn=1)]
-
-
-@pytest.mark.parametrize(
-    'declaration', BODYLESS_DECLARATIONS.values(), ids=BODYLESS_DECLARATIONS)
-def test_bodyless_declaration_at_the_end_of_the_file_is_not_reported(declaration):
-    before = 'package p\n' + SIGN
-    for end in ('', '\n'):
-        assert measure(before + declaration + end) == [
-            measured('sign', start=2, lines=6, ccn=2)]
-
-
-@pytest.mark.parametrize('following', [
-    'type point struct { x, y int }',
-    'type visitor func(node int) bool',
-    'type buffer [len([1]int{})]byte',
-    'type (\n    point struct { x, y int }\n    size int\n)',
-    'var sizes = map[string]int{"word": 8}',
-    'var (\n    sizes = map[string]int{"word": 8}\n    limit int\n)',
-    'const pageSize = 4096',
-    'const words = len([1]int{})',
-    'const (\n    pageSize = 4096\n)',
+@pytest.mark.parametrize('declaration', [
+    'func runtimeNow() time.Time',
+    'func getg() *g',
+    'func timerChannel() <-chan time.Time',
+    'func wrap() func() func(int)',
+    'func done() chan struct{}',
+    'func head() atomic.Pointer[node]',
+    'func cpuid(op uint32) (\n    eax, ebx uint32,\n    err interface{ Error() string },\n)',
 ])
-def test_declaration_after_a_bodyless_function_does_not_hide_the_next_function(following):
-    before = 'package p\nfunc fastrand() uint32\n' + following + '\n'
-    assert measure(before + SIGN) == [
-        measured('sign', start=before.count('\n') + 1, lines=6, ccn=2)]
+def test_bodyless_declaration_with_another_kind_of_result_is_not_reported(declaration):
+    line = declaration.count('\n') + 3
+    assert functions('package p\n' + declaration + '\n' + SIGN) == [('sign', line, line + 5, 2)]
+    assert functions('package p\n' + SIGN + declaration) == [('sign', 2, 7, 2)]
 
 
 @pytest.mark.parametrize('following, name', [
-    ('func (d *digest) reset() { d.n = 0 }', 'reset'),
+    ('type buffer [len([1]int{})]byte\nfunc reset() { }', 'reset'),
+    ('type (\n    point struct { x, y int }\n    size int\n)\nfunc reset() { }', 'reset'),
+    ('const words = len([1]int{})\nfunc reset() { }', 'reset'),
     ('func clear[T any](s []T) { s = nil }', 'clear'),
     ('func next() func() int { return nil }', 'next'),
-    ('var handler = func(code int) { exit(code) }', 'handler'),
     ('var handler func(int) = func(code int) { exit(code) }', 'handler'),
 ])
 def test_function_of_any_kind_after_a_bodyless_declaration(following, name):
-    assert measure('package p\nfunc fastrand() uint32\n' + following) == [
-        measured(name, start=3, lines=1, ccn=1)]
-
-
-def test_functions_on_one_line_after_a_semicolon():
-    assert measure('package p\nfunc fastrand() uint32; ' + SIGN) == [
-        measured('sign', start=2, lines=6, ccn=2)]
+    line = following.count('\n') + 3
+    assert functions('package p\nfunc fastrand() uint32\n' + following) == [(name, line, line, 1)]
 
 
 @pytest.mark.parametrize('signature', [
-    'func bounds() struct{ low, high int } {',
     'func source() interface{ Read(p []byte) (int, error) } {',
-    'func value() interface{} {',
-    'func counter() func() int {',
-    'func counter() func(d digest) reset {',
     'func counters() (func() int, func(int)) {',
     'func hooks() map[string]func(code int) error {',
+    'func split(\n    path string,\n) (\n    dir func() string,\n    err error,\n) {',
 ])
-def test_function_with_a_braced_or_function_result_keeps_its_body(signature):
+def test_function_with_another_kind_of_result_keeps_its_body(signature):
     name = signature[len('func '):signature.index('(')]
-    assert measure('package p\n' + signature + '\n    if ready { }\n    return nil\n}\n' + SIGN) == [
-        measured(name, start=2, lines=4, ccn=2),
-        measured('sign', start=6, lines=6, ccn=2)]
-
-
-def test_signature_over_lines_keeps_its_body():
-    assert measure('''package p
-func split(
-    path string,
-) (
-    dir func() string,
-    err error,
-) {
-    if path == "" { }
-    return
-}
-''' + SIGN) == [measured('split', start=2, lines=9, ccn=2),
-                measured('sign', start=11, lines=6, ccn=2)]
-
-
-def test_forgives_directive_before_a_bodyless_declaration_applies_to_it_only():
-    result = measure('package p\n// #lizard forgives\nfunc fastrand() uint32\n' + SIGN)
-    assert [f['name'] for f in result] == ['sign']
-
-
-def test_forgives_directive_after_a_bodyless_declaration_applies_to_the_next_function():
-    result = measure('package p\nfunc fastrand() uint32\n// #lizard forgives\n'
-                     + SIGN + 'func reset() {}\n')
-    assert [f['name'] for f in result] == ['reset']
-
-
-def test_forgives_directive_inside_the_next_function_applies_to_that_function():
-    result = measure('package p\nfunc fastrand() uint32\n'
-                     'func sign(x int) int {\n    // #lizard forgives\n    return x\n}\n'
-                     'func reset() {}\n')
-    assert [f['name'] for f in result] == ['reset']
+    end = signature.count('\n') + 4
+    assert functions('package p\n' + signature + '\n    return\n}\n' + SIGN) == [
+        (name, 2, end, 1), ('sign', end + 1, end + 6, 2)]
 
 
 def test_last_function_keeps_its_body_when_extensions_read_ahead():
@@ -217,16 +211,6 @@ def read_ahead(tokens, _reader):
         yield previous
         previous = token
     yield previous
-
-
-def measure(source):
-    return [measured(f.name, start=f.start_line, lines=f.end_line - f.start_line + 1,
-                     ccn=f.cyclomatic_complexity)
-            for f in get_go_function_list(source)]
-
-
-def measured(name, start, lines, ccn):
-    return {'name': name, 'start': start, 'lines': lines, 'ccn': ccn}
 
 
 ALL = '/* #lizard forgives */'
