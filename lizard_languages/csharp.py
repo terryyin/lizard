@@ -106,7 +106,7 @@ def _mark_switch_arms(tokens):
 # What can start another #if branch inside a directive or a ``//`` comment. Lizard
 # joins a line that ends with a backslash, but not at the last characters, where C#
 # also ends a line.
-_BRANCH = re.compile(
+_DIRECTIVE_BRANCH = re.compile(
     r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]")
 _COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*:")
 
@@ -139,7 +139,7 @@ def _check_source(tokenize):
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
                 switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
-                split_names=_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
+                split_names=_DIRECTIVE_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
         return tokens
     return generate_tokens
 
@@ -190,7 +190,7 @@ class CSharpReader(CLikeReader):
                 names, split = 0, False
             elif names < 2 and not token.isspace():
                 if token.startswith(('#', '//')):
-                    split = split or _BRANCH.search(token)
+                    split = split or _DIRECTIVE_BRANCH.search(token)
                 elif not token.startswith('/*'):
                     names += 1
                     if names == 2 and token == ':' and split:
