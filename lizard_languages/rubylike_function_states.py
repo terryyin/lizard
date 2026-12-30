@@ -22,7 +22,7 @@ def _ends_value(token):
     if token in _EXPRESSION_KEYWORDS:
         return False
     end = token[-1]
-    return end.isalnum() or end in '_)]}"\'`' or (
+    return end.isalnum() or not end.isascii() or end in '_)]}"\'`' or (
         len(token) > 1 and (end in '?!/' or token in (':*', ':**'))) or (
         token[0] == '%' and len(token) > 2)
 

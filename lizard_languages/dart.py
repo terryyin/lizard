@@ -125,7 +125,7 @@ class DartReader(CLikeReader):
         # A hash can start a directive. Keep caller patterns and token
         # factories on the shared path as well.
         if token_class is None and not addition and '#' not in source_code:
-            tokens = map(itemgetter(0), clike_token_pattern(patterns).finditer(source_code))
+            tokens = map(itemgetter(0), clike_token_pattern(patterns, source_code).finditer(source_code))
         else:
             tokens = clike_tokens(source_code, patterns, token_class)
         # Nullable metric markers belong to the default string token stream.

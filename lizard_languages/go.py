@@ -35,7 +35,7 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, state=None):
         # Match common delimiters and whitespace before the shared operator list.
-        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+")
+        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+", source_code)
         matches = pattern.finditer(source_code)
         if state is None or not state.reading_tokens or addition or token_class is not None:
             yield from mark_header_braces(matches, token_class)
