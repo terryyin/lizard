@@ -1674,7 +1674,7 @@ template<int Size>
 auto compare() -> Select<Size < 4, int> { return {}; }
 int neighbor() { return 0; }
 """
-        for argument in ("Box{1}", "Box<int>{1}", "Box{true}", "Box{1} /* version */"):
+        for argument in ("Box{1}", "Box<int>{1}", "Box{true}", "Box{'a'}", "Box{1} /* version */"):
             with self.subTest(argument=argument):
                 result = get_cpp_function_list(source.replace("ARGUMENT", argument))
 
@@ -1987,6 +1987,7 @@ int neighbor() { return 0; }
                 "{ using Other = Nothing<int<%1}>; }", "{ using Other = Nothing<int START_LIST 1}>; }",
                 "{ int START_LIST 1} > size; }", "{ int<%1 > (0)} > size; }", "{ START_CALL -1}>(); }",
                 "{ ℘ -1}>(); }", "{ $ -1}>(); }", "{\n#include \"start_call.h\"\n-1}>(); }",
+                "{ 0.1'2 + call<int{1'000}>(); }", '{ "\\\\\n" }>;" ; }',
                 "{ using Other = START_ARGUMENT 1}>; }",
                 "{}\n#define END /* closes\nthe list */ }>;", "{}\n#define END /\\\n*\n>;\n*/",
                 "{}\n#define END // closes ??/\n>;",
