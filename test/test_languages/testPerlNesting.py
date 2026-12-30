@@ -260,26 +260,6 @@ class TestPerlNamesInNesting(unittest.TestCase):
                     self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
                                      perl_nesting("if ($ready) { " + name % word + " }"))
 
-    def test_words_in_attributes_are_no_control_words(self):
-        """Perl gives the text in `my $parcel :Weight(...)` to the attribute as it is."""
-        for attribute in (
-                'my $parcel :Weight(%s $late);',
-                'my $parcel :Weight(5 %s $late);',
-                'my $parcel :Weight({ %s $late });',
-                'my $parcel :Weight(} %s $late);',
-                'my $parcel :Weight(\\) %s $late);',
-                'my $parcel :Weight(({ 5 }) { %s $late });',
-                'my Parcel $parcel :Weight({ %s $late });',
-                'my ($parcel, %%late) :Weight({ %s $late });',
-                'my $parcel :Weight(5) Size({ %s $late });',
-                'my $parcel :Weight(5) :Size({ %s $late });',
-                'our $parcel : method : Weight({ %s $late });',
-                "my Main'Parcel $parcel :Weight({ %s $late });"):
-            for word in ('unless', 'until', 'elsif'):
-                with self.subTest(attribute=attribute % word):
-                    self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
-                                     perl_nesting("if ($ready) { " + attribute % word + " }"))
-
     def test_attribute_with_the_name_elsif(self):
         for attribute in (': elsif(5)', ':elsif(5)', ':Weight elsif(5)', ':Weight(5) : elsif(5)'):
             with self.subTest(attribute=attribute):

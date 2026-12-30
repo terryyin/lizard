@@ -17,9 +17,6 @@ _DOCUMENTATION = (
 )
 # Control words that the nesting extensions do not know.
 _BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
-_CLOSING = {'(': ')', '[': ']', '{': '}'}
-_BRACKETS_AND_BRANCH_WORDS = _BRANCH_WORDS.union(_CLOSING, _CLOSING.values())
-_ATTRIBUTE = 'attribute'
 # A hash key or a label ends with one of these. A condition never starts with `;`.
 _AFTER_NAME = frozenset(('=>', '}', ':', ';'))
 _SIGILS = NAME_PREFIXES - frozenset(('->', '::')) | frozenset('*')
@@ -126,13 +123,7 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     @classmethod
     def _mark_branch_word_names(cls, tokens):
         """`$until`, `$options{until}`, `until => 5`, `until:` and `until::next` are names."""
-        if _BRANCH_WORDS.isdisjoint(tokens):
-            return
-        brackets = []  # What closes each open bracket.
-        for index in compress(range(len(tokens)), map(_BRACKETS_AND_BRANCH_WORDS.__contains__, tokens)):
-            if tokens[index] not in _BRANCH_WORDS:
-                cls._track_bracket(tokens, index, brackets)
-                continue
+        for index in compress(range(len(tokens)), map(_BRANCH_WORDS.__contains__, tokens)):
             after = cls._next_code(tokens, range(index + 1, len(tokens)))[0]
             if (after in _AFTER_NAME
                     or (after in ('[', '{')  # `${until[0]}`
@@ -141,46 +132,6 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
                 tokens[index] = MemberName(tokens[index])
             else:
                 tokens[index] = cls._after_name_prefix(tokens, index)
-                # Perl permits no modifier in `(..)` or `[..]`, except in a block.
-                is_data = brackets and brackets[-1] != '}' or tokens[index] == 'elsif' and after != '('
-                if is_data and not isinstance(tokens[index], MemberName):
-                    tokens[index] = _UnclearWord(tokens[index])
-
-    @classmethod
-    def _track_bracket(cls, tokens, index, brackets):
-        token = tokens[index]
-        if brackets and brackets[-1] == _ATTRIBUTE:
-            # Only parentheses count in the text of an attribute.
-            if token == '(':
-                brackets.append(_ATTRIBUTE)
-            elif token == ')' and tokens[index - 1] != '\\':
-                brackets.pop()
-        elif token in _CLOSING:
-            is_attribute = token == '(' and cls._is_attribute(tokens, index)
-            brackets.append(_ATTRIBUTE if is_attribute else _CLOSING[token])
-        else:
-            while brackets and brackets.pop() != token:
-                pass
-
-    @staticmethod
-    def _is_attribute(tokens, index):
-        """`my $parcel :Weight(5)`, but not `$express ? 5 : pick(@parcels)`"""
-        depth, has_colon = 0, False
-        for position in range(index - 1, -1, -1):
-            token = tokens[position]
-            if token in ('(', ')'):
-                depth += 1 if token == ')' else -1
-                if depth < 0:
-                    break
-            elif depth or token.isspace() or token.startswith('#'):
-                continue
-            elif token == ':':
-                has_colon = True
-            elif has_colon and token in _DECLARATIONS and tokens[position - 1] not in _SIGILS:
-                return True
-            elif token not in _SIGILS and token not in ('::', "'", '\\') and not token.isidentifier():
-                break
-        return False
 
     @classmethod
     def _after_name_prefix(cls, tokens, index):
@@ -193,8 +144,8 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         joined = start == position - 1  # `$$` and `$my`, but not `$ $` and `$$ my`
         if before == '->' or before in _SIGILS and touches and (before == '$' or not earlier.endswith(_VARIABLES)):
             return MemberName(word)  # `@until` or `@$until`, but not `@@until`
-        if word == 'elsif':
-            return word if before == '}' else _UnclearWord(word)
+        if word == 'elsif' and (before, cls._next_code(tokens, range(index + 1, len(tokens)))[0]) != ('}', '('):
+            return _UnclearWord(word)  # `my $parcel : elsif(5)` is an attribute.
         if before == '*':  # `$list->@* until $ready`
             is_control_word = earlier in _SIGILS and first == '->'
         elif before in _SIGILS:
