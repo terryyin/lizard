@@ -110,7 +110,7 @@ to the contributor in a review comment and the story waits for the next update.
 
 ### 4. The change is on master and green on every supported Python
 Type: Behavior
-Status: planned
+Status: done
 Proof: the merge commit on `origin/master`; the master run of `python-app.yml` green for 3.8, 3.13 and 3.14 on Ubuntu and Windows; the first key example on a fresh checkout of master; the acknowledgement comment URL.
 
 Behavior: given a qualified head with green hosted checks → when the PR is merged
@@ -183,10 +183,23 @@ Slice 3 (2026-12-30), PR head `8a1c0529`, pushed without force on `da7d7347`:
   UTF-8, and a name in a Latin-1 locale. Each failed before the correction.
 - The full suite passes (5977 passed, 6 skipped), and so does `make`. The comparison
   with git still has no difference, also in a Latin-1 locale. Hosted checks are green.
-- A NUL byte in a rule still differs: git ends the rule there. No text editor writes
-  such a file, so it stays.
+- A NUL byte in a rule still differs: git ends the rule there.
+
+Slice 4 (2026-12-30): PR #853 is merged as `7b84cf54`, with head `8a1c0529` as guard.
+
+- [The master run](https://github.com/terryyin/lizard/actions/runs/52666341198) of the
+  merge commit is green on Python 3.8, 3.13 and 3.14, on Ubuntu and Windows.
+- On a fresh checkout of the merge commit, the CLI analyzes `data/a.go` and skips
+  `data/tool.py`. With `--no-gitignore` it analyzes both.
+- [The acknowledgement](https://github.com/terryyin/lizard/pull/853#issuecomment-8207972727)
+  names the correction.
 
 ## Story obligations
+
+### G1. A NUL byte in a rule
+Reported: slice 1 — "A NUL byte in a rule: git cuts the rule there, Lizard does not."
+Story clause: "Git is the reference for the one `.gitignore` that Lizard reads today"
+Disposition: no user cost "Lizard analyzes the files that git keeps": a `.gitignore` is a text file, and no editor or template puts a NUL byte in a rule.
 
 ## Concern evidence
 
@@ -194,3 +207,8 @@ Slice-plan refinement was not needed: four slices, each with one outcome and one
 proof loop, and no cumulative design question, because the code under review is
 the contributor's one matcher. This review identified no remaining slice-specific
 concern. Slice 3's write path is bounded inside that slice, with its fallback.
+
+## Execution complete
+
+Product advice: no change. The merged matcher meets the goal and every key example,
+and removes a dependency. The retrospective found no correction to plan.
