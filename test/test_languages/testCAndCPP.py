@@ -1975,6 +1975,8 @@ int neighbor() { return 0; }
         source = """#define START_LIST {
 #define START_ARGUMENT Nothing<int{
 #define START_CALL call<int{
+#define ℘ START_CALL
+#define $ START_CALL
 template<int> using Nothing = void;
 template<int> int call();
 constexpr int size = 0;
@@ -1984,6 +1986,7 @@ int neighbor() { return 0; }
         for body in (
                 "{ using Other = Nothing<int<%1}>; }", "{ using Other = Nothing<int START_LIST 1}>; }",
                 "{ int START_LIST 1} > size; }", "{ int<%1 > (0)} > size; }", "{ START_CALL -1}>(); }",
+                "{ ℘ -1}>(); }", "{ $ -1}>(); }", "{\n#include \"start_call.h\"\n-1}>(); }",
                 "{ using Other = START_ARGUMENT 1}>; }",
                 "{}\n#define END /* closes\nthe list */ }>;", "{}\n#define END /\\\n*\n>;\n*/",
                 "{}\n#define END // closes ??/\n>;",
@@ -1992,7 +1995,7 @@ int neighbor() { return 0; }
             with self.subTest(body=body):
                 result = get_cpp_function_list(source.replace("BODY", body))
 
-                self.assertIn(("reset", 7), [(fn.name, fn.start_line) for fn in result])
+                self.assertIn(("reset", 9), [(fn.name, fn.start_line) for fn in result])
 
     def test_body_with_hidden_bracket_after_open_angle_in_trailing_return_type(self):
         source = """#define END_NOTHING 2>
