@@ -24,6 +24,7 @@ from .testCognitiveComplexity import cogc
     ("if (dual) first else show(if (ready) second else third)", 6),
     ("if (dual) first else second + if (ready) third else last", 6),
     ("if (if (dual) ready else open) first else second", 5),
+    ("if (if (dual) ready else open) if (last) first else second else third", 8),
     ("if (dual) first else if (if (ready) open else last) second else third", 6),
     ("if (dual) first else if (ready) if (open) second else third else last", 7),
     # Each `if` ends before the next one starts.
@@ -44,22 +45,25 @@ def test_when_in_a_loop_nests_the_conditional_in_its_subject():
     assert kotlin("for (page in pages) when (if (dual) first else second) { 1 -> if (ready) show() }") == [9, 0]
 
 
-@pytest.mark.parametrize("subject", [
-    "if (dual) pages as List<Page>? else second",
-    "pages as List<Page>? to if (dual) first else second",
-    "if (dual) pages.map { it as List<Page>? to first } else second",
-])
-def test_nullable_type_in_a_when_subject_is_no_ternary(subject):
-    assert kotlin("when (%s) { else -> show() }" % subject) == [3, 0]
-
-
-@pytest.mark.parametrize("subject", [
+@pytest.mark.parametrize("operand", [
     "when (mode) { 1 -> first\n else -> second }",
     "run { do show() while (ready); first }",
+    "pages.map { if (ready) return\n it.first }",
+    "try { first } catch (error: Error) { second } finally { show() }",
+    "pages as List<Page>? to first",
+    '"page ${if (ready) first else second}"',
 ])
-def test_other_structures_in_a_when_subject_keep_their_value(subject):
-    assert kotlin("when (%s) { 1 -> show() }" % subject) == [1, 0]
-    assert kotlin("when (if (dual) %s else third) { 1 -> show() }" % subject) == [3, 0]
+@pytest.mark.parametrize("subject", [
+    "if (dual) (%s) else third",
+    "if (dual) { %s } else { third }",
+    "if (dual) third else (%s)",
+    "show(%s, if (dual) first else third)",
+])
+def test_conditional_changes_no_other_value_in_the_subject(subject, operand):
+    [alone, _] = kotlin("when (%s) { 1 -> show() }" % operand)
+    [both, _] = kotlin("when (%s) { 1 -> show() }" % (subject % operand))
+
+    assert both == alone + 2
 
 
 @pytest.mark.parametrize("header", ["if", "while"])
