@@ -36,7 +36,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  jumps=('break', 'continue'), ternary=True, not_ternary_next=None,
                  paren_heads=True, newline_ends_statement=False,
                  nullable_types=False, nullable_followers=_NULLABLE_TYPE_FOLLOWERS,
-                 lambda_style=None,
+                 super_branches=False, lambda_style=None,
                  case_insensitive=False, nesting=True,
                  nested_functions=False, reserved_structures=False,
                  optional_chaining=False, tagged_colons=False,
@@ -65,6 +65,8 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         # ``T? x`` nullable type syntax competes with the ternary operator.
         self.nullable_types = nullable_types
         self.nullable_followers = nullable_followers
+        # ``? super`` is a ternary only when a member operator follows.
+        self.super_branches = super_branches
         # 'cpp': ``[...](...) {``;  'arrow': ``-> {`` or ``=> {``.
         self.lambda_style = lambda_style
         self.case_insensitive = case_insensitive
@@ -123,7 +125,7 @@ _PROFILES = {
     'cpp': _Profile(loops=('foreach',),         # Qt
                     lambda_style='cpp', **_C_LIKE),
     'objectivec': _Profile(loops=('foreach',), **_C_LIKE),
-    'java': _Profile(lambda_style='arrow', **_C_LIKE),
+    'java': _Profile(lambda_style='arrow', super_branches=True, **_C_LIKE),
     'csharp': _Profile(lambda_style='arrow', nullable_types=True,
                        # No ``:`` follows the name in ``T? x``.
                        nullable_followers=_NULLABLE_TYPE_FOLLOWERS - {':'}, **_C_LIKE),
