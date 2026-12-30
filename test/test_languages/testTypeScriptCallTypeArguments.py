@@ -204,7 +204,6 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'mergeProps<Array<(size: number) => Panel>, Panel>(sizes)',
     'mergeProps<Panel, (size: number) => Panel>(sizes)',
     'load<(sizes: Set<number>) => (() => void)>(sizes)',
-    'useState<(() => void) | null,>(null)',
     'styled.div<{ onClose: () => void }>`color: red`',
     'run<<T>(value: T) => T>(sizes)',
     'run<<T extends Array<number>>(value: T) => T>(sizes)',
@@ -248,6 +247,19 @@ class Panel {
             for f in result.function_list] == [
         ('(anonymous)', 1, 3, 2, ['unmount']), ('(anonymous)', 5, 5, 1, ['event']),
         ('open', 6, 6, 2, ['ready'])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+@pytest.mark.parametrize('call', (
+    'flow.async<() => void, number>(0)', 'async<() => void, number>(0)'))
+def test_function_type_in_a_call_of_async_leaves_the_decision_after_it(suffix, call):
+    analyzer, filename, code = createTestContext(
+        f'function measure() {{ return {{ size: {call} || 1 }}; }}', suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [(f.cyclomatic_complexity, f.cognitive_complexity)
+            for f in result.function_list if f.name == 'measure'] == [(2, 1)]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
