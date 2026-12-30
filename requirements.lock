@@ -30,7 +30,6 @@ mypy_extensions==1.1.0
 nh3==0.2.19
 nose==1.3.7
 packaging==24.2
-pathspec==0.12.1
 pkginfo==1.12.0
 platformdirs==4.3.6
 pluggy==1.5.0

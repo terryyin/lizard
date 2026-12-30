@@ -266,6 +266,14 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-090#lambda-argument-statement-depth. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-516.md#evidence-2026-12-21-lizard-dd-498). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+- Execution: SEED-104#gitignore-as-git at `8a1c0529`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-28; plan 086 at `eac13314`, Architecture: "No file that the plan expects to edit is over the file-size check"; `test/testFilesFilter.py` had 437 lines at the PR head that the plan reviewed.
+  - Observed effect: The refactor pass stopped after the correction was proved, and the developer had to allow the size before the commit.
+  - Inference: The plan may have judged the file size on master, where the file has 229 lines, and not on the contributor's head that the correction edits.
 
 ## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
@@ -445,6 +453,14 @@ Concrete defect. `story-obligations.md` says that a plan without obligations has
   - Evidence: 2026-12-27; plan 085 at `c67b9cb5`, last section; `story-obligations.mjs list --slice 1` answered `malformed-obligations-section`.
   - Observed effect: Delegation and delivery were refused until the coordinator removed the section from the plan.
   - Inference: Planning did not run the check on the plan that it assessed as ready.
+- Execution: SEED-104#gitignore-as-git at `8a1c0529`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-28; plan 086 at `eac13314`, last sections; `story-obligations.mjs list --slice 1` answered `malformed-obligations-section`.
+  - Observed effect: The coordinator removed the line from the plan before the first delegation. Nothing was reworked.
+  - Inference: A second plan assessed as ready with this line, one day after the first, points at planning rather than at one plan.
 
 ## DD-513 — A plan named the steps of a drop that a shared helper already did
 
