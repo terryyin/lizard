@@ -543,6 +543,52 @@ class TestJavaFieldInitializers(unittest.TestCase):
 }""")
         self.assertEqual([("Channel::width", 3)], [(f.name, f.start_line) for f in result])
 
+    def test_escape_is_read_as_its_character_before_tokens_are_grouped(self):
+        for method, expected in (
+            (r"int width() { Class<\u003f> type = null; return 1; }", ("Texture::width", 2, 1, [])),
+            (r"int width() { Map<K, \u003f extends V> map = null; return wide \u003f 1 : 2; }",
+             ("Texture::width", 2, 2, [])),
+            (r"int width() { return wide \u0026\u0026 tall ? 1 : 2; }", ("Texture::width", 2, 3, [])),
+            (r"int \u0024width(int scale) { return scale; }", ("Texture::width", 2, 1, ["scale"])),
+            (r"int \u20acwidth(int scale) { return scale; }", ("Texture::width", 2, 1, ["scale"])),
+            (r"int width(int caf\u00e9) { return 1; }", ("Texture::width", 2, 1, ["caf\u00e9"])),
+            (r"int width(int \ud835\udc65) { return 1; }", ("Texture::width", 2, 1, ["\U0001d465"])),
+        ):
+            with self.subTest(method=method):
+                self.assertEqual(
+                    [expected, ("Texture::height", 3, 1, [])], self.methods_in(method))
+
+    def test_escaped_currency_sign_keeps_the_forgiveness_of_its_method(self):
+        self.assertEqual(
+            [("Texture::height", 3, 1, [])],
+            self.methods_in(r"/* #lizard forgives */ int \u0024width(int scale) { return scale > 1 ? 2 : 3; }"))
+
+    def test_split_keyword_in_a_comment_does_not_change_other_names(self):
+        for comment in ("", "/* $new */"):
+            for method, expected in (
+                ("int width(int cost\u200d) { return 1; }", ("Texture::width", 2, 1, [])),
+                (r"int \u20acwidth(int scale) { return scale; }", ("Texture::width", 2, 1, ["scale"])),
+            ):
+                with self.subTest(comment=comment, method=method):
+                    self.assertEqual(
+                        [expected, ("Texture::height", 3, 1, [])], self.methods_in(f"{comment} {method}"))
+
+    def test_escaped_line_end_adds_no_line(self):
+        for method in (
+            r"int width() { // half\u000a return 1; }",
+            r"int width() { // half\u000d\u000a return 1; }",
+            r"int width() { Map<K,\u000a?> map = null; return 1; }",
+            r"int width() {\u000a\u000a return 1; }",
+        ):
+            with self.subTest(method=method):
+                self.assertEqual(
+                    [("Texture::width", 2, 1, []), ("Texture::height", 3, 1, [])], self.methods_in(method))
+
+    @staticmethod
+    def methods_in(method):
+        result = get_java_function_list(f"class Texture {{\n    {method}\n    int height() {{ return 1; }}\n}}")
+        return [(f.name, f.start_line, f.cyclomatic_complexity, f.parameters) for f in result]
+
     @staticmethod
     def methods_after(field):
         result = get_java_function_list(f"""class Texture {{
