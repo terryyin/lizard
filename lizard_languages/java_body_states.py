@@ -3,7 +3,7 @@ Java method-body and class-body nesting state machines.
 '''
 
 from lizard_languages.code_reader import CodeStateMachine, MemberName
-from .java import JavaStates, _JAVA_BRACE_COUNT
+from .java import JavaStates, JavaToken, _JAVA_BRACE_COUNT
 
 
 class JavaFunctionBodyStates(JavaStates):
@@ -30,7 +30,7 @@ class JavaFunctionBodyStates(JavaStates):
             self.ignore_tokens = False
             return
         if token == "new" and not isinstance(token, MemberName):
-            self.next(self._state_new)
+            self._start_new(token)
         else:
             if self._exit_with_brace_depth:
                 d = _JAVA_BRACE_COUNT.get(token)
@@ -68,7 +68,7 @@ class JavaInitializerStates(JavaStates):
         if self._try_start_a_class(token, after_annotation or self.last_token in ('{', ':')):
             return
         if token == 'new' and not isinstance(token, MemberName):
-            self.next(self._state_new)
+            self._start_new(token)
         elif token in ('(', '[', '{', '~('):  # The reader joins `~` and the next token.
             self._open_brackets += 1
         elif token in (')', ']', '}'):
@@ -179,8 +179,12 @@ class JavaClassBodyStates(JavaStates):
             self.sub_state(JavaFunctionBodyStates(self.context, True), _after_init_block, token)
             return
 
-        if token == '=' or (token == '(' and self._in_enum_constants and self._class_body_brace == 1):
+        if (token == '=' and isinstance(token, JavaToken)) or (
+                token == '(' and self._class_body_brace == 1 and isinstance(self._in_enum_constants, JavaToken)):
             self.sub_state(JavaInitializerStates(self.context))
+            return
+        if token == 'new' and not isinstance(token, MemberName):
+            self._start_new(token)
             return
 
         super()._state_global(token)
