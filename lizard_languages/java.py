@@ -23,7 +23,7 @@ _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
 _JAVA_ESCAPED_SEPARATOR = re.compile(r'\\u+00(?:2[89eE]|3[bBdD]|[57][bBdD])')
 # The tokenizer splits a name at $, other currency signs, escapes and characters that
 # Java ignores in a name (JLS 3.8), so $new and class$ need a check of their neighbors.
-_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
+_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record', 'when')
 # Starts at the split, because a search for one character is faster than for the words.
 _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
     r'[^\t-\r\x1c-#%-\[\]-~\w](?:(?:u+[0-9a-fA-F]{4})?(?:' +

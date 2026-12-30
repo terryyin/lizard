@@ -54,16 +54,10 @@ class JavaInitializerStates(JavaStates):
     def __init__(self, context):
         super().__init__(context)
         self.in_method_body = True
-        self._in_case_label = False
         self._open_brackets = 0
 
     def _state_global(self, token):
-        if self._consume_java_expression_tokens(token):
-            return
-        if token in ('case', ':', ';', '{'):
-            self._in_case_label = token == 'case'
-        # `case String record when ...` names a variable, and declares no record.
-        if not (self._in_case_label and token == 'record') and self._try_start_a_class(token):
+        if self._consume_java_expression_tokens(token) or self._try_start_a_class(token):
             return
         if token == 'new' and not isinstance(token, MemberName):
             self.next(self._state_new)
@@ -75,6 +69,32 @@ class JavaInitializerStates(JavaStates):
                 self.statemachine_return()
         elif token == ';' and self._open_brackets == 0:
             self.statemachine_return()
+
+    def _state_local_record_name(self, token):
+        if token == 'when' and not isinstance(token, MemberName):
+            self._state = self._state_record_when
+        else:
+            super()._state_local_record_name(token)
+
+    def _state_record_when(self, token):
+        """`record when(int hour) {` declares a record. `case String record when (small) ->` does not."""
+        if token == '(':
+            self._state = self._state_record_when_brackets
+            self.sub_state(JavaInitializerStates(self.context))
+        elif token.startswith('<'):
+            self._declare_record_when(token)
+        else:
+            self.next(self._state_global, token)
+
+    def _state_record_when_brackets(self, token):
+        if token in ('{', 'implements'):
+            self._declare_record_when(token)
+        else:
+            self.next(self._state_global, token)
+
+    def _declare_record_when(self, token):
+        super()._state_local_record_name('when')
+        self._state(token)
 
 
 class JavaClassBodyStates(JavaStates):
