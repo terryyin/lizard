@@ -380,6 +380,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
             r"Object layer = layers[new\u0078];",
             r"boolean named = record inst\u0061nceof String;",
             r"boolean named = check((Object) record inst\u0061nceof String);",
+            r"boolean named = check((Object) record\u0020instanceof String);",
+            r"int size = new Object[] { record\u002c 2 }.length;",
             "Consumer<String> check = record -> { int size; record.trim(); };",
             "boolean small = old" + "\u200b" * 64 + "new < 2;",
             # Python 3.8 doesn't know these characters.
@@ -446,6 +448,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for record in ("record when(int hour)", "record when(@Tag({1}) int hour) implements Clock",
                        "record when<T>(T hour)", "record when$(int hour)", "@Tag record when(int hour)",
                        r"final record wh\u0065n$(int hour)", r"final record when\u003cT>(T hour)",
+                       r"\u0040Tag record when(int hour)", r"fin\u0001al record when(int hour)",
                        r"final record when() impl\u0065ments Clock", r"final record when()\u0020"):
             with self.subTest(record=record):
                 methods = self.methods_after(
