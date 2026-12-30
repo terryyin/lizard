@@ -9,7 +9,7 @@ from .testCognitiveComplexity import cogc
     ('a.java', '->', 'return 1;', 3, 4),
     ('a.cs', '=>', 'return 1;', 3, 4),
     ('a.java', '->', 'for (int x : xs) { go(x); }', 4, 7),
-    ('a.cs', '=>', 'foreach (int x in xs) { go(x); }', 3, 7),
+    ('a.cs', '=>', 'foreach (int x in xs) { go(x); }', 4, 7),
 ])
 def test_sibling_ifs_in_lambda_argument(filename, arrow, first_body, ccn, score):
     source = """

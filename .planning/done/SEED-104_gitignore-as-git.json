@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-104#gitignore-as-git",
+  "title": "Skip the files that git ignores",
+  "completedAt": "2026-12-30T02:57:25.340Z",
+  "developer": "Terry Yin",
+  "agent": "Yumi-chan",
+  "host": "claude"
+}
