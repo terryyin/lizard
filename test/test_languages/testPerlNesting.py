@@ -260,6 +260,32 @@ class TestPerlNamesInNesting(unittest.TestCase):
                     self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
                                      perl_nesting("if ($ready) { " + name % word + " }"))
 
+    def test_words_in_attributes_are_no_control_words(self):
+        """Perl gives the text in `my $parcel :Weight(...)` to the attribute as it is."""
+        for attribute in (
+                'my $parcel :Weight(%s $late);',
+                'my $parcel :Weight(5 %s $late);',
+                'my $parcel :Weight({ %s $late });',
+                'my $parcel :Weight(} %s $late);',
+                'my $parcel :Weight(\\) %s $late);',
+                'my $parcel :Weight(({ 5 }) { %s $late });',
+                'my Parcel $parcel :Weight({ %s $late });',
+                'my ($parcel, %%late) :Weight({ %s $late });',
+                'my $parcel :Weight(5) Size({ %s $late });',
+                'my $parcel :Weight(5) :Size({ %s $late });',
+                'our $parcel : method : Weight({ %s $late });',
+                "my Main'Parcel $parcel :Weight({ %s $late });"):
+            for word in ('unless', 'until', 'elsif'):
+                with self.subTest(attribute=attribute % word):
+                    self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
+                                     perl_nesting("if ($ready) { " + attribute % word + " }"))
+
+    def test_attribute_with_the_name_elsif(self):
+        for attribute in (': elsif(5)', ':elsif(5)', ':Weight elsif(5)', ':Weight(5) : elsif(5)'):
+            with self.subTest(attribute=attribute):
+                self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)],
+                                 perl_nesting("if ($ready) { my $parcel " + attribute + "; }"))
+
     def test_sub_with_the_name_of_a_control_word(self):
         for word in ('unless', 'until', 'elsif'):
             with self.subTest(word=word):
@@ -291,14 +317,25 @@ class TestPerlNamesInNesting(unittest.TestCase):
             with self.subTest(statement=statement):
                 self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
 
-    def test_names_in_braces_are_no_decisions(self):
+    def test_clear_names_are_no_decisions(self):
         analyzer = FileAnalyzer(get_extensions(['cognitive']))
-        for name in ('${%s[0]}', '${%s{parcel}}', '@{%s[0, 1]}'):
+        for name in ('${%s[0]}', '${%s{parcel}}', '@{%s[0, 1]}', '$%s = 5', 'pick($%s)', '[$parcel{%s}]'):
             for word in ('unless', 'until', 'elsif'):
                 with self.subTest(name=name % word):
                     code = 'sub deliver { return ' + name % word + '; }'
                     function = analyzer.analyze_source_code('delivery.pl', code).function_list[0]
                     self.assertEqual((1, 0), (function.cyclomatic_complexity, function.cognitive_complexity))
+
+    def test_modifiers_near_attributes_and_ternaries(self):
+        for depth, statement in (
+                (1, 'my $parcel :Weight(5) unless $paid;'),
+                (1, 'my $parcel :Weight unless $paid;'),
+                (1, 'my $parcel :Weight({ 5 }) = 5 unless $paid;'),
+                (2, 'my $days = $express ? 5 : pick(map { track() unless $paid } @parcels);'),
+                (2, 'return $my ? $state : pick(map { track() unless $paid } @parcels);'),
+                (1, 'SEND: pick(map { track() unless $paid } @parcels);')):
+            with self.subTest(statement=statement):
+                self.assertEqual([('deliver', depth, 1), ('audit', 1, 1)], perl_nesting(statement))
 
     def test_unclear_words_still_count_as_decisions(self):
         """`* no unless $paid` is a modifier, but `no unless "check"` is not. Add no depth here."""
