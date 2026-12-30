@@ -1402,6 +1402,20 @@ int neighbor() { return 0; }
                     [(qualified_name, 2, 4, 1), ("neighbor", 5, 5, 0)],
                     [(fn.name, fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
 
+    def test_grouped_operands_after_other_template_arguments(self):
+        source = """template<int...> struct Buffer { int capacity() const; };
+template<> int Buffer<ARGUMENTS>::capacity() const { return 64; }
+int neighbor() { return 7; }
+"""
+        for arguments in ("4, (sizeof(int) < 8)", "~(1 << 4)", "(4 > 2), [] { return 8; }()"):
+            with self.subTest(arguments=arguments):
+                result = get_cpp_function_list(source.replace("ARGUMENTS", arguments))
+                qualified_name = "Buffer<" + arguments.replace(" ", "") + ">::capacity"
+
+                self.assertEqual(
+                    [(qualified_name, 2), ("neighbor", 3)],
+                    [(fn.name, fn.start_line) for fn in result])
+
     def test_alternative_groups_in_template_arguments(self):
         for declaration, name in (
                 ("template<int N, int Width = %s>\nstruct Buffer { int width() { return Width; } };\n",
