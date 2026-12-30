@@ -10,7 +10,7 @@ CPP_CONDITIONAL_ALTERNATIVES = frozenset(("elif", "elifdef", "elifndef", "else")
 CPP_CONDITIONAL_DIRECTIVES = CPP_CONDITIONAL_START | CPP_CONDITIONAL_ALTERNATIVES | {"endif"}
 
 
-def _starts_return_argument(tokens, groups, branches, directive_pattern):
+def _starts_return_argument(tokens, groups, branches, directive_pattern, allow_names):
     """Whether the brace before the tokens starts an argument of the return type.
 
     A less-than comparison can leave an unmatched angle before the real body.
@@ -22,6 +22,10 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     groups, and whether it just closed a brace that the type must continue.
     Another spelling of a directive hides the paths, so it stops the search. So
     does a line splice, or code after a comment on the line of a directive.
+
+    After a closed angle or a conditional, the open angle can be a comparison or
+    belong to another path. The brace can then be the body, and a name in it may
+    be a macro that opens another brace.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
@@ -31,12 +35,14 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     previous = "{"
     for token in tokens:
         groups, after_brace = path
-        if token.startswith("\\") or "??/" in token:
+        if "??/" in token or (token[0] in "\\#" and "\\" in token):
             return False
         if token.startswith("#"):
-            path = _return_path_after_directive(directive_pattern.match(token), path, conditionals)
+            directive = directive_pattern.match(token)
+            path = _return_path_after_directive(directive, path, conditionals)
             if path is None:
                 return False
+            allow_names = allow_names and directive.group(1) not in CPP_CONDITIONAL_DIRECTIVES
             previous = "#"
         elif previous == "#" and token[0] != "\n":
             return False
@@ -45,12 +51,16 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                 previous = token
         elif not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
-            if _stops_return_type(token, previous, groups) or (
-                    after_brace and token not in (">", "]", ",", ".", "==", "!=")):
+            if _stops_return_type(token, previous, groups):
+                return False
+            if after_brace and token not in (">", "]", ",", ".", "==", "!="):
+                return False
+            if not allow_names and "}" in groups and _NAME.match(token):
                 return False
             if not groups and token in ("{", ";"):
                 return not any(
                     other and (other[1] or "}" in other[0]) for _, others in conditionals for other in others)
+            allow_names = allow_names and not _makes_angle_unclear(token, groups)
             groups = _next_return_groups(groups, token)
             path = groups, token == "}" and groups[-1] in (">", "]")
             previous = token
@@ -74,7 +84,7 @@ def _return_path_after_directive(directive, path, conditionals):
         if any(other[0] != groups for other in others):
             return None
         path = groups, after_brace or any(other[1] for other in others)
-    elif not name or name in CPP_CONDITIONAL_DIRECTIVES or "\\" in directive.group(2):
+    elif not name or name in CPP_CONDITIONAL_DIRECTIVES:
         return None
     return path
 
@@ -87,7 +97,12 @@ def _stops_return_type(token, previous, groups):
         return True
     if token == ";":
         return groups[-1] not in (")", "}")
-    return previous + token in ("%:", "??") or groups[-1] == ">" and token in (")", "]", "}")
+    return previous + token in ("%:", "??", "<%") or groups[-1] == ">" and token in (")", "]", "}")
+
+
+def _makes_angle_unclear(token, groups):
+    """Whether a brace after the token can follow a comparison instead of an open angle."""
+    return token == ">" and groups[-1:] != ("}",)
 
 
 def _next_return_groups(groups, token):
@@ -96,15 +111,14 @@ def _next_return_groups(groups, token):
         return groups[:-1]
     end = _RETURN_GROUP_END.get(token)
     inside = groups[-1] if groups else None
-    # A macro or a digraph can close any other bracket inside these. An angle
-    # still open at a closing brace shows that this brace closes another one.
-    if end is None or end not in _RETURN_GROUPS_INSIDE.get(inside, _RETURN_GROUP_END.values()):
+    # Inside these two, a macro or a digraph can close any other bracket.
+    if end is None or (inside in (")", "}") and end != inside) or (inside == "]" and end == ">"):
         return groups
     return groups + (end,)
 
 
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
-_RETURN_GROUPS_INSIDE = {")": ")", "}": "}>", "]": ")]}"}
+_NAME = re.compile(r"[^\W\d]")
 # Two words without an operator start a statement, or one is a macro.
 _STATEMENT = re.compile(r"[\w)\]}>]\w")
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
@@ -122,6 +136,7 @@ class CLikeStates(CodeStateMachine):
         self._saved_tokens = []
         self._return_branches = []
         self._return_groups = ()
+        self._return_angle_unclear = False
 
     def try_new_function(self, name):
         self.context.try_new_function(name)
@@ -197,6 +212,7 @@ class CLikeStates(CodeStateMachine):
             self._state = self._state_throws
         elif token == '->':
             self._return_groups = ()
+            self._return_angle_unclear = False
             self._state = self._state_trailing_return
         elif token == 'noexcept':
             self._state = self._state_noexcept
@@ -242,6 +258,7 @@ class CLikeStates(CodeStateMachine):
             self._state(token)
         else:
             self._return_groups = _next_return_groups(groups, token)
+            self._return_angle_unclear = self._return_angle_unclear or _makes_angle_unclear(token, groups)
 
     def return_brace_needs_check(self):
         return (self._state == self._state_trailing_return and
@@ -249,11 +266,13 @@ class CLikeStates(CodeStateMachine):
 
     def check_return_brace(self, following, directive_pattern):
         if not _starts_return_argument(
-                following, self._return_groups, self._return_branches, directive_pattern):
+                following, self._return_groups, self._return_branches, directive_pattern,
+                not self._return_angle_unclear):
             self._return_groups = ()
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return
+        self._return_angle_unclear = in_return_type
         if directive in CPP_CONDITIONAL_START:
             self._return_branches.append(self._return_groups if in_return_type else ())
         elif self._return_branches:
