@@ -210,7 +210,7 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'run<<T extends Array<number>>(value: T) => T>(sizes)',
     'run<{ new <T>(value: T): T; close: () => void }>(sizes)',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
-    'load<{ readonly [Name in keyof Sizes as `on-${Name & string}`]?: () => Sizes[Name] }>(sizes)',
+    'load<{ readonly [Name in keyof Sizes as Exclude<Name, "auto">]?: () => Sizes[Name] }>(sizes)',
     'load<{\n  1: () => void\n  "open": () => void\n  [name: string]: () => void\n  resize(size: number): void\n}>(sizes)',
     'load<[open: () => void, close?: () => void, ...rest: (() => void)[]]>(sizes)',
     'load<({ size, limit: [first] }: Sizes, ...rest: unknown[]) => symbol>(sizes)',
@@ -248,6 +248,18 @@ class Panel {
             for f in result.function_list] == [
         ('(anonymous)', 1, 3, 2, ['unmount']), ('(anonymous)', 5, 5, 1, ['event']),
         ('open', 6, 6, 2, ['ready'])]
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_template_type_in_a_tagged_template_is_not_a_recursion(suffix):
+    source = """function label(label: <T>(text: TemplateStringsArray) => number) {
+  return label<() => `${string}`>`size`
+}"""
+    analyzer, filename, code = createTestContext(source, suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert [f.cognitive_complexity for f in result.function_list if f.name == 'label'] == [0]
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
