@@ -9,10 +9,6 @@ _BRACKETS = {'(': ')', '[': ']', '{': '}'}
 KEYWORD_TYPES = TypeScriptTypeAnnotationStates.NON_GENERIC_TYPES
 # These types cannot be the first name in `Panel.Size`.
 _UNQUALIFIED_TYPES = frozenset(('this', 'void', 'null', 'true', 'false'))
-# TSX keeps a whole template in one token. TypeScript splits it at each
-# interpolation: `slot-${Name & string}`. Only names joined by `&` or `|` pass.
-_INTERPOLATED_TYPE = r'\s*[\w$]+(?:\s*[&|]\s*[\w$]+)*\s*'
-_TEMPLATE_TYPE = re.compile(r'`(?:[^`$]|\$\{' + _INTERPOLATED_TYPE + r'\})+`')
 _LINE_BREAK = re.compile('[\r\n\u2028\u2029]')
 _RESERVED = frozenset((
     'asserts', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
@@ -122,12 +118,9 @@ class _TypeReader:
             self.items(self._tuple_element, ']')
         elif token == '{':
             self._members()
-        elif token == '`':
-            self._template()
         elif token == 'typeof':
             self._reference(self._advance(), query=True)
-        elif not (token[:1] in ('"', "'") or token[:1].isdigit()
-                  or _TEMPLATE_TYPE.fullmatch(token)):
+        elif not (token[:1] in ('"', "'") or token[:1].isdigit()):
             self._reference(token)
         while self._same_line and self._take('['):
             if not self._take(']'):
@@ -153,15 +146,6 @@ class _TypeReader:
                 query or qualified or token not in KEYWORD_TYPES):
             self._at += 1
             self.items(self.type, '>')
-
-    def _template(self):
-        while not self._take('`'):
-            if self._advance() == '${':
-                if not re.fullmatch(_INTERPOLATED_TYPE, self._advance()):
-                    raise _NotAType
-                self._expect('}')
-            elif self.at_end():
-                raise _NotAType
 
     def _tuple_element(self):
         self._take('...')
