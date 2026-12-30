@@ -1,7 +1,7 @@
 """Find where a Kotlin guard such as `if (closed) return port` ends."""
 
 _JUMPS = frozenset(('return', 'throw', 'break', 'continue'))
-_NON_OPERANDS = _JUMPS | {'in'}  # `return in ports` tests a `return` without a value.
+_NON_OPERANDS = _JUMPS | {'in', 'is', 'as'}  # `return in ports` tests a `return` without a value.
 _MEMBER_ACCESS = frozenset(('.', '?.'))
 _BEFORE_OPERAND = _MEMBER_ACCESS | {
     'return', 'throw', '=', '==', '!=', '===', '!==', '<', '<=', '>=',
