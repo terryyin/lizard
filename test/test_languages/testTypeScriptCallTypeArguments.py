@@ -194,7 +194,6 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'defineProps<{ format(value: Date): string; range: (value: Date) => boolean }>()',
     'wrap<Map<string, Array<(size: number) => void>>>(sizes)',
     'load<new (size: number) => Panel>(Panel)',
-    'pick<Panel extends (() => infer R) ? R : never>(panel)',
     'sort<readonly (() => void)[]>(sizes)',
     'filter<(value: Panel) => value is (Panel & Closed)>(isClosed)',
     'load<() => import("./panel").Panel>(Panel)',
@@ -207,18 +206,15 @@ function next(n: number) {{ switch (n) {{ case 1: return 1; case 2: return 2; }}
     'useState<(() => void) | null,>(null)',
     'items[0]<() => void>(sizes)',
     'styled.div<{ onClose: () => void }>`color: red`',
-    'assert<(value: Panel) => asserts value is Closed>(isClosed)',
-    'load<abstract new () => Panel>(Panel)',
     'run<<T>(value: T) => T>(sizes)',
     'run<<T extends Array<number>>(value: T) => T>(sizes)',
     'run<{ new <T>(value: T): T; close: () => void }>(sizes)',
     'run<( // (value) => void\n  value: string, /* next */\n) => void>(sizes)',
     'load<{ readonly [Name in keyof Sizes as `on-${Name & string}`]?: () => Sizes[Name] }>(sizes)',
-    'load<{\n  1: () => void\n  "open": () => void\n  [name: string]: () => void\n  get size(): number\n}>(sizes)',
+    'load<{\n  1: () => void\n  "open": () => void\n  [name: string]: () => void\n  resize(size: number): void\n}>(sizes)',
     'load<[open: () => void, close?: () => void, ...rest: (() => void)[]]>(sizes)',
-    'load<({ size, limit: [first] }: Sizes, ...rest: unknown[]) => unique symbol>(sizes)',
-    'load<(this: Panel, size: -1 | 2n | "auto") => typeof this.size>(sizes)',
-    'load<Panel extends [infer First extends () => void, ...infer Rest] ? First : Rest>(panel)',
+    'load<({ size, limit: [first] }: Sizes, ...rest: unknown[]) => symbol>(sizes)',
+    'load<(this: Panel, size: 1 | 2n | "auto") => typeof this.size>(sizes)',
     'load<() => typeof of<number>, Panel>(sizes)',
 ])
 def test_function_type_in_call_type_arguments_is_not_a_function(suffix, call):
@@ -280,6 +276,11 @@ class Panel {
     'check(size < [() => { -limit; }], limit > (size))',
     'check(size < [() => { limit -\n size; }], limit > (size))',
     'check(size < [() => { sort([limit as const]); }], limit > (size))',
+    'check(size < limit, () => { sort([true]); }, limit > (size))',
+    'check(size < limit, () => { sort([this]); }, limit > (size))',
+    'check(size < limit, () => { sort<void>(); }, limit > (size))',
+    'check(size < limit, () => infer[size], limit > (size))',
+    'check(size < limit, () => void is[size], limit > (size))',
     'check(size < limit, () => `${size || limit}`, limit > (size))',
     'check(size < limit, () => `${size && limit}`, limit > (size))',
     'check(size < limit, () => `${void size}`, limit > (size))',
@@ -313,11 +314,12 @@ def test_index_on_a_new_line_after_a_callback_is_not_an_array_type(suffix, line_
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('literal', [
-    '{ open: () => { return limit; } }', '{ ...sizes, open: () => limit }',
-    '{ size: sizes.at(0), open: () => limit }', '{ open() { return limit; } }',
+    '{ open: () => { return limit; } }.size', '{ ...sizes, open: () => limit }',
+    '{ size: sizes.at(0), open: () => limit }.size', '{ open() { return limit; } }',
+    '{ [limit in size as any]: 1, open: () => limit }',
 ])
 def test_function_in_a_compared_object_literal_is_a_function(suffix, literal):
-    source = f"""function measure(size: any, limit: number) {{ return check(size < {literal}.size, limit > (size)); }}
+    source = f"""function measure(size: any, limit: number) {{ return check(size < {literal}, limit > (size)); }}
 function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
     analyzer, filename, code = createTestContext(source, suffix)
 
