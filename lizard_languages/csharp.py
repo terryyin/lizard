@@ -146,6 +146,8 @@ class CSharpReader(CLikeReader):
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
 
+    branch_may_change = False
+
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
@@ -154,7 +156,12 @@ class CSharpReader(CLikeReader):
         ]
 
     def start_directive(self):
-        self.context.directive_line = self.context.current_line
+        """The next token can be in another branch, after ``#else``."""
+        self.branch_may_change = True
+
+    def multiline_comment(self, _):
+        """C# ends a ``//`` comment at U+2028, so it can hide an ``#else``."""
+        self.branch_may_change = True
 
     def preprocess(self, tokens):
         branches = switch_expressions = True
