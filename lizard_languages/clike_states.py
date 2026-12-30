@@ -20,17 +20,19 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
 
     This must hold on every path through the conditionals. A path is its open
     groups, and whether it just closed a brace that the type must continue.
+    Another spelling of a directive hides the paths, so it stops the search.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
     # current alternative. The first one skips all alternatives. It is None if
     # it does not contain the brace.
     conditionals = [((branch, False), [None]) for branch in branches]
+    previous = ""
     for token in tokens:
-        directive = directive_pattern.match(token)
         groups, after_brace = path
-        if directive:
-            directive = directive.group(1)
+        if token.startswith("#"):
+            directive = directive_pattern.match(token)
+            directive = directive and directive.group(1)
             if directive in CPP_CONDITIONAL_START:
                 conditionals.append((path, [path]))
             elif conditionals and directive in CPP_CONDITIONAL_ALTERNATIVES:
@@ -44,9 +46,11 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                 if any(other[0] != groups for other in others):
                     return False
                 path = groups, after_brace or any(other[1] for other in others)
+            else:
+                return False
         elif not token.isspace() and not token.startswith(("//", "/*")):
             token = bracket_spelling(token) or token
-            if _stops_return_type(token, groups) or (
+            if token.startswith("\\") or previous + token in ("%:", "??") or _stops_return_type(token, groups) or (
                     after_brace and token not in (">", "]", ",", ".", "==", "!=")):
                 return False
             if not groups and token in ("{", ";"):
@@ -54,6 +58,7 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
                     other and (other[1] or "}" in other[0]) for _, others in conditionals for other in others)
             groups = _next_return_groups(groups, token)
             path = groups, token == "}" and groups[-1] in (">", "]")
+            previous = token
     return False
 
 
