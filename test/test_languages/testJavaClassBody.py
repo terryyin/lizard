@@ -359,7 +359,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         self.assertEqual(
             [("Channel::Channel", 8)], [(f.name, f.start_line) for f in result if f.start_line > 4])
 
-    def test_name_that_ends_in_a_keyword_keeps_the_next_methods(self):
+    def test_name_with_a_keyword_next_to_a_currency_sign_keeps_the_next_methods(self):
         for field in (
             "boolean small = $new < 2;",
             "boolean small = this.old$new < 2;",
@@ -367,6 +367,11 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "int size = old$class + 1;",
             "int size = old\u20acenum;",
             "Object layer = old$interface;",
+            "Object layer = layers[new$];",
+            "int size = -class$;",
+            "Class<?> layer = class$(\"Layer\");",
+            "int size = enum\u20ac + old$new$size;",
+            "Runnable redraw = () -> { Layer$record layer = null; record$Row row = null; };",
             "Runnable redraw = () -> { Layer$class layer = null; };",
         ):
             with self.subTest(field=field):
@@ -375,8 +380,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
                      ("Texture::layers", 4, 4, 2, ["byName"])],
                     self.methods_after(field))
 
-    def test_name_that_ends_in_a_keyword_in_a_method_keeps_the_next_methods(self):
-        for name in ("old$new", "old$class"):
+    def test_name_with_a_keyword_next_to_a_currency_sign_in_a_method_keeps_the_next_methods(self):
+        for name in ("old$new", "new$", "old$class", "class$"):
             with self.subTest(name=name):
                 result = get_java_function_list(f"""class Texture {{
     boolean small() {{ return {name} < 2; }}
