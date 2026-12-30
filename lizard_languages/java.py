@@ -26,11 +26,11 @@ _JAVA_IGNORED = re.compile(
     '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
 # The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
 _JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
-# A name with an ignored character inside a word or after a keyword, e.g. new\u200b
-# At the end of other names, only an escaped one (\x00 in the view) belongs to the name.
-_JAVA_IGNORED_IN_NAME = re.compile(
-    rf'(?![0-9])(?:\w|{_JAVA_IGNORED.pattern})*(?:{_JAVA_IGNORED.pattern}\w+|\w\x00){_JAVA_IGNORED.pattern}*'
-    rf'|(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+')
+# A name with ignored characters. A final one belongs to it if it was an escape (\x00 in the view), after a
+# keyword, or before the next name or parenthesis.
+_JAVA_NAME = re.compile(
+    rf'(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+(?!\w)'
+    rf'|(?![0-9])\w(?:\w|{_JAVA_IGNORED.pattern})*(?:(?<=[\w\x00])|(?=\s*[\w(]))')
 # Starts at the split, because a search for one character is faster than for the words.
 _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
     r'[^\x00-#%-\x7f\w](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
@@ -51,7 +51,7 @@ def _java_tokens(source, addition):
         addition += r'|//[^\r\n]*'
         token_class = _raw_text_class(raw_source, escape_ends, offsets)
     if _has_split_name(source):
-        addition += '|' + _JAVA_IGNORED_IN_NAME.pattern
+        addition += '|' + _JAVA_NAME.pattern
         token_class = _name_class(token_class)
     if '"""' in source:
         addition = _JAVA_TEXT_BLOCK + addition
@@ -74,7 +74,7 @@ def _raw_text_class(raw_source, escape_ends, offsets):
 def _name_class(token_class):
     def name_class(match):
         token = token_class(match) if token_class else match.group()
-        if _JAVA_IGNORED_IN_NAME.fullmatch(token):
+        if token[0] == '_' or token[0].isalpha():
             token = _JAVA_IGNORED.sub('', token)
         if token in _JAVA_SPLIT_KEYWORDS:
             start, end = match.span()
@@ -86,7 +86,7 @@ def _name_class(token_class):
 
 def _is_split(char):
     # Outside comments and literals, non-ASCII characters belong to names.
-    return char == '$' or (char > '\x7f' and not char.isspace())
+    return char == '$' or (char > '\x7f' and not char.isspace()) or _JAVA_IGNORED.match(char)
 
 
 def _has_split_name(source):
