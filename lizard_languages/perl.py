@@ -18,10 +18,13 @@ _DOCUMENTATION = (
 _BRANCH_WORDS = frozenset(('unless', 'until', 'elsif'))
 # A hash key or a label ends with one of these. A condition never starts with `;`.
 _AFTER_NAME = frozenset(('=>', '}', ':', ';'))
-_SIGILS = NAME_PREFIXES - frozenset(('->', '::'))
-# These can declare `until`. In `$main'until`, the `'` is an old form of `::`.
-_DECLARATIONS = frozenset((
-    'sub', 'method', 'package', 'class', 'use', 'no', 'my', 'our', 'state', "'"))
+_SIGILS = NAME_PREFIXES - frozenset(('->', '::')) | frozenset('*')
+# The last characters of variables such as `$@` and `@*`.
+_VARIABLES = tuple('$@%&*')
+# These can declare `until`.
+_DECLARATIONS = frozenset(('sub', 'method', 'package', 'class', 'use', 'no', 'my', 'our', 'state'))
+# After one of these, `%` and `&` start a variable or a call. Elsewhere they can be operators.
+_BEFORE_TERM = frozenset(('\\', '(', ',', '=', 'return'))
 
 
 class _UnclearWord(str):
@@ -129,18 +132,21 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
         word = tokens[index]
         before, position = cls._next_code(tokens, range(index - 1, -1, -1))
         earlier, start = cls._next_code(tokens, range(position - 1, -1, -1))
-        if before in _SIGILS:
-            if earlier not in _SIGILS and earlier != '*' or before == '$' and position == index - 1:
-                return MemberName(word)  # `@until` or `@$until`
+        first = cls._next_code(tokens, range(start - 1, -1, -1))[0]
+        before, earlier = before or '', earlier or ''
+        touches = position == index - 1
+        if before == '->' or before in _SIGILS and touches and (before == '$' or not earlier.endswith(_VARIABLES)):
+            return MemberName(word)  # `@until` or `@$until`, but not `@@until`
+        if before == '*':  # `$list->@* until $ready`
+            is_control_word = earlier in _SIGILS and first == '->'
+        elif before in _SIGILS:
             is_control_word = before == earlier == '$'  # `$$ until $ready` reads the process ID.
-        elif before == '*':  # `$list->@* until $ready`
-            is_control_word = earlier in _SIGILS and cls._next_code(tokens, range(start - 1, -1, -1))[0] == '->'
         elif before in _DECLARATIONS:  # `$state until $ready`
-            is_control_word = earlier in _SIGILS or earlier == '->'
-        elif before == '->':
-            return MemberName(word)
-        else:  # `main:: until $ready` or `$::until`
-            is_control_word = before != '::' and (before != ':' or earlier != '$:')
+            is_control_word = (earlier in ('$', '@') or earlier in _SIGILS and first in _BEFORE_TERM
+                               or earlier == '->' and first not in _SIGILS)
+        else:  # `main:: until $ready`, `$main'until`, `$::until` or `$$->until`
+            is_control_word = (before not in ('::', '>') and before.lstrip('*') not in _DECLARATIONS
+                               and not (touches and before.endswith(("'", ':'))))
         return word if is_control_word else _UnclearWord(word)
 
     @staticmethod
