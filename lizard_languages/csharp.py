@@ -108,7 +108,8 @@ def _mark_switch_arms(tokens):
 # continuation and no comment in a directive.
 _DIRECTIVE_BRANCH = re.compile(
     r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
-_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*:")
+# A ``:`` or ``name:`` that can follow a directive and its comments.
+_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*(?:[^\s:/]+[^\S\n]*)?:")
 
 
 def _can_hide_branch(token, previous):
@@ -165,7 +166,7 @@ class CSharpReader(CLikeReader):
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
 
-    # Whether a branch started between ``? name`` and ``:`` so far in the file.
+    # Whether a branch started inside ``? name :`` so far in the file.
     has_split_name = False
 
     def __init__(self, context):
@@ -191,7 +192,7 @@ class CSharpReader(CLikeReader):
         return _mark_switch_arms(tokens) if switch_expressions else tokens
 
     def _find_split_names(self, tokens):
-        """Note a ``:`` that can be in another ``#if`` branch than ``T? name``.
+        """Note a ``:`` that can be in another ``#if`` branch than ``T?``.
         Later extensions can hold or copy tokens, so note it before them."""
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
