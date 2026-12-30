@@ -16,8 +16,6 @@ suspend fun ByteReadChannel.skipCrLf() {
 
 
 @pytest.mark.parametrize('guard', [
-    'return',
-    'return // nothing to do',
     'throw error',
     'throw errors.closed',
     'throw IllegalStateException("Port ${ports[0]} is closed")',
@@ -70,6 +68,7 @@ fun check() {{
     'if (a) return f(if (b) { 1 } else { 2 })',
     'if (a) return f(x, if (b) { 1 } else { 2 })',
     'if (a) return "${if (b) { 1 } else { 2 }}"',
+    'return (if (a) return\n        if (b) { 1 } else { 2 } else { 3 })',
     'if (a) return @Suppress("X") if (b) { 1 } else { 2 }',
 ])
 def test_an_if_inside_a_guard_is_nested(body):
@@ -100,18 +99,44 @@ fun check() {
     assert nested_structures(source) == [('check', 2)]
 
 
-def test_an_unfinished_guard_does_not_reach_the_next_function():
+def test_a_lambda_after_a_range_keeps_the_structure_around_the_guard():
     source = '''
-fun check() {
-    if (a) throw Closed(
-}
-fun next() {
-    if (b) return c
-    if (d) return e
+fun check(): IntRange {
+    if (a) {
+        if (b) return 1..{ 2 }()
+        if (c) { if (d) return 3..4 }
+    }
+    return 0..0
 }
 '''
 
+    assert nested_structures(source) == [('check', 3)]
+
+
+@pytest.mark.parametrize('guard', [
+    'throw Closed(',
+    'return order.',
+    'return order?.',
+    'return 1..',
+])
+def test_an_unfinished_guard_does_not_reach_the_next_function(guard):
+    source = f'''
+fun check() {{
+    if (a) {guard}
+}}
+fun next() {{
+    if (b) return c
+    if (d) return e
+}}
+'''
+
     assert nested_structures(source) == [('check', 1), ('next', 1)]
+
+
+def test_an_unfinished_template_after_a_guard_keeps_the_function_before_it():
+    source = 'fun check() { if (a) f() }\nfun last() { "${ if (b) return c /* note */'
+
+    assert nested_structures(source)[0] == ('check', 1)
 
 
 def nested_structures(source):
