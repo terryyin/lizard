@@ -1997,6 +1997,17 @@ int neighbor(void) { return 1; }
             [(1, 4, 1), (5, 5, 0)],
             [(fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
 
+    def test_function_returning_c_tag_array_from_another_header(self):
+        result = analyze_file.analyze_source_code("settings.h", """struct alignas (*find_values(int bytes))[2] {
+    return bytes ? values : 0;
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+        self.assertEqual(
+            [(1, 3, 1, 2), (4, 4, 0, 1)],
+            [(fn.start_line, fn.end_line, fn.parameter_count, fn.cyclomatic_complexity) for fn in result])
+
     def test_attribute_after_class_alignment(self):
         result = get_cpp_function_list("""struct alignas(32) [[deprecated]] CacheLine {
     unsigned size() const { return 32; }
