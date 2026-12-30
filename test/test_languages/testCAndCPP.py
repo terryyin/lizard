@@ -1807,6 +1807,111 @@ class Test_Preprocessing(unittest.TestCase):
                     [("first", 1, 1), ("neighbor", 2, 2)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_closing_bracket_in_another_spelling_in_trailing_return_type(self):
+        source = """#define END_LIST }
+#define END_INDEX ]
+#define END_GROUP )
+constexpr int sizes[3]{};
+template<auto...> struct Tag {};
+auto make_tag() -> RETURN_TYPE {
+    return {};
+}
+int neighbor() { return 0; }
+"""
+        for return_type in (
+                "decltype(int{1%>)", "decltype(int{1%\\\n>)", "decltype(int{1 END_LIST)",
+                "decltype(sizes[0 END_INDEX)", "Tag<sizes[0 END_INDEX>",
+                "Tag<int{sizes[0 END_INDEX}>", "Tag<int{(1 END_GROUP}>"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
+
+                end = 8 + return_type.count("\n")
+                self.assertEqual(
+                    [("make_tag", 6, end), ("neighbor", end + 1, end + 1)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_function_after_unclosed_argument_in_trailing_return_type(self):
+        source = """#define END_LIST }
+#define START_GROUP (
+#define END_GROUP )
+
+template<auto...> struct Tag {};
+auto make_tag() -> Tag<int{1}, ARGUMENT>ENDING
+int neighbor() { return 0; }
+"""
+        for argument in ("int{2%>", "int{2 END_LIST", "(2 END_GROUP", "START_GROUP 2), (3 END_GROUP"):
+            for ending in (";", " { return {}; }"):
+                with self.subTest(argument=argument, ending=ending):
+                    result = get_cpp_function_list(
+                        source.replace("ARGUMENT", argument).replace("ENDING", ending))
+
+                    self.assertIn(("neighbor", 7), [(fn.name, fn.start_line) for fn in result])
+
+    def test_declaration_with_index_closed_by_macro_in_trailing_return_type(self):
+        result = get_cpp_function_list("""#define END_INDEX ]
+constexpr int sizes[3]{};
+template<auto> struct Tag {};
+auto declare_tag() -> Tag<sizes[0 END_INDEX>;
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual([("neighbor", 5, 5)], [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_empty_body_before_global_scope_after_trailing_return_type(self):
+        result = get_cpp_function_list("""struct Text {};
+template<bool, class T> struct Select {};
+template<int Size>
+auto compare() -> Select<Size < 4, int> {}
+::Text read_text() { return {}; }
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("compare", 4, 4), ("read_text", 5, 5), ("neighbor", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_braced_arguments_around_groups_in_trailing_return_type(self):
+        source = """constexpr int sizes[3]{};
+template<auto...> struct Tag {};
+auto make_tag() -> Tag<ARGUMENTS> {
+    return {};
+}
+int neighbor() { return 0; }
+"""
+        for arguments in (
+                "sizes[2 > 3], int{1}", "sizes[int{1}]", "sizes[(int{1})]",
+                "int{1}, (2), int{3}", "int{1}, ([] { return 2; }())"):
+            with self.subTest(arguments=arguments):
+                result = get_cpp_function_list(source.replace("ARGUMENTS", arguments))
+
+                self.assertEqual(
+                    [("make_tag", 3, 5), ("neighbor", 6, 6)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_alternative_braced_arguments_in_trailing_return_type(self):
+        source = """template<auto...> struct Tag {};
+auto make_tag() -> Tag<
+#if WIDE
+    WIDE_ARGUMENT
+#else
+    NARROW_ARGUMENT
+#endif
+    END {
+    return {};
+}
+int neighbor() { return 0; }
+"""
+        for wide, narrow, end in (
+                ("int{8}", "int{4}", ">"), ("int{8}, Tag<int", "int{4}, Tag<char", ">>")):
+            with self.subTest(wide=wide):
+                result = get_cpp_function_list(
+                    source.replace("WIDE_ARGUMENT", wide)
+                    .replace("NARROW_ARGUMENT", narrow).replace("END", end))
+
+                self.assertEqual(
+                    [("make_tag", 2, 10), ("neighbor", 11, 11)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_alternative_groups_in_trailing_return_type(self):
         source = """template<class T>
 auto lookup(T& value) BEFORE_ARROW
