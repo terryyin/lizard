@@ -203,7 +203,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         current_pos = 0
         after_tags = False
         # A short tag can come before a class name: ``<?phpself::f()``.
-        opening_tag = re.compile(r"\<\?(?:php(?!(?:self|static)\b))?")
+        opening_tag = re.compile(r"\<\?(?:php(?!(?i:self|static)\b))?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
