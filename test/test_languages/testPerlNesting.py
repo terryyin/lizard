@@ -230,6 +230,11 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'use %s qw(check);',
                 'no %s;',
                 'my %s $parcel = 5;',
+                'state %s $parcel = 5;',
+                'CORE::my %s $parcel = 5;',
+                'CORE::no %s "check";',
+                'my $rest = $sum %%* %s + 1;',
+                'method %s { 5 }',
                 '&%s(5);',
                 'my $ %s = 5;',
                 'my %%options = (%s # the state\n => 5);',
@@ -256,8 +261,18 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 '$name = $sub unless $name;', '$name = $package unless $name;',
                 'return unless ::ready();', 'return $parcels->@* unless $paid;',
                 'return $parcels->&* unless $paid;',
-                'return %* unless $paid;',
+                'return \\%state unless $paid;',
                 'return $no unless $paid;',
                 'return $parcels->use unless $paid;'):
             with self.subTest(statement=statement):
                 self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
+
+    def test_unclear_words_still_count_as_decisions(self):
+        """`* no unless $paid` is a modifier, but `no unless "check"` is not. Add no depth here."""
+        analyzer = FileAnalyzer(get_extensions(['nd', 'ns', 'cognitive']))
+        for value in ('* no', "$main'no", '@ *', '% *', 'state', '@$', '%%', 'main:: # all\n'):
+            for word in ('unless', 'until'):
+                with self.subTest(value=value, word=word):
+                    code = 'sub deliver { return %s %s $paid; }' % (value, word)
+                    function = analyzer.analyze_source_code('delivery.pl', code).function_list[0]
+                    self.assertEqual((2, 1), (function.cyclomatic_complexity, function.cognitive_complexity))
