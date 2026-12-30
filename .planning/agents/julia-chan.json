@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "agent": "Julia-chan",
+  "email": "julia-chan@example.org",
+  "identity": "SEED-106#ad-hoc-work",
+  "mode": "trunk",
+  "branch": "origin/master",
+  "host": "claude"
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-102#go-declaration-without-body",
+  "title": "Report the Go function that follows a declaration without a body",
+  "completedAt": "2026-12-27T07:39:45.821Z",
+  "developer": "Terry Yin",
+  "agent": "Mana-chan",
+  "host": "claude"
+}

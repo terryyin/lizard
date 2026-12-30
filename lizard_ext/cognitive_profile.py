@@ -118,8 +118,7 @@ _PROFILES = {
                     lambda_style='cpp', **_C_LIKE),
     'objectivec': _Profile(loops=('foreach',), **_C_LIKE),
     'java': _Profile(lambda_style='arrow', **_C_LIKE),
-    'csharp': _Profile(loops=('foreach',), lambda_style='arrow',
-                       nullable_types=True, **_C_LIKE),
+    'csharp': _Profile(lambda_style='arrow', nullable_types=True, **_C_LIKE),
     'javascript': _Profile(**_JS_LIKE),
     'typescript': _Profile(**_JS_LIKE),
     'tsx': _Profile(**_JS_LIKE),
@@ -171,7 +170,7 @@ _PYTHON = _Profile(switches=('match',))
 _GATED_LANGUAGES = frozenset(('cpp', 'java', 'csharp', 'objectivec', 'ttcn'))
 
 _UNARY_OR_COALESCING = frozenset((
-    'not', '!', 'orelse', '.NOT.', '.not.', '??'))
+    'not', '!', 'orelse', '.NOT.', '.not.', '??', '%||%'))
 
 # After these the memory of the current logical operator sequence is
 # dropped, so that ``a && b; c && d`` counts as two sequences.

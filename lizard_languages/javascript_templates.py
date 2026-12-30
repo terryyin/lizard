@@ -164,7 +164,7 @@ def template_tokens(source, addition='', token_class=None, split=True,
     """Tokenize ordinary spans normally; TSX retains atomic template tokens.
     JSX text such as `<>#{tag}</>` passes macros=False: its '#' is text,
     not a preprocessor line swallowing the rest of the line."""
-    pattern = compiled_token_pattern(addition)
+    pattern = compiled_token_pattern(addition, source)
     pos = 0
     if '`' in source:
         for start, end, expressions in _template_spans(source):
