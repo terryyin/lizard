@@ -21,6 +21,8 @@ suspend fun ByteReadChannel.skipCrLf() {
     'throw IllegalStateException("Port ${ports[0]} is closed")',
     'return null',
     'return -1',
+    'return 1.5f',
+    'return 0xFFuL',
     'return "closed"',
     'return "${host}:closed"',
     'return ports[0]',
@@ -54,6 +56,8 @@ fun check() {{
 
 @pytest.mark.parametrize('body', [
     'if (a) return x or\n        if (b) { 1 } else { 2 }',
+    'if (a) return 1or\n        if (b) { 1 } else { 2 }',
+    'if (a) return 0x1For\n        if (b) { 1 } else { 2 }',
     'if (a) return f() or\n        if (b) { 1 } else { 2 }',
     'if (a) return x!! or\n        if (b) { 1 } else { 2 }',
     'if (a) return f()!! or\n        if (b) { 1 } else { 2 }',
@@ -108,7 +112,8 @@ fun check() {
 def test_an_if_after_a_range_does_not_end_the_guard(dots):
     source = f'''
 fun check(): IntRange {{
-    if (a) return 1{dots}if (b) if (c) {{ 2 }} else 3 else 4
+    if (a) return 1{dots}if (b)
+        if (c) {{ 2 }} else 3 else 4
     return 0..0
 }}
 '''
