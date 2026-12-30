@@ -1941,6 +1941,36 @@ unsigned capacity() { return cache.size(); }
             [("size", 3, 3), ("capacity", 6, 6)],
             [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_function_try_block_in_aligned_class(self):
+        result = get_cpp_function_list("""struct alignas(32) CacheLine {
+    CacheLine() try : used(load()) {
+    } catch (const Error &error) {
+        report(error);
+    }
+    unsigned size() const { return used; }
+};
+
+unsigned capacity() { return CacheLine{}.size(); }
+""")
+
+        self.assertEqual(
+            [("CacheLine::CacheLine", 2, 5, 2), ("CacheLine::size", 6, 6, 1), ("capacity", 9, 9, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_c_tag_named_alignas(self):
+        result = analyze_file.analyze_source_code("settings.c", """struct alignas { int bytes; };
+struct alignas (read_value)(int bytes) {
+    if (bytes < 0)
+        bytes = 0;
+    return (struct alignas){bytes};
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+        self.assertEqual(
+            [(2, 6, 2, ["bytes"]), (7, 7, 1, [])],
+            [(fn.start_line, fn.end_line, fn.cyclomatic_complexity, fn.parameters) for fn in result])
+
     def test_function(self):
         result = get_cpp_function_list("void foo() [[noreturn]] {}")
         self.assertEqual(1, len(result))
