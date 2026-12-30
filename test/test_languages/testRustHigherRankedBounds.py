@@ -159,6 +159,18 @@ def test_open_comments_in_a_shebang_are_read_in_linear_time():
     assert process_time() - start < 2
 
 
+def test_attributes_that_hide_a_bracket_are_read_in_linear_time():
+    comments = "stringify! {\n" + "#[for<// ]\n" * 6000 + "}\n"
+    strings = "stringify! {\n" + '#["]//" for<\n' * 6000 + "}\n"
+    source = comments + strings + "pub fn next(ready: bool) { if ready { run(); } }\n"
+    start = process_time()
+
+    result = metrics(source)
+
+    assert result == [('next', 2, 1, 1, 1)]
+    assert process_time() - start < 2
+
+
 def metrics(source):
     analyze = FileAnalyzer(get_extensions(['nd', 'ns', 'cognitive'])).analyze_source_code
     return [
