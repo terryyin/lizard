@@ -18,10 +18,11 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     # In a pattern, one of these comes before the last name or number.
     # The first arm has no token before it.
     _BEFORE_PATTERN_NAME = frozenset((
-        '', ',', '}', '|', '::', '&', '&&', '@', '-', '..=', 'ref', 'mut'))
+        '', ',', '}', '|', '::', '&', '&&', '@', '-', '..', '..=', 'ref', 'mut'))
     # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
-    # In match arms, the token before the last one.
+    # In match arms, the token before the last one. In `$mut plus` it is the `$`,
+    # because that `mut` is not in a pattern.
     _token_before_last = ''
 
     def __init__(self, context, in_match_arms=False):
@@ -63,7 +64,9 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 
     def _state_global(self, token):
         if self._in_match_arms:
-            self._token_before_last = self.last_token or ''
+            last = self.last_token or ''
+            if last not in ('ref', 'mut') or self._token_before_last in self._BEFORE_PATTERN_NAME:
+                self._token_before_last = last
         if token == '=>':
             if self._in_match_arms:
                 if self._seen_match_arm:
