@@ -37,7 +37,7 @@ _ATTRIBUTE_OPEN = (
 _BINDER_TRIVIA = r'(?:\s|/\*(?:[^*/]|\*(?!/)|/(?!\*))*\*/|//[^\n]*\n)*'
 _BINDER = (
     r"(?P<rust_binder>for)(?=" + _BINDER_TRIVIA + "<" + _BINDER_TRIVIA +
-    r"(?:['>]|\#" + _BINDER_TRIVIA + r"\[))"
+    r"(?:>|(?:\#" + _BINDER_TRIVIA + r"\[[^\[\]]*\]" + _BINDER_TRIVIA + ")*'))"
 )
 # This search also reads comments, so it does not skip them. That keeps it linear.
 _MAY_HAVE_BINDER = re.compile(r"\bfor\s*(?:/|<\s*['>\#/])")
@@ -92,18 +92,18 @@ class RustReader(CodeReader, CCppCommentsMixin):
         if raw_strings:
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
-        binders = token_class is None and _MAY_HAVE_BINDER.search(source_code)
-        if binders:
-            addition = '|' + _BINDER + addition
+        binder = ''
+        if token_class is None and _MAY_HAVE_BINDER.search(source_code):
+            binder = '|' + _BINDER
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN + binder, source_code)
             return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN + binder, source_code)
             return _rust_tokens(pattern.finditer(source_code))
-        if token_class is None and (raw_strings or binders):
+        if token_class is None and (raw_strings or binder):
             token_class = _rust_token_text
-        return CodeReader.generate_tokens(source_code, addition, token_class)
+        return CodeReader.generate_tokens(source_code, addition + binder, token_class)
 
     def preprocess(self, tokens):
         """Normalize macro interpolations, empty closure openers and tuple fields."""
