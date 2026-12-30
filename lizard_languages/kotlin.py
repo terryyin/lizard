@@ -12,7 +12,6 @@ from .kotlin_expression_body import ExpressionBodyEnds, _code_tokens
 from .kotlin_literals import TemplateTokens, string_tokens
 from .kotlin_states import KotlinStates
 from .kotlin_templates import TemplateStates
-from .kotlin_unbraced_body import UnbracedBody
 from .swift import SwiftReplaceLabel
 from .token_pattern import compiled_token_pattern, tokens_from_matches
 
@@ -165,7 +164,6 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         super(KotlinReader, self).__init__(context)
         self._expression_bodies = []
         self._statement_ends = None
-        self.unbraced_body = UnbracedBody(context, self._is_infix_receiver, self._breaks_statement_between)
         self._templates = None
         self.parallel_states = [KotlinStates(
             context, expression_bodies=self._expression_bodies)]
@@ -241,7 +239,6 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if line != self._comment_end:
             self._comment_start = line
         self._comment_end = line + extra_lines
-        self.unbraced_body.skip_lines(extra_lines)
 
     def starts_statement(self, token, previous_line):
         return ((token[0].isalnum() or token[0] in '_`')
