@@ -295,6 +295,22 @@ function after() {}""" % (prefix, end))
 
 
 @SUFFIXES
+def test_parameter_default_of_a_returned_arrow_in_a_case_block_is_a_decision(suffix):
+    analyze = createTestContext(suffix)
+
+    functions = analyze("""function run(kind) {
+  switch (kind) {
+    case 'load': {
+      const load = (kind) => ({ size = 1 }) => size;
+    }
+  }
+}""")
+
+    assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
+        ('load', 4, 4, 2), ('run', 1, 7, 2)]
+
+
+@SUFFIXES
 def test_condition_in_an_argument_in_a_case_block_adds_to_the_nesting_metrics(suffix):
     analyze = createTestContext(suffix, 'cognitive', 'nd')
 
