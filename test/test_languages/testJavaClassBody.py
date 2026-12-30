@@ -571,6 +571,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
             r"int width\udb40\udc01(int scale) { return scale; }",
             r"int width(int scale\u200d) { return scale; }",
             r"int width(int scale\ufeff\u200d) { return scale; }",
+            r"int width(int scale) { Object old = $\u0001new; return scale; }",
+            "int width(int scale) { Object old = $\u0001new; return scale; }",
             r"int width(int scale) { /* *\u200b/ { */ return scale; }",
             r"""int width(int scale) { return "\u200b{".length(); }""",
         ):
@@ -578,6 +580,18 @@ class TestJavaFieldInitializers(unittest.TestCase):
                 self.assertEqual(
                     [("Texture::width", 2, 1, ["scale"]), ("Texture::height", 3, 1, [])],
                     self.methods_in(method))
+
+    def test_ignored_character_before_the_next_name_or_parenthesis_belongs_to_the_name(self):
+        for field, method in (
+            ("int size = new Box() { boolean small\u200b() { return width < 1; } }.size();", "(anonymous)::small"),
+            ("Runnable draw = () -> { record Pen(int size) { int draw\u007f\u200b () { return 1; } } };", "Pen::draw"),
+            ("Runnable draw = () -> { @Fast\u00ad record Pen(int size) { int draw() { return 1; } } };", "Pen::draw"),
+            ("Runnable draw = () -> { final\ufeff record Pen() { int draw() { return 1; } } };", "Pen::draw"),
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [(method, 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+                    [found[:2] for found in self.methods_after(field)])
 
     def test_split_keyword_in_a_comment_does_not_change_other_names(self):
         for comment in ("", "/* $new */"):
