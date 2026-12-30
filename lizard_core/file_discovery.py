@@ -48,7 +48,9 @@ def get_all_source_files(paths, exclude_patterns, lans, use_gitignore=True):
             gitignore_path = os.path.join(path, '.gitignore')
             if os.path.exists(gitignore_path):
                 # Only a line feed ends a line in git.
-                gitignore_file = auto_read(gitignore_path, newline='')
+                gitignore_file = auto_read(
+                    gitignore_path, newline='',
+                    encoding='utf-8', errors='surrogateescape')
                 gitignore_spec = _build_gitignore_spec(
                     gitignore_file.split('\n'))
                 base_path = path

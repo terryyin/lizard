@@ -2,8 +2,8 @@
 The rules of one .gitignore file (https://git-scm.com/docs/gitignore).
 Git is the reference, also where it differs from its documentation.
 """
+import os
 import re
-import sys
 from functools import lru_cache
 from itertools import groupby
 from operator import itemgetter
@@ -27,9 +27,14 @@ _CHARACTER_KINDS = {
 
 
 class GitignoreRules:
+    '''
+    Takes lines that were read as UTF-8 with "surrogateescape". Git compares
+    bytes, so rules and paths get one character for each byte.
+    '''
     def __init__(self, lines):
-        rules = [_rule(_as_bytes(line)) for line in lines
-                 if line and not line.startswith('#')]
+        rules = [
+            _rule(line.encode('utf-8', 'surrogateescape').decode('latin-1'))
+            for line in lines if line and not line.startswith('#')]
         # The last rule that matches decides. Neighbours that agree share
         # regexes, because their order makes no difference.
         self._groups = [
@@ -44,7 +49,7 @@ class GitignoreRules:
 
     def match_file(self, path):
         '''A file is ignored when it or one of its directories is.'''
-        path = _as_bytes(path)
+        path = os.fsencode(path).decode('latin-1')
         directories = [
             path[:i + 1] for i, char in enumerate(path) if char == '/']
         if path.startswith('../'):
@@ -61,12 +66,6 @@ class GitignoreRules:
                 if regex.fullmatch(level, start):
                     return ignores
         return False
-
-
-def _as_bytes(text):
-    '''One character for each byte, because git compares bytes.'''
-    return text.encode(
-        'utf-8', sys.getfilesystemencodeerrors()).decode('latin-1')
 
 
 def _rule(line):

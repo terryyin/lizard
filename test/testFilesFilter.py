@@ -1,6 +1,5 @@
 import unittest
 import platform
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -173,6 +172,15 @@ class TestFilesFilter(unittest.TestCase):
                 'caf\u00e9.py': True,
                 'na\u00eff.py': False,
             }),
+            ('caf\u00e9/\n', {
+                'caf\u00e9/a.py': False,
+                'cafe/a.py': True,
+            }),
+            # The first rule has a byte that is not UTF-8.
+            ('*\udce9\n*.tmp.py\n', {
+                'a.py': True,
+                'a.tmp.py': False,
+            }),
         ]
         for gitignore, files in cases:
             with self.subTest(gitignore=gitignore):
@@ -198,15 +206,18 @@ class TestFilesFilter(unittest.TestCase):
         self.assertEqual(
             {'app.py', '../other/app.py', '../other/src/a.py'}, kept)
 
-    @patch.object(sys, "getfilesystemencodeerrors", return_value="surrogatepass")
-    @patch('lizard_core.file_discovery.md5_hash_file', return_value=None)
-    @patch.object(os, "walk")
-    def test_gitignore_accepts_a_windows_name_that_is_not_text(self, walk, *_):
-        with TemporaryDirectory() as directory:
-            (Path(directory) / '.gitignore').write_text('*.tmp.py\n', encoding='utf-8')
-            walk.return_value = [(directory, [], ['a\ud800.py', 'a\ud800.tmp.py'])]
-            files = list(get_all_source_files([directory], [], []))
-            self.assertEqual([os.path.join(directory, 'a\ud800.py')], files)
+    def test_gitignore_accepts_a_windows_name_that_is_not_text(self):
+        kept = self._kept_names(
+            '*.tmp.py\n', ['a\ud800.py', 'a\ud800.tmp.py'],
+            lambda name: name.encode('utf-8', 'surrogatepass'))
+        self.assertEqual(['a\ud800.py'], kept)
+
+    def test_gitignore_compares_the_bytes_of_a_name_in_a_latin_1_locale(self):
+        cafe = 'caf\u00e9.py'.encode('utf-8').decode('latin-1')
+        kept = self._kept_names(
+            'caf\u00e9.py\n', [cafe, 'cafe.py'],
+            lambda name: name.encode('latin-1'))
+        self.assertEqual(['cafe.py'], kept)
 
     @patch.object(os.path, "relpath", side_effect=ValueError("path is on mount 'D:', start on mount 'C:'"))
     @patch.object(os.path, "exists", side_effect=lambda path: path.startswith('C:/src'))
@@ -217,6 +228,17 @@ class TestFilesFilter(unittest.TestCase):
         self.assertIn("D:/file.py", list(files))
 
     @staticmethod
+    def _kept_names(gitignore, names, fsencode):
+        '''For names that the file system of this machine may not have.'''
+        with TemporaryDirectory() as directory:
+            (Path(directory) / '.gitignore').write_bytes(gitignore.encode('utf-8'))
+            with patch.object(os, "walk", return_value=[(directory, [], names)]), \
+                    patch.object(os, "fsencode", side_effect=fsencode), \
+                    patch('lizard_core.file_discovery.md5_hash_file', return_value=None):
+                kept = list(get_all_source_files([directory], [], []))
+            return [os.path.relpath(path, directory) for path in kept]
+
+    @staticmethod
     def _kept_files(gitignore, files, roots=('.',), other_gitignore=None):
         with TemporaryDirectory() as directory:
             root = Path(directory) / 'project'
@@ -224,7 +246,8 @@ class TestFilesFilter(unittest.TestCase):
                 source_file = root / path
                 source_file.parent.mkdir(parents=True, exist_ok=True)
                 source_file.write_text('value = %d\n' % index, encoding='utf-8')
-            (root / '.gitignore').write_bytes(gitignore.encode('utf-8'))
+            (root / '.gitignore').write_bytes(
+                gitignore.encode('utf-8', 'surrogateescape'))
             if other_gitignore:
                 (root / roots[-1] / '.gitignore').write_text(
                     other_gitignore, encoding='utf-8')
