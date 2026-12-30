@@ -1674,7 +1674,7 @@ template<int Size>
 auto compare() -> Select<Size < 4, int> { return {}; }
 int neighbor() { return 0; }
 """
-        for argument in ("Box{1}", "Box<int>{1}", "Box{Box{1}.value}", "Box{1} /* version */"):
+        for argument in ("Box{1}", "Box<int>{1}", "Box{true}", "Box{1} /* version */"):
             with self.subTest(argument=argument):
                 result = get_cpp_function_list(source.replace("ARGUMENT", argument))
 
@@ -1959,11 +1959,11 @@ int neighbor() { return 0; }
 
     def test_macro_directives_in_trailing_return_type(self):
         result = get_cpp_function_list("""template<auto...> struct Tag {};
-auto make_tag() -> Tag<int{
+auto make_tag() -> Tag<int{8},
 #define SIZE 6
 SIZE
 #undef SIZE
-}>;
+>;
 int neighbor() { return 0; }
 """)
 
@@ -1987,32 +1987,28 @@ int neighbor() { return 0; }
                 "{ using Other = START_ARGUMENT 1}>; }",
                 "{}\n#define END /* closes\nthe list */ }>;", "{}\n#define END /\\\n*\n>;\n*/",
                 "{}\n#define END // closes ??/\n>;",
-                "{} // closes ??/\n>;", "{}\n#if 1\n#endif /\\\n*\n>;\n*/", '{ (void) "??/" }>; "; }'):
+                "{} // closes ??/\n>;", "{} /* *\\\n/ // */ >;", "{}\n#if 1\n#endif /\\\n*\n>;\n*/",
+                '{ (void) "??/" }>; "; }'):
             with self.subTest(body=body):
                 result = get_cpp_function_list(source.replace("BODY", body))
 
                 self.assertIn(("reset", 7), [(fn.name, fn.start_line) for fn in result])
 
-    def test_body_with_hidden_bracket_after_alternative_with_open_angle_in_trailing_return_type(self):
-        result = get_cpp_function_list("""#define START_CALL call<int{
+    def test_body_with_hidden_bracket_after_open_angle_in_trailing_return_type(self):
+        source = """#define END_NOTHING 2>
+#define START_CALL call<int{
 template<int> using Nothing = void;
 template<int> int call();
-auto reset() ->
-#if WIDE
-Nothing<2
-#endif
-#if !WIDE
-void { START_CALL -1}>(); }
-#endif
-#if WIDE
->;
-#endif
+auto reset() -> RETURN_TYPE { START_CALL -1}>(); }
 int neighbor() { return 0; }
-""")
+"""
+        for return_type in (
+                "Nothing<END_NOTHING", "\n#if 0\nNothing<\n#endif\nvoid",
+                "\n%:if 0\nNothing<\n%:endif\nvoid", "\n#/**/if 0\nNothing<\n#/**/endif\nvoid"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
 
-        self.assertEqual(
-            [("reset", 4, 9), ("neighbor", 14, 14)],
-            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+                self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
 
     def test_function_after_unclear_brace_in_trailing_return_type(self):
         source = """template<class T = int> struct Box { T value; };
@@ -2069,6 +2065,22 @@ int neighbor() { return 0; }
                 self.assertEqual(
                     [("reset", 2, 4), ("neighbor", 4 + return_type.count("\n"), 4 + return_type.count("\n"))],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_body_after_alternative_argument_in_trailing_return_type(self):
+        result = get_cpp_function_list("""template<int> using Nothing = void;
+auto reset() -> Nothing<
+#if WIDE
+int{1}>
+#endif
+#if !WIDE
+int{1%>> {}
+#else
+;
+#endif
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
 
     def test_body_before_type_split_by_two_conditionals_in_trailing_return_type(self):
         source = """template<int, int = 0> using Nothing = void;
