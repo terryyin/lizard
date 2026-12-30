@@ -401,8 +401,11 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
         else:
             super()._state_dec_to_imp(token)
 
+    in_class_head = False
+
     def expect_class_alignment(self):
-        if self._state != self._state_function:
+        # In C, alignas after struct can only be a tag.
+        if self._state != self._state_function or self.context.fileinfo.filename.endswith(".c"):
             return False
         self._state = self._state_alignment_or_function
         return True
@@ -421,18 +424,28 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
         self._saved_tokens.append(token)
 
     def _state_after_alignment(self, token):
-        if token == "[":
+        if self._reads_as_function(self._saved_tokens[1:-1]):
+            self._end_alignment(False, token)
+        elif token == "[":
             self._state = self._state_attribute_or_array_size
-        elif token == "{":
-            # Inner parentheses can be the parameters of a function.
-            self._end_alignment(")" not in self._saved_tokens[:-1], token)
         else:
-            self._end_alignment(token[0].isalpha() or token[0] in "_:", token)
+            self._end_alignment(token[0].isalpha() or token[0] in "_:{", token)
+
+    @staticmethod
+    def _reads_as_function(group):
+        """A C struct can have the tag alignas before a parenthesized function name.
+        A macro can hold the parameters, as in (name PARAMETERS)."""
+        if not group or group[0] == "sizeof" or group[0][0].isdigit() or "::" in group or "alignof" in group:
+            # Only an alignment can look like this.
+            return False
+        return "(" in group or any(
+            name.isidentifier() and after.isidentifier() for name, after in zip(group, group[1:]))
 
     def _state_attribute_or_array_size(self, token):
         self._end_alignment(token == "[", "[", token)
 
     def _end_alignment(self, in_class_head, *tokens):
+        self.in_class_head = in_class_head
         self._state = self._state_global
         if not in_class_head:
             # alignas is a C tag before a parenthesized declarator.
