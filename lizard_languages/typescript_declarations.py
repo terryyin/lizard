@@ -42,7 +42,8 @@ class TypeScriptDeclarationsMixin(TypeAliasDeclarationsMixin):
                 self.next(self._read_declarator)
             self.last_tokens = self._prev_token = token
             return True
-        elif token == 'class' and (not self.as_object or self._in_prop_value):
+        elif token == 'class' and (
+                not self.as_object or self._in_prop_value or self._case_block):
             self._class_body_pending += 1
         elif (token in ('as', 'satisfies')
               and (not self.as_object or self._in_prop_value)

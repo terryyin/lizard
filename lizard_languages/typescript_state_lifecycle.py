@@ -76,11 +76,8 @@ class TypeScriptStateLifecycleMixin:
         self._pop_function_from_stack()
 
     def _statement_block_start(self):
-        """Whether a '{' here starts a statement: right after a ';' or a `case`
-        label or at the start of a function body or block, outside any
-        expression."""
-        if self.last_token == ':':
-            return self._case_body_start
+        """Whether a '{' here starts a statement: right after a ';' or at
+        the start of a function body or block, outside any expression."""
         return (self._prev_token in ('', ';') and not self.started_function
                 and not self.as_object and not self._binding_candidate
                 and not self._call_group and not self._open_groups

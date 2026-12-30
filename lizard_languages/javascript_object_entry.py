@@ -1,16 +1,20 @@
 """The braces that open a JavaScript object literal or class body."""
 
-from .javascript_statements import opens_object
+from .javascript_statements import UNHEADED, opens_object
 
 
 _CLASS_EXPRESSION_PREFIXES = frozenset((
     '=', '&&=', '||=', '??=', '?', ':', '&&', '||', '??', ','))
+# In a block, a "{" after these opens a nested block and not an object.
+_NESTED_BLOCK_PREFIXES = UNHEADED | {None, ';', '}', ')', 'catch'}
 
 
 class JavaScriptObjectEntryMixin:
     # A class body or an object literal: braces that hold members.  The
-    # reader also reads blocks such as `catch {` or `finally {` as objects.
+    # reader also reads blocks such as `catch {` or `case 1: {` as objects.
     holds_members = False
+    # The body of a `case`, or a block in it: braces that hold statements.
+    _case_block = False
     _possible_regex_line = None
     _slash_can_close_literal = False
     as_namespace = False
@@ -47,6 +51,9 @@ class JavaScriptObjectEntryMixin:
             '}', callback, as_object=True, track_complexity=False)
         object_reader.as_class = bool(self._class_body_pending)
         object_reader.holds_members = self._opens_members()
+        object_reader._case_block = not object_reader.holds_members and (
+            self._case_body_start if self.last_token == ':'
+            else self._case_block and self.last_token in _NESTED_BLOCK_PREFIXES)
         if object_reader.as_class:
             self._class_body_pending -= 1
         object_reader._static_seen = self._static_seen
