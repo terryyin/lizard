@@ -1547,6 +1547,25 @@ unsigned after() { return Slot{}.get(); }
     def test_constructor_initialization_list_noexcept(self):
         result = get_cpp_function_list('''A::A()noexcept:a(1){}''')
 
+    def test_function_try_block(self):
+        result = get_cpp_function_list('''void f() try {
+    g();
+} catch (int e) {
+    h();
+} catch (...) {
+    k();
+}
+int main() { return 0; }''')
+        self.assertEqual(["f", "main"], [f.name for f in result])
+        self.assertEqual((1, 7), (result[0].start_line, result[0].end_line))
+        self.assertEqual(7, result[0].nloc)
+        self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_constructor_function_try_block(self):
+        result = get_cpp_function_list(
+            '''A::A() try : a(1) { } catch (...) { }''')
+        self.assertEqual(["A::A"], [f.name for f in result])
+
     def test_constructor_initializer_list(self):
         result = get_cpp_function_list('''A::A():a({1}),value(true){}''')
         self.assertEqual(1, len(result))
@@ -1628,6 +1647,19 @@ unsigned after() { return Slot{}.get(); }
         result = get_cpp_function_list("auto foo(int a) -> decltype(a) {}")
         self.assertEqual(1, len(result))
         self.assertEqual("foo", result[0].name)
+
+    def test_braced_expression_in_trailing_return_type(self):
+        result = get_cpp_function_list("""struct Box {};
+auto declare_box() -> decltype(Box{});
+auto make_box(bool ready) -> decltype(Box{}) {
+    if (ready) { return {}; }
+    return {};
+}
+""")
+
+        self.assertEqual(
+            [("make_box", 3, 6, 2)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
 
     def test_ref_qualifiers(self):
         """C++11 ref qualifiers for member functions."""
@@ -1741,6 +1773,46 @@ class Test_cpp11_Attributes(unittest.TestCase):
 
 
 class Test_Preprocessing(unittest.TestCase):
+
+    def test_alternative_groups_in_trailing_return_type(self):
+        source = """template<class T>
+auto lookup(T& value) BEFORE_ARROW
+#if THREADED
+    BRANCH_ARROW decltype(value.locked_lookup(
+#else
+    BRANCH_ARROW decltype(value.lookup(
+#endif
+        1))
+{
+    return value.lookup(1);
+}
+int neighbor() { return 0; }
+"""
+
+        for before, branch in (("->", ""), ("", "->"), ("noexcept", "->")):
+            with self.subTest(before=before, branch=branch):
+                result = get_cpp_function_list(
+                    source.replace("BEFORE_ARROW", before).replace("BRANCH_ARROW", branch))
+
+                self.assertEqual(
+                    [("lookup", 2, 11), ("neighbor", 12, 12)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_alternative_declarations_with_open_groups_in_trailing_return_type(self):
+        result = get_cpp_function_list("""#if THREADED
+auto lookup(Cache& cache, int key) -> decltype(cache.locked_lookup(
+#else
+auto lookup(Cache& cache, int key) -> decltype(cache.lookup(
+#endif
+        key)) {
+    return cache.lookup(key);
+}
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("lookup", 2, 8), ("neighbor", 9, 9)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_content_macro_should_be_ignored(self):
         result = get_cpp_function_list(r'''
