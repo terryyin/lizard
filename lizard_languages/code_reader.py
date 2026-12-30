@@ -173,6 +173,8 @@ class CodeReader:
     ext = []
     languages = None
     extra_subclasses = set()
+    # Whether preprocess passes spaces on. The counters skip them.
+    keeps_spaces = False
 
     # Condition categories - separate types that contribute to cyclomatic complexity
     _control_flow_keywords = {'if', 'for', 'while', 'catch'}
@@ -210,7 +212,7 @@ class CodeReader:
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        pattern = compiled_token_pattern(addition)
+        pattern = compiled_token_pattern(addition, source_code)
         return tokens_in_span(
             pattern, source_code, 0, len(source_code), token_class)
 

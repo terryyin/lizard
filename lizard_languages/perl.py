@@ -86,7 +86,7 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
             # For forgiveness comments, return the entire comment
             stripped = token.lstrip('#').strip()
             if stripped.startswith('lizard forgives') or stripped.startswith('#lizard forgives'):
-                return '#lizard forgives'  # Return standardized forgiveness comment
+                return '#' + stripped.lstrip('#')  # Keep the metric list
             return stripped  # Return the stripped comment for other case
         return None
 

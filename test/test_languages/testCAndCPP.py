@@ -1723,6 +1723,25 @@ unsigned after() { return Slot{}.get(); }
     def test_constructor_initialization_list_noexcept(self):
         result = get_cpp_function_list('''A::A()noexcept:a(1){}''')
 
+    def test_function_try_block(self):
+        result = get_cpp_function_list('''void f() try {
+    g();
+} catch (int e) {
+    h();
+} catch (...) {
+    k();
+}
+int main() { return 0; }''')
+        self.assertEqual(["f", "main"], [f.name for f in result])
+        self.assertEqual((1, 7), (result[0].start_line, result[0].end_line))
+        self.assertEqual(7, result[0].nloc)
+        self.assertEqual(3, result[0].cyclomatic_complexity)
+
+    def test_constructor_function_try_block(self):
+        result = get_cpp_function_list(
+            '''A::A() try : a(1) { } catch (...) { }''')
+        self.assertEqual(["A::A"], [f.name for f in result])
+
     def test_constructor_initializer_list(self):
         result = get_cpp_function_list('''A::A():a({1}),value(true){}''')
         self.assertEqual(1, len(result))

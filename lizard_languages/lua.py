@@ -29,13 +29,13 @@ class LuaReader(RubylikeReader):
             lua_patterns +
             r"|\-\-.*?$" +
             r"|//" +
-            addition)
+            addition, source_code)
         return tokens_in_span(
             pattern, source_code, 0, len(source_code), token_class, macros=False)
 
     def get_comment_from_token(self, token):
         if token.startswith("--"):
-            return token
+            return token.lstrip("-[=")
 
     def __init__(self, context):
         super(LuaReader, self).__init__(context)

@@ -16,6 +16,21 @@ class TestPLSQL(unittest.TestCase):
         result = get_plsql_function_list("")
         self.assertEqual(0, len(result))
 
+    def test_whitespace_is_not_a_token(self):
+        for code in (
+                "CREATE PROCEDURE f(a IN NUMBER) IS BEGIN x:=a+1;END;",
+                "CREATE PROCEDURE f(a IN NUMBER) IS\n BEGIN\n  x := a + 1;\n END;",
+                "CREATE PROCEDURE f(a IN NUMBER) IS\r\n BEGIN x := a + 1; END;"):
+            # f ( a IN NUMBER ) IS BEGIN x := a + 1 ; END
+            self.assertEqual(
+                [15], [f.token_count for f in get_plsql_function_list(code)],
+                repr(code))
+
+    def test_indented_comment_line_is_not_code(self):
+        function = get_plsql_function_list(
+            "CREATE PROCEDURE f IS\nBEGIN\n    -- nothing\n    NULL;\nEND;")[0]
+        self.assertEqual(4, function.nloc)
+
     def test_simple_procedure(self):
         code = """
         CREATE OR REPLACE PROCEDURE simple_proc IS

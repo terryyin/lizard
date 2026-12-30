@@ -153,6 +153,43 @@ def test_directive_before_a_function_forgives_only_it(
     assert reported_names(filename, code) == expected
 
 
+# A directive before f and a directive in g.
+COMMENT_SYNTAX_DIRECTIVES = [
+    ("a.c", "int x = 1;\n// #lizard forgives\nint f() {\n  return 1;\n}\n"
+     "int g() {\n  /* #lizard forgives */\n  return 2;\n}\nint h() {\n  return 3;\n}\n"),
+    ("a.py", "# #lizard forgives\ndef f():\n    return 1\n"
+     "def g():\n    # #lizard forgives\n    return 2\ndef h():\n    return 3\n"),
+    ("a.gd", "# #lizard forgives\nfunc f():\n    return 1\n"
+     "func g():\n    # #lizard forgives\n    return 2\nfunc h():\n    return 3\n"),
+    ("a.rb", "# #lizard forgives\ndef f\n  1\nend\n"
+     "def g\n  # #lizard forgives\n  2\nend\ndef h\n  3\nend\n"),
+    ("a.R", "# #lizard forgives\nf <- function() {\n  1\n}\n"
+     "g <- function() {\n  # #lizard forgives\n  2\n}\nh <- function() 3\n"),
+    ("a.pl", "# #lizard forgives\nsub f {\n  1;\n}\n"
+     "sub g {\n  # #lizard forgives\n  2;\n}\nsub h {\n  3;\n}\n"),
+    ("a.lua", "-- #lizard forgives\nfunction f()\n  return 1\nend\n"
+     "function g()\n  --[[ #lizard forgives ]]\n  return 2\nend\nfunction h()\n  return 3\nend\n"),
+    ("a.sql", "-- #lizard forgives\nCREATE PROCEDURE f IS\nBEGIN\n  NULL;\nEND f;\n"
+     "CREATE PROCEDURE g IS\nBEGIN\n  -- #lizard forgives\n  NULL;\nEND g;\n"
+     "CREATE PROCEDURE h IS\nBEGIN\n  NULL;\nEND h;\n"),
+]
+
+
+@pytest.mark.parametrize("filename, code", COMMENT_SYNTAX_DIRECTIVES,
+                         ids=[row[0] for row in COMMENT_SYNTAX_DIRECTIVES])
+def test_directive_before_and_in_a_function(filename, code):
+    assert reported_names(filename, code) == ["h"]
+
+
+@pytest.mark.parametrize("filename, code", COMMENT_SYNTAX_DIRECTIVES,
+                         ids=[row[0] for row in COMMENT_SYNTAX_DIRECTIVES])
+def test_metric_list_before_and_in_a_function(filename, code):
+    functions = analyze_file.analyze_source_code(
+        filename, code.replace("forgives", "forgives(length)")).function_list
+    assert [(f.name, f.forgiven_metrics) for f in functions] == [
+        ("f", {"length"}), ("g", {"length"}), ("h", set())]
+
+
 GO_FUNCTION = "func f() int { if a { return 1 }; return 2 }\n"
 
 
