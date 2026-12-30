@@ -4,6 +4,7 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from collections import deque
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
@@ -102,10 +103,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         custom = pattern is not _MACRO_PATTERN
         tilde = False
         function_reader = next((state for state in self.parallel_states if isinstance(state, CLikeStates)), None)
+        tokens = iter(tokens)
         # Tokens read ahead at a return type's brace come before the rest.
-        sources = [iter(tokens)]
-        while sources:
-            for token in sources[-1]:
+        ahead = deque()
+        while True:
+            for token in itertools.chain(_drain(ahead), tokens) if ahead else tokens:
                 if token == '~':
                     tilde = True
                 elif tilde:
@@ -130,31 +132,25 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                             self._read_macro_directive(directive, macro.group(2))
                     else:
                         if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
-                            following, in_return_type = self._check_return_brace(sources)
-                            if not in_return_type:
-                                function_reader.clear_trailing_return_groups()
+                            function_reader.check_return_brace(_look_ahead(ahead, tokens))
                             yield token
-                            sources.append(iter(following))
                             break
                         yield token
             else:
-                sources.pop()
+                return
 
-    @staticmethod
-    def _check_return_brace(sources):
-        # A less-than comparison can leave an unmatched angle before the real body.
-        # A braced argument has no top-level statement and can continue the template.
-        following = []
-        depth = 1
-        for token in itertools.chain.from_iterable(reversed(sources)):
-            following.append(token)
-            if not depth and not token.isspace() and not token.startswith(("#", "//", "/*")):
-                return following, token in (">", ",", ".", "::", "==", "!=")
-            if token == ";" and depth == 1:
-                break
-            if depth:
-                depth += (token == "{") - (token == "}")
-        return following, False
+
+def _look_ahead(ahead, tokens):
+    """Read the tokens and keep each one in ``ahead`` for its real turn."""
+    yield from ahead
+    for token in tokens:
+        ahead.append(token)
+        yield token
+
+
+def _drain(ahead):
+    while ahead:
+        yield ahead.popleft()
 
 
 # pylint: disable=R0903
