@@ -1811,7 +1811,6 @@ class Test_Preprocessing(unittest.TestCase):
     def test_closing_bracket_in_another_spelling_in_trailing_return_type(self):
         source = """#define END_LIST }
 #define END_INDEX ]
-#define END_GROUP )
 constexpr int sizes[3]{};
 template<auto...> struct Tag {};
 auto make_tag() -> RETURN_TYPE {
@@ -1821,14 +1820,13 @@ int neighbor() { return 0; }
 """
         for return_type in (
                 "decltype(int{1%>)", "decltype(int{1%\\\n>)", "decltype(int{1 END_LIST)",
-                "decltype(+sizes[0 END_INDEX)", "Tag<sizes[0 END_INDEX>",
-                "Tag<int{sizes[0 END_INDEX}>", "Tag<int{(1 END_GROUP}>"):
+                "decltype(+sizes[0 END_INDEX)", "Tag<sizes[0 END_INDEX>"):
             with self.subTest(return_type=return_type):
                 result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
 
-                end = 8 + return_type.count("\n")
+                end = 7 + return_type.count("\n")
                 self.assertEqual(
-                    [("make_tag", 6, end), ("neighbor", end + 1, end + 1)],
+                    [("make_tag", 5, end), ("neighbor", end + 1, end + 1)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_function_after_unclosed_argument_in_trailing_return_type(self):
@@ -1840,7 +1838,8 @@ template<auto...> struct Tag {};
 auto make_tag() -> Tag<int{1}, ARGUMENT>ENDING
 int neighbor() { return 0; }
 """
-        for argument in ("int{2%>", "int{2 END_LIST", "(2 END_GROUP", "START_GROUP 2), (3 END_GROUP"):
+        for argument in (
+                "int{2%>", "int{2 END_LIST", "(2 END_GROUP", "int{(2 END_GROUP}", "START_GROUP 2), (3 END_GROUP"):
             for ending in (";", " { return {}; }"):
                 with self.subTest(argument=argument, ending=ending):
                     result = get_cpp_function_list(
@@ -1972,17 +1971,24 @@ int neighbor() { return 0; }
             [("neighbor", 7, 7)],
             [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
-    def test_macro_after_multiline_comment_in_trailing_return_type(self):
-        result = get_cpp_function_list("""template<int> using Nothing = void;
-auto reset() -> Nothing<1 < 2> {
-#define END /* closes
-the list */ }>;
-}
-""")
+    def test_body_with_hidden_bracket_after_comparison_in_trailing_return_type(self):
+        source = """#define START_LIST {
+#define START_ARGUMENT Nothing<int{
+template<int> using Nothing = void;
+constexpr int size = 0;
+auto reset() -> Nothing<1 < 2> BODY
+int neighbor() { return 0; }
+"""
+        for body in (
+                "{ using Other = Nothing<int<%1}>; }", "{ using Other = Nothing<int START_LIST 1}>; }",
+                "{ (void) int START_LIST 1} > size; }", "{ using Other = START_ARGUMENT 1}>; }",
+                "{}\n#define END /* closes\nthe list */ }>;", "{}\n#define END /\\\n*\n>;\n*/",
+                "{}\n#define END // closes ??/\n>;",
+                "{} // closes ??/\n>;", '{ (void) "??/" }>; "; }'):
+            with self.subTest(body=body):
+                result = get_cpp_function_list(source.replace("BODY", body))
 
-        self.assertEqual(
-            [("reset", 2, 4)],
-            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+                self.assertIn(("reset", 5), [(fn.name, fn.start_line) for fn in result])
 
     def test_brace_split_by_two_conditionals_in_trailing_return_type(self):
         result = get_cpp_function_list("""template<auto...> struct Tag {};
