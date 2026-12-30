@@ -15,14 +15,14 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     # In a match arm, an `if` after one of these is not a guard.
     _OPERAND_KEYWORDS = frozenset((
         'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut'))
-    # In a pattern, one of these comes before the last name or number.
+    # In a pattern, one of these comes before the last name, number or `(`.
     # The first arm has no token before it.
     _BEFORE_PATTERN_NAME = frozenset((
-        '', ',', '}', '|', '::', '&', '&&', '@', '-', '..', '..=', 'ref', 'mut'))
+        '', ',', '}', ']', '|', '::', '>', '!', '&', '&&', '@', '-', '..', '...', '..=', 'ref', 'mut'))
     # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
-    # In match arms, the token before the last one. In `$mut plus` it is the `$`,
-    # because that `mut` is not in a pattern.
+    # In match arms, the token before the last name, number or `(...)`.
+    # In `$mut plus` and `$name(...)` it is the `$`.
     _token_before_last = ''
 
     def __init__(self, context, in_match_arms=False):
@@ -55,18 +55,17 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         last = state.last_token
         if last is None:
             return False
-        if not (last[-1].isalnum() or last[-1] == '_'):
-            return last[-1] in ')]}"\'#'
+        if last != ')' and not _ends_a_name(last):
+            return last[-1] in "]}'" or '"' in last
         # A label or a macro variable can also come before an operand:
         # break 'label if a { 1 } else { 2 }, 1 $plus if a { 1 } else { 2 }.
+        # A repetition can have an `if` between its parts: 1 $($part)if+ { 1 }.
         return (last[0] not in "'#" and last not in self._OPERAND_KEYWORDS
                 and state._token_before_last in self._BEFORE_PATTERN_NAME)
 
     def _state_global(self, token):
-        if self._in_match_arms:
-            last = self.last_token or ''
-            if last not in ('ref', 'mut') or self._token_before_last in self._BEFORE_PATTERN_NAME:
-                self._token_before_last = last
+        if self._in_match_arms and not self._paren_depth:
+            self._read_before_guard(token)
         if token == '=>':
             if self._in_match_arms:
                 if self._seen_match_arm:
@@ -83,6 +82,16 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         if self._count_let_else(token):
             return
         super()._state_global(token)
+
+    def _read_before_guard(self, token):
+        last = self.last_token or ''
+        if token == ')':
+            # The `#(` that this closes is one token, so it is not in the depth.
+            self._token_before_last = token
+        elif token == '(' and _ends_a_name(last):
+            return
+        elif last not in ('ref', 'mut') or self._token_before_last in self._BEFORE_PATTERN_NAME:
+            self._token_before_last = last
 
     def _function_name(self, token):
         if token == '(':
@@ -241,3 +250,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 
     def _end_match(self):
         self.next(self._state_global)
+
+
+def _ends_a_name(token):
+    return token[-1:].isalnum() or token[-1:] == '_'
