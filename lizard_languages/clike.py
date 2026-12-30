@@ -132,7 +132,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                             self._read_macro_directive(directive, macro.group(2))
                     else:
                         if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
-                            function_reader.check_return_brace(_look_ahead(ahead, tokens))
+                            function_reader.check_return_brace(_look_ahead(ahead, tokens), pattern)
                             yield token
                             break
                         yield token
