@@ -436,23 +436,45 @@ function after(flag: boolean) {{ return flag ? 1 : 0; }}"""
         ('above', 3), ('measure', 1), ('after', 6)]
 
 
-@pytest.mark.parametrize('scripts', ('', '<script>let limit = 1;</script>'))
-def test_callback_in_svelte_markup_before_a_script_is_a_function(scripts):
-    source = '{[Math.PI < 0, () => 1, Math.PI > (0)].length}\n' + scripts
-    analyzer, filename, code = createTestContext(source, 'svelte')
+COMPARISON = '[Math.PI < 0, () => 1, Math.PI > (0)].length'
+
+
+@pytest.mark.parametrize('before, after', [
+    ('', ''),
+    ('', '<script>let limit = 1;</script>'),
+    ('<script lang="js"></script><script module lang="ts"></script>', ''),
+    ('<script lang="typescript"></script>', ''),
+])
+def test_callback_in_svelte_javascript_markup_is_a_function(before, after):
+    analyzer, filename, code = createTestContext(
+        f'{before}\n{{{COMPARISON}}}\n{after}', 'svelte')
 
     result = analyzer.analyze_source_code(filename, code)
 
     assert [f.name for f in result.function_list] == ['(anonymous)', '(component)']
 
 
-def test_function_type_in_svelte_code_after_a_typescript_tag_is_not_a_function():
-    source = """<script lang="ts">
-const close = signal<() => void>(stop);
-</script>
-{read<() => void>(close)}"""
-    analyzer, filename, code = createTestContext(source, 'svelte')
+@pytest.mark.parametrize('tag', (
+    '<script>', '<script LANG="ts">', '<script lang="TS">', '<script lang="typescript">',
+    '<script LANG="ts" lang="js">', '<script title=\' lang="ts" \' LANG="ts">'))
+def test_callback_in_a_vue_javascript_block_is_a_function(tag):
+    analyzer, _, _ = createTestContext('', 'vue')
 
-    result = analyzer.analyze_source_code(filename, code)
+    result = analyzer.analyze_source_code(
+        'labels.vue', f'{tag}\nconst count = {COMPARISON}\n</script>')
 
-    assert [f.name for f in result.function_list] == ['(component)']
+    assert [f.name for f in result.function_list] == ['(anonymous)']
+
+
+@pytest.mark.parametrize('tag', (
+    '<script lang="ts" setup>', '<script setup lang="tsx">',
+    '<script\n  lang="ts"\n  setup\n  generic="Item extends Array<number>"\n>'))
+def test_function_type_in_a_vue_typescript_block_is_not_a_function(tag):
+    analyzer, _, _ = createTestContext('', 'vue')
+
+    result = analyzer.analyze_source_code('labels.vue', f"""{tag}
+const props = defineProps<{{ close: () => void }}>()
+const open = (flag: boolean) => flag
+</script>""")
+
+    assert [f.name for f in result.function_list] == ['open']
