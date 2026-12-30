@@ -88,9 +88,15 @@ class _BraceActions(object):
                     return
         else:
             state.pending_ternary = 0
-            if token in self.profile.nullable_followers:
+            if token in self.profile.nullable_followers or \
+                    token == ':' and self._after_conditional_directive():
                 return
         self._start_ternary()
+
+    def _after_conditional_directive(self):
+        """The ``:`` can be in another branch than ``T? x``, after ``#else``."""
+        line = getattr(self.context, 'conditional_directive_line', 0)
+        return line > self.state.pending_ternary_line
 
     def _scan_lambda(self, token):
         """Detect lambda bodies, which nest without an increment."""

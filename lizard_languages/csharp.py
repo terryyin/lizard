@@ -296,6 +296,10 @@ class CSharpStates(CLikeStates):
         self._open_braces = 0
         self.expression = _ExpressionBody(self)
 
+    def read_preprocessor_branch(self, directive):
+        super(CSharpStates, self).read_preprocessor_branch(directive)
+        self.context.conditional_directive_line = self.context.current_line
+
     def try_new_function(self, name):
         if not self.in_primary_constructor:
             super(CSharpStates, self).try_new_function(name)
