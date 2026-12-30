@@ -19,6 +19,7 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
+_JAVA_WORD_START, _JAVA_WORD_END = re.compile(r'\w'), re.compile(r'\w\Z')
 # Java ignores these characters in a name: Character.isIdentifierIgnorable in Java 21.
 _JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
 _JAVA_IGNORED = re.compile(
@@ -48,10 +49,6 @@ def _unicode_token(match):
     if token.startswith(r'\u') and _JAVA_ESCAPED_SPACE.fullmatch(token):
         return _UnicodeSpace(token)
     return token
-
-
-class _CustomToken(str):
-    pass
 
 
 def _java_tokens(source, by_start=None):
@@ -105,18 +102,6 @@ def _is_split(char):
     return char == '$' or (char > '\x7f' and not char.isspace()) or _JAVA_IGNORED.match(char)
 
 
-class _JavaTokenStates:  # pylint: disable=R0903
-    """Gives the Java tokens of each custom token to the states."""
-
-    def __init__(self, states):
-        self._states = states
-        self.statemachine_before_return = states.statemachine_before_return
-
-    def __call__(self, token):
-        for java_token in getattr(token, 'java_tokens', (token,)):
-            self._states(java_token)
-
-
 def _by_start_class(token_class, by_start, escape_ends, offsets):
     # Adds the code tokens to `by_start` with their offsets in the raw source.
     def by_start_class(match):
@@ -127,27 +112,71 @@ def _by_start_class(token_class, by_start, escape_ends, offsets):
     return by_start_class
 
 
-def _custom_class(source, token_class):
-    # Custom tokens keep their text and type. If Java reads a part of the source differently, because of an
-    # escape or a split name, the states read the Java tokens that start in the custom token.
-    by_start = []
-    for _ in _java_tokens(source, by_start):
-        pass
+class _DefaultTokens:  # pylint: disable=R0903
+    """The tokens of the default tokenizer, which are Java tokens already."""
 
-    def custom_class(match):
-        token = token_class(match) if token_class else match.group()
-        if token != match.group():
-            return token
-        first, last = (bisect_left(by_start, (offset,)) for offset in match.span())
-        java_tokens = tuple(java_token for _, java_token in by_start[first:last])
-        if ''.join(java_tokens) == ''.join(token.split()) and MemberName not in map(type, java_tokens):
-            return token
-        if type(token) is str:  # pylint: disable=C0123
-            token = _CustomToken(token)
-        if hasattr(token, '__dict__'):
-            token.java_tokens = java_tokens
-        return token
-    return custom_class
+    def __init__(self, tokens):
+        self._tokens = tokens
+
+    def __iter__(self):
+        return self._tokens
+
+    def __next__(self):
+        return next(self._tokens)
+
+
+def _source_of_tokens(tokens):
+    # A reader can drop the spaces, so this puts back the ones that end a word or a comment.
+    parts, ends = [], []
+    end, last = 0, ''
+    for token in tokens:
+        if last.startswith('//') and token[:1] not in ('\r', '\n'):
+            parts.append('\n')
+            end += 1
+        elif _JAVA_WORD_END.search(last) and _JAVA_WORD_START.match(token):
+            parts.append(' ')
+            end += 1
+        parts.append(token)
+        end += len(token)
+        ends.append(end)
+        last = token
+    return ''.join(parts), ends
+
+
+class _JavaTokenStates:  # pylint: disable=R0903
+    """Gives the Java tokens of custom tokens to the states. The custom tokens stay as they are."""
+
+    def __init__(self, states):
+        self._states = states
+        self._java_tokens = []
+
+    def preprocess(self, tokens, source, ends):
+        by_start = []
+        for _ in _java_tokens(source, by_start):
+            pass
+        first = 0
+        for token, end in zip(tokens, ends):
+            last = bisect_left(by_start, (end,), first)
+            java_tokens = [java_token for _, java_token in by_start[first:last]]
+            # A custom token can join Java tokens, so it stays if Java reads the same text.
+            if java_tokens and ''.join(java_tokens) == ''.join(token.split()) and (
+                    MemberName not in map(type, java_tokens)):
+                java_tokens = [token]
+            self._java_tokens += java_tokens
+            first = last
+            yield token
+
+    def __call__(self, _=None):
+        java_tokens, self._java_tokens = self._java_tokens, []
+        for token in java_tokens:
+            if token[0] != '#':
+                for state in self._states:
+                    state(token)
+
+    def statemachine_before_return(self):
+        self()
+        for state in self._states:
+            state.statemachine_before_return()
 
 
 def _has_split_name(source):
@@ -287,24 +316,24 @@ class JavaReader(CLikeReader):
                 JavaStates(context),
                 TemplateIdentifierNestingStackStates(context)]
 
-    def process_token(self, token):
-        if type(token) is not str and hasattr(token, 'java_tokens'):  # pylint: disable=C0123
-            self.parallel_states = [
-                state if isinstance(state, _JavaTokenStates) else _JavaTokenStates(state)
-                for state in self.parallel_states]
-        return False
+    def preprocess(self, tokens):
+        if not isinstance(tokens, _DefaultTokens):
+            tokens = list(tokens)
+            source, ends = _source_of_tokens(tokens)
+            if r'\u' in source or _has_split_name(source):
+                states = _JavaTokenStates(self.parallel_states)
+                self.parallel_states = [states]
+                tokens = states.preprocess(tokens, source, ends)
+        return super().preprocess(tokens)
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         if not addition and token_class is None:
-            return _java_tokens(source_code)
+            return _DefaultTokens(_java_tokens(source_code))
         has_raw_delimiter = '"""' in source_code
-        has_escaped_quote = r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code)
-        if has_escaped_quote and token_class is None:
-            token_class = _unicode_token
-        if r'\u' in source_code or _has_split_name(source_code):
-            token_class = _custom_class(source_code, token_class)
-        if has_escaped_quote:
+        if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
+            if token_class is None:
+                token_class = _unicode_token
             return tokens_from_matches(_unicode_matches(source_code, addition), token_class)
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
