@@ -1821,7 +1821,7 @@ int neighbor() { return 0; }
 """
         for return_type in (
                 "decltype(int{1%>)", "decltype(int{1%\\\n>)", "decltype(int{1 END_LIST)",
-                "decltype(sizes[0 END_INDEX)", "Tag<sizes[0 END_INDEX>",
+                "decltype(+sizes[0 END_INDEX)", "Tag<sizes[0 END_INDEX>",
                 "Tag<int{sizes[0 END_INDEX}>", "Tag<int{(1 END_GROUP}>"):
             with self.subTest(return_type=return_type):
                 result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
@@ -1913,6 +1913,29 @@ int neighbor() { return 0; }
                     [("make_tag", 2, 10), ("neighbor", 11, 11)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_brace_split_by_two_conditionals_in_trailing_return_type(self):
+        result = get_cpp_function_list("""template<auto...> struct Tag {};
+auto make_tag() -> Tag<
+#if WIDE
+    int{8
+#else
+    int{4
+#endif
+#if WIDE
+    },
+#else
+    },
+#endif
+    2> {
+    return {};
+}
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("make_tag", 2, 15), ("neighbor", 16, 16)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_body_before_alternative_declaration_in_trailing_return_type(self):
         source = """template<int, int = 0> using Nothing = void;
 RETURN_TYPE
@@ -1932,7 +1955,7 @@ int neighbor() { return 0; }
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_body_before_type_split_by_two_conditionals_in_trailing_return_type(self):
-        source = """template<int> using Nothing = void;
+        source = """template<int, int = 0> using Nothing = void;
 auto reset() ->
 #if WIDE
 Nothing<1 < 2> FIRST_BODY
@@ -1946,8 +1969,9 @@ int neighbor() { return 0; }
         for body, argument, conditional, end in (
                 ("{}", "2", "#if !WIDE\n>;", 4),
                 ("{}", "int{", "#if !WIDE\n2}>;", 4),
+                ("{}", "2", "#if !WIDE\n, 3\n#else\nint other\n#endif\n#if !WIDE\n>;\n#else\n;", 4),
                 ("{", "int{", "#if !WIDE\n2}>;\n#else\n}", 11)):
-            with self.subTest(body=body, argument=argument):
+            with self.subTest(body=body, argument=argument, conditional=conditional):
                 result = get_cpp_function_list(
                     source.replace("FIRST_BODY", body).replace("ARGUMENT", argument)
                     .replace("SECOND_CONDITIONAL", conditional))
