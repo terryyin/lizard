@@ -17,6 +17,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut', 'const'))
     # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
+    # In match arms, the token before the last one.
+    _token_before_last = ''
 
     def __init__(self, context, in_match_arms=False):
         super().__init__(context)
@@ -50,9 +52,16 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             return False
         if last[0] == "'" and last[-1] != "'":  # break 'label if a { 1 } else { 2 }
             return False
+        # A macro variable can be an operator or a label: 1 $plus if a { 1 } else { 2 }.
+        # A character that the tokenizer does not know can split a label: 'a·b.
+        before = state._token_before_last
+        if last[0] == '#' or before == '$' or not before.isascii():
+            return False
         return last[-1].isalnum() or last[-1] in '_)]}"\'#'
 
     def _state_global(self, token):
+        if self._in_match_arms:
+            self._token_before_last = self.last_token or ''
         if token == '=>':
             if self._in_match_arms:
                 if self._seen_match_arm:
