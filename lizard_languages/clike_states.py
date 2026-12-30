@@ -32,22 +32,8 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     for token in tokens:
         groups, after_brace = path
         if token.startswith("#"):
-            macro = directive_pattern.match(token)
-            directive = macro and macro.group(1)
-            if directive in CPP_CONDITIONAL_START:
-                conditionals.append((path, [path]))
-            elif conditionals and directive in CPP_CONDITIONAL_ALTERNATIVES:
-                start, others = conditionals[-1]
-                others.append(path)
-                if directive == "else":
-                    others[0] = None
-                path = start
-            elif conditionals and directive == "endif":
-                others = [other for other in conditionals.pop()[1] if other]
-                if any(other[0] != groups for other in others):
-                    return False
-                path = groups, after_brace or any(other[1] for other in others)
-            elif not macro or directive in CPP_CONDITIONAL_DIRECTIVES or macro.group(2).startswith("\\"):
+            path = _return_path_after_directive(directive_pattern.match(token), path, conditionals)
+            if path is None:
                 return False
             previous = "#"
         elif previous == "#" and token[0] != "\n":
@@ -66,6 +52,28 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
             path = groups, token == "}" and groups[-1] in (">", "]")
             previous = token
     return False
+
+
+def _return_path_after_directive(directive, path, conditionals):
+    """The path that continues after the directive, or None to stop the search."""
+    name = directive and directive.group(1)
+    if name in CPP_CONDITIONAL_START:
+        conditionals.append((path, [path]))
+    elif conditionals and name in CPP_CONDITIONAL_ALTERNATIVES:
+        start, others = conditionals[-1]
+        others.append(path)
+        if name == "else":
+            others[0] = None
+        path = start
+    elif conditionals and name == "endif":
+        groups, after_brace = path
+        others = [other for other in conditionals.pop()[1] if other]
+        if any(other[0] != groups for other in others):
+            return None
+        path = groups, after_brace or any(other[1] for other in others)
+    elif not name or name in CPP_CONDITIONAL_DIRECTIVES or directive.group(2).startswith("\\"):
+        return None
+    return path
 
 
 def _stops_return_type(token, groups):
