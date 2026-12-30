@@ -103,12 +103,21 @@ def _mark_switch_arms(tokens):
         yield token
 
 
-# What can start another #if branch inside a directive or a ``//`` comment. Lizard
-# joins a line that ends with a backslash, but not at the last characters, where C#
-# also ends a line.
+# Where ``#if`` starts another branch, and where Lizard can hide code in a directive
+# or a comment: C# ends both at more characters than ``\n``, and has no line
+# continuation and no comment in a directive.
 _DIRECTIVE_BRANCH = re.compile(
-    r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]")
+    r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
 _COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*:")
+
+
+def _can_hide_branch(token, previous):
+    """Whether this directive or comment starts a branch or hides other code."""
+    if token.startswith('#'):
+        return _DIRECTIVE_BRANCH.search(token)
+    if token.startswith('//'):
+        return len(token.splitlines()) > 1
+    return previous.startswith('#')     # a comment that starts in a directive
 
 
 class _CheckedTokens:
@@ -184,17 +193,18 @@ class CSharpReader(CLikeReader):
     def _find_split_names(self, tokens):
         """Note a ``:`` that can be in another ``#if`` branch than ``T? name``.
         Later extensions can hold or copy tokens, so note it before them."""
-        names, split = 2, False     # the tokens after the last ``?``
+        names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
             if token == '?':
                 names, split = 0, False
-            elif names < 2 and not token.isspace():
-                if token.startswith(('#', '//')):
-                    split = split or _DIRECTIVE_BRANCH.search(token)
-                elif not token.startswith('/*'):
+            elif names < 2:
+                if token.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(token, previous)
+                elif not token.isspace():
                     names += 1
                     if names == 2 and token == ':' and split:
                         self.has_split_name = True
+            previous = token
             yield token
 
     @staticmethod
