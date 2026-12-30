@@ -27,8 +27,9 @@ _JAVA_IGNORED = re.compile(
 # The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
 _JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
 # A name with an ignored character inside a word or after a keyword, e.g. new\u200b
+# At the end of other names, only an escaped one (\x00 in the view) belongs to the name.
 _JAVA_IGNORED_IN_NAME = re.compile(
-    rf'(?![0-9])(?:\w|{_JAVA_IGNORED.pattern})*{_JAVA_IGNORED.pattern}\w+{_JAVA_IGNORED.pattern}*'
+    rf'(?![0-9])(?:\w|{_JAVA_IGNORED.pattern})*(?:{_JAVA_IGNORED.pattern}\w+|\w\x00){_JAVA_IGNORED.pattern}*'
     rf'|(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+')
 # Starts at the split, because a search for one character is faster than for the words.
 _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
@@ -152,13 +153,14 @@ def _unicode_view(source):
         previous_escape = len(raw) > 1 and (previous_escape or backslashes % 2 == 0)
         if previous_escape:
             char = chr(int(raw[-4:], 16))
-            if '\udc00' <= char <= '\udfff' and chunks and '\ud800' <= chunks[-1] <= '\udbff':
-                # Two escapes make one character.
-                chunks[-1] = (chunks[-1] + char).encode('utf-16', 'surrogatepass').decode('utf-16')
-                char = ''
-            elif char == '\n':
+            is_pair = '\udc00' <= char <= '\udfff' and chunks and '\ud800' <= chunks[-1] <= '\udbff'
+            if is_pair:  # Two escapes make one character.
+                char = (chunks.pop() + char).encode('utf-16', 'surrogatepass').decode('utf-16')
+            if char == '\n':
                 char = '\r'  # Ends a comment, but adds no line to the source.
-            offsets.append(offsets[-1] + len(raw) - len(char))
+            elif _JAVA_IGNORED.match(char):
+                char = '\x00'
+            offsets.append(offsets[-1] + len(raw) - (0 if is_pair else 1))
             escape_ends.append(end - offsets[-1])
         else:
             char = raw
