@@ -433,6 +433,17 @@ class TestJavaFieldInitializers(unittest.TestCase):
                     self.methods_after(
                         f"int size = switch (name) {{ {label} -> 0; default -> 1; }};"))
 
+    def test_pattern_variable_named_record_in_a_method_keeps_the_anonymous_class(self):
+        result = get_java_function_list("""class A {
+            Object f(Object o) {
+                switch (o) {
+                    case String record when record.isEmpty() -> { return new Box(1) { int g() { return 1; } }; }
+                    default -> { }
+                }
+            }
+        }""")
+        self.assertEqual(["(anonymous)::g", "A::f"], [function.name for function in result])
+
     def test_local_type_after_a_case_in_a_field_owns_its_methods(self):
         for before in ("int old$case;", r"switch (1) { case 1 -\u003e {", "switch (1) { case 1:"):
             for local in ("class Pen", "enum Pen { RED;", "interface Pen", "record Pen()"):
