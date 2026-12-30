@@ -76,10 +76,11 @@ def confirmed_call_type_list(tokens, state):
 def _names_a_callee(state):
     """Whether '<' can only specialize the token before it when types follow.
     `size as number < limit` compares, and so does `size as Size` when '<' is
-    on the next line. Only code that is surely TypeScript has type arguments."""
+    on the next line. The states read `static` as a modifier. Only code that is
+    surely TypeScript has type arguments."""
     callee, context = state.last_token, state.context
     return context.surely_typescript and (callee == '?.' or (
-        callee not in KEYWORD_TYPES and callee not in (')', ']', '!')
+        callee not in KEYWORD_TYPES and callee not in (')', ']', '!', 'static')
         and context.fileinfo.token_count != context.tokens_before_break
         and context.current_function.end_line == context.current_line))
 
