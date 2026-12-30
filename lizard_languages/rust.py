@@ -33,11 +33,12 @@ _ATTRIBUTE_OPEN = (
 )
 # A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
 # The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
-# A comment stops at the next opener, so many open comments take linear time.
+# A comment stops at the next opener, and an attribute at a quote or a comment.
+# So no `for` token starts inside the text that another one skips.
 _BINDER_TRIVIA = r'(?:\s|/\*(?:[^*/]|\*(?!/)|/(?!\*))*\*/|//[^\n]*\n)*'
 _BINDER = (
     r"(?P<rust_binder>for)(?=" + _BINDER_TRIVIA + "<" + _BINDER_TRIVIA +
-    r"(?:>|(?:\#" + _BINDER_TRIVIA + r"\[[^\[\]]*\]" + _BINDER_TRIVIA + ")*'))"
+    r"(?:>|(?:\#" + _BINDER_TRIVIA + r"\[[^\[\]/\"']*\]" + _BINDER_TRIVIA + ")*'))"
 )
 # This search also reads comments, so it does not skip them. That keeps it linear.
 _MAY_HAVE_BINDER = re.compile(r"\bfor\s*(?:/|<\s*['>\#/])")
