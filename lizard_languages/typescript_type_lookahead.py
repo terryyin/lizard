@@ -224,7 +224,9 @@ def _read_async_angle(tokens, state, member_access):
     confirmed = False
     if not member_access:
         tokens, lookahead = tee(tokens)
-        confirmed = bool(call_type_argument_list(lookahead, state)[0])
+        length, simple = call_type_argument_list(lookahead, state)
+        # Only the commas get a mark here, so a function type stays code.
+        confirmed = bool(length and simple)
         del lookahead
     return tokens, [], confirmed
 
