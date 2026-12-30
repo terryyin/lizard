@@ -133,6 +133,67 @@ class TestPerlNesting(unittest.TestCase):
                 self.assertEqual(
                     [('<anonymous>', 1, 1), ('deliver', 2, 2), ('audit', 1, 1)], perl_nesting(body))
 
+    def test_callback_in_a_condition_counts_its_own_structures(self):
+        for head in ('unless (%s)', 'until (%s)', 'unless ($paused) { wait_for(); } elsif (%s)'):
+            for callback, own in (
+                    ('any(sub { return if $late; }, @parcels)', 1),
+                    ('any(sub { return if $late; return unless $paid; }, @parcels)', 1),
+                    ('any(sub { if ($late) { if ($paid) { report(); } } }, @parcels)', 2),
+                    ('$ready && (any(sub { return if $late{$_}; }, @parcels))', 1)):
+                with self.subTest(head=head, callback=callback):
+                    self.assertEqual(
+                        [('<anonymous>', own, own), ('deliver', 2, 2), ('audit', 1, 1)],
+                        perl_nesting(head % callback + " { if ($express) { fly(); } }"))
+
+    def test_callback_in_the_condition_of_a_modifier(self):
+        for word in ('unless', 'until'):
+            with self.subTest(word=word):
+                self.assertEqual(
+                    [('<anonymous>', 1, 1), ('deliver', 1, 1), ('audit', 1, 1)],
+                    perl_nesting("fly() %s (any(sub { return if $late; }, @parcels));" % word))
+
+    def test_condition_in_a_callback_in_a_condition(self):
+        functions = perl_nesting("""
+            until (any(sub {
+                unless ($paid && grep { $_ > 5 } @_) { if ($late) { report(); } }
+            }, @parcels)) { wait_for(); }
+        """)
+        self.assertEqual([2, 1, 1], [structures for _, _, structures in functions])
+
+    def test_block_in_a_condition(self):
+        for word in ('unless', 'until'):
+            with self.subTest(word=word):
+                self.assert_nesting(3, 2, """
+                    %s (grep { if ($late) { if ($paid) { 1 } } } @parcels) { fly(); }
+                """ % word)
+
+    def test_callback_in_a_condition_outside_subs(self):
+        code = "unless (any(sub { return if $late; }, @parcels)) { if ($express) { fly(); } }"
+        self.assertEqual([('<anonymous>', 1, 1), ('*global*', 2, 2)], nesting(code, 'outside'))
+
+    def test_modifiers_in_parentheses(self):
+        for word in ('unless', 'until'):
+            for body in (
+                    '(map { track($_) %s $late } @sent), (map { track($_) if $paid } @parcels)',
+                    '(map { track($_) %s $late; track($_) if $paid; } @parcels)',
+                    'send_all((map { track($_) %s $late; if ($paid) { fly(); } } @parcels))'):
+                with self.subTest(word=word, body=body):
+                    self.assert_nesting(1, 1, "return " + body % word + ";")
+
+    def test_closing_brace_ends_a_modifier_with_a_callback(self):
+        for word in ('unless', 'until'):
+            with self.subTest(word=word):
+                functions = perl_nesting("""
+                    for my $parcel (@sent) { track($parcel) %s any(sub { $_ > 5 }, @late) }
+                    for my $parcel (@parcels) { if ($paid) { fly(); } }
+                """ % word)
+                self.assertEqual([('<anonymous>', 0, 0), ('deliver', 2, 2), ('audit', 1, 1)], functions)
+
+    def test_semicolon_in_a_loop_header_keeps_the_level_of_the_loop(self):
+        self.assert_nesting(2, 2, """
+            for (my $i = 0; $i < 5; $i++) { retry() unless $sent; }
+        """)
+
     def test_loop_outside_subs(self):
         code = """
             until ($queue->is_empty) {
