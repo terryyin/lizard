@@ -151,10 +151,23 @@ pub fn accented_guards(letter: Option<char>, threads: usize) -> usize {
         _ => 0,
     }
 }
+pub fn grouped_guards(level: Option<usize>, threads: usize) -> usize {
+    match level {
+        #[cfg(unix)]
+        Some(1) if threads == 1 => 1,
+        #[cfg(windows)]
+        Some(1) if threads == 2 => 2,
+        Option::Some::<usize>(2) if threads == 3 => 3,
+        level!(3) if threads == 4 => 4,
+        (Some(4)) if threads == 5 => 5,
+        _ => 0,
+    }
+}
 """
     assert nested_structures(source) == [
         ('raw_place', 3), ('break_label', 3), ('range_end', 3),
-        ('range_after_commas', 3), ('character_guards', 2), ('range_guards', 2), ('accented_guards', 2)]
+        ('range_after_commas', 3), ('character_guards', 2), ('range_guards', 2),
+        ('accented_guards', 2), ('grouped_guards', 2)]
 
 
 def test_an_if_after_a_macro_variable_is_not_a_guard():
@@ -253,6 +266,33 @@ macro_rules! define_repeated_search {
 }
 define_repeated_search!($);
 repeated_search!(+);
+macro_rules! joined_search {
+    ($($part:tt)+) => {
+        pub fn if_separator(mode: Mode, threads: usize) -> usize {
+            match mode {
+                Mode::Search(level) if threads == 1 => 1 $($part)if+ { 2 } else { 3 },
+                _ => 0,
+            }
+        }
+    };
+}
+joined_search!(+ true);
+macro_rules! define_joined_search {
+    ($dollar:tt) => {
+        macro_rules! nested_joined_search {
+            ($dollar($dollar part:tt)+) => {
+                pub fn nested_if_separator(mode: Mode, threads: usize) -> usize {
+                    match mode {
+                        Mode::Search(level) if threads == 1 => 1 $dollar($dollar part)if+ { 2 } else { 3 },
+                        _ => 0,
+                    }
+                }
+            };
+        }
+    };
+}
+define_joined_search!($);
+nested_joined_search!(+ true);
 generate! {
     pub fn interpolated_operator(mode: Mode, threads: usize) -> usize {
         match mode {
@@ -263,6 +303,12 @@ generate! {
     pub fn spaced_interpolation(mode: Mode, threads: usize) -> usize {
         match mode {
             Mode::Search(level) if threads == 1 => 1 # /* plus */ operator if level > 1 { 2 } else { 3 },
+            _ => 0,
+        }
+    }
+    pub fn interpolated_if_separator(mode: Mode, threads: usize) -> usize {
+        match mode {
+            Mode::Search(level) if threads == 1 => 1 #(#parts,)if* { 2 } else { 3 },
             _ => 0,
         }
     }
@@ -279,8 +325,9 @@ pub fn split_label(mode: Mode, threads: usize) -> usize {
     assert nested_structures(source) == [
         ('macro_operator', 3), ('macro_match_subject', 4), ('macro_label', 3),
         ('nested_operator', 3), ('keyword_variable', 3), ('twice_nested_operator', 3),
-        ('repeated_operator', 3),
-        ('interpolated_operator', 3), ('spaced_interpolation', 3), ('split_label', 3)]
+        ('repeated_operator', 3), ('if_separator', 3), ('nested_if_separator', 3),
+        ('interpolated_operator', 3), ('spaced_interpolation', 3),
+        ('interpolated_if_separator', 3), ('split_label', 3)]
 
 
 def test_commas_inside_an_arm_keep_its_structures_open():
