@@ -34,7 +34,7 @@ _ATTRIBUTE_OPEN = (
 # A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
 # The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
 # A comment stops at the next opener, and an attribute at a quote or a comment.
-# So the searches of two `for` tokens overlap at most inside one attribute.
+# So the text that all the searches read together grows linearly with the source.
 _BINDER_TRIVIA = r'(?:\s|/\*(?:[^*/]|\*(?!/)|/(?!\*))*\*/|//[^\n]*\n)*'
 # Start with the plain word, so that `re` rejects other tokens at once.
 _BINDER = (
