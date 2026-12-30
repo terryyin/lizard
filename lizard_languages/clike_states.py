@@ -278,6 +278,7 @@ _EXPRESSION_OPERATORS = frozenset((
     "+", "-", "*", "/", "%", "&", "|", "^", "&&", "||", "?", ":",
     "==", "!=", "<=", ">=", "!", "and", "or", "bitand", "bitor", "xor", "not", "not_eq",
 ))
+_TEMPLATE_PUNCTUATION = _EXPRESSION_OPERATORS.union(_ANGLE_CHANGE, _GROUP_CHANGE, "{};,=")
 
 
 class _CppTemplateAngles:
@@ -311,6 +312,11 @@ class _CppTemplateAngles:
                 self._state = self._state_global
 
     def _read_template_angle(self, token):
+        if token not in _TEMPLATE_PUNCTUATION:
+            # Names and literals only end the position after punctuation.
+            self._after_template_group = False
+            self._at_template_argument = False
+            return False
         if self._after_template_group:
             if token == "<":
                 # A parenthesized left operand cannot introduce another angle list.
