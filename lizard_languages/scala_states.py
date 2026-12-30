@@ -54,11 +54,13 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # Nested states share the stack of result types and expression
         # bodies that may end at a line break.
         self.open_bodies = _OpenBodies() if open_bodies is None else open_bodies
+        self._state = self._scope_start
 
-    # The line of the brace that opened this scope.
-    scope_line = None
-    # The indentation of the method, if it is known.
-    _indent = None
+    # The line of the brace that opened this scope, and the indentation of
+    # the first line below it.
+    scope_line = 0
+    _scope_indent = None
+    _indent = ''  # The indentation of the method.
     _has_using_clause = False
     # The indentation of a Scala 3 body that starts below the signature.
     _margin = None
@@ -71,13 +73,17 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         clone.scope_line = self.context.current_line
         return clone
 
+    def _scope_start(self, token):
+        if self.context.current_line > self.scope_line:
+            self._scope_indent = self.open_bodies.indent
+            self._state = self._state_global
+        return self._state_global(token)
+
     def _state_global(self, token):
         if token != self.FUNC_KEYWORD and token not in '{}':
             return
         if token == self.FUNC_KEYWORD:
-            # The line of a brace does not show the indentation of its scope.
-            self._indent = (None if self.scope_line == self.context.current_line
-                            else self.open_bodies.indent)
+            self._indent = self.open_bodies.indent
             self._has_using_clause = False
         # Nested substitutions need no new parser while already inside a block.
         if token is INTERPOLATION_OPEN:
@@ -240,8 +246,9 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
         elif self._state in (self._expect_function_body,):
-            if (self._has_using_clause and self._indent is not None
-                    and indent != self._indent and indent.startswith(self._indent)):
+            if (self._has_using_clause and self._scope_indent is not None
+                    and all(indent != outer and indent.startswith(outer)
+                            for outer in (self._indent, self._scope_indent))):
                 self._margin = indent
                 self._method = self.context.current_function
         elif self._state in (self._function_body,):
