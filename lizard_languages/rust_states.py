@@ -13,7 +13,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
     # In a match subject, each of these takes an expression, then a block.
     _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
     # In a match arm, an `if` after one of these is not a guard.
-    _OPERAND_KEYWORDS = frozenset(('return', 'break', 'match', 'while', 'if', 'in', 'else'))
+    _OPERAND_KEYWORDS = frozenset((
+        'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut', 'const'))
     # Whether an `if` outside parentheses came after the last such `=>`.
     _guarded = False
 
@@ -43,9 +44,13 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         if token == '=>':
             return not state._guarded
         # The "if" of a guard follows a pattern. Any other "if" starts an operand.
+        # It can end the range `0..if a { 1 } else { 2 }`, so a `..` does not tell.
         last = state.last_token
-        return last == '..' or last is not None and last not in self._OPERAND_KEYWORDS and (
-            last[-1].isalnum() or last[-1] in '_)]}"\'#')
+        if last is None or last in self._OPERAND_KEYWORDS:
+            return False
+        if last[0] == "'" and last[-1] != "'":  # break 'label if a { 1 } else { 2 }
+            return False
+        return last[-1].isalnum() or last[-1] in '_)]}"\'#'
 
     def _state_global(self, token):
         if token == '=>':
