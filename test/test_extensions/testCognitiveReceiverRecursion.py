@@ -130,6 +130,38 @@ def test_php_self_in_another_scope_is_not_the_own_class(scope):
     assert _flatten_and_first("$inner = %s; self::flatten($items);" % scope) == [1, 1]
 
 
+@pytest.mark.parametrize("body", [
+    'return "{$items["self::flatten()"]}";',
+    """return "{$items[key('}', "return self::flatten()")]}";""",
+    """$first = "{$items['a"b']}"; return trim('self::flatten()', "x");""",
+    'return self::flatten("{$items["("]}", ...);',
+    "return `echo self::flatten()`;",
+])
+def test_php_text_in_a_split_string_is_no_call(body):
+    assert _flatten_and_first(body)[0] == 0
+
+
+@pytest.mark.parametrize("string", [
+    '"{$items[0]} of ${count}"', r'''"{$items['}']}\n\""''', '"{ $items[0] }"',
+])
+def test_php_counts_a_call_after_a_complete_string(string):
+    assert _flatten_and_first("echo %s; self::flatten($items);" % string) == [1, 1]
+
+
+def test_php_counts_a_call_after_inline_text_with_accents():
+    assert _flatten_and_first("?> caf\u00e9 <?php self::flatten($items);") == [1, 1]
+
+
+def test_php_name_with_a_symbol_is_not_the_part_before_or_after_it():
+    assert cogc("Price.php", """<?php
+        class Price {
+            static function sum($items) { return Price\u20acself::sum($items); }
+            static function total\u20ac($items) { return self::total($items); }
+            static function total($items) { return 1; }
+        }
+    """) == [0, 0, 0]
+
+
 def test_php_static_calls_in_a_trait_and_in_a_class_inside_a_function():
     assert cogc("Macroable.php", """<?php
         trait Macroable { static function mixin($m) { self::mixin($m); } }
