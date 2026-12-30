@@ -97,7 +97,7 @@ records host load, and a launch under visible load is repeated, not counted.
 
 ### 3. Findings are corrected on the contributor's branch
 Type: Behavior
-Status: planned
+Status: done
 Proof: for each finding, its reproducer failing before and passing after; then `nix develop -c python -m pytest` and `nix develop -c make` on the corrected head, and a rerun of any slice 1 or 2 proof that the correction touches.
 
 Behavior: given findings from slices 1 and 2 → when each is corrected with a test
@@ -174,6 +174,17 @@ the product code of PR head `8a1c0529`:
 - The machine was on AC power but not quiet: `fseventsd` used one core in every
   launch, and other processes in some. It was no quieter on 2026-12-30, so no launch
   was repeated. The load reaches both sides of each pair, and no bound is near 3%.
+
+Slice 3 (2026-12-30), PR head `8a1c0529`, pushed without force on `da7d7347`:
+
+- F1 is corrected in `file_discovery.py` and `gitignore_rules.py`. Names need
+  `os.fsencode` too: the UTF-8 read alone breaks the match in a Latin-1 locale on
+  Linux. `test/testFilesFilter.py` holds a UTF-8 rule, a rule with a byte that is not
+  UTF-8, and a name in a Latin-1 locale. Each failed before the correction.
+- The full suite passes (5977 passed, 6 skipped), and so does `make`. The comparison
+  with git still has no difference, also in a Latin-1 locale. Hosted checks are green.
+- A NUL byte in a rule still differs: git ends the rule there. No text editor writes
+  such a file, so it stays.
 
 ## Story obligations
 
