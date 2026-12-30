@@ -1997,6 +1997,34 @@ int neighbor(void) { return 1; }
             [(1, 4, 1), (5, 5, 0)],
             [(fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
 
+    def test_c_tag_named_alignas_with_old_parameters_or_macros(self):
+        for definition in (
+                "struct alignas (read_value(bytes)) int bytes; {",
+                "struct alignas (read_value PARAMETERS) {",
+                "struct alignas (read_value(int bytes)) NO_INLINE {"):
+            with self.subTest(definition=definition):
+                result = analyze_file.analyze_source_code("settings.h", definition + """
+    return bytes ? data : fallback;
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+                self.assertEqual(
+                    [(1, 3, 2), (4, 4, 1)],
+                    [(fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_class_alignment_from_a_call(self):
+        for alignment in (
+                "std::max(size_t{64}, size_t{32})", "constexpr_max(kAlignment, alignof(Item))",
+                "sizeof(void*) * 2", "2 * kAlignment(8)"):
+            with self.subTest(alignment=alignment):
+                result = analyze_file.analyze_source_code("storage.h", "struct alignas(" + alignment + """) Storage {
+    int size() const { return 1; }
+};
+""").function_list
+
+                self.assertEqual([("Storage::size", 2)], [(fn.name, fn.start_line) for fn in result])
+
     def test_function_returning_c_tag_array_from_another_header(self):
         result = analyze_file.analyze_source_code("settings.h", """struct alignas (*find_values(int bytes))[2] {
     return bytes ? values : 0;
