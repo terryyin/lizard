@@ -402,11 +402,14 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
             super()._state_dec_to_imp(token)
 
     in_class_head = False
+    _can_be_c_tag = False
 
-    def expect_class_alignment(self):
+    def expect_class_alignment(self, keyword):
         # In C, alignas after struct can only be a tag.
         if self._state != self._state_function or self.context.fileinfo.filename.endswith(".c"):
             return False
+        # A function that returns a C struct has no class keyword and no namespace.
+        self._can_be_c_tag = keyword != "class" and self.context.current_function.name == "alignas"
         self._state = self._state_alignment_or_function
         return True
 
@@ -424,7 +427,7 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
         self._saved_tokens.append(token)
 
     def _state_after_alignment(self, token):
-        if self._reads_as_function(self._saved_tokens[1:-1]):
+        if self._can_be_c_tag and self._reads_as_function(self._saved_tokens[1:-1]):
             self._end_alignment(False, token)
         elif token == "[":
             self._state = self._state_attribute_or_array_size

@@ -167,6 +167,7 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
         elif token == ".":
             self._state = self._dot
         elif token in self._TYPE_KEYWORDS:
+            self._type_keyword = token
             self._state = self._read_namespace
         elif token == "{":
             self.context.add_bare_nesting()
@@ -177,10 +178,12 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
         self._state = self._state_global
 
     function_reader = None
+    _type_keyword = None
 
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""
-        if token == "alignas" and self.function_reader is not None and self.function_reader.expect_class_alignment():
+        if token == "alignas" and self.function_reader is not None and \
+                self.function_reader.expect_class_alignment(self._type_keyword):
             self._state = self._read_alignment_or_type_name
             return
         elif token == "[":
