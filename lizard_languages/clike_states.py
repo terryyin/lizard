@@ -80,7 +80,8 @@ def _return_path_after_directive(directive, path, conditionals):
         if any(other[0] != groups for other in others):
             return None
         path = groups, after_brace or any(other[1] for other in others)
-    elif not name or name in CPP_CONDITIONAL_DIRECTIVES:
+    elif name not in ("define", "undef"):
+        # An #include can hide a bracket, like a macro.
         return None
     return path
 
@@ -107,7 +108,8 @@ def _next_return_groups(groups, token):
 
 
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
-_NAME = re.compile(r"(?!(?:true|false|nullptr)$)[^\W\d]")
+# Some identifier characters, such as U+2118, are not word characters.
+_NAME = re.compile(r"(?!(?:true|false|nullptr)$)[^\W\d]|[^\0-\x7f]|\$")
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
 
