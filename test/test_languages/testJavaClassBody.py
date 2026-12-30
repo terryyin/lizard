@@ -500,6 +500,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
             r"int[] sizes = {1, 2\u007d;",
             r"int size = sizes[0\u005d;",
             r"int size = sizes\u005bnew$];",
+            r"boolean small = \u0022wide\u0022.length() < width;",
         ):
             with self.subTest(field=field):
                 self.assertEqual(

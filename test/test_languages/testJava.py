@@ -1,4 +1,6 @@
 import unittest
+from functools import partial
+from unittest.mock import patch
 from lizard import FileAnalyzer, get_extensions
 from lizard_languages.java import JavaReader
 from .java_helpers import get_java_function_list
@@ -113,6 +115,48 @@ class Help {
         ):
             with self.subTest(code=code):
                 self.assertEqual(expected, list(JavaReader.generate_tokens(code, pattern)))
+
+    def test_custom_pattern_keeps_an_escaped_space_as_a_space(self):
+        code = r'class A { String f\u0020() { return \u0022x\u0022; } }'
+        tokens = list(JavaReader.generate_tokens(code, '|CUSTOM'))
+        self.assertEqual([True], [token.isspace() for token in tokens if token == r'\u0020'])
+
+    def assert_functions_with_custom_tokens(self, expected, code):
+        class Token(str):
+            pass
+        hooks = ({'addition': r'|(?P<kw>void|String)'}, {'token_class': lambda match: match.group()},
+                 {'token_class': lambda match: Token(match.group())})
+        for hook in hooks:
+            generate_tokens = staticmethod(partial(JavaReader.generate_tokens, **hook))
+            with self.subTest(code=code, hook=hook), patch.object(JavaReader, 'generate_tokens', generate_tokens):
+                self.assertEqual(expected, [function.name for function in get_java_function_list(code)])
+
+    def test_custom_tokens_keep_the_methods_after_a_field(self):
+        fields = (
+            r"int size = 1\u003b", r"int size = count(1)\u003b", r"int size = (1\u0029;", r"int[] sizes = {1\u007d;",
+            r"int size = new int[\u005d { 1, 2 }.length;", r"boolean small = (Object) record\u0020instanceof String;",
+            r"Runnable redraw = () -> { int a = 1\u003b draw(a); };", "int $new = 1; boolean small = $new < 2;",
+            "int old$class = 1; int size = old$class + 1;", "int $record = 1; Object size = $record;",
+            "int new\u200ber = 1; boolean small = new\u200ber < 2;", "Object size = new\u200b Box(1);",
+        )
+        for field in fields:
+            self.assert_functions_with_custom_tokens(
+                ["A::f", "A::g"], f"class A {{ {field} void f() {{ }} int g() {{ return 1; }} }}")
+
+    def test_custom_tokens_keep_the_methods_with_escaped_keywords_and_brackets(self):
+        self.assert_functions_with_custom_tokens(["Pen::draw", "A::caf\u00e9", "A::g"], r'''class A {
+            Runnable redraw = () -> { clas\u0073 Pen { void draw() { if \u0028small) { } } } };
+            void caf\u00e9() { }
+            void g() { }
+        }''')
+
+    def test_custom_tokens_can_join_and_replace_names(self):
+        hooks = ({'addition': r'|Outer\.f'}, {'token_class': lambda match: match.group().replace('inner', 'Outer.f')})
+        for hook, name in zip(hooks, ('Outer.f', 'inner')):
+            generate_tokens = staticmethod(partial(JavaReader.generate_tokens, **hook))
+            with self.subTest(hook=hook), patch.object(JavaReader, 'generate_tokens', generate_tokens):
+                result = get_java_function_list(rf"class A {{ int size\u003d 1; void {name}() {{ }} }}")
+                self.assertEqual(["A::Outer.f"], [function.name for function in result])
 
     def test_unicode_escapes_respect_comments_and_literal_boundaries(self):
         code = r'''class Comments {
