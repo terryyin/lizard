@@ -37,8 +37,7 @@ class _Profile(object):  # pylint: disable=R0902,R0903
                  optional_chaining=False, tagged_colons=False,
                  member_access=_MEMBER_ACCESS,
                  self_references=_SELF_REFERENCES, self_is_parameter=False,
-                 methods_need_receiver=False,
-                 static_references=frozenset(), path_operators=frozenset()):
+                 methods_need_receiver=False):
         # Structures the reader does not list; completed in ``for_reader``.
         self.ifs = frozenset(ifs)
         self.else_ifs = frozenset(else_ifs)
@@ -82,11 +81,6 @@ class _Profile(object):  # pylint: disable=R0902,R0903
         self.self_is_parameter = self_is_parameter
         # A bare call in a method reaches a function, never the method.
         self.methods_need_receiver = methods_need_receiver
-        # These name the own class before ``::``.
-        self.static_references = static_references
-        # What joins the parts of a path.  Where it is set, a call through
-        # the full name of the function is recursive: ``M.f()`` in ``M.f``.
-        self.path_operators = path_operators
 
     def for_reader(self, reader):
         """A copy with the roles of the reader's control-flow keywords added."""
@@ -132,9 +126,7 @@ _PROFILES = {
     'svelte': _Profile(**_JS_LIKE),
     'php': _Profile(member_access=_MEMBER_ACCESS | {'?->'},
                     self_references=_SELF_REFERENCES | {'$this'},
-                    methods_need_receiver=True,
-                    static_references=frozenset(('self', 'static')),
-                    path_operators=frozenset(('::', '->', '?->', '\\')), **_C_LIKE),
+                    methods_need_receiver=True, **_C_LIKE),
     'ttcn': _Profile(**_C_LIKE),
     'solidity': _Profile(catches=('catch',), **_C_LIKE),
     'go': _Profile(switches=('switch', 'select'), gotos=('goto',),
@@ -159,8 +151,7 @@ _PROFILES = {
     'lua': _Profile(do_likes=('repeat',), gotos=('goto',), ignore=('until',),
                     member_access=_MEMBER_ACCESS | {':'},
                     self_references=frozenset(('self',)),
-                    self_is_parameter=True,
-                    path_operators=frozenset(('.', ':')), **_FLAT),
+                    self_is_parameter=True, **_FLAT),
     'erlang': _Profile(switches=('case', 'receive'), **_FLAT),
     'fortran': _Profile(else_ifs=('elseif',), switches=('select',),
                         gotos=('goto',), case_insensitive=True, **_FLAT),
