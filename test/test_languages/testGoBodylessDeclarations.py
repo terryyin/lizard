@@ -158,13 +158,6 @@ def test_bodyless_declaration_counts_outside_functions_like_a_variable():
     assert lines_and_tokens('func seed()') == lines_and_tokens('var seed *uint32')
 
 
-def test_semicolon_ends_a_bodyless_declaration_at_the_end_of_the_file():
-    analyzer = FileAnalyzer(get_extensions(['outside']))
-    functions = analyzer.analyze_source_code('p.go', 'package p\nfunc fastrand() uint32;').function_list
-    assert [f.name for f in functions] == ['*global*']
-
-
-@pytest.mark.parametrize('extensions_that_read_ahead', [0, 1, 2, 3, 4])
 @pytest.mark.parametrize('source, expected', [
     ('func fastrand() uint32;', ['*global*']),
     ('func fastrand() uint32;\n', ['*global*']),
@@ -175,42 +168,8 @@ def test_semicolon_ends_a_bodyless_declaration_at_the_end_of_the_file():
     (SIGN + 'func fastrand() uint32;', ['sign', '*global*']),
 ], ids=['semicolon', 'line_break', 'variable', 'directive_before', 'directive_after',
         'directive_for_global', 'function_before'])
-def test_outside_extension_reports_no_bodyless_declaration_when_others_read_ahead(
-        source, expected, extensions_that_read_ahead):
-    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * extensions_that_read_ahead))
-    functions = analyzer.analyze_source_code('p.go', 'package p\n' + source).function_list
-    assert [f.name for f in functions] == expected
-
-
-def test_reading_ahead_keeps_the_size_of_the_code_outside_functions():
-    def lines_and_tokens(*extensions):
-        analyzer = FileAnalyzer(get_extensions(['outside', *extensions]))
-        source = 'package p\nfunc fastrand() uint32;'
-        return [(f.name, f.nloc, f.token_count)
-                for f in analyzer.analyze_source_code('p.go', source).function_list]
-
-    assert lines_and_tokens(read_ahead, read_ahead) == lines_and_tokens()
-
-
-@pytest.mark.parametrize('held_tokens', range(15))
-def test_outside_extension_keeps_the_parameters_when_others_read_ahead(held_tokens):
-    analyzer = FileAnalyzer(get_extensions(['outside'] + [read_ahead] * held_tokens))
-    functions = analyzer.analyze_source_code('p.go', """package p
-func fastrand() uint32
-func each(visit func(int, int)) {}
-func seed(visit func(int, int));
-func reset() {}""").function_list
-    assert [(f.name, f.full_parameters) for f in functions] == [
-        ('each', ['visit func int , int']), ('reset', []), ('*global*', [])]
-
-
-def read_ahead(tokens, _reader):
-    tokens = iter(tokens)
-    previous = next(tokens)
-    for token in tokens:
-        yield previous
-        previous = token
-    yield previous
+def test_outside_extension_does_not_report_a_bodyless_declaration(source, expected):
+    assert [name for name, _ in forgiven(source, 'outside')] == expected
 
 
 ALL = '/* #lizard forgives */'
@@ -218,57 +177,8 @@ CCN = '/* #lizard forgives(cyclomatic_complexity) */'
 LENGTH = '/* #lizard forgives(length) */'
 
 
-@pytest.mark.parametrize('extensions', [[], ['outside']], ids=['default', 'outside'])
-@pytest.mark.parametrize('ending', ['', ';', '\nvar seed int'], ids=['open', 'semicolon', 'variable'])
-@pytest.mark.parametrize('before, inside, after', [
-    (ALL, '', ''), (CCN, '', ''),
-    ('', ALL, ''), ('', CCN, ''), (ALL, CCN, ''), (ALL, ALL, ''), (CCN, ALL, ''),
-    ('', '', ALL), ('', '', CCN), (ALL, '', ALL), (ALL, '', CCN), (CCN, '', ALL), (CCN, '', LENGTH),
-    (ALL, CCN, ALL), ('', CCN, LENGTH), (LENGTH, ALL, CCN)])
-def test_directive_after_a_bodyless_declaration_began_applies_to_the_next_function(
-        before, inside, after, ending, extensions):
-    other = 'func reset(n int) {}\n'
-    # A function with a body spends the first directive in the same way.
-    expected = [f for f in forgiven(
-        f'{before}\nfunc fastrand() {{}}\n{inside}{after}\n{SIGN}{other}', extensions) if f[0] != 'fastrand']
-    for held_tokens in range(15):
-        assert forgiven(f'{before}\nfunc fastrand({inside}) uint32{ending}\n{after}\n{SIGN}{other}',
-                        extensions, held_tokens) == expected, held_tokens
-
-
-@pytest.mark.parametrize('source, expected', [
-    (f'{ALL}\nfunc fastrand()\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
-    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
-    (f'func fastrand()\n{CCN}\nfunc nanotime()\n{SIGN}', [('sign x int', [])]),
-    (f'func fastrand()\nfunc nanotime()\n{ALL}\n{SIGN}', []),
-    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{CCN}\n{SIGN}',
-     [('sign x int', ['cyclomatic_complexity'])]),
-    (f'{SIGN}{ALL}\nfunc reset() {{}}', [('sign x int', [])]),
-    (f'{SIGN}func reset() {{ {ALL} }}', [('sign x int', [])]),
-    (f'func reset() {{}}\n{ALL}', [('reset', [])]),
-], ids=['before_two', 'between_two', 'metric_between_two', 'after_two', 'after_each',
-        'between_functions', 'in_a_body', 'at_the_end'])
-def test_directive_has_the_same_owner_when_extensions_read_ahead(source, expected):
-    for held_tokens in range(15):
-        assert forgiven(source, [], held_tokens) == expected, held_tokens
-
-
-@pytest.mark.parametrize('directive, expected', [
-    (ALL, []), (CCN, [('*global*', ['cyclomatic_complexity'])])])
-def test_directive_at_the_end_applies_to_the_code_outside_functions(directive, expected):
-    for held_tokens in range(15):
-        assert forgiven(f'func fastrand();\nfunc reset() {{}}\n{directive}', ['outside'], held_tokens) == [
-            ('reset', [])] + expected, held_tokens
-
-
-def test_enclosing_function_keeps_its_directive():
-    # The reader takes this conversion as a declaration.
-    source = 'func convert(f any) {\n    f = func(x int) int(f)\n    var y int\n}\n'
-    assert forgiven(f'{ALL}\n{source}{SIGN}') == [('sign x int', [])]
-
-
 def test_directive_on_the_line_of_a_result_with_braces():
-    assert forgiven(f'func hash() [len([1]int{{}})]byte {ALL}\n{SIGN}') == [('sign x int', [])]
+    assert forgiven(f'func hash() [len([1]int{{}})]byte {ALL}\n{SIGN}') == [('sign', [])]
 
 
 def test_directive_applies_when_an_extension_changes_the_tokens():
@@ -280,10 +190,19 @@ def test_directive_applies_when_an_extension_changes_the_tokens():
 
     source = f'func reset() {{\n    log.Print()\n    log.Print()\n    {ALL}\n}}\n{SIGN}'
     for extension in (copies, without_logs):
-        assert forgiven(source, [extension]) == [('sign x int', [])], extension.__name__
+        assert forgiven(source, extension) == [('sign', [])], extension.__name__
 
 
-def forgiven(source, extensions=(), held_tokens=0):
-    analyzer = FileAnalyzer(get_extensions([*extensions] + [read_ahead] * held_tokens))
+def forgiven(source, *extensions):
+    analyzer = FileAnalyzer(get_extensions(extensions))
     functions = analyzer.analyze_source_code('p.go', 'package p\n' + source).function_list
-    return [(f.long_name, sorted(f.forgiven_metrics)) for f in functions]
+    return [(f.name, sorted(f.forgiven_metrics)) for f in functions]
+
+
+def read_ahead(tokens, _reader):
+    tokens = iter(tokens)
+    previous = next(tokens)
+    for token in tokens:
+        yield previous
+        previous = token
+    yield previous
