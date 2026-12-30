@@ -402,8 +402,10 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
             super()._state_dec_to_imp(token)
 
     def expect_class_alignment(self):
-        if self._state == self._state_function:
-            self._state = self._state_alignment_or_function
+        if self._state != self._state_function:
+            return False
+        self._state = self._state_alignment_or_function
+        return True
 
     def _state_alignment_or_function(self, token):
         if token == "(":
@@ -420,8 +422,8 @@ class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
 
     def _state_after_alignment(self, token):
         self._state = self._state_global
-        if token == "(":
-            # In C, alignas can be a tag before a parenthesized declarator.
+        if not (token[0].isalpha() or token[0] in "_{:["):
+            # No class head continues this way: alignas is a tag before a parenthesized declarator.
             self._state = self._state_function
             for saved_token in self._saved_tokens:
                 self._state(saved_token)

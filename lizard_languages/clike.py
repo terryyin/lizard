@@ -60,8 +60,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
 
-        function_reader, nesting_reader, _ = self.parallel_states
-        nesting_reader.on_class_alignment = function_reader.expect_class_alignment
+        self.parallel_states[1].starts_class_alignment = self._starts_class_alignment
+
+    def _starts_class_alignment(self):
+        # In C, alignas after struct can only be a tag.
+        return not self.context.fileinfo.filename.endswith(".c") and self.parallel_states[0].expect_class_alignment()
 
     @property
     def cpp_operator_names(self):
@@ -177,12 +180,11 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
     def _dot(self, _):
         self._state = self._state_global
 
-    on_class_alignment = None
+    starts_class_alignment = None
 
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""
-        if token == "alignas" and self.on_class_alignment is not None:
-            self.on_class_alignment()
+        if token == "alignas" and self.starts_class_alignment is not None and self.starts_class_alignment():
             self._state = self._read_alignment_or_type_name
             return
         elif token == "[":
@@ -195,7 +197,8 @@ class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
         if token == "(":
             self._state = self._read_alignment
         else:
-            # Before C++11, alignas can be a class name.
+            # Here alignas is a class name, so it is one in the whole file.
+            self.starts_class_alignment = None
             self._state = self._read_namespace_name
             self._state("alignas")
         self._state(token)
