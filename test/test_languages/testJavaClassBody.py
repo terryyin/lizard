@@ -378,6 +378,9 @@ class TestJavaFieldInitializers(unittest.TestCase):
             "boolean small = old\x01new < 2;",
             "boolean small = old\x85new < 2;",
             r"Object layer = layers[new\u0078];",
+            r"boolean named = record inst\u0061nceof String;",
+            r"boolean named = check((Object) record inst\u0061nceof String);",
+            "Consumer<String> check = record -> { int size; record.trim(); };",
             "boolean small = old" + "\u200b" * 64 + "new < 2;",
             # Python 3.8 doesn't know these characters.
             "boolean small = old\u20c0new < 2;",
@@ -418,7 +421,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for label in ("case String record when !record.isEmpty()", "case String record when (record.isEmpty())",
                       "case String record when (small) && (~(size) < 2)", "case @Tag({1}) String record when true",
                       r"case String record wh\u0065n small", r"case String record w\u0068\u0065n (small)",
-                      r"case String record when\u0020small", r"case String record when\u0021small",
+                      "case String record wh\u200ben small", r"case String record when\u0020small", r"case String record when\u0021small",
                       r"cas\u0065 @Tag(true ? 1 : 0) String record when small"):
             with self.subTest(label=label):
                 self.assertEqual(
@@ -441,7 +444,9 @@ class TestJavaFieldInitializers(unittest.TestCase):
 
     def test_local_record_named_when_in_a_field_owns_its_methods(self):
         for record in ("record when(int hour)", "record when(@Tag({1}) int hour) implements Clock",
-                       "record when<T>(T hour)", "record when$(int hour)", "@Tag record when(int hour)"):
+                       "record when<T>(T hour)", "record when$(int hour)", "@Tag record when(int hour)",
+                       r"final record wh\u0065n$(int hour)", r"final record when\u003cT>(T hour)",
+                       r"final record when() impl\u0065ments Clock", r"final record when()\u0020"):
             with self.subTest(record=record):
                 methods = self.methods_after(
                     f"Runnable redraw = () -> {{ {record} {{ int next() {{ return 1; }} }} }};")
@@ -451,9 +456,9 @@ class TestJavaFieldInitializers(unittest.TestCase):
 
     def test_local_record_with_an_escape_in_its_name_owns_its_methods(self):
         methods = self.methods_after(
-            r"Runnable redraw = () -> { record w\u00e9(int hour) { int next() { return 1; } } };")
+            r"Runnable redraw = () -> { record w\u00e9\u0061(int hour) { int next() { return 1; } } };")
         self.assertEqual(
-            [("w::next", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [("w\u00e9a::next", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
             [method[:2] for method in methods])
 
     def test_guard_of_a_pattern_variable_named_record_keeps_its_anonymous_class(self):
