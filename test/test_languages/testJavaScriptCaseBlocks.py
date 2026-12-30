@@ -254,21 +254,22 @@ function after() {}""" % brace)
 
 
 @SUFFIXES
-def test_destructuring_defaults_in_a_case_block_are_decisions(suffix):
+@pytest.mark.parametrize('statements', [
+    'const cache = {}; cache[kind = 1] = 2;', '{ kind = 1; } of(kind);'])
+def test_assignment_in_a_case_block_is_no_decision(suffix, statements):
     analyze = createTestContext(suffix)
 
-    functions = analyze("""function run(kind, options) {
+    functions = analyze("""function run(kind) {
   switch (kind) {
     case 'load': {
-      const { size = 1, name = kind } = options;
-      load(size, (value) => value || name);
+      %s
     }
   }
 }
-function after() {}""")
+function after() {}""" % statements)
 
     assert [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions] == [
-        ('(anonymous)', 5, 5, 2), ('run', 1, 8, 4), ('after', 9, 9, 1)]
+        ('run', 1, 7, 2), ('after', 8, 8, 1)]
 
 
 @SUFFIXES
