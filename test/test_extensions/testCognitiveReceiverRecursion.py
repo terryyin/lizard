@@ -2,6 +2,8 @@
 
 import pytest
 
+from lizard_languages.php import PHPReader
+
 from .testCognitiveComplexity import cogc
 
 
@@ -190,6 +192,19 @@ def test_php_class_name_after_a_short_tag_keeps_its_prefix(class_name):
 ])
 def test_php_closing_tag_ends_the_statement_before_a_call(body):
     assert _flatten_and_first(body)[0] == 0
+
+
+def test_php_closing_tag_ends_the_statement_for_a_custom_token_hook(monkeypatch):
+    generate_tokens = PHPReader.generate_tokens
+    monkeypatch.setattr(PHPReader, "generate_tokens", staticmethod(
+        lambda code: generate_tokens(code, token_class=lambda match: match[0])))
+    assert _flatten_and_first("echo self::flatten ?><?php (1);")[0] == 0
+    assert _flatten_and_first("self::flatten($items);") == [1, 1]
+
+
+def test_php_adjacent_tags_add_no_token():
+    assert list(PHPReader.generate_tokens("<?php 1 ?><?php /* one */ + 1;")) == [
+        " ", "1", " ", " ", "/* one */", " ", "+", " ", "1", ";"]
 
 
 @pytest.mark.parametrize("directive", ["__halt_compiler", "__HALT_COMPILER"])
