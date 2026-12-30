@@ -99,6 +99,17 @@ fun check() {
     assert nested_structures(source) == [('check', 2)]
 
 
+def test_an_if_after_a_range_does_not_end_the_guard():
+    source = '''
+fun check(): IntRange {
+    if (a) return 1..if (b) if (c) { 2 } else 3 else 4
+    return 0..0
+}
+'''
+
+    assert nested_structures(source) == [('check', 3)]
+
+
 def test_a_lambda_after_a_range_keeps_the_structure_around_the_guard():
     source = '''
 fun check(): IntRange {
