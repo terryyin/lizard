@@ -137,7 +137,7 @@ def test_function_of_any_kind_after_a_bodyless_declaration(following, name):
 def test_function_with_another_kind_of_result_keeps_its_body(signature):
     name = signature[len('func '):signature.index('(')]
     end = signature.count('\n') + 4
-    assert functions('package p\n' + signature + '\n    return\n}\n' + SIGN) == [
+    assert functions('package p\n' + signature + '\n    panic(0)\n}\n' + SIGN) == [
         (name, 2, end, 1), ('sign', end + 1, end + 6, 2)]
 
 
