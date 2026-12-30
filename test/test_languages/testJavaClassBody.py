@@ -423,7 +423,8 @@ class TestJavaFieldInitializers(unittest.TestCase):
         for label in ("case String record when !record.isEmpty()", "case String record when (record.isEmpty())",
                       "case String record when (small) && (~(size) < 2)", "case @Tag({1}) String record when true",
                       r"case String record wh\u0065n small", r"case String record w\u0068\u0065n (small)",
-                      "case String record wh\u200ben small", r"case String record when\u0020small", r"case String record when\u0021small",
+                      "case String record wh\u200ben small", r"case String record when\u0020small",
+                      r"case String record when\u0021small",
                       r"cas\u0065 @Tag(true ? 1 : 0) String record when small"):
             with self.subTest(label=label):
                 self.assertEqual(
@@ -562,6 +563,20 @@ class TestJavaFieldInitializers(unittest.TestCase):
         self.assertEqual(
             [("Texture::height", 3, 1, [])],
             self.methods_in(r"/* #lizard forgives */ int \u0024width(int scale) { return scale > 1 ? 2 : 3; }"))
+
+    def test_escaped_ignored_character_at_the_end_of_a_name_belongs_to_the_name(self):
+        for method in (
+            r"int width\u200b(int scale) { return scale; }",
+            r"int width\u0000(int scale) { return scale; }",
+            r"int width(int scale\u200d) { return scale; }",
+            r"int width(int scale\ufeff\u200d) { return scale; }",
+            r"int width(int scale) { /* *\u200b/ { */ return scale; }",
+            r"""int width(int scale) { return "\u200b{".length(); }""",
+        ):
+            with self.subTest(method=method):
+                self.assertEqual(
+                    [("Texture::width", 2, 1, ["scale"]), ("Texture::height", 3, 1, [])],
+                    self.methods_in(method))
 
     def test_split_keyword_in_a_comment_does_not_change_other_names(self):
         for comment in ("", "/* $new */"):
