@@ -74,6 +74,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._aliases = {}
         self._template_opening = None
         self._block_closers = frozenset()
+        self._block_head_keywords = ()
+        self._open_heads = []
         self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
@@ -96,6 +98,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._aliases = getattr(reader, 'structure_aliases', None)
         self._template_opening = getattr(reader, 'template_opening', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
+        self._block_head_keywords = getattr(reader, 'block_head_keywords', ())
+        self._open_heads = []
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
@@ -138,6 +142,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._open_if = False
             if token == '}':
                 self._pop_scope()
+                if self._open_heads and self._resume_head():
+                    return
             self._state = self._block_ending
         elif token in ('.', '?.'):
             self._state = self._member_name
@@ -162,7 +168,30 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._continuation = token == 'elseif'
             self._open_if = (self._reuse_if_for_else and token == 'if'
                              and not self.structure_piles[-1])
-            self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
+            if token in self._block_head_keywords:
+                self._state = self._in_block_head
+            else:
+                self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
+
+    def _in_block_head(self, token):
+        """A block in a condition, such as the body of a callback, has its own structures."""
+        if token == '{' and self.br_count:
+            self._open_heads.append((len(self.structure_piles), self.br_count))
+            self.br_count = 0
+            self._state = self._state_global
+            self._state(token)
+        else:
+            self._in_structure_head(token)
+
+    def _resume_head(self):
+        """Read the rest of a condition after a block in it."""
+        scope, br_count = self._open_heads[-1]
+        if scope != len(self.structure_piles):
+            return False
+        self._open_heads.pop()
+        self.br_count = br_count
+        self._state = self._in_block_head
+        return True
 
     def _template_expression(self, token):
         """Skip the code in a template literal, which is one token, and its }."""

@@ -51,9 +51,10 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
     nested_structure_keywords = _BRANCH_WORDS.union((
         'if', 'else', 'elif', 'for', 'foreach', 'while', 'do', 'try', 'catch',
         'switch', 'finally', 'except', 'with'))
+    # Read a block in the condition of these words. The extension skips one in `if (..)`.
+    block_head_keywords = _BRANCH_WORDS
     nested_functions_own_structures = True
     statements_outside_functions = True
-    _in_modifier = False
 
     @staticmethod
     def is_else_if(word):
@@ -65,13 +66,22 @@ class PerlReader(CodeReader, ScriptLanguageMixIn):
 
     def handle_nesting_boundary(self, token):
         """A `}` ends a modifier as a `;` does: `{ return unless $ready }`."""
+        # Each function has its own modifier: `return unless any(sub { $_ > 5 }, @late)`.
+        function = self.context.current_function
         if token in ('{', '}', ';'):
-            if token == '}' and self._in_modifier and self.context.get_condition_depth() == 0:
+            if (token != '{' and getattr(function, 'modifier_parentheses', None) == function.condition_depth
+                    and not self._in_loop_header(function)):
                 self.context.end_statement()
-            self._in_modifier = False
+            function.modifier_parentheses = None
         elif token in self.nested_structure_keywords and not getattr(token, 'is_member_name', False):
-            self._in_modifier = True
+            function.modifier_parentheses = function.condition_depth
         return False
+
+    @staticmethod
+    def _in_loop_header(function):
+        """The block in `for (map { $_ if $ready } @parcels)` took the level of the loop."""
+        levels = function.block_levels
+        return function.condition_depth > 0 and bool(levels and levels[-1])
 
     def preprocess(self, tokens):
         # The default tokenizer already keeps each comment together.
