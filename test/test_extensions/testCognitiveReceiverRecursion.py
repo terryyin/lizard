@@ -182,6 +182,16 @@ def test_php_class_name_after_a_short_tag_keeps_its_prefix(class_name):
     assert _flatten_and_first("?><?%s::flatten($items);" % class_name) == [0, 1]
 
 
+@pytest.mark.parametrize("body", [
+    "echo self::flatten ?><?php (1);",
+    "echo static::flatten // The constant ?><?php (1);",
+    "echo $items->function ?><?php fn() => self::flatten($items);",
+    "echo $items->function ?><?php function () { self::flatten($items); };",
+])
+def test_php_closing_tag_ends_the_statement_before_a_call(body):
+    assert _flatten_and_first(body)[0] == 0
+
+
 @pytest.mark.parametrize("directive", ["__halt_compiler", "__HALT_COMPILER"])
 def test_php_data_after_the_code_is_no_call(directive):
     assert cogc("installer.php", """<?php
