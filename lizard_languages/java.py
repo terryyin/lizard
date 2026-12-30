@@ -72,7 +72,7 @@ def _java_tokens(source):
         token_class = _name_class(token_class)
     if '"""' in source:
         addition = _JAVA_TEXT_BLOCK + addition
-    matches = clike_token_pattern(addition).finditer(source)
+    matches = clike_token_pattern(addition, source).finditer(source)
     if token_class:
         matches = ((token_class(match),) for match in matches)
     return tokens_from_matches(chain(_mark_code_start(matches), matches))
