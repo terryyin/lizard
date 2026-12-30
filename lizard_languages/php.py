@@ -23,10 +23,12 @@ _WHOLE_TEXT = (
     r"(?:\\.|\{\$(?:[\w$\[\]()>?:,. -]|'[^'\\\n]*'|\"[^\"\\\n${]*\")*\}"
     r"|\$\{\w+\}|(?!\{\$|\$\{)[^\\])*")
 # PHP ends a line at a lone carriage return too, but the tokenizer does not.
+# Only data follows ``__halt_compiler``.
 _WHOLE_TOKEN = re.compile(
     r"'.*'|\"" + _WHOLE_TEXT + r"\"|/\*.*\*/|(?://|\#)[^\r]*\r?"
     r"|<<<(?!.*\r[^\n])(?:[ \t]*'.*|" + _WHOLE_TEXT + r")"
-    r"|\$?[^\W\d]\w*|[/<][/<=>]*|[^\"'`/\#<\x80-\U0010ffff][\x00-\x7f]*", re.S)
+    r"|[/<][/<=>]*|(?!(?i:__halt_compiler)\Z)"
+    r"(?:\$?[^\W\d]\w*|[^\"'`/\#<\x80-\U0010ffff][\x00-\x7f]*)", re.S)
 _BEFORE_WORD_NAME = _BEFORE_MEMBER_NAME | {'&'}
 _AFTER_WORD_NAME = {'=', ':', ';'}
 
@@ -189,7 +191,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
         pattern = compiled_token_pattern(addition, source_code)
         current_pos = 0
-        opening_tag = re.compile(r"\<\?(?:php)?")
+        opening_tag = re.compile(r"\<\?(?:php(?!\w))?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
