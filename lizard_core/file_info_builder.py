@@ -76,7 +76,7 @@ class FileInfoBuilder(object):
         self._forgive_waiting = None
         # The directives since the latest function began or ended: a set of
         # metrics for each one, or None for a directive without metrics.
-        self.later_directives = ()
+        self.later_directives = []
         # The latest declaration, until its body begins.
         self._declaration = None
 
@@ -106,7 +106,7 @@ class FileInfoBuilder(object):
 
     def try_new_function(self, name):
         self._forgive_waiting = self.forgive
-        self.later_directives = ()
+        self.later_directives = []
         self.current_function = FunctionInfo(
             self.with_namespace(name),
             self.fileinfo.filename,
@@ -161,18 +161,21 @@ class FileInfoBuilder(object):
     def forgive_next_function(self):
         '''Forgive the next function that ends.'''
         self.forgive = True
-        self.later_directives += (None,)
+        self.later_directives.append(None)
 
     def forgive_metrics(self, metrics):
         '''Forgive these metrics of the current function. Outside of a function
         body, they also wait in self.forgive for the next function.'''
         self.current_function.forgiven_metrics |= metrics
-        self.later_directives += (metrics,)
+        self.later_directives.append(metrics)
         outside = self.current_function in (self.global_pseudo_function, self._declaration)
         if outside and self.forgive is not True:
             self.forgive = metrics | (self.forgive or set())
 
-    def repeat_directives(self, directives):
+    def repeat_later_directives(self):
+        '''The latest function was dropped. Directives that came after it
+        began still apply.'''
+        directives, self.later_directives = self.later_directives, []
         for metrics in directives:
             if metrics is None:
                 self.forgive_next_function()
@@ -186,7 +189,7 @@ class FileInfoBuilder(object):
                 self.fileinfo.function_list.append(self.current_function)
         self.forgive = False
         self._forgive_waiting = None
-        self.later_directives = ()
+        self.later_directives = []
         if self.stacked_functions:
             self.current_function = self.stacked_functions.pop()
         else:

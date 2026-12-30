@@ -96,11 +96,9 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
     def _abandon_bodyless_declaration(self, token):
         '''The pending function has no body: it spends a pending forgive
         directive, and `token` is read in the enclosing scope.'''
-        # These came after the declaration began, so they still apply.
-        later_directives = self.context.later_directives
         self.context.abandon_declaration()
         self.fold_into_enclosing_function()
-        self.context.repeat_directives(later_directives)
+        self.context.repeat_later_directives()
         # The enclosing scope already counted the first line and token.
         self.context.current_function.nloc -= 1
         self.context.current_function.token_count -= 1
