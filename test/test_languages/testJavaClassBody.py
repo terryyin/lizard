@@ -359,6 +359,81 @@ class TestJavaFieldInitializers(unittest.TestCase):
         self.assertEqual(
             [("Channel::Channel", 8)], [(f.name, f.start_line) for f in result if f.start_line > 4])
 
+    def test_name_that_ends_in_a_keyword_keeps_the_next_methods(self):
+        for field in (
+            "boolean small = $new < 2;",
+            "boolean small = this.old$new < 2;",
+            "boolean small = \u20acnew < 2;",
+            "int size = old$class + 1;",
+            "int size = old\u20acenum;",
+            "Object layer = old$interface;",
+            "Runnable redraw = () -> { Layer$class layer = null; };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    def test_name_that_ends_in_a_keyword_in_a_method_keeps_the_next_methods(self):
+        for name in ("old$new", "old$class"):
+            with self.subTest(name=name):
+                result = get_java_function_list(f"""class Texture {{
+    boolean small() {{ return {name} < 2; }}
+    int width(int scale) {{ return scale; }}
+}}""")
+                self.assertEqual(
+                    [("Texture::small", 2), ("Texture::width", 3)],
+                    [(f.name, f.start_line) for f in result])
+
+    def test_type_after_an_annotation_that_ends_in_a_currency_sign_owns_its_methods(self):
+        methods = self.methods_after(
+            "Runnable redraw = () -> { @Fast$ class Pen { void draw() { } } new Pen().draw(); };")
+        self.assertEqual(
+            [("Pen::draw", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+            [method[:2] for method in methods])
+
+    def test_escaped_separator_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            r"int size = 1\u003b",
+            r"int size = count(1)\uu003B",
+            r"int size = 1\u003bint width = 2;",
+            r"Object layer = new Layer()\u003b",
+            r"Object layer = new Layer(1\u0029;",
+            r"int size = (1\u0029;",
+            r"int[] sizes = {1, 2\u007d;",
+            r"int size = sizes[0\u005d;",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("Texture::Texture", 3, 3, 1, ["source"]),
+                     ("Texture::layers", 4, 4, 2, ["byName"])],
+                    self.methods_after(field))
+
+    def test_escaped_separator_in_a_text_block_does_not_end_the_field(self):
+        methods = self.methods_after(r'''String mark = """
+        \u003b void hidden() { } """ + ";\u003b" + ';'\u003b''')
+        self.assertEqual(
+            [("Texture::Texture", 4), ("Texture::layers", 5)], [method[:2] for method in methods])
+
+    def test_anonymous_class_next_to_an_escaped_separator_owns_its_methods(self):
+        for field in (
+            r"Runnable redraw \u003d new Runnable() { public void run() { draw(); } };",
+            r"Runnable redraw = new Runnable() \u007b public void run() { draw(); } };",
+            r"Runnable redraw = new Runnable() { public void run() { draw(); } \u007d;",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    [("(anonymous)::run", 2), ("Texture::Texture", 3), ("Texture::layers", 4)],
+                    [method[:2] for method in self.methods_after(field)])
+
+    def test_escaped_parenthesis_after_enum_constant_arguments_keeps_the_next_methods(self):
+        result = get_java_function_list(r"""enum Channel {
+    RED(1\u0029, BLUE(2);
+    int width(int scale) { return scale; }
+}""")
+        self.assertEqual([("Channel::width", 3)], [(f.name, f.start_line) for f in result])
+
     @staticmethod
     def methods_after(field):
         result = get_java_function_list(f"""class Texture {{
