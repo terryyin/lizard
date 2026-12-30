@@ -78,3 +78,87 @@ def test_lua_self_in_a_closure_belongs_to_the_enclosing_method():
 ], ids=["js-$this-variable", "ruby-dotted-name"])
 def test_receiver_syntax_of_one_language_does_not_reach_another(filename, code):
     assert cogc(filename, code) == [0]
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ("if ($items) { return self::flatten($items); }", 2),
+    ("if ($items) { return static::flatten($items); }", 2),
+    ("self::flatten($items); static::flatten($items);", 1),
+    ("return self::flatten(...$items);", 1),
+    ("return self::flatten(array_map(trim(...), $items));", 1),
+    ("return self :: /* again */\n flatten($items);", 1),
+    ("return $items ? self::flatten($items) : [];", 2),
+    ("return parent::flatten($items);", 0),
+    ("return Str::flatten($items);", 0),
+    ("return $items::flatten();", 0),
+    ("return $self::flatten($items);", 0),
+    ("return self::collapse($items);", 0),
+    ("return self::$flatten($items);", 0),
+    ("return self::flatten;", 0),
+    ("return array_map([self::class, 'flatten'], $items);", 0),
+    ("return flatten($items);", 0),
+    # A property or a constant with this name can hold any class.
+    ("return $items->self::flatten();", 0),
+    ("return Str::self::flatten();", 0),
+])
+def test_php_counts_static_calls_on_the_own_class(body, expected):
+    assert _flatten_and_first(body) == [expected, 1]
+
+
+@pytest.mark.parametrize("reference", [
+    "self::flatten(...)", "static::flatten(...)", "self::flatten( /* all */ ... )",
+    # PHP 8.6 leaves arguments open with ``...`` and ``?``.
+    "self::flatten([1], ...)", "self::flatten(?)", "static::flatten(depth: ?, items: [[1]])",
+])
+def test_php_callable_reference_is_no_call(reference):
+    assert _flatten_and_first("return %s;" % reference) == [0, 1]
+
+
+@pytest.mark.parametrize("scope", [
+    "new class { static function flatten() {} static function run() { self::flatten(); } }",
+    "new class { static function flatten() {} static function run() { static::flatten(); } }",
+    "new CLASS EXTENDS Str { function run() { self::flatten(); } }",
+    "new class($items) implements A, B { function run() { { } self::flatten(); } }",
+    "new class(fn() => [1]) { function run() { new class {}; self::flatten(); } }",
+    # ``Closure::bind`` can give a closure the scope of another class.
+    "Closure::bind(function () { return self::flatten(); }, null, Str::class)",
+    "Closure::bind(static function &() { return self::flatten(); }, null, Str::class)",
+    "Closure::bind(fn($all) => [$all, self::flatten()], null, Str::class)",
+])
+def test_php_self_in_another_scope_is_not_the_own_class(scope):
+    assert _flatten_and_first("$inner = %s;" % scope) == [0, 1]
+    assert _flatten_and_first("$inner = %s; self::flatten($items);" % scope) == [1, 1]
+
+
+def test_php_static_calls_in_a_trait_and_in_a_class_inside_a_function():
+    assert cogc("Macroable.php", """<?php
+        trait Macroable { static function mixin($m) { self::mixin($m); } }
+        class Str { static function mixin($m) { Macroable::mixin($m); } }
+        function boot() { class Kernel extends App { function run() { self::boot(); } } }
+    """) == [1, 0, 0]
+
+
+def test_php_method_named_like_a_keyword_calls_itself():
+    assert cogc("Router.php", """<?php
+        class Router {
+            static function match($path) { return self::match($path); }
+            static function list($path) { return static::list($path); }
+        }
+    """) == [1, 1]
+
+
+@pytest.mark.parametrize(("filename", "code"), [
+    ("modules.rs", "fn run() {} impl Job { fn run(&self) { self::run(); } }"),
+    ("Job.java", "class Job { void run() { submit(this::run); } }"),
+], ids=["rust-module-path", "java-method-reference"])
+def test_static_receivers_of_php_do_not_reach_another_language(filename, code):
+    assert set(cogc(filename, code)) == {0}
+
+
+def _flatten_and_first(body):
+    return cogc("Arr.php", """<?php
+        class Arr {
+            public static function flatten($items) { %s }
+            public static function first($items) { return $items ? $items[0] : null; }
+        }
+    """ % body)
