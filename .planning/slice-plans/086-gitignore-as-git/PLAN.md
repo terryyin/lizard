@@ -44,8 +44,9 @@ File discovery in `lizard_core/file_discovery.py` is the one owner of `.gitignor
 matching. The candidate replaces its `pathspec` matcher with
 `lizard_core/gitignore_rules.py` and adds no second matcher. Slice 1 checks that
 nothing else in the candidate tree still matches `.gitignore` rules. No Accepted
-ADR bears on this change, and the project has no North Star. No file that the plan
-expects to edit is over the file-size check.
+ADR bears on this change, and the project has no North Star. The update takes
+`test/testFilesFilter.py` over the file-size check. The developer allowed this for
+this PR on 2026-12-30, so the file stays whole.
 
 ## Decisive premises
 
@@ -84,7 +85,7 @@ names anything a Windows run could meet.
 
 ### 2. The CLI is not materially slower than master
 Type: Behavior
-Status: planned
+Status: done
 Proof: `paired_benchmark.py --workload cli` output files under `.planning/evidence/pr-853/`, with each launch's interval recorded here.
 
 Behavior: given master and the candidate as separate checkouts, and range-v3 at
@@ -161,6 +162,18 @@ Master does the same. Reproducers:
 Correction: read the file as UTF-8 with `surrogateescape`, which the matcher already
 turns back into bytes. Slice 2 measures the head with this correction, so that the
 timing holds for the code that is merged.
+
+Slice 2 (2026-12-28), master `a467c965` against the candidate with the correction,
+the product code of PR head `8a1c0529`:
+
+- `paired_benchmark.py --workload cli` on range-v3 `fe8e14a2`, 12 launches fixed in
+  advance as `references/performance.md` asks: the candidate takes 2.25% less time,
+  95% interval -2.50% to -2.00%. The highest upper bound of a launch is -0.88%,
+  against the limit of 3%.
+- Both sides select the same 606 files and print the same output.
+- The machine was on AC power but not quiet: `fseventsd` used one core in every
+  launch, and other processes in some. It was no quieter on 2026-12-30, so no launch
+  was repeated. The load reaches both sides of each pair, and no bound is near 3%.
 
 ## Story obligations
 
