@@ -134,6 +134,36 @@ FUNCTION_DIRECTIVES = [
 ]
 
 
+# {0} comes before a declaration without a body, {1} before the next function.
+DIRECTIVES_AROUND_BODYLESS_DECLARATIONS = [
+    ("Go", "a.go", "package p\n{0}\nfunc read() int\n{1}\nfunc f() int { return 1 }\n"
+     "func g() {}\n"),
+    ("Kotlin", "a.kt", "abstract class A {\n{0}\nabstract fun read(): Int\n{1}\n"
+     "fun f(): Int { return 1 }\nfun g() {}\n}"),
+    ("Scala", "a.scala", "trait A {\n{0}\ndef read(): Int\n{1}\n"
+     "def f(): Int = { 1 }\ndef g(): Int = 2\n}"),
+    ("PHP", "a.php", "<?php abstract class A {\n{0}\nabstract function read({1});\n"
+     "function f() { return 1; }\nfunction g() {}\n}"),
+    ("Java", "A.java", "abstract class A {\n{0}\nabstract int read();\n{1}\n"
+     "int f() { return 1; }\nvoid g() {}\n}"),
+]
+
+
+@pytest.mark.parametrize("case, filename, code", DIRECTIVES_AROUND_BODYLESS_DECLARATIONS,
+                         ids=[row[0] for row in DIRECTIVES_AROUND_BODYLESS_DECLARATIONS])
+@pytest.mark.parametrize("before", ["", "/* #lizard forgives */", "/* #lizard forgives(length) */"],
+                         ids=["none", "all", "length"])
+def test_directive_after_a_bodyless_declaration_began_forgives_the_next_function(
+        case, filename, code, before):
+    code = code.replace("{0}", before)
+    names = [name.split("::")[-1] for name in
+             reported_names(filename, code.replace("{1}", "/* #lizard forgives */"))]
+    assert names == ["g"]
+    functions = analyze_file.analyze_source_code(
+        filename, code.replace("{1}", "/* #lizard forgives(parameter_count) */")).function_list
+    assert [f.forgiven_metrics for f in functions] == [{"parameter_count"}, set()]
+
+
 def reported_names(filename, code):
     functions = analyze_file.analyze_source_code(filename, code).function_list
     return [f.name for f in functions]

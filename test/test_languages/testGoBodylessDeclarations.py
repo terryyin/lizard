@@ -177,6 +177,46 @@ CCN = '/* #lizard forgives(cyclomatic_complexity) */'
 LENGTH = '/* #lizard forgives(length) */'
 
 
+@pytest.mark.parametrize('extensions', [[], ['outside']], ids=['default', 'outside'])
+@pytest.mark.parametrize('ending', ['', ';', '\nvar seed int'], ids=['open', 'semicolon', 'variable'])
+@pytest.mark.parametrize('before, inside, after, sign', [
+    (ALL, '', '', [('sign', [])]),
+    (CCN, '', '', [('sign', [])]),
+    ('', '', ALL, []),
+    ('', '', CCN, [('sign', ['cyclomatic_complexity'])]),
+    ('', ALL, '', []),
+    ('', CCN, '', [('sign', ['cyclomatic_complexity'])]),
+    ('', CCN, LENGTH, [('sign', ['cyclomatic_complexity', 'length'])]),
+    (ALL, '', ALL, []),
+    (ALL, '', CCN, [('sign', ['cyclomatic_complexity'])]),
+    (CCN, '', ALL, []),
+    (CCN, '', LENGTH, [('sign', ['length'])]),
+    (ALL, ALL, '', []),
+    (ALL, CCN, '', [('sign', ['cyclomatic_complexity'])]),
+])
+def test_directive_after_a_bodyless_declaration_began_applies_to_the_next_function(
+        before, inside, after, sign, ending, extensions):
+    source = f'{before}\nfunc fastrand({inside}) uint32{ending}\n{after}\n{SIGN}func reset() {{}}\n'
+    functions = [f for f in forgiven(source, *extensions) if f[0] != '*global*']
+    assert functions == sign + [('reset', [])]
+
+
+@pytest.mark.parametrize('source, expected', [
+    (f'func fastrand()\n{CCN}\nfunc nanotime()\n{SIGN}', [('sign', [])]),
+    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{CCN}\n{SIGN}', [('sign', ['cyclomatic_complexity'])]),
+    (f'func fastrand()\n{ALL}\nfunc nanotime()\n{ALL}\n{SIGN}', []),
+], ids=['between', 'metric_after_each', 'after_each'])
+def test_directive_around_two_bodyless_declarations(source, expected):
+    assert forgiven(source) == expected
+
+
+def test_enclosing_function_owns_a_directive_in_a_declaration_without_a_body():
+    # The reader takes this conversion as a declaration.
+    source = f'func convert(f any) {{\n    f = func(x int) int(f) %s\n    var y int\n}}\n{SIGN}'
+    assert forgiven(source % ALL) == [('sign', [])]
+    assert forgiven(source % CCN) == [('convert', ['cyclomatic_complexity']), ('sign', [])]
+
+
 def test_directive_on_the_line_of_a_result_with_braces():
     assert forgiven(f'func hash() [len([1]int{{}})]byte {ALL}\n{SIGN}') == [('sign', [])]
 
