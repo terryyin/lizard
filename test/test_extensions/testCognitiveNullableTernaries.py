@@ -42,6 +42,39 @@ def test_csharp_nullable_types_add_nothing(body):
     assert cogc("Example.cs", "class Example { object Run() { %s } }" % body) == [0]
 
 
+@pytest.mark.parametrize("directives", [
+    "#else", "#elif NET8_0", "# else", "#endif\n#if !DEBUG"])
+def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
+    assert cogc("Example.cs", """
+        class Example {
+            object Run() {
+                return Read(value
+#if DEBUG
+                    , out int? size
+%s
+                    : 42
+#endif
+                );
+            }
+            void After() {}
+        }""" % directives) == [0, 0]
+
+
+@pytest.mark.parametrize("body", [
+    "#if DEBUG\n return active ? on : off;\n#endif",
+    "#if DEBUG\n#endif\n return active ? on\n : off;",
+    "return active ? on\n#pragma warning disable\n : off;",
+])
+def test_csharp_ternary_near_a_directive(body):
+    assert cogc("Example.cs", """
+        class Example {
+            object Run() {
+%s
+            }
+            void After() {}
+        }""" % body) == [1, 0]
+
+
 @pytest.mark.parametrize(("body", "expected"), [
     # The line break would end the outer ternary if it started at its own `?`.
     ("return first ? second\n ? 1 : 2 : 3", 3),
