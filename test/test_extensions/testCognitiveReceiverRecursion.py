@@ -120,6 +120,7 @@ def test_php_callable_reference_is_no_call(reference):
     "new CLASS EXTENDS Str { function run() { self::flatten(); } }",
     "new class($items) implements A, B { function run() { { } self::flatten(); } }",
     "new class(fn() => [1]) { function run() { new class {}; self::flatten(); } }",
+    "fn() => new class implements A, B { static function flatten() { self::flatten(); } }",
     # ``Closure::bind`` can give a closure the scope of another class.
     "Closure::bind(function () { return self::flatten(); }, null, Str::class)",
     "Closure::bind(static function &() { return self::flatten(); }, null, Str::class)",
