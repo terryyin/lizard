@@ -113,7 +113,7 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         addition += r"|(?P<attribute_start>\#)(?=\[)"
         # A closing tag ends a line comment, but not a string or block comment.
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
-        pattern = compiled_token_pattern(addition)
+        pattern = compiled_token_pattern(addition, source_code)
         current_pos = 0
         opening_tag = re.compile(r"\<\?(?:php)?")
         while match := opening_tag.search(source_code, current_pos):
