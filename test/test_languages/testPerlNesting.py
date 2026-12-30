@@ -247,6 +247,8 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'return $1my %s $parcel;',
                 'return $$@%s . 5;',
                 'return $$&&&%s . 5;',
+                'return $ "s"%s "s", 5;',
+                'return new @ < ->%s . 5;',
                 "return new %s'next . 5;",
                 '&%s(5);',
                 'my $ %s = 5;',
@@ -284,6 +286,7 @@ class TestPerlNamesInNesting(unittest.TestCase):
                 'report(5), unless $paid;',
                 'SEND: unless ($paid) { fly(); }',
                 'return <STDIN> unless $paid;',
+                'return split /,/ unless $paid;',
                 'return $parcels->use unless $paid;'):
             with self.subTest(statement=statement):
                 self.assertEqual([('deliver', 1, 1), ('audit', 1, 1)], perl_nesting(statement))
