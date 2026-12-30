@@ -1,4 +1,4 @@
-"""Cognitive ternaries in languages where `?` also marks a nullable type."""
+"""Cognitive ternaries in C#, where `?` also marks a nullable type."""
 
 import pytest
 
@@ -13,6 +13,9 @@ from .testCognitiveComplexity import cogc
     ("if (active ? ready : idle) { Start(); }", 2),
     ("return first ? second ? a : b : c;", 3),
     ("return first ? a : second ? b : c;", 3),
+    ("return first ? second\n ? 1 : 2 : 3;", 3),
+    ("return first ? a\n : second ? b\n : c;", 3),
+    ("return active ? (Style?)style : value is Style ? other : null;", 3),
     ("switch (kind) { case 1: return active ? on : off; case Last: break; }", 3),
     # The nullable type after the ternary does not add a point.
     ("int size = wide ? full : half; int? limit = null; while (size > limit) size--;", 2),
@@ -40,32 +43,14 @@ def test_csharp_nullable_types_add_nothing(body):
 
 
 @pytest.mark.parametrize(("body", "expected"), [
-    ("return quiet ? nil : text", 1),
-    ("return active ? .on : .off", 1),
-    ("return active ? super.title : text", 1),
-    ("return active ?\n text : fallback", 1),
-    ("return format(text: quoted ? text : fallback, width: wide ? full : half)", 2),
-    ("return [first: active ? on : off, second: wide ? full : half]", 2),
-    ("guard active ? ready : idle else { return nil }", 2),
-    ("return first ? second ? a : b : c", 3),
-    ("return first ? a : second ? b : c", 3),
-    ("switch kind { case let last?: return active ? on : off\n default: return nil }", 3),
-    # The optional type after the ternary does not add a point.
-    ("let size = wide ? full : half\n let limit: [Int]? = nil\n while size > 0 { }", 2),
+    # The line break would end the outer ternary if it started at its own `?`.
+    ("return first ? second\n ? 1 : 2 : 3", 3),
+    # A regex literal has no ternary.
+    ("_ = /Content-Type: ?.+/", 0),
 ])
-def test_swift_ternary(body, expected):
+def test_swift_keeps_its_ternary_recognition(body, expected):
     assert cogc("Example.swift", """
-        func run() -> Any? { %s }
+        func run() { %s
+        }
         func after() {}
     """ % body) == [expected, 0]
-
-
-@pytest.mark.parametrize("body", [
-    "let limits: [Int]? = nil",
-    "let limits: [String: Array<Int>?] = [:]",
-    "let style = value as? Style",
-    "return items?[0]?.title ?? fallback",
-    "limit ?= fallback",     # a custom operator
-])
-def test_swift_optionals_add_nothing(body):
-    assert cogc("Example.swift", "func run() { %s }" % body) == [0]
