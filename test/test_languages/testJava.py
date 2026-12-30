@@ -1,5 +1,5 @@
 import unittest
-from functools import partial
+from functools import lru_cache, partial
 from unittest.mock import patch
 from lizard import FileAnalyzer, get_extensions
 from lizard_languages.java import JavaReader
@@ -123,9 +123,10 @@ class Help {
 
     def assert_functions_with_custom_tokens(self, expected, code):
         class Token(str):
-            pass
+            __slots__ = ()
+        cached_token = lru_cache(None)(Token)
         hooks = ({'addition': r'|(?P<kw>void|String)'}, {'token_class': lambda match: match.group()},
-                 {'token_class': lambda match: Token(match.group())})
+                 {'token_class': lambda match: cached_token(match.group())})
         for hook in hooks:
             generate_tokens = staticmethod(partial(JavaReader.generate_tokens, **hook))
             with self.subTest(code=code, hook=hook), patch.object(JavaReader, 'generate_tokens', generate_tokens):
@@ -138,6 +139,7 @@ class Help {
             r"Runnable redraw = () -> { int a = 1\u003b draw(a); };", "int $new = 1; boolean small = $new < 2;",
             "int old$class = 1; int size = old$class + 1;", "int $record = 1; Object size = $record;",
             "int new\u200ber = 1; boolean small = new\u200ber < 2;", "Object size = new\u200b Box(1);",
+            "int size = 1 //\\u000a;\n", "int $new; Object size = new Object() { };",
         )
         for field in fields:
             self.assert_functions_with_custom_tokens(
@@ -149,6 +151,17 @@ class Help {
             void caf\u00e9() { }
             void g() { }
         }''')
+
+    def test_a_reader_can_drop_spaces_from_its_tokens(self):
+        generate_tokens = JavaReader.generate_tokens
+        hooks = ({}, {'addition': '|CUSTOM'})
+        for hook in hooks:
+            def without_spaces(code, hook=hook):
+                return (token for token in generate_tokens(code, **hook) if not token.isspace())
+            with self.subTest(hook=hook), patch.object(JavaReader, 'generate_tokens', staticmethod(without_spaces)):
+                result = get_java_function_list(
+                    "class A { int $new = 1; boolean small = $new < 2; // small\n void f() { } int g() { return 1; } }")
+                self.assertEqual(["A::f", "A::g"], [function.name for function in result])
 
     def test_custom_tokens_can_join_and_replace_names(self):
         hooks = ({'addition': r'|Outer\.f'}, {'token_class': lambda match: match.group().replace('inner', 'Outer.f')})
