@@ -29,7 +29,7 @@ class LuaReader(RubylikeReader):
             lua_patterns +
             r"|\-\-.*?$" +
             r"|//" +
-            addition)
+            addition, source_code)
         return tokens_in_span(
             pattern, source_code, 0, len(source_code), token_class, macros=False)
 

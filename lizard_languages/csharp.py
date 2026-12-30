@@ -24,6 +24,9 @@ _KEYWORDS = (
     'stackalloc', 'static', 'string', 'struct', 'switch', 'this', 'throw',
     'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe',
     'ushort', 'using', 'virtual', 'void', 'volatile', 'while')
+# These start a statement and take parentheses. They cannot name a method.
+_STATEMENT_KEYWORDS = frozenset((
+    'if', 'for', 'foreach', 'while', 'switch', 'catch', 'lock', 'using', 'fixed'))
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
 _PLAIN_STRINGS = (
     r'|@"(?:""|[^"])*"'
@@ -31,11 +34,101 @@ _PLAIN_STRINGS = (
 _TOKEN_PATTERNS = _PLAIN_STRINGS + r"|(?:\?\?)" + _VERBATIM_KEYWORD
 
 
-class _UnconditionalTokens:
-    """Mark a token iterator that needs no branch tracking."""
+class _SwitchArm(str):
+    """The `=>` of a switch expression arm, which is a branch like `case`
+    unless its pattern is the discard `_`."""
 
-    def __init__(self, tokens):
+    is_switch_arm = True
+
+
+# A switch statement has "(" after the keyword. A comment or a directive can
+# separate the keyword of a switch expression from its brace. A pattern that
+# starts with a literal is searched much faster than one that starts with \b.
+_SWITCH_EXPRESSION = re.compile(r'switch\b\s*[{/#]')
+
+
+def _mark_switch_arms(tokens):
+    """Mark each switch expression arm's `=>` as a _SwitchArm.
+
+    A switch expression is `subject switch { pattern => result, ... }`;
+    a switch statement has `switch (subject)` instead, and its `case`
+    labels already count. Arms nested in another arm's result or guard
+    count too, while a lambda `=>` inside an arm's result does not.
+    """
+    stack = []  # [brace, paren, bracket] depth of each open switch block
+    pending = False
+    previous = None
+    for token in tokens:
+        if not (stack or pending):
+            pending = token == 'switch'
+            yield token
+            continue
+        # Interpolation holes hold code tokens; the literal text between
+        # them arrives as larger fragments that match none of the checks.
+        if token.isspace() or token.startswith(('//', '/*')):
+            yield token
+            continue
+        if pending:
+            pending = False
+            if token == '{':
+                stack.append([1, 0, 0])
+                previous = token
+                yield token
+                continue
+        if token == 'switch':
+            pending = True
+        elif stack:
+            frame = stack[-1]
+            if token == '{':
+                frame[0] += 1
+            elif token == '}':
+                frame[0] -= 1
+                if not frame[0]:
+                    stack.pop()
+            elif token == '(':
+                frame[1] += 1
+            elif token == ')':
+                frame[1] = max(0, frame[1] - 1)
+            elif token == '[':
+                frame[2] += 1
+            elif token == ']':
+                frame[2] = max(0, frame[2] - 1)
+            elif token == '=>' and frame == [1, 0, 0] and previous != '_':
+                previous = token
+                yield (_InterpolationSwitchArm(token)
+                       if isinstance(token, _InterpolationPart)
+                       else _SwitchArm(token))
+                continue
+        previous = token
+        yield token
+
+
+# Where ``#if`` starts another branch, and where Lizard can hide code in a directive
+# or a comment: C# ends both at more characters than ``\n``, and has no line
+# continuation and no comment in a directive.
+_DIRECTIVE_BRANCH = re.compile(
+    r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
+# A ``:`` or ``name:`` that can follow a directive and its comments.
+_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*(?:[^\s:/]+[^\S\n]*)?:")
+
+
+def _can_hide_branch(token, previous):
+    """Whether this directive or comment starts a branch or hides other code."""
+    if token.startswith('#'):
+        return _DIRECTIVE_BRANCH.search(token)
+    if token.startswith('//'):
+        return len(token.splitlines()) > 1
+    return previous.startswith('#')     # a comment that starts in a directive
+
+
+class _CheckedTokens:
+    """A token iterator with what its source can contain."""
+
+    def __init__(self, tokens, branches, switch_expressions, split_names):
         self.raw = tokens
+        self.branches = branches
+        self.switch_expressions = switch_expressions
+        self.split_names = split_names
 
     def __iter__(self):
         return self
@@ -44,14 +137,19 @@ class _UnconditionalTokens:
         return next(self.raw)
 
 
-def _check_branches(tokenize):
-    """Only #if can start a branch, and only => can start an expression body."""
+def _check_source(tokenize):
+    """Only #if can start a branch, only => can start an expression body, and
+    most files have no switch expression."""
     def generate_tokens(source_code, addition='', token_class=None):
         tokens = tokenize(source_code, addition, token_class)
         # A custom token factory can introduce arrows or directives.
-        if token_class is None and not addition and (
-                '=>' not in source_code or not re.search(r'#\s*if\b', source_code)):
-            return _UnconditionalTokens(tokens)
+        if token_class is None and not addition:
+            arrows = '=>' in source_code
+            return _CheckedTokens(
+                tokens,
+                branches=arrows and re.search(r'#\s*if\b', source_code),
+                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
+                split_names=_DIRECTIVE_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
         return tokens
     return generate_tokens
 
@@ -63,10 +161,13 @@ class CSharpReader(CLikeReader):
     language_names = ['csharp']
 
     # Separated condition categories
-    _control_flow_keywords = {'if', 'for', 'while', 'catch'}
+    _control_flow_keywords = {'if', 'for', 'foreach', 'while', 'catch'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
+
+    # Whether a branch started inside ``? name :`` so far in the file.
+    has_split_name = False
 
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)
@@ -76,13 +177,39 @@ class CSharpReader(CLikeReader):
         ]
 
     def preprocess(self, tokens):
-        if isinstance(tokens, _UnconditionalTokens):
-            return self._preprocess(tokens.raw, None)
-        expression = self.parallel_states[0].expression
-        return expression.before_code(self._preprocess(tokens, expression))
+        branches = switch_expressions = split_names = True
+        if isinstance(tokens, _CheckedTokens):
+            branches, switch_expressions = tokens.branches, tokens.switch_expressions
+            split_names = tokens.split_names
+            tokens = tokens.raw
+        if split_names:
+            tokens = self._find_split_names(tokens)
+        if branches:
+            expression = self.parallel_states[0].expression
+            tokens = expression.before_code(self._preprocess(tokens, expression))
+        else:
+            tokens = self._preprocess(tokens, None)
+        return _mark_switch_arms(tokens) if switch_expressions else tokens
+
+    def _find_split_names(self, tokens):
+        """Note a ``:`` that can be in another ``#if`` branch than ``T?``.
+        Later extensions can hold or copy tokens, so note it before them."""
+        names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
+        for token in tokens:
+            if token == '?':
+                names, split = 0, False
+            elif names < 2:
+                if token.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(token, previous)
+                elif not token.isspace():
+                    names += 1
+                    if names == 2 and token == ':' and split:
+                        self.has_split_name = True
+            previous = token
+            yield token
 
     @staticmethod
-    @_check_branches
+    @_check_source
     def generate_tokens(source_code, addition='', token_class=None):
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
             return chain.from_iterable(_token_spans(source_code))
@@ -97,13 +224,18 @@ class CSharpReader(CLikeReader):
         # Interpolation code belongs to metrics, but cannot start or end
         # a function or class in the surrounding source.
         for token in tokens:
-            if not isinstance(token, _InterpolationPart):
-                if pair:
-                    declaration(token)
-                    nesting(token)
-                else:
-                    for consume in consumers:
-                        consume(token)
+            if token.__class__ is not str:
+                if getattr(token, 'is_switch_arm', False):
+                    self.context.add_condition()
+                if isinstance(token, _InterpolationPart):
+                    yield token
+                    continue
+            if pair:
+                declaration(token)
+                nesting(token)
+            else:
+                for consume in consumers:
+                    consume(token)
             yield token
         for state in self.parallel_states:
             state.statemachine_before_return()
@@ -278,6 +410,9 @@ class CSharpStates(CLikeStates):
                 self.class_name = self._enclosing_classes.pop()[0]
             elif self._open_braces > 0:
                 self._open_braces -= 1
+        if token in _STATEMENT_KEYWORDS or token == 'when' and self.last_token == ')':
+            # A statement in an accessor or at the top level, or a catch filter.
+            return
         if token in ("class", "struct", "record"):
             self._enclosing_classes.append(
                 (self.class_name, self._open_braces))
@@ -320,9 +455,15 @@ class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
 
+class _InterpolationSwitchArm(_InterpolationPart):
+    """A switch expression arm inside an interpolation hole."""
+
+    is_switch_arm = True
+
+
 def _token_spans(source):
     """Yield token iterators for ordinary code and interpolated strings."""
-    pattern = clike_token_pattern(_TOKEN_PATTERNS)
+    pattern = clike_token_pattern(_TOKEN_PATTERNS, source)
     pos = 0
     last_dollar = source.rfind('$')
     while pos <= last_dollar:

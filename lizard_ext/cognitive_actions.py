@@ -2,8 +2,7 @@
 
 from .cognitive_frames import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
-    _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
-    _is_word)
+    _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _is_word)
 
 
 class _BraceActions(object):
@@ -89,7 +88,8 @@ class _BraceActions(object):
                     return
         else:
             state.pending_ternary = 0
-            if token in _NULLABLE_TYPE_FOLLOWERS:
+            if token in self.profile.nullable_followers or \
+                    token == ':' and self.reader.has_split_name:
                 return
         self._start_ternary()
 

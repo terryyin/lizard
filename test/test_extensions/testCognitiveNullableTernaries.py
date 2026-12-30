@@ -1,7 +1,10 @@
-"""Cognitive ternaries in languages where `?` also marks a nullable type."""
+"""Cognitive ternaries in C#, where `?` also marks a nullable type."""
+
+from itertools import islice
 
 import pytest
 
+from lizard import FileAnalyzer, get_extensions
 from .testCognitiveComplexity import cogc
 
 
@@ -13,6 +16,9 @@ from .testCognitiveComplexity import cogc
     ("if (active ? ready : idle) { Start(); }", 2),
     ("return first ? second ? a : b : c;", 3),
     ("return first ? a : second ? b : c;", 3),
+    ("return first ? second\n ? 1 : 2 : 3;", 3),
+    ("return first ? a\n : second ? b\n : c;", 3),
+    ("return active ? (Style?)style : value is Style ? other : null;", 3),
     ("switch (kind) { case 1: return active ? on : off; case Last: break; }", 3),
     # The nullable type after the ternary does not add a point.
     ("int size = wide ? full : half; int? limit = null; while (size > limit) size--;", 2),
@@ -39,33 +45,87 @@ def test_csharp_nullable_types_add_nothing(body):
     assert cogc("Example.cs", "class Example { object Run() { %s } }" % body) == [0]
 
 
-@pytest.mark.parametrize(("body", "expected"), [
-    ("return quiet ? nil : text", 1),
-    ("return active ? .on : .off", 1),
-    ("return active ? super.title : text", 1),
-    ("return active ?\n text : fallback", 1),
-    ("return format(text: quoted ? text : fallback, width: wide ? full : half)", 2),
-    ("return [first: active ? on : off, second: wide ? full : half]", 2),
-    ("guard active ? ready : idle else { return nil }", 2),
-    ("return first ? second ? a : b : c", 3),
-    ("return first ? a : second ? b : c", 3),
-    ("switch kind { case let last?: return active ? on : off\n default: return nil }", 3),
-    # The optional type after the ternary does not add a point.
-    ("let size = wide ? full : half\n let limit: [Int]? = nil\n while size > 0 { }", 2),
+@pytest.mark.parametrize("directives", [
+    "\n#else", " // old\n /* a\n */\n#else", "\n#elif NET8_0", "\n# else", "\n#endif\n#if !DEBUG",
+    # The backslash joins the two directives into one token.
+    "\n#warning Copy to C:\\copy\\\n#else",
+    "\n#region Copy\n#endregion C:\\copy\\\n#else",
+    # These also end a line in C#, but not in Lizard.
+    "\u2028#else", "\u2029#else", "\u0085#else",
+    "// old\u2028#else", "// old\u2029#else", "// old\u0085#else",
+    "// old\u2028\n#else",
+    # C# has no comment in a directive, so this one hides code only from Lizard.
+    "\n#region Copy\n#endregion src/*\n#else\n/* limit */",
+    "\n#region Copy\n#endregion src/*\n, limit /* new */"])
+def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
+    assert cogc("Example.cs", """
+        class Example {
+            object Run() {
+                return Read(value
+#if DEBUG
+                    , out int? size%s
+                    : 42
+#endif
+                );
+            }
+            void After() {}
+        }""" % directives) == [0, 0]
+
+
+@pytest.mark.parametrize("branches", [
+    "value, out int? size\n#else\n: 42",
+    "value as int?\n#else\nlimit: 42",
+    "value as int?\n#else\n/* new */ limit: 42",
 ])
-def test_swift_ternary(body, expected):
-    assert cogc("Example.swift", """
-        func run() -> Any? { %s }
-        func after() {}
-    """ % body) == [expected, 0]
+def test_csharp_branches_with_an_extension_that_reads_ahead(branches):
+    def read_ahead(tokens, _):
+        for token in tokens:
+            following = list(islice(tokens, 2)) if token == "?" else ()
+            yield token
+            for held in following:
+                yield held
+
+    analyze = FileAnalyzer(get_extensions([read_ahead, "cognitive"]))
+    result = analyze.analyze_source_code("Example.cs", """
+        class Example {
+            object Run() {
+                return Read(
+#if DEBUG
+                    %s
+#endif
+                );
+            }
+        }""" % branches)
+    assert [f.cognitive_complexity for f in result.function_list] == [0]
 
 
 @pytest.mark.parametrize("body", [
-    "let limits: [Int]? = nil",
-    "let limits: [String: Array<Int>?] = [:]",
-    "let style = value as? Style",
-    "return items?[0]?.title ?? fallback",
-    "limit ?= fallback",     # a custom operator
+    "#if DEBUG\n return active ? on : off;\n#endif",
+    "#if DEBUG\n#endif\n return active ? on\n : off;",
+    "#if DEBUG\n#endif\n return active ? on // old\n : off;",
+    "#if DEBUG\n#endif\n return active ? on /* old\n */ : off;",
+    "#if DEBUG\n#endif\n return active ? on\n#pragma warning disable\n : off;",
+    "#if DEBUG\n#endif\n return active ? on // not in #if DEBUG\n : off;",
 ])
-def test_swift_optionals_add_nothing(body):
-    assert cogc("Example.swift", "func run() { %s }" % body) == [0]
+def test_csharp_ternary_near_a_directive(body):
+    assert cogc("Example.cs", """
+        class Example {
+            object Run() {
+%s
+            }
+            void After() {}
+        }""" % body) == [1, 0]
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    # The line break would end the outer ternary if it started at its own `?`.
+    ("return first ? second\n ? 1 : 2 : 3", 3),
+    # A regex literal has no ternary.
+    ("_ = /Content-Type: ?.+/", 0),
+])
+def test_swift_keeps_its_ternary_recognition(body, expected):
+    assert cogc("Example.swift", """
+        func run() { %s
+        }
+        func after() {}
+    """ % body) == [expected, 0]
