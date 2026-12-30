@@ -4,7 +4,6 @@ Language parser for Java
 
 import re
 from bisect import bisect_right
-from unicodedata import category
 
 from lizard_core.function_info import FunctionInfo, Namespace
 from lizard_languages.code_reader import CodeStateMachine, MemberName
@@ -30,9 +29,17 @@ _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
     r'[^\t-\r\x1c-#%-\[\]-~\w](?:(?:u+[0-9a-fA-F]{4})?(?:' +
     '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
     '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
-_JAVA_CHARACTER = re.compile(r'\\u+([0-9a-fA-F]{4})|.', re.S)
-_JAVA_IGNORED_CONTROL = re.compile(r'[\x00-\x08\x0e-\x1b\x7f-\x9f]')
+_JAVA_ESCAPE = re.compile(r'\\u+([0-9a-fA-F]{4})')
 _JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
+# Character.isIdentifierIgnorable in Java 21. The unicodedata of Python 3.8 is older.
+_JAVA_IGNORED = re.compile(
+    '[\x00-\x08\x0e-\x1b\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e'
+    '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd'
+    '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
+# Characters that Java can ignore, or that can belong to an escape of such a character.
+_JAVA_MAYBE_IGNORED = r'[\x00-\x08\x0e-\x1b\\u0-9a-fA-F\x7f-\U0010ffff]'
+_JAVA_MAYBE_IGNORED_CHARACTER = re.compile(_JAVA_MAYBE_IGNORED)
+_JAVA_AFTER_KEYWORD = re.compile(_JAVA_MAYBE_IGNORED + '*.?', re.S)
 
 
 class _UnicodeSpace(str):
@@ -49,9 +56,11 @@ def _java_token(match):
             return chr(int(token[-4:], 16))
     elif token in _JAVA_SPLIT_KEYWORDS:
         source, start = match.string, match.start()
-        before = list(_JAVA_CHARACTER.finditer(source, max(0, start - 64), start))
-        after = _JAVA_CHARACTER.finditer(source, match.end())
-        if _starts_in_a_name(reversed(before)) or _starts_in_a_name(after):
+        while start > 0 and _JAVA_MAYBE_IGNORED_CHARACTER.match(source, start - 1):
+            start -= 1
+        before = _significant_text(source[max(0, start - 1):match.start()])
+        after = _significant_text(_JAVA_AFTER_KEYWORD.match(source, match.end()).group())
+        if _is_in_a_name(before[-1:]) or _is_in_a_name(after[:1]):
             return MemberName(token)
     return token
 
@@ -64,13 +73,17 @@ def _has_split_keyword(source):
     return can_split and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source)
 
 
-def _starts_in_a_name(characters):
-    """Whether the first character that Java doesn't ignore can be part of a name."""
-    for match in characters:
-        char = chr(int(match.group(1), 16)) if match.group(1) else match.group()
-        if category(char) != 'Cf' and not _JAVA_IGNORED_CONTROL.match(char):
-            return category(char) in ('Sc', 'Cs') or ('a' + char).isidentifier()
-    return False
+def _significant_text(source):
+    """The text without escapes and without the characters that Java ignores in a name."""
+    text = _JAVA_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), source)
+    # Two escapes can make one character.
+    text = text.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+    return _JAVA_IGNORED.sub('', text)
+
+
+def _is_in_a_name(char):
+    # Outside comments and literals, all other non-ASCII characters belong to names.
+    return char.isalnum() or char in ('$', '_') or char > '\x7f'
 
 
 def _unicode_matches(source, addition):
