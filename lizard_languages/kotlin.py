@@ -71,6 +71,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     ext = ['kt', 'kts']
     language_names = ['kotlin']
     reuse_if_for_plain_else = True
+    guard_body = KotlinGuard
     named_infix = True
     _comment_start = _comment_end = None
 
@@ -240,9 +241,6 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         if line != self._comment_end:
             self._comment_start = line
         self._comment_end = line + extra_lines
-
-    def guard_body(self, stops):
-        return KotlinGuard(self, stops)
 
     def starts_statement(self, token, previous_line):
         return ((token[0].isalnum() or token[0] in '_`')
