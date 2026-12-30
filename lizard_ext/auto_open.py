@@ -26,9 +26,9 @@ def auto_open(*args, **kwargs):
     return io.open(*args, **kwargs)
 
 
-def auto_read(filename):
+def auto_read(filename, **kwargs):
     try:
-        with auto_open(filename, 'r') as current_file:
+        with auto_open(filename, 'r', **kwargs) as current_file:
             return current_file.read()
 
     except UnicodeDecodeError:

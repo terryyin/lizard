@@ -425,6 +425,28 @@ class Renderer
         ''')
         self.assertEqual(2, result[0].cyclomatic_complexity)
 
+    def test_foreach_is_a_decision(self):
+        result = get_csharp_function_list('''
+            class Report
+            {
+                int Total(List<int> amounts)
+                {
+                    int total = 0;
+                    foreach (int amount in amounts) { total += amount; }
+                    return total;
+                }
+                async Task Send(IAsyncEnumerable<Line> lines)
+                {
+                    await foreach (var line in lines)
+                        if (line.Ready) Post(line);
+                }
+                int Count(int @foreach) { return @foreach; }
+            }
+        ''')
+        self.assertEqual(
+            [('Report::Total', 2), ('Report::Send', 3), ('Report::Count', 1)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
     def test_interpolated_string_with_quoted_brace(self):
         result = get_csharp_function_list(r'''
             class Labels
@@ -836,3 +858,96 @@ class Labels
         self.assertEqual((3, 2, [['?', 7], ['?', 8]]), (
             render.cyclomatic_complexity, render.max_nesting_depth, render.complex_tags))
         self.assertEqual(('Labels::Next', 10, 10), (following.name, following.start_line, following.end_line))
+
+    def test_switch_expression_arms_count_as_branches(self):
+        result = get_csharp_function_list('''
+            class Router
+            {
+                string Pick(int day) => day switch
+                {
+                    1 => "one",
+                    2 or 3 => "few",
+                    _ => "other"
+                };
+                string Label(int day)
+                {
+                    return day switch { 1 => "one", _ => "other" };
+                }
+                int Fallback(int day) => day switch { _ => 0 };
+                string Render(int day) =>
+                    $"{day switch { 1 => "one", _ => "other" }}";
+            }
+        ''')
+        self.assertEqual(
+            [('Router::Pick', 3), ('Router::Label', 2),
+             ('Router::Fallback', 1), ('Router::Render', 2)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_nested_switch_expression_arms_count_once_each(self):
+        result = get_csharp_function_list('''
+            class Router
+            {
+                string Pick(int day, int hour) => day switch
+                {
+                    1 => hour switch { 0 => "midnight", _ => "daytime" },
+                    _ => "other"
+                };
+                int Count(int[] values) => values switch
+                {
+                    [1, ..] => values.Count(v => v > 0),
+                    _ => 0
+                };
+            }
+        ''')
+        self.assertEqual(
+            [('Router::Pick', 3), ('Router::Count', 2)],
+            [(f.name, f.cyclomatic_complexity) for f in result])
+
+    def test_switch_expression_counts_as_one_in_modified_ccn(self):
+        result = FileAnalyzer(get_extensions(['modified'])).analyze_source_code(
+            "a.cs", '''
+            class Router
+            {
+                string Pick(int day) => day switch
+                {
+                    1 => "one",
+                    2 => "two",
+                    _ => "other"
+                };
+            }
+        ''').function_list
+        self.assertEqual(2, result[0].cyclomatic_complexity)
+
+    def test_statements_in_property_accessors_are_not_functions(self):
+        for statement in (
+                'if (a) { x(); } else if (b) { }',
+                'for (;;) { }',
+                'foreach (var a in b) { }',
+                'while (a) { }',
+                'switch (a) { case 1: break; }',
+                'lock (this) { }',
+                'using (var a = Open()) { }',
+                'fixed (int* p = a) { }',
+                'try { } catch (E e) { }',
+                'try { } catch (E e) when (e.Fatal) { }',
+        ):
+            for member in ('int P { get { %s return 1; } }',
+                           'int this[int i] { set { %s } }',
+                           'event E Changed { add { %s } remove { } }'):
+                code = 'class A { ' + member % statement + ' int M() { return 1; } }'
+                with self.subTest(code=code):
+                    self.assertEqual(
+                        [('A::M', 1)],
+                        [(f.name, f.cyclomatic_complexity) for f in get_csharp_function_list(code)])
+
+    def test_top_level_statement_is_not_a_function(self):
+        functions = get_csharp_function_list(
+            'if (args.Length > 0) { Run(); }\nvoid Run() { if (ready) { } }\n')
+        self.assertEqual(
+            [('Run', 2, 2)],
+            [(f.name, f.start_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_methods_named_like_statements_are_functions(self):
+        functions = get_csharp_function_list(
+            'class A { void @if(int a) { } bool when(int a) { return true; } }')
+        self.assertEqual(['A::if', 'A::when'], [f.name for f in functions])

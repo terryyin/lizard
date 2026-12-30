@@ -7,7 +7,7 @@ MAX_RECENT_TOKENS = 64
 
 def is_r_identifier_token(token):
     """Return True if token consists of valid R identifier characters or dots."""
-    return token.replace('_', 'a').replace('.', 'a').isalnum() or token == '.'
+    return ('a' + token.replace('.', 'a')).isidentifier()
 
 
 def _is_name_piece(token):
