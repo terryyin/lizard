@@ -1931,6 +1931,32 @@ int neighbor() { return 0; }
                     [("reset", 2, 4), ("neighbor", 4 + return_type.count("\n"), 4 + return_type.count("\n"))],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
+    def test_body_before_type_split_by_two_conditionals_in_trailing_return_type(self):
+        source = """template<int> using Nothing = void;
+auto reset() ->
+#if WIDE
+Nothing<1 < 2> FIRST_BODY
+#else
+Nothing<ARGUMENT
+#endif
+SECOND_CONDITIONAL
+#endif
+int neighbor() { return 0; }
+"""
+        for body, argument, conditional, end in (
+                ("{}", "2", "#if !WIDE\n>;", 4),
+                ("{}", "int{", "#if !WIDE\n2}>;", 4),
+                ("{", "int{", "#if !WIDE\n2}>;\n#else\n}", 11)):
+            with self.subTest(body=body, argument=argument):
+                result = get_cpp_function_list(
+                    source.replace("FIRST_BODY", body).replace("ARGUMENT", argument)
+                    .replace("SECOND_CONDITIONAL", conditional))
+
+                neighbor = 10 + conditional.count("\n")
+                self.assertEqual(
+                    [("reset", 2, end), ("neighbor", neighbor, neighbor)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_alternative_groups_in_trailing_return_type(self):
         source = """template<class T>
 auto lookup(T& value) BEFORE_ARROW
