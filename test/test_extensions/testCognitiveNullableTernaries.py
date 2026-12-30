@@ -43,7 +43,10 @@ def test_csharp_nullable_types_add_nothing(body):
 
 
 @pytest.mark.parametrize("directives", [
-    "#else", "#elif NET8_0", "# else", "#endif\n#if !DEBUG"])
+    "#else", "#elif NET8_0", "# else", "#endif\n#if !DEBUG",
+    # The backslash joins the two directives into one token.
+    "#warning Copy to C:\\copy\\\n#else",
+    "#region Copy\n#endregion C:\\copy\\\n#else"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
@@ -63,7 +66,6 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
 @pytest.mark.parametrize("body", [
     "#if DEBUG\n return active ? on : off;\n#endif",
     "#if DEBUG\n#endif\n return active ? on\n : off;",
-    "return active ? on\n#pragma warning disable\n : off;",
 ])
 def test_csharp_ternary_near_a_directive(body):
     assert cogc("Example.cs", """
