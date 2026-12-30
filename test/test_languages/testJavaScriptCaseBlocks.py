@@ -293,8 +293,25 @@ function after() {}""" % (prefix, end))
         ('after', line + 4, line + 4, 1)]
 
 
-def createTestContext(suffix):
-    analyzer = FileAnalyzer(get_extensions([]))
+@SUFFIXES
+def test_condition_in_an_argument_in_a_case_block_adds_to_the_nesting_metrics(suffix):
+    analyze = createTestContext(suffix, 'cognitive', 'nd')
+
+    functions = analyze("""function run(kind, ready) {
+  switch (kind) {
+    case 'load': {
+      load(kind, ready ? 1 : 2);
+    }
+  }
+}""")
+
+    # The switch adds 1 and the nested condition adds 2 to the cognitive complexity.
+    assert [(f.name, f.cyclomatic_complexity, f.cognitive_complexity, f.max_nesting_depth)
+            for f in functions] == [('run', 3, 3, 2)]
+
+
+def createTestContext(suffix, *extensions):
+    analyzer = FileAnalyzer(get_extensions(extensions))
 
     def analyze(source):
         return analyzer.analyze_source_code('a.' + suffix, source).function_list
