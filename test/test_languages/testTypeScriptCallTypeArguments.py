@@ -250,6 +250,16 @@ class Panel {
 
 
 @pytest.mark.parametrize('suffix', ('ts', 'tsx'))
+def test_function_type_in_a_call_of_static_keeps_the_next_function(suffix):
+    analyzer, filename, code = createTestContext("""const sizes = { width: static<new () => Panel>(1) }
+function after(flag: boolean) { return flag ? 1 : 0; }""", suffix)
+
+    result = analyzer.analyze_source_code(filename, code)
+
+    assert result.function_list[-1].name == 'after'
+
+
+@pytest.mark.parametrize('suffix', ('ts', 'tsx'))
 @pytest.mark.parametrize('call', (
     'flow.async<() => void, number>(0)', 'async<() => void, number>(0)'))
 def test_function_type_in_a_call_of_async_leaves_the_decision_after_it(suffix, call):
