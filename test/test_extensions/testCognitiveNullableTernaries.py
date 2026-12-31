@@ -3,6 +3,7 @@
 import gc
 import weakref
 from collections import UserString
+from enum import Enum
 from itertools import islice
 
 import pytest
@@ -204,7 +205,17 @@ class ReadSource:
             yield token
 
 
-@pytest.mark.parametrize("extension", [read_ahead, ReadSource()])
+class Operator(str, Enum):
+    QUESTION = "?"
+
+
+class NameOperators(ReadSource):
+    def __call__(self, tokens, _):
+        for token in tokens:
+            yield Operator.QUESTION if token == "?" else token
+
+
+@pytest.mark.parametrize("extension", [read_ahead, ReadSource(), NameOperators()])
 @pytest.mark.parametrize("branches", [
     "value, out int? size\n#else\n: 42",
     "value as int?\n#else\nlimit: 42",
