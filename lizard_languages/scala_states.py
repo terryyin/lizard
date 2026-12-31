@@ -237,13 +237,16 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.next(self._state_global, token)
         elif token == ';' and self._brackets <= 0 and (self._has_more_lines or not self._open_dos):
             self._end_function_body()
-        elif token == 'def' and (self._has_more_lines or self.last_token[0] not in '"`'):
-            # No expression goes on into a definition. After a quote, the
-            # word is text in a multi-line string, which the tokenizer
-            # splits, or a name in backticks. Below the first expression,
-            # each `def` counts, as it does in a body without `using`.
-            self._end_function_body()
-            self.next(self._state_global, token)
+        elif token == 'def':
+            if self._has_more_lines or self.last_token[0] not in '"`':
+                # No expression goes on into a definition.
+                self._end_function_body()
+                self.next(self._state_global, token)
+            else:
+                # After a quote, the word is text in a multi-line string,
+                # which the tokenizer splits, or a name in backticks. It can
+                # also be a definition, so do not extend the body over it.
+                self._margin = None
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
