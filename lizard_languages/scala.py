@@ -66,7 +66,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [ScalaStates(context)]
 
     def implied_semicolons(self, tokens):
-        statements = SiblingStatements(self.context, self.parallel_states[0].open_bodies)
+        statements = SiblingStatements(self.parallel_states[0].open_bodies)
         return statements.read(tokens), statements
 
     @staticmethod
@@ -100,6 +100,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         open_bodies = self.parallel_states[0].open_bodies
         # A copy of this iterator reads ahead.
         tokens, = tee(tokens, 1)
+        open_bodies.following = tokens
         has_using = False
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3 and 4: after a comment at such a line start.

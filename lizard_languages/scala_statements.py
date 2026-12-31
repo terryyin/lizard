@@ -2,6 +2,7 @@
 The ends of sibling Scala statements, for the nesting extensions
 '''
 import re
+from copy import copy
 from .scala_states import _CONDITION_KEYWORDS, _CONTINUES_AT_LINE_END
 
 # No operand starts with one of these. At the start of a line, it starts a
@@ -12,6 +13,8 @@ _STATEMENT_KEYWORDS = frozenset((
 # The last character of a token that can end a statement. After any other
 # symbol, the statement can continue.
 _CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
+# After any other token, a keyword can be the start of a longer name.
+_AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -26,31 +29,33 @@ class SiblingStatements:
     # Whether a statement ends before the token that read() passes on.
     before_token = False
 
-    def __init__(self, context, lines):
-        self._context = context
+    def __init__(self, lines):
         self._lines = lines
 
     def read(self, tokens):
-        context = self._context
+        lines = self._lines
         scopes = [_Scope('{')]
         line = 0
         previous = '{'
         in_head = False
         for token in tokens:
             scope = scopes[-1]
-            if context.current_line != line:
+            starts_line = lines.line != line
+            if starts_line:
+                line = lines.line
                 if scope.indent is None:
-                    scope.indent = self._lines.indent
-                elif token in _STATEMENT_KEYWORDS and scope.indent == self._lines.indent:
+                    scope.indent = lines.indent
+                elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
                     self.before_token = (
                         scope.has_statements and not in_head
                         and _CAN_END.search(previous) and previous not in _CONTINUES_AT_LINE_END
                         # The line can be a guard or part of the body of a case.
                         and not scope.has_guards
                         # It can be the end of a do-while.
-                        and not (token == 'while' and scope.has_do))
+                        and not (token == 'while' and scope.has_do)
+                        and _AFTER_KEYWORD.match(next(copy(lines.following), '\n')))
             yield token
-            if self.before_token:
+            if self.before_token or token == ';':
                 scope.has_for = False
             self.before_token = in_head = False
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
@@ -64,10 +69,9 @@ class SiblingStatements:
             elif token in _CONDITION_KEYWORDS:
                 scope.has_for = scope.has_for or token == 'for'
                 # The keyword of an end marker has no condition.
-                in_head = previous != 'end' or context.current_line != line
+                in_head = previous != 'end' or starts_line
             elif token == 'do':
                 scope.has_do = True
-            line = context.current_line
             previous = token
 
 

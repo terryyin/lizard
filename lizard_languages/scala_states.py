@@ -28,6 +28,8 @@ class _OpenBodies(list):
 
     indent = ''  # The leading spaces of the current line.
     has_reliable_braces = False
+    line = 0  # The number of lines with code so far.
+    following = iter(())  # The tokens after the current one, with spaces.
 
     def __init__(self):
         super().__init__()
@@ -38,6 +40,7 @@ class _OpenBodies(list):
     def start_line(self, number, is_case):
         """A line can enclose lines with more indentation. A `case` can
         also enclose lines with the same indentation."""
+        self.line += 1
         lines = self._lines
         while lines and lines[-1][1].startswith(self.indent) and (is_case or lines[-1][1:] != (self.indent, True)):
             lines.pop()
