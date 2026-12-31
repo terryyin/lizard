@@ -117,7 +117,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
     yield item''')
 
     def test_a_comparison_with_a_negative_number_is_not_a_generator(self):
-        for before in ('', 'for (item <- items) ship(item)'):
+        for before in ('', 'for (item <- items) ship(item)', 'for (item <- items) ship(item);'):
             with self.subTest(before):
                 self.assert_nesting((1, 1), '''
     ''' + before + '''
@@ -135,6 +135,17 @@ class TestScalaSiblingStatements(unittest.TestCase):
         self.assert_nesting((1, 1), '''
     if (paid) ???
     if (late) refund(order)''')
+
+    def test_a_line_separator_in_a_comment_is_not_a_line_break(self):
+        for expected, separator in (((2, 2), '\u2028'), ((1, 1), '\n')):
+            with self.subTest(separator):
+                self.assert_nesting(expected, '''
+    if (paid) return /* early''' + separator + '''    exit */ if (late) refund(order)''')
+
+    def test_an_operator_that_begins_with_a_keyword_is_not_a_statement(self):
+        self.assert_nesting((2, 2), '''
+    if (paid) order
+    val$_\u2295 { if (late) refund(order) }''')
 
     def test_the_end_of_a_do_while_is_not_a_statement(self):
         self.assert_nesting((2, 3), '''
