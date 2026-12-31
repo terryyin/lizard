@@ -5,9 +5,9 @@ The nesting metrics close every level at a semicolon, so an IF loses its level
 after its first statement. This state counts each IF until its END IF.
 
 SQL*Plus can replace &name with any text, such as an END IF, and a script can
-define the text or select another symbol. So the state stops at an &, at a
-script command between packages and at code that the tokenizer misreads. The
-rest of the file keeps the values of the nesting metrics.
+define the text or select another symbol. So the state stops at an &, where a
+script command can start and at code that the tokenizer misreads. The rest of
+the file keeps the values of the nesting metrics.
 """
 
 import re
@@ -22,9 +22,11 @@ _BEFORE_IF = (";", "begin", "then", "else", "loop", ">")
 _SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
 # a # in a name, the division in 5//*, a line comment that ends at a carriage
-# return, a q'' literal with a form feed or similar as its delimiter and a
-# wrapped package, which is encoded and ends without a semicolon.
-_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]|^wrapped$")
+# return, a q'' literal with a form feed or similar as its delimiter, a wrapped
+# package, which is encoded and ends without a semicolon, and a line in a comment
+# or string that SQL*Plus reads itself: it starts with # or is a lone . or /
+_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]|^wrapped$"
+                       r"|\n[^\S\n]*(?:#|[./][^\S\n]*\n)")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
@@ -32,6 +34,8 @@ class PLSQLOpenIfs(CodeStateMachine):
     def __init__(self, context):
         super().__init__(context)
         self.last = ""
+        self.line = 0
+        self.is_lone = False  # The last token is a . or / that starts a line.
         self.is_package = False
         self.is_sql = False
         self.sql_parens = 0
@@ -46,15 +50,19 @@ class PLSQLOpenIfs(CodeStateMachine):
         word = token.lower()
         if not word.strip():
             return
+        line, self.line = self.line, getattr(self.context, "current_line", 0)
+        ends_input = self.is_lone and self.line != line
+        self.is_lone = word in ("/", ".") and self.line != line
         last, self.last = self.last, word
         self._follow_sql(word)
         if last == ";" and word in ("/", "."):
             self.is_package = False
+            self.open_ifs = 0  # The input can end inside an IF.
         elif not self.is_package:
             self.is_package = word == "package"
             if word not in _PACKAGE_HEADER:
                 self.next(self._state_in_doubt)
-        elif _IN_DOUBT.search(word) or (last, word) in (("$", "if"), ("if", "$")):
+        elif ends_input or _IN_DOUBT.search(word) or (last, word) in (("$", "if"), ("if", "$")):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
