@@ -103,13 +103,37 @@ def _mark_switch_arms(tokens):
         yield token
 
 
+# C# reads U+001A and U+FEFF as spaces, and Python does not.
+_MORE_SPACES = "\x1a\ufeff"
+_SPACES = r"[ \t\v\f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000" + _MORE_SPACES + "]*"
+_BRANCH_WORD = "[#]" + _SPACES + r"(?:if|elif|else|endif)\b"
 # Where ``#if`` starts another branch, and where Lizard can hide code in a directive
 # or a comment: C# ends both at more characters than ``\n``, and has no line
-# continuation and no comment in a directive.
-_DIRECTIVE_BRANCH = re.compile(
-    r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
-# A ``:`` or ``name:`` that can follow a directive and its comments.
-_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*(?:[^\s:/]+[^\S\n]*)?:")
+# continuation and no block comment in a directive.
+_DIRECTIVE_BRANCH = re.compile(_BRANCH_WORD + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*")
+# A branch that starts inside a comment or a string: C# reads neither in the code
+# that it skips.
+_BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH_WORD
+_BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
+# A ``?`` before a directive or a comment, or before a string that holds a branch.
+# Besides ``@``, at most one token is in between, of any kind: an extension can make it a
+# name. Few files have one, and a search that starts at each ``?`` costs little.
+# ``R"`` starts a C++ raw string, which can join a name and a string.
+_SPLIT_QUESTION = re.compile(r"""
+    \?[\s@%(spaces)s]*(?:
+        (?:(?: [^\s@%(spaces)s?:;,.(){}"'/#]+     # a word or an operator
+             | [;,.(){/]+ | ["']
+             | \.?\d[\w.'+-]*
+             | (?:\$[$@]*)?"(?:[^"\\]|\\.)*"
+             | (?:\$[$@]*)?"[^"]*"
+             | '(?:[^'\\]|\\.)*'
+        )[\s@%(spaces)s]*)?(?:[#]|//|/\*|R")
+      | [:}]                            # the text after an interpolation hole
+      | <[^?;(){}"'/#]*\?               # a type argument list can be one token
+      | (?:\$[$@]*)?"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
+      | (?:\$[$@]*)?"[^"]*(?:""|%(branch)s)
+      | '(?:[^'\\]|\\.)*\\?%(branch)s
+    )""" % {'branch': _BRANCH_LINE, 'spaces': _MORE_SPACES}, re.X | re.S)
 
 
 def _can_hide_branch(token, previous):
@@ -118,7 +142,8 @@ def _can_hide_branch(token, previous):
         return _DIRECTIVE_BRANCH.search(token)
     if token.startswith('//'):
         return len(token.splitlines()) > 1
-    return previous.startswith('#')     # a comment that starts in a directive
+    # A comment that starts in a directive hides the code after it.
+    return previous.startswith('#') or _BRANCH_IN_TOKEN.search(token)
 
 
 class _CheckedTokens:
@@ -149,7 +174,7 @@ def _check_source(tokenize):
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
                 switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
-                split_names=_DIRECTIVE_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
+                split_names=_SPLIT_QUESTION.search(source_code) is not None)
         return tokens
     return generate_tokens
 
@@ -197,15 +222,20 @@ class CSharpReader(CLikeReader):
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
             if token == '?':
-                names, split = 0, False
-            elif names < 2:
-                if token.startswith(('#', '//', '/*')):
-                    split = split or _can_hide_branch(token, previous)
-                elif not token.isspace():
-                    names += 1
-                    if names == 2 and token == ':' and split:
+                names, split, previous = 0, False, ''
+            elif names < 2 and not self.has_split_name:
+                # A custom token can change the methods of ``str``, or only look like one.
+                text = str.__str__(token) if issubclass(type(token), str) else None
+                if text is None:
+                    self.has_split_name = True      # it can hide a branch
+                elif text.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(text, previous)
+                elif not (text.isspace() or text in _MORE_SPACES or text == '@'):
+                    names += 1      # ``@size`` is one name
+                    split = split or _BRANCH_IN_TOKEN.search(text)
+                    if text == ':' and split:
                         self.has_split_name = True
-            previous = token
+                previous = text
             yield token
 
     @staticmethod
