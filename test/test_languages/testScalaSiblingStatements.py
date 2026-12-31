@@ -109,6 +109,9 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 ((2, 2), 'item <- items'),
                 ((2, 2), 'item \u2190 items'),
                 ((2, 2), '(item, fee) <- items'),
+                ((2, 2), 'given"$" <- items'),
+                ((2, 2), 'item end"$" <- items'),
+                ((2, 2), 'item `Pair`"$" <- items'),
                 ((3, 3), 'item <- for box <- boxes yield box')):
             with self.subTest(generator):
                 self.assert_nesting(expected, '''
