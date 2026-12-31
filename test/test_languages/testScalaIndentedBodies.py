@@ -330,6 +330,26 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Int) =\n  val x = 1\n  ' + value + '\nval y = if b then 1 else 2\n')[0])
 
+    def test_line_that_scala_ends_elsewhere(self):
+        # The tokenizer joins a backslash and the line break below it, and it
+        # reads on after a comment that ends in a carriage return alone. A
+        # form feed ends a line in Scala only.
+        for line in ('\\\n', 'val a = { 1 //\r  }\n', 'val a = 1\f'):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 1, 2, 1)], methods(
+                    'def f(using Int) =\n  val x = 1\n  ' + line + 'val y = if b then 1 else 2\n'))
+
+    def test_number_that_starts_with_a_dot_is_no_selection(self):
+        self.assertEqual([('f', 2, 3, 1), ('g', 6, 6, 1)], methods('''\
+            object A {
+              def f(using Int) =
+                val x = 1
+                x
+              .5 + (if b then 1 else 2)
+              def g(x: Int) = x
+            }
+            '''))
+
     def test_comparisons_are_no_xml(self):
         for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"'):
             with self.subTest(value=value):
