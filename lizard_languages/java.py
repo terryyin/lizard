@@ -176,6 +176,9 @@ class JavaReader(CLikeReader):
 
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903
+    _template_tokens = None
+    _reading_comparison = False
+
     def __init__(self, context):
         super(JavaStates, self).__init__(context)
         self.class_name = None
@@ -258,6 +261,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             function.long_name = prefix + function.long_name[prefix_length:]
 
     def try_new_function(self, name):
+        if self._reading_comparison:
+            return
         # Don't create a function for record compact constructor
         if self.is_record and name == self.class_name:
             self.in_record_constructor = True
@@ -272,28 +277,28 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_template_in_name(self, token):
-        if token in (';', '{', '}'):
-            # The `<` was a comparison or a shift, e.g. `boolean small = WIDTH < 18;`.
-            self.br_count = 0
-            self.next(self._state_global, token)
+        if self._template_tokens is None:
+            self._template_tokens = []
+        self._template_tokens.append(token)
+        if token in (';', '(', '}'):
+            self._read_as_comparison()
             return
         super()._state_template_in_name(token)
         if token == '@':
-            # The arguments of an annotation can contain braces, e.g. List<@Tags({"a"}) String>.
+            # Only an annotation can put a `(` in type arguments, e.g. List<@Size(1) String>.
             self._state = super()._state_template_in_name
-        elif token == 'new':
-            self._state = self._state_new_in_template
+        if token == '@' or not self.br_count:
+            self._template_tokens = None
 
-    def _state_new_in_template(self, token):
-        if token != '(':
-            self._state_template_in_name(token)
-            return
-        # Type arguments have no `(` here, so this is `WIDTH < new Box(1)`, not `List<old$new>`.
+    def _read_as_comparison(self):
+        """The `<` was a comparison or a shift, e.g. `WIDTH < 18;`. Read the tokens after it again."""
+        tokens, self._template_tokens = self._template_tokens, None
         self.br_count = 0
         self._state = self._state_global
-        self('new')
-        self._state = self._state_new_parameters
-        self(token)
+        self._reading_comparison = True
+        for token in tokens:
+            self(token)
+        self._reading_comparison = False
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
