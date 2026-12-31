@@ -20,6 +20,7 @@ suspend fun ByteReadChannel.skipCrLf() {
     'throw errors.closed',
     'throw IllegalStateException("Port ${ports[0]} is closed")',
     'return null',
+    'return `in`',
     'return -1',
     'return 1.5',
     'return "closed"',
