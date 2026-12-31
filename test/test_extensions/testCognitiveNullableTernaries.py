@@ -58,7 +58,9 @@ def test_csharp_nullable_types_add_nothing(body):
     "\n#region Copy\n#endregion src/*\n#else\n/* limit */",
     "\n#region Copy\n#endregion src/*\n, limit /* new */",
     # C# reads no comment in the branch that it skips.
-    " /*\n#else\n/* new */"])
+    " /*\n#else\n/* new */",
+    # C# also reads U+FEFF and U+001A as spaces.
+    " /*\n\ufeff#\x1aelse\n/* new */"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
@@ -124,8 +126,8 @@ def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
         }""" % hole_end) == [0]
 
 
-# Python does not accept every C# name, such as the second one.
-@pytest.mark.parametrize("name", ["size", "\u0e33"])
+# Python does not accept every C# name, such as the second one. C# reads U+FEFF as a space.
+@pytest.mark.parametrize("name", ["size", "\u0e33", "size\ufeff"])
 def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
     assert cognitive_with_changed_tokens("""
         class Example {
@@ -141,10 +143,22 @@ def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
         }""" % name) == [0]
 
 
+def test_csharp_verbatim_name_that_an_extension_empties():
+    class EmptyNames(ReadSource):
+        def __call__(self, tokens, _):
+            for token in tokens:
+                yield "" if token == "size" else token
+
+    analyze = FileAnalyzer(get_extensions([EmptyNames(), "cognitive"]))
+    result = analyze.analyze_source_code(
+        "Example.cs", "class A { int F(bool p) { return p ? @size : 0; } }")
+    assert [f.cognitive_complexity for f in result.function_list] == [1]
+
+
 def cognitive_with_changed_tokens(source):
     def change_tokens(tokens, _):
         for token in tokens:
-            if token != "@":
+            if token not in ("@", "\ufeff"):
                 yield "NAME" if token.endswith(('"', ">")) else token
 
     analyze = FileAnalyzer(get_extensions([change_tokens, "cognitive"]))
