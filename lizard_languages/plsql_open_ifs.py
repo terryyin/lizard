@@ -16,9 +16,9 @@ from .code_reader import CodeStateMachine
 
 _METRICS = ("max_nesting_depth", "max_nested_structures")
 _PACKAGE_HEADER = ("create", "or", "replace", "editionable", "noneditionable", "package")
-# What comes before an IF statement, except a label. SQL also permits a name that
-# is spelled if, such as a table alias.
-_BEFORE_IF = (";", "begin", "then", "else", "loop")
+# What comes before an IF statement; the > ends a label. SQL also permits a name
+# that is spelled if, such as a table alias.
+_BEFORE_IF = (";", "begin", "then", "else", "loop", ">")
 _SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 _SCHEMA_PREFIX = re.compile(r"\w+(?:\.(?:\.(\w+)?)?)?$")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
@@ -66,9 +66,8 @@ class PLSQLOpenIfs(CodeStateMachine):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
-        elif word == "if" and not self.sql_words:
-            if last in _BEFORE_IF or (before, last) == (">", ">"):
-                self._open_if()
+        elif word == "if" and last in _BEFORE_IF and not self.sql_words:
+            self._open_if()
         elif word == "then":
             self._raise_metrics()
 
