@@ -15,6 +15,17 @@ class Test_C_Token_extension(unittest.TestCase):
 
         self.assertEqual(["#include", "<value>", "x", "#include <other>"], tokens)
 
+    def test_extension_replaces_parallel_states(self):
+        for replace, expected in ((lambda states: dict.fromkeys(states).keys(), ["first"]), (lambda _: [], [])):
+            def extension(tokens, reader):
+                reader.parallel_states = replace(reader.parallel_states)
+                return tokens
+
+            with self.subTest(expected=expected):
+                result = get_cpp_function_list_with_extension("int first() { return 7; }", extension)
+
+                self.assertEqual(expected, [fn.name for fn in result])
+
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
         #tbd
