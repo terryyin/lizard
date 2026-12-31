@@ -90,6 +90,8 @@ class SiblingStatements:
                 if len(scopes) > 1:
                     in_head = scopes.pop().is_head
             elif token in _CONDITION_KEYWORDS:
+                # A line break in the condition has the effect of one in brackets.
+                _lose_indentation(scopes)
                 scope.has_for = scope.has_for or token == 'for'
                 # The keyword of an end marker has no condition.
                 in_head = previous != 'end' or starts_line
@@ -110,9 +112,9 @@ class SiblingStatements:
 
 
 def _lose_indentation(scopes):
-    """A line break in brackets, before the first line of the braces around
-    them, gives the braces the indentation of the code outside. A line with
-    more indentation can then belong to the structure before it."""
+    """A line break in brackets or a condition, before the first line of the
+    braces around them, gives the braces the indentation of the code outside.
+    A line with more indentation can then belong to the structure before it."""
     for scope in reversed(scopes):
         if scope.indent is not None:
             break
