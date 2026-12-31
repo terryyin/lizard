@@ -147,6 +147,27 @@ class TestScalaSiblingStatements(unittest.TestCase):
     if (paid) order
     val$_\u2295 { if (late) refund(order) }''')
 
+    def test_statements_after_an_apostrophe_that_hides_code_keep_their_values(self):
+        self.assert_nesting((2, 2), '''
+    if (paid) 'ready match { case 'ready
+    if late => refund(order)
+    }''')
+
+    def test_statements_after_a_character_end(self):
+        for character in ("'a'", "'\\''", "'\\u0041'", "'{'"):
+            with self.subTest(character):
+                self.assert_nesting((1, 1), '''
+    if (paid) print(''' + character + ''')
+    if (late) refund(order)''')
+
+    def test_a_line_of_xml_text_is_not_a_statement(self):
+        for start, end in (('<p>', '</p>'), ('<!-- a', '-->'), ('<?a b', '?>')):
+            with self.subTest(start):
+                self.assert_nesting((2, 2), '''
+    if (paid) ''' + start + '''
+    text
+    val {if (late) 1 else 2} ''' + end)
+
     def test_the_end_of_a_do_while_is_not_a_statement(self):
         self.assert_nesting((2, 3), '''
     do
