@@ -27,6 +27,7 @@ _NO_INTERPOLATORS = frozenset((
     'object', 'override', 'package', 'private', 'protected', 'return', 'sealed', 'super', 'then', 'this', 'throw',
     'trait', 'true', 'try', 'type', 'val', 'var', 'while', 'with', 'yield', '_'))
 _WORD_OR_BRACKET_END = re.compile(r'[\w$()\[\]{},;]$')
+_ARROWS = ('=>', '\u21d2')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -54,16 +55,13 @@ class SiblingStatements:
             scope = scopes[-1]
             starts_line = lines.line != line
             if starts_line:
-                if not line and any('\f' in text for text in copy(lines.following)):
-                    # It starts a line for the compiler, but not here.
-                    yield token
-                    yield from tokens
-                    return
                 line = lines.line
                 if scope.indent is None:
-                    if scope.in_parentheses and previous not in _OPENERS:
-                        _lose_indentation(scopes)
                     scope.indent = lines.indent
+                    if previous != '{' and (previous not in _ARROWS or scope.starts_with_structure):
+                        # The compiler can use the indentation of the code outside.
+                        # A later line in the braces can then belong to this code.
+                        scope.has_statements = False
                 elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
                     self.before_token = (
                         scope.has_statements and not in_head
@@ -84,14 +82,14 @@ class SiblingStatements:
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
+            if scope.indent is None and (token in _CONDITION_KEYWORDS or token == 'try'):
+                scope.starts_with_structure = True
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
             elif token in _CLOSERS:
                 if len(scopes) > 1:
                     in_head = scopes.pop().is_head
             elif token in _CONDITION_KEYWORDS:
-                # A line break in the condition has the effect of one in brackets.
-                _lose_indentation(scopes)
                 scope.has_for = scope.has_for or token == 'for'
                 # The keyword of an end marker has no condition.
                 in_head = previous != 'end' or starts_line
@@ -111,26 +109,18 @@ class SiblingStatements:
         return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
-def _lose_indentation(scopes):
-    """A line break in brackets or a condition, before the first line of the
-    braces around them, gives the braces the indentation of the code outside.
-    A line with more indentation can then belong to the structure before it."""
-    for scope in reversed(scopes):
-        if scope.indent is not None:
-            break
-        scope.has_statements = False
-
-
 class _Scope:  # pylint: disable=R0903
     """The code in a pair of brackets."""
 
-    __slots__ = ('is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for', 'indent')
+    __slots__ = (
+        'is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for',
+        'starts_with_structure', 'indent')
 
     def __init__(self, bracket, previous=None, outer=None):
         # The condition or the generators of a structure.
         self.is_head = previous in _CONDITION_KEYWORDS
-        self.in_parentheses = bracket != '{' or outer is not None and outer.in_parentheses
+        self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
         self.has_statements = not self.is_head and not self.in_parentheses
-        self.has_guards = self.has_do = self.has_for = False
+        self.has_guards = self.has_do = self.has_for = self.starts_with_structure = False
         # The indentation of the first line, once it has started.
         self.indent = None
