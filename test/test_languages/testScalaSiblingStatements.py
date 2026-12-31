@@ -89,6 +89,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 'if paid\n      && late then\n    ship(order)',
                 'print(paid, // now\n      late)\n    if paid then return',
                 'print { max(paid,\n      late) }\n    if paid then return',
+                'item => print(item,\n      late)\n    if paid then return',
                 'val fees: Map[Item,\n      Int] = all\n    if paid then return',
                 # The tokenizer hides these two line breaks.
                 'print((fees :\\\n      0)(add))\n    if paid then return',
