@@ -8,7 +8,7 @@ from collections import deque
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
-from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
+from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES, starts_return_argument
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -44,10 +44,6 @@ def clike_token_pattern(addition='', source=''):
     return compiled_token_pattern(addition, source)
 
 
-# The brackets that the function reader must see before the state machines do.
-_RETURN_TYPE_BRACKETS = frozenset("(){")
-
-
 # pylint: disable=R0903
 class CLikeReader(CodeReader, CCppCommentsMixin):
     ''' This is the reader for C, C++ and Java. '''
@@ -57,8 +53,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     language_names = ['cpp', 'c']
     macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
-    # An extension sets this when it removes a directive from the tokens.
-    directive_removed = False
+    # An extension clears this when it removes the directives from the tokens.
+    sees_directives = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
@@ -108,9 +104,10 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         pattern = self.macro_pattern
         custom = pattern is not _MACRO_PATTERN
         tilde = False
-        function_reader = next((state for state in self.parallel_states if isinstance(state, CLikeStates)), None)
+        function_reader = self.parallel_states[0]
+        checks_return_braces = isinstance(function_reader, CppStates) and self.sees_directives
         tokens = iter(tokens)
-        # Tokens read ahead at a return type's brace come before the rest.
+        # The tokens read ahead at a return type's brace, before their real turn.
         ahead = deque()
         while True:
             for token in itertools.chain(_drain(ahead), tokens) if ahead else tokens:
@@ -118,8 +115,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                     tilde = True
                 elif tilde:
                     tilde = False
-                    if token == "(" and function_reader is not None:
-                        function_reader.read_parenthesis(token)
                     yield "~" + token
                 elif not token.isspace() or token == '\n':
                     macro = pattern.match(token) if custom or token[:1] == '#' else None
@@ -127,8 +122,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         directive = macro.group(1)
                         if branches is not None:
                             _conditional_branch(directive, branches)
-                        if directive in CPP_CONDITIONAL_DIRECTIVES and function_reader is not None:
-                            function_reader.read_preprocessor_branch(directive)
+                        if directive in CPP_CONDITIONAL_DIRECTIVES:
+                            for state in self.parallel_states:
+                                if isinstance(state, CLikeStates):
+                                    state.read_preprocessor_branch(directive)
+                                    break
                         if directive in ('if', 'ifdef', 'elif'):
                             self.context.add_condition()
                         elif directive == 'include':
@@ -138,34 +136,22 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                             yield '\n'
                         if directive in MacroPrefixDefinitions.DIRECTIVES:
                             self._read_macro_directive(directive, macro.group(2))
+                    elif token == '{' and checks_return_braces and function_reader.expects_return_brace():
+                        if starts_return_argument(_look_ahead(ahead, tokens)):
+                            function_reader.skip_return_argument()
+                        yield token
+                        break
                     else:
-                        if token in _RETURN_TYPE_BRACKETS and function_reader is not None:
-                            if token != "{":
-                                function_reader.read_parenthesis(token)
-                            elif function_reader.return_brace_needs_check():
-                                function_reader.check_return_brace(self._look_ahead(ahead, tokens), pattern)
-                                yield token
-                                break
                         yield token
             else:
                 return
 
-    def _look_ahead(self, ahead, tokens):
-        """Read the tokens and keep each one in ``ahead`` for its real turn.
 
-        Stop where an extension removed a directive, because the code after it
-        can belong to another alternative.
-        """
-        if not ahead:
-            self.directive_removed = False
-        if self.directive_removed:
-            return
-        yield from ahead
-        for token in tokens:
-            ahead.append(token)
-            if self.directive_removed:
-                return
-            yield token
+def _look_ahead(ahead, tokens):
+    yield from ahead
+    for token in tokens:
+        ahead.append(token)
+        yield token
 
 
 def _drain(ahead):

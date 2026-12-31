@@ -16,7 +16,6 @@ class LizardExtension(object):  # pylint: disable=R0903
             if_stack = []
             for token in tokens:
                 if token.startswith("#"):
-                    reader.directive_removed = True
                     directive = "#" + token[1:].lstrip(" \t\v\f\r")
                     if_stack.append(directive)
                     else_count += directive.count("#else")
@@ -36,4 +35,5 @@ class LizardExtension(object):  # pylint: disable=R0903
 
         if "c" not in reader.ext:
             return tokens
+        reader.sees_directives = False
         return preprocess_tokens(tokens)

@@ -6,119 +6,67 @@ from .clike_brackets import bracket_spelling
 
 
 CPP_CONDITIONAL_START = frozenset(("if", "ifdef", "ifndef"))
-CPP_CONDITIONAL_ALTERNATIVES = frozenset(("elif", "elifdef", "elifndef", "else"))
-CPP_CONDITIONAL_DIRECTIVES = CPP_CONDITIONAL_START | CPP_CONDITIONAL_ALTERNATIVES | {"endif"}
+CPP_CONDITIONAL_DIRECTIVES = CPP_CONDITIONAL_START | {"elif", "elifdef", "elifndef", "else", "endif"}
+
+# Numbers, characters, constants and signs. A function body cannot hold only these.
+_VALUE = r"(?:\.?\d[\w.]*(?![\w.])|(?:true|false|nullptr)\b|(?<!\w)'(?:\\.|[^'\\\n])'|[ \t,+-])"
+_VALUES_TOKEN = re.compile(_VALUE + "+$")
+_ARGUMENT = r"\{" + _VALUE + r"*\}"
+_ARGUMENT_AND_REST_OF_TYPE = re.compile(
+    _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\s+)?(?:::\s*)?\w+|::\s*(?:template\s+)?\w+|>|\.\.\.|[*&]|" +
+    _ARGUMENT + r"(?=\s*[>,])))*\s*>(?:\s*::\s*\w+)?[\s*&]*[{;]")
+_LINE_SPLICE = re.compile(r"\\[ \t\r]*\n")
+_COMMENT_OR_LITERAL = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|(?<!\w)\.?\d(?:[eEpP][+-]|'\w|[\w.])*|"""
+    r"""(?<!\w)(?:u8|[uUL])?R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"|"""
+    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
+# An open comment or quote, or a # that does not start a directive.
+_UNCLEAR_CODE = re.compile(r"""/\*|["']|^[^\S\n]*[^\s#][^\n]*#""", re.M)
+_LONGEST_LOOK_AHEAD = 20000
 
 
-def _starts_return_argument(tokens, groups, branches, directive_pattern):
+def starts_return_argument(tokens):
     """Whether the brace before the tokens starts an argument of the return type.
 
-    A less-than comparison can leave an unmatched angle before the real body.
-    An argument has no top-level statement, and its template continues after it.
-    The whole return type must also close before its body. Otherwise a macro or
-    a digraph hides a bracket, and the body would go unnoticed.
-
-    This must hold on every path through the conditionals. A path is its open
-    groups, and whether it just closed a brace that the type must continue.
-    Another spelling of a directive hides the paths, so it stops the search. So
-    does a line splice, or code after a comment on the line of a directive.
-
-    The brace can also be the body, because the open angle is a comparison or
-    belongs to another path. A name in it may then be a macro that opens another
-    brace, and a quote may start in the middle of a number. So an argument has
-    only tokens that cannot hide a bracket.
-
-    In a macro call, a comma can also follow the body. A greater-than sign after
-    it has an operand, so the last angle must stand right before the real body.
+    An angle before it can be a comparison, so an empty brace can be the body.
+    More of a type can follow a body only inside a macro call. Then the call
+    still has to close, and no directive can come before that.
     """
-    path = groups + ("}",), False
-    # The path at the start of each open conditional, and the paths around the
-    # current alternative. The first one skips all alternatives. It is None
-    # after an #else.
-    conditionals = [((start, False), [(start, False) if can_skip else None]) for start, can_skip, _ in branches]
-    previous = "{"
-    comma_after_brace = False
+    text = "{"
     for token in tokens:
-        groups, after_brace = path
-        if "??/" in token or (token[0] in "\\#/" and "\\" in token):
+        text += token
+        if not _VALUES_TOKEN.match(token):
+            break
+    if not text.endswith("}"):
+        return False
+    is_empty = not text[1:-1].strip()
+    if is_empty:
+        token = next((token for token in tokens if not token.isspace()), "")
+        if token not in (">", ","):
             return False
-        if token.startswith("#"):
-            directive = directive_pattern.match(token)
-            path = _return_path_after_directive(directive, path, conditionals)
-            if path is None:
-                return False
-            previous = "#"
-        elif previous == "#" and token[0] != "\n":
+        text += token
+    for token in tokens:
+        text += "#" if token[0] == "#" else token
+        if token[0] == "#" or token == ";" and not is_empty:
+            break
+        if len(text) > _LONGEST_LOOK_AHEAD:
             return False
-        elif token.isspace():
-            if previous == "#":
-                previous = token
-        elif not token.startswith(("//", "/*")):
-            token = bracket_spelling(token) or token
-            if _stops_return_type(token, previous, groups):
-                return False
-            if after_brace and token not in (">", "]", ",", ".", "==", "!="):
-                return False
-            if not groups and token in ("{", ";"):
-                return not any(
-                    other and (other[1] or "}" in other[0]) for _, others in conditionals for other in others)
-            comma_after_brace = comma_after_brace or after_brace and token == ","
-            if comma_after_brace and (not groups or token == "operator"):
-                return False
-            groups = _next_return_groups(groups, token)
-            path = groups, token == "}" and groups[-1] in (">", "]")
-            previous = token
+    # The tokenizer can misread a number or a spliced comment, so read the text again.
+    code = _COMMENT_OR_LITERAL.sub(
+        lambda match: " " if match.group().startswith("/") else "0", _LINE_SPLICE.sub("", text))
+    argument = _ARGUMENT_AND_REST_OF_TYPE.match(code)
+    if argument is None or argument.group().count(">") <= argument.group().count("<"):
+        return False
+    return not is_empty or not ("??/" in text or _UNCLEAR_CODE.search(code) or _closes_outer_parenthesis(code))
+
+
+def _closes_outer_parenthesis(code):
+    depth = 0
+    for parenthesis in re.findall("[()]", code):
+        depth += 1 if parenthesis == "(" else -1
+        if depth < 0:
+            return True
     return False
-
-
-def _return_path_after_directive(directive, path, conditionals):
-    """The path that continues after the directive, or None to stop the search."""
-    name = directive and directive.group(1)
-    if name in CPP_CONDITIONAL_START:
-        conditionals.append((path, [path]))
-    elif conditionals and name in CPP_CONDITIONAL_ALTERNATIVES:
-        start, others = conditionals[-1]
-        others.append(path)
-        if name == "else":
-            others[0] = None
-        path = start
-    elif conditionals and name == "endif":
-        groups, after_brace = path
-        others = [other for other in conditionals.pop()[1] if other]
-        if any(other[0] != groups for other in others):
-            return None
-        path = groups, after_brace or any(other[1] for other in others)
-    elif name not in ("define", "undef"):
-        # An #include can hide a bracket, like a macro.
-        return None
-    return path
-
-
-def _stops_return_type(token, previous, groups):
-    """Whether the token cannot belong to a return type with these open groups."""
-    if not groups:
-        return not _TYPE_OR_BODY_TOKEN.match(token)
-    if token == ";" and groups[-1] != ")" or "}" in groups and not _PLAIN_VALUE.match(token):
-        return True
-    return previous + token in ("%:", "??", "<%") or groups[-1] == ">" and token in (")", "]", "}")
-
-
-def _next_return_groups(groups, token):
-    """The closing brackets that a return type still needs after the token."""
-    if groups and token == groups[-1]:
-        return groups[:-1]
-    end = _RETURN_GROUP_END.get(token)
-    inside = groups[-1] if groups else None
-    # Inside these two, a macro or a digraph can close any other bracket.
-    if end is None or (inside in (")", "}") and end != inside) or (inside == "]" and end == ">"):
-        return groups
-    return groups + (end,)
-
-
-_RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
-# A number, an operator, a bracket, a constant, or quoted text without spaces or punctuation.
-_PLAIN_VALUE = re.compile(r"""[\d.,:?!~^&|=<>+\-*/%(){}\[\]]|(?:true|false|nullptr|(['"])\w*\1)$""")
-_TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
 
 # pylint: disable=R0903
@@ -132,9 +80,7 @@ class CLikeStates(CodeStateMachine):
         self.bracket_stack = []
         self._saved_tokens = []
         self._return_branches = []
-        self._return_groups = ()
-        self._open_parentheses = 0
-        self._in_macro_call = False
+        self._in_return_argument = False
 
     def try_new_function(self, name):
         self.context.try_new_function(name)
@@ -209,8 +155,7 @@ class CLikeStates(CodeStateMachine):
         elif token == 'throws':
             self._state = self._state_throws
         elif token == '->':
-            self._return_groups = ()
-            self._in_macro_call = self._open_parentheses > 0
+            self.br_count = 0
             self._state = self._state_trailing_return
         elif token == 'noexcept':
             self._state = self._state_noexcept
@@ -249,40 +194,32 @@ class CLikeStates(CodeStateMachine):
         self._state(token)
 
     def _state_trailing_return(self, token):
-        token = bracket_spelling(token) or token
-        groups = self._return_groups
-        if (token == '{' and not groups) or (token == ';' and groups[-1:] != (")",)):
+        if token == '(':
+            self.br_count += 1
+        elif token == ')' and self.br_count:
+            self.br_count -= 1
+        elif self._in_return_argument:
+            self._in_return_argument = token != '}'
+        elif not self.br_count and token in (';', '{'):
             self._state = self._state_dec_to_imp
             self._state(token)
-        else:
-            self._return_groups = _next_return_groups(groups, token)
 
-    def return_brace_needs_check(self):
-        return (self._state == self._state_trailing_return and
-                self._return_groups[-1:] in ((">",), ("]",)))
+    def expects_return_brace(self):
+        return self._state == self._state_trailing_return and not (self.br_count or self._in_return_argument)
 
-    def check_return_brace(self, following, directive_pattern):
-        # In a macro call, a comma can follow the body like an argument.
-        if self._in_macro_call or not _starts_return_argument(
-                following, self._return_groups, self._return_branches, directive_pattern):
-            self._return_groups = ()
-
-    def read_parenthesis(self, token):
-        self._open_parentheses = max(0, self._open_parentheses + (1 if token == "(" else -1))
+    def skip_return_argument(self):
+        self._in_return_argument = True
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return
         if directive in CPP_CONDITIONAL_START:
-            groups = self._return_groups if in_return_type else ()
-            self._return_branches.append((groups, True, self._open_parentheses))
+            self._return_branches.append(self.br_count if in_return_type else 0)
         elif self._return_branches:
-            groups, _, open_parentheses = self._return_branches.pop()
-            if directive != "endif":
-                # Each alternative starts with the brackets open before the first one.
-                self._return_branches.append((groups, directive != "else", open_parentheses))
-                self._open_parentheses = open_parentheses
-                if in_return_type:
-                    self._return_groups = groups
+            if directive == "endif":
+                self._return_branches.pop()
+            elif in_return_type:
+                # Each alternative starts with the groups open before the first one.
+                self.br_count = self._return_branches[-1]
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
