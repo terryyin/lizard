@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from combine_launches import MIN_LAUNCHES, combine
 
 
 BENCHMARK = Path(__file__).resolve().with_name("paired_benchmark.py")
 LOAD_LIMIT_PER_CPU = 0.4
+WAIT_SECONDS = 30
 RULE = (
     "For each finished launch, in this order: "
     "a 1-minute load average above the load limit during the launch replaces it; "
@@ -28,6 +30,25 @@ def launch(comparison, out_path):
         if comparison.get(name) is not None:
             command += ["--" + name, comparison[name]]
     subprocess.run(command)
+
+
+def machine_load():
+    return os.getloadavg()[0]
+
+
+def say(value):
+    """Print one JSON line that a reader of a pipe sees at once."""
+    print(json.dumps(value), flush=True)
+
+
+def wait_until_quiet(load, pause, load_limit):
+    """Return the first load at or below the limit, however long that takes."""
+    while True:
+        reading = load()
+        if reading <= load_limit:
+            return reading
+        say({"waiting_for": "the machine", "load": reading, "load_limit": load_limit})
+        pause(WAIT_SECONDS)
 
 
 def write_json(path, value):
@@ -58,7 +79,7 @@ def judge(reports):
         return {"passes": False, "error": str(error)}
 
 
-def run_series(comparisons, out, launches, load_limit, launch):
+def run_series(comparisons, out, launches, load_limit, launch, load, pause):
     """Return 0 when every comparison passes, 1 when one does not, 2 when stopped."""
     out.mkdir(parents=True)
     record = {
@@ -74,14 +95,17 @@ def run_series(comparisons, out, launches, load_limit, launch):
         for comparison in comparisons:
             name = comparison["name"]
             path = out / ("%s-%02d-%d.json" % (name, number, 1))
+            loads = [wait_until_quiet(load, pause, load_limit)]
             launch(comparison, path)
             report = read_report(path)
             decision = decide(report)
-            record["launches"].append({"report": str(path), **decision})
+            record["launches"].append(
+                {"report": str(path), "loads": loads, **decision}
+            )
             if "stopped" in decision:
                 record["stopped"] = decision["stopped"]
                 write_json(out / "series.json", record)
-                print(json.dumps(record["launches"][-1]))
+                say(record["launches"][-1])
                 return 2
             write_json(out / "series.json", record)
             kept[name].append(report)
@@ -89,7 +113,7 @@ def run_series(comparisons, out, launches, load_limit, launch):
     for name, reports in kept.items():
         judged = judge(reports)
         write_json(out / (name + "-combined.json"), judged)
-        print(json.dumps({"comparison": name, **judged}))
+        say({"comparison": name, **judged})
         passes = passes and judged["passes"]
     return 0 if passes else 1
 
@@ -119,6 +143,8 @@ def main():
     comparisons = json.loads(args.comparisons.read_text())
     if args.launches < MIN_LAUNCHES:
         parser.error("--launches must be at least %d" % MIN_LAUNCHES)
+    if not comparisons:
+        parser.error("--comparisons must list at least one comparison")
     # Names become file names, and those may ignore case.
     if len({entry["name"].lower() for entry in comparisons}) < len(comparisons):
         parser.error("each comparison needs its own name, also when case is ignored")
@@ -130,6 +156,8 @@ def main():
         args.launches,
         args.load_limit,
         launch,
+        machine_load,
+        time.sleep,
     )
 
 

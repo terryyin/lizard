@@ -1,7 +1,9 @@
 """The timing series command as a real process, up to its first launch."""
 
+from contextlib import contextmanager
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -15,8 +17,9 @@ from .timing_series_helpers import comparison, read, series_record
 UNREACHABLE_LOAD = 100000  # A real command never waits for the test machine.
 
 
-def run_command(directory, comparisons, *options):
-    """Run the real command into directory/series; no child outlives the call."""
+@contextmanager
+def started_command(directory, comparisons, *options):
+    """Start the real command into directory/series; no child outlives the block."""
     source = directory / "comparisons.json"
     source.write_text(json.dumps(comparisons))
     process = subprocess.Popen(
@@ -37,11 +40,16 @@ def run_command(directory, comparisons, *options):
         start_new_session=True,
     )
     try:
-        output, errors = process.communicate(timeout=60)
+        yield process
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
+
+
+def run_command(directory, comparisons, *options):
+    with started_command(directory, comparisons, *options) as process:
+        output, errors = process.communicate(timeout=60)
     return subprocess.CompletedProcess(process.args, process.returncode, output, errors)
 
 
@@ -107,6 +115,7 @@ def test_a_launch_that_ends_without_a_report_stops_the_series(tmp_path):
 @pytest.mark.parametrize(
     "names, options, message",
     [
+        ([], [], "--comparisons must list at least one comparison"),
         (["api"], ["--launches", "11"], "--launches must be at least 12"),
         (["api", "api"], [], "each comparison needs its own name"),
         (["api", "API"], [], "each comparison needs its own name"),
@@ -128,3 +137,26 @@ def test_an_existing_evidence_directory_is_refused_and_left_alone(tmp_path):
     assert "--out exists" in result.stderr
     assert list(earlier.parent.iterdir()) == [earlier]
     assert earlier.read_text() == "earlier evidence"
+
+
+def test_a_waiting_command_shows_the_machine_load_through_a_pipe_at_once(tmp_path):
+    below_any_load = ["--load-limit", "-1"]
+    with started_command(tmp_path, [comparison("api")], *below_any_load) as process:
+        readable, _, _ = select.select([process.stdout], [], [], 60)
+        assert readable, "nothing was printed while the command waits"
+        line = json.loads(process.stdout.readline())
+        assert process.poll() is None
+    assert line["waiting_for"] == "the machine"
+    assert line["load"] >= 0
+    assert [path.name for path in (tmp_path / "series").iterdir()] == ["series.json"]
+
+
+def test_the_default_load_limit_is_four_tenths_of_the_cpus():
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "timing_series.py"), "--help"],
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=60,
+    )
+    described = " ".join(result.stdout.split())
+    assert "(default: %s)" % (0.4 * os.cpu_count()) in described

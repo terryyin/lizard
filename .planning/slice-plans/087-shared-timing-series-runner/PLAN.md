@@ -152,7 +152,7 @@ before any launch.
 
 ### 3. No launch starts on a busy machine
 Type: Behavior
-Status: planned
+Status: done
 Proof: `run_series` with a `load` above the limit for more readings than any time limit would allow, then below; no `launch` call before the drop, and the waiting line.
 
 Behavior: given a load above the stated limit → when a launch is due → then no
@@ -219,7 +219,7 @@ Disposition: proved by slice 2: `test/test_timing_series_command.py` `test_unusa
 ### G2. The default load limit has no test
 Reported: slice 1 — "The `--load-limit` default has no test."
 Story clause: "Planning chooses the measure of a quiet machine and its default limit from an observation on the shared Mac"
-Disposition: receiving slice 3
+Disposition: proved by slice 3: `test/test_timing_series_command.py` `test_the_default_load_limit_is_four_tenths_of_the_cpus`
 
 ### G3. A launch with an error report is kept until the rule's stop exists
 Reported: slice 1 — "Launch with an error report: it is recorded as `kept` for now and the series runs on."
@@ -234,4 +234,9 @@ Disposition: receiving slice 4
 ### G5. An empty comparisons list succeeds
 Reported: slice 2 — "An empty list exits 0."
 Story clause: "When every comparison has its launches, each one is judged by `combine_launches.py`."
-Disposition: receiving slice 3
+Disposition: proved by slice 3: `test/test_timing_series_command.py` `test_unusable_terms_are_refused_before_a_launch`
+
+### G6. The real command is not seen to wait and then launch
+Reported: slice 3 — "No test shows the real command waiting and then launching; that sequence is proved only through `run_series`."
+Story clause: "Before each launch it waits until the machine is quiet."
+Disposition: receiving slice 6
