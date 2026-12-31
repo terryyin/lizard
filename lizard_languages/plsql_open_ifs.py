@@ -6,7 +6,8 @@ after its first statement. This state counts each IF until its END IF.
 
 SQL*Plus can replace &name with any text, such as an END IF, and a script can
 define the text or select another symbol. So the state stops at an &, at a
-script command between packages and at code that the tokenizer misreads. The rest of the file keeps the values of the nesting metrics.
+script command between packages and at code that the tokenizer misreads. The
+rest of the file keeps the values of the nesting metrics.
 """
 
 import re
