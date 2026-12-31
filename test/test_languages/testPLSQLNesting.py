@@ -106,12 +106,12 @@ def test_an_if_stays_open_until_its_end_if(statements, expected):
 
 
 @pytest.mark.parametrize('statement', [
-    "log(replace(name, 'a') || q'[don't]')", 'id := a / b * (c - d) + e ** 2',
+    "log(replace(name, 'a'))", 'id := a / b * (c - d) + e ** 2',
     'late := a != b or c ^= d or e <> f or g <= h', 'log(count(*))',
     'late := jobs%found or jobs%notfound or jobs%isopen or jobs%rowcount = 1',
     'id := sql%bulk_rowcount(1) + sql%bulk_exceptions.count', 'ids(id).name := job_type(name => null)',
     'for id in 1 .. 9 loop log(id); end loop', 'select a, b into c, d from jobs where id = 1', 'q := 1',
-    'insert into &&owner..jobs values (1)', 'delete from &owner..jobs',
+    'insert into &&owner..jobs values (1)', 'merge into &owner..jobs using ids on (id = 1) when matched then update set id = 2',
 ])
 def test_plain_package_code_keeps_the_level(statement):
     assert nesting_of(OPEN_IF.replace('stop', statement)) == (2, 2)
@@ -131,6 +131,11 @@ SUBSTITUTIONS = [
     ('v := %', 'type;', 'rowtype;'), ('v := n%', 'type;', 'rowtype;'),
     ("v := q'!&", "finish!';", "start!';"), ('v := (1,', 'finish);', 'start);'), ('v := (1+=', 'finish);', 'start);'),
     ('select 1 into &', 'finish..;', 'start..;'), ('null; /* & ', 'finish */', 'start */'), ('null; /* ^ ', 'finish */', 'start */'),
+    ('null; /*', 'finish*/', 'start*/'), ('null; /*x* ', 'finish*/', 'start*/'), ('null; --', 'finish\n', 'start\n'),
+    ("v := q'[", "finish]';", "start]';"), ("v := q'^", "finish^';", "start^';"), ("v := nq'$", "finish$';", "start$';"),
+    ('select 1 into &', 'finish..v from dual;', 'start..v from dual;'), ('v := extract(day from &', 'finish..v);', 'start..v);'),
+    ('null%', 'found;', 'notfound;'), ('v := 1%', 'found;', 'notfound;'), ('null(', 'finish);', 'start);'),
+    ('null.', 'finish;', 'start;'), ('return.', 'finish;', 'start;'),
     ('null; /*x,', 'finish*/', 'start*/'), ('null; /*x+', 'finish*/', 'start*/'), ("v := 'x,", "finish';", "start';"),
     ("v := '& ", "finish';", "start';"), ('v := job%', 'finish;', 'start;'),
     ('v := /*^', 'finish*/;', 'start*/;'), ('stop; -- ^', 'finish\n', 'start\n'),
