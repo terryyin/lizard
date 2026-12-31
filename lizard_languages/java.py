@@ -278,6 +278,12 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if self._is_comparison:
             self.next(self._state_global, token)
             return
+        if token in ('@', '\\') or (self.br_count and self._template_tokens is None):
+            # An annotation, also with an escaped `@`, can put a `(` in type arguments, e.g. List<@Size(1) String>.
+            # An earlier call can leave a bracket open, e.g. min(COLOR >> 8, 255).
+            self._template_tokens = None
+            self.next(super()._state_template_in_name, token)
+            return
         if self._template_tokens is None:
             self._template_tokens = []
         self._template_tokens.append(token)
@@ -285,11 +291,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self._read_as_comparison()
             return
         super()._state_template_in_name(token)
-        if token in ('@', '\\'):
-            # Only an annotation can put a `(` in type arguments, e.g. List<@Size(1) String>.
-            self._state = super()._state_template_in_name
-            self._template_tokens = None
-        elif not self.br_count:
+        if not self.br_count:
             self._template_tokens = None
 
     def _read_as_comparison(self):
@@ -301,7 +303,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         for index, token in enumerate(tokens):
             if token == '<':
                 comparisons.append(index)
-            elif token == '>' and comparisons:
+            elif token == '>':
                 comparisons.pop()
         comparisons = set(comparisons)
         for index, token in enumerate(tokens):
