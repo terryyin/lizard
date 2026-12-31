@@ -72,6 +72,21 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
                     'object A {\n  ' + line + '\n  def f(using Context) =\n    val x = 1\n'
                     '    if x > 0 then 1 else 2\n  def g(x: Int) = x\n}\n'))
 
+    def test_block_that_a_case_opens(self):
+        # The `case` above the brace does not enclose the method.
+        self.assertEqual([('f', 4, 6, 2)], methods(
+            'object A {\n  val a = 1 match\n  case 1 => locally {\n  def f(using Context) =\n    val x = 1\n'
+            '    if x > 0 then 1 else 2\n  }\n}\n'))
+
+    def test_case_with_more_indentation_above_the_method(self):
+        self.assertEqual([('f', 4, 6, 2)], methods(
+            'object A {\n  val a = 1 match\n    case 1 => 2\n  def f(using Context) =\n    val x = 1\n'
+            '    if x > 0 then 1 else 2\n}\n'))
+
+    def test_comment_that_ends_above_the_first_code_of_the_body(self):
+        self.assertEqual([('f', 1, 3, 2), ('g', 4, 4, 1)], methods(
+            'def f(using Context) = /* scope\n  */ val x = 1\n  if x > 0 then 1 else 2\ndef g(x: Int) = x\n'))
+
     def test_selection_with_less_indentation_continues_the_body(self):
         self.assertEqual([('f', 1, 4, 2), ('g', 5, 5, 1)], methods('''\
             def f(using Context) =
@@ -121,11 +136,18 @@ class TestEndMarkersInAnIndentedBody(unittest.TestCase):
                     '\ndef g(x: Int) = x\n'))
 
     def test_end_as_a_name(self):
-        for line in ('end && x', 'end && /* next */ x', 'end /* next */ && x', 'end\n  if x then 1 else 2'):
+        for line in ('end && x', 'end && /* next */ x', 'end /* next */ && x', 'end\n  if x then 1 else 2',
+                     'end\n  if\n    x then 1 else 2'):
             with self.subTest(line=line):
                 last = 3 + line.count('\n')
                 self.assertEqual([('f', 1, last, 2), ('g', last + 1, last + 1, 1)], methods(
                     'def f(using Context) =\n  val x = true\n  ' + line + '\ndef g(x: Int) = x\n'))
+
+    def test_end_as_a_name_before_a_method_on_the_same_line(self):
+        for line in ('end(); def g(y: Int) = if\n    (y > 0) 1 else 2', 'end = 1; def g(y: Int) = while\n    (y > 0) print(1)'):
+            with self.subTest(line=line):
+                self.assertEqual([('g', 2)], [(name, ccn) for name, _, _, ccn in methods(
+                    'object A {\n  ' + line + '\n}\n')])
 
     def test_name_before_a_keyword_that_ends_the_line(self):
         analyzer = FileAnalyzer(get_extensions(['ns']))
@@ -286,7 +308,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
             for start, end in (('object A {\n  val a = List(new Object:\n' + blank + '    /* x */  ',
                                 '      1\n      , if b then 1 else 2)\n'),
                                ('object A {\n  ', blank + '  /* x */   print(1)\n   val y = if b then 1 else 2\n'),
-                               ('object A {\n  ', blank + '    /* x\n*/   print(1)\n   val y = if b then 1 else 2\n')):
+                               ('object A {\n  ', blank + '    /* x\n*/   print(1)\n   val y = if b then 1 else 2\n'),
+                               ('object A {\n  ', blank + '    /* x\n*/   print(1)\n    val y = if b then 1 else 2\n')):
                 with self.subTest(blank=blank, start=start, end=end):
                     line = start.count('\n') + 1
                     last = line + end[:end.index('1')].count('\n') + 1
@@ -401,8 +424,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
             }
             '''))
 
-    def test_comparisons_are_no_xml(self):
-        for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"'):
+    def test_comparisons_and_decimals_are_reliable(self):
+        for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"', '1.5'):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 3, 2)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
@@ -552,6 +575,35 @@ class TestDemandOfALongFile(unittest.TestCase):
                     'a.scala', source).function_list
 
                 self.assertEqual((source.count('\n'), 2), (function.end_line, function.cyclomatic_complexity))
+
+    def test_an_extension_can_preprocess_the_tokens_in_parts(self):
+        def preprocess_parts(tokens, reader):
+            tokens = iter(tokens)
+            yield from reader.preprocess(iter([next(tokens), next(tokens)]))
+            yield from reader.preprocess(tokens)
+
+        source = ('object A {\n    val a = 1\n  val x = List(new Object:\n    def f(using Int) =\n        1\n'
+                  '        , if b then 1 else 2)\n}\n')
+
+        function, = FileAnalyzer([preprocess_parts] + get_extensions([])[1:]).analyze_source_code(
+            'a.scala', source).function_list
+
+        self.assertEqual((5, 1), (function.end_line, function.cyclomatic_complexity))
+
+    def test_an_extension_can_drop_the_first_line_of_a_scope(self):
+        def drop_modifiers(tokens, _reader):
+            return (token for token in tokens if token not in ('@', 'inline'))
+
+        source = ('object A {\n@inline\n  def f(using Int) =\n    val x = 1\n    if x > 0 then 1 else 2\n'
+                  '  def g() = 0\n}\n')
+        extensions = get_extensions([])
+        extensions.insert(1, drop_modifiers)
+
+        result = FileAnalyzer(extensions).analyze_source_code('a.scala', source)
+
+        # The line of the modifier still encloses the method.
+        self.assertEqual([('f', 3, 4, 1), ('g', 6, 6, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result.function_list])
 
     def test_case_line_encloses_and_case_class_does_not(self):
         body = 'def f(using Int) =\n    val x = 1\n    if x > 0 then 1 else 2\n'
