@@ -239,6 +239,16 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 self.assertEqual([('f', last), ('g', last + 2)], [(f.name, f.end_line) for f in get_scala_function_list(
                     start + '  val y = if b then 1 else 2\n  def g(x: Int) = x\n}\n')])
 
+    def test_body_whose_indentation_mixes_tabs_and_spaces(self):
+        # Scala does not see the first body as deeper than its `def`. It sees
+        # the second one so, but a simple check excludes both.
+        for indent, more in (('  \t', '  '), ('  ', '\t')):
+            with self.subTest(indent=indent, more=more):
+                body = indent + more
+                self.assertEqual([('f', 2, 3, 1)], methods(
+                    'object A {\n' + indent + 'def f(using Int) =\n' + body + 'print(1)\n'
+                    + body + 'if b then 1 else 2\n}\n'))
+
     def test_method_in_an_indented_scope(self):
         # The code around such a method can go on at any indentation, as the
         # `catch` of `try new Object:` does.
