@@ -18,11 +18,15 @@ _AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
 # An element, a comment or an instruction of XML starts with one of these.
 _AFTER_XML_BRACKET = re.compile(r'[^\W\d]|[!?]')
 # The end of a string with a `$` depends on whether an interpolator is directly
-# before it. The tokenizer can be wrong about that after a keyword, and after a
-# symbol, because the symbol can be the end of a name such as `s_+`.
-_KEYWORDS_BEFORE_STRING = _STATEMENT_KEYWORDS | {
-    'case', 'catch', 'do', 'else', 'extends', 'finally', 'match', 'new', 'then', 'type', 'with', 'yield'}
-_NAME_OR_BRACKET_END = re.compile(r'[\w$`()\[\]{},;]$')
+# before it. The tokenizer takes each word for one, but a keyword, `end` and a
+# name in backticks are none. A symbol can be the end of a name such as `s_+`,
+# which the tokenizer does not take for one.
+_NO_INTERPOLATORS = frozenset((
+    'abstract', 'case', 'catch', 'class', 'def', 'do', 'else', 'end', 'enum', 'export', 'extends', 'false', 'final',
+    'finally', 'for', 'forSome', 'given', 'if', 'implicit', 'import', 'lazy', 'macro', 'match', 'new', 'null',
+    'object', 'override', 'package', 'private', 'protected', 'return', 'sealed', 'super', 'then', 'this', 'throw',
+    'trait', 'true', 'try', 'type', 'val', 'var', 'while', 'with', 'yield', '_'))
+_WORD_OR_BRACKET_END = re.compile(r'[\w$()\[\]{},;]$')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -94,7 +98,7 @@ class SiblingStatements:
             return len(token) > 3 and token[1] != '\\' and token[-1] == "'"
         if token[0] == '"':
             return '$' in token and (
-                previous in _KEYWORDS_BEFORE_STRING or not _NAME_OR_BRACKET_END.search(previous))
+                previous in _NO_INTERPOLATORS or not _WORD_OR_BRACKET_END.search(previous))
         return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
