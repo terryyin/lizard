@@ -108,7 +108,7 @@ class SiblingStatements:
             if token == '\n':
                 return previous in _ARROWS and depth == 0
             if not _SPACE.fullmatch(token):
-                if previous in _ARROWS or token in _CONDITION_KEYWORDS or not _LAMBDA_HEAD.fullmatch(token):
+                if token in _CONDITION_KEYWORDS or not _LAMBDA_HEAD.fullmatch(token):
                     return False
                 depth += (token == '(') - (token == ')')
                 previous = token
