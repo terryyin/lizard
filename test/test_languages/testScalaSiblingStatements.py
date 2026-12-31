@@ -405,6 +405,22 @@ def next(): Unit = ()'''))
     if (paid) return if
     ( late ) log''', extensions)
 
+    def test_an_extension_that_reads_a_line_break_ahead(self):
+        class ReadAheadAtLineEnd:  # pylint: disable=R0903
+            ordering_index = 1  # Before the line counter drops the line breaks.
+
+            def __call__(self, tokens, _reader):
+                for token in tokens:
+                    yield from (token, next(tokens)) if token in ('log', 'try') else (token,)
+
+        self.assert_nesting((2, 3), '''
+    log
+    if paid then
+      ship(order)
+      try
+        refund(order)
+      finally log''', [ReadAheadAtLineEnd(), 'nd', 'ns'])
+
     def assert_nesting(self, expected, body, extensions=('nd', 'ns')):
         source = 'object Orders {\n  def process(order: Order): Unit = {' + body + '\n  }\n}'
         self.assertEqual([('process',) + expected], nesting(source, extensions))
