@@ -1,6 +1,8 @@
 """Run one series of paired_benchmark.py launches and judge every comparison."""
 
 import argparse
+import fcntl
+from functools import partial
 from itertools import count, product
 import json
 import os
@@ -15,6 +17,7 @@ from combine_launches import MIN_LAUNCHES, VALID_VERDICTS, combine
 BENCHMARK = Path(__file__).resolve().with_name("paired_benchmark.py")
 LOAD_LIMIT_PER_CPU = 0.4
 WAIT_SECONDS = 30
+LOCK_WAIT_SECONDS = 1
 LAUNCH_LOAD_SECONDS = 5
 SHORT_BATCHES = "inconclusive-short-batches"
 RULE = (
@@ -29,13 +32,16 @@ RULE = (
 )
 
 
-def launch(comparison, out_path):
-    """Start the process that measures the comparison once and writes out_path."""
+def launch(lock, comparison, out_path):
+    """Start the process that measures the comparison once and writes out_path.
+
+    It holds the lock too, because it can outlive a killed series.
+    """
     command = [sys.executable, str(BENCHMARK), "--out", str(out_path)]
     for name in ("baseline", "candidate", "corpus", "workload", "extension"):
         if comparison.get(name) is not None:
             command += ["--" + name, comparison[name]]
-    return subprocess.Popen(command)
+    return subprocess.Popen(command, pass_fds=[lock.fileno()])
 
 
 def machine_load():
@@ -45,6 +51,28 @@ def machine_load():
 def say(value):
     """Print one JSON line that a reader of a pipe sees at once."""
     print(json.dumps(value), flush=True)
+
+
+def take_machine_lock(out):
+    """Return the locked file; the lock lasts until every process that has it ends.
+
+    What the file says only tells a waiting series who holds the lock.
+    """
+    path = Path.home() / ".lizard-timing-series.lock"
+    lock = path.open("a", encoding="utf-8", errors="replace")
+    for waited in count(0, LOCK_WAIT_SECONDS):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if waited % WAIT_SECONDS == 0:
+                holder = path.read_text(encoding="utf-8", errors="replace")
+                say({"waiting_for": "the lock %s" % path, "holder": holder})
+            time.sleep(LOCK_WAIT_SECONDS)
+    lock.truncate(0)
+    lock.write("process %d, evidence in %s" % (os.getpid(), out))
+    lock.flush()
+    return lock
 
 
 def wait_until_quiet(load, pause, load_limit):
@@ -193,12 +221,14 @@ def main():
         parser.error("each comparison needs its own name, also when case is ignored")
     if args.out.exists():
         parser.error("--out exists; choose a new evidence directory")
+    out = args.out.resolve()
+    lock = take_machine_lock(out)
     return run_series(
         comparisons,
-        args.out.resolve(),
+        out,
         args.launches,
         args.load_limit,
-        launch,
+        partial(launch, lock),
         machine_load,
         time.sleep,
     )

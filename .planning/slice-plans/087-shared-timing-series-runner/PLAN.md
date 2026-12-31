@@ -61,8 +61,10 @@ focused check is `nix develop -c python -m pytest test/test_timing_series*.py
 test/test_pr_processing_skill.py`.
 
 Layout: `run_series` tests are in `test/test_timing_series.py` and, for load and
-replacement, `test/test_timing_series_load.py`; tests of the real command in `test/test_timing_series_command.py`. All take
-their Windows skip from `test/timing_series_helpers.py`.
+replacement, `test/test_timing_series_load.py`. Tests of the real command are in
+`test/test_timing_series_command.py` and, for the lock,
+`test/test_timing_series_lock.py`. All take their Windows skip from
+`test/timing_series_helpers.py`.
 
 ## Architecture
 
@@ -177,7 +179,7 @@ is `inconclusive-short-batches` is replaced the same way. A launch that ends
 
 ### 5. One series at a time on the machine
 Type: Behavior
-Status: planned
+Status: done
 Proof: the command as a real process while a helper process holds the lock under a temporary `HOME`; its waiting line, no launch report while the holder lives, and its first launch after the holder gets `SIGKILL`.
 
 Behavior: given a series that holds the machine's lock → when a second series
@@ -246,4 +248,9 @@ Disposition: receiving slice 6
 ### G7. A killed series leaves its launch running
 Reported: slice 4 — "If the command is ended by SIGTERM or SIGKILL, its running benchmark is not stopped."
 Story clause: "No order is promised among several waiting series, only that one runs at a time."
-Disposition: receiving slice 5
+Disposition: proved by slice 5: `test/test_timing_series_lock.py` `test_the_launch_of_a_killed_series_holds_the_lock_until_it_ends`
+
+### G8. An evidence directory created during the lock wait ends in a traceback
+Reported: slice 5 — "`--out` created during the wait: from reading the code, this ends in a `FileExistsError` traceback with exit code 1, and nothing is overwritten."
+Story clause: "a new series starts in a new directory"
+Disposition: no user cost "A maintainer qualifying a change's speed starts one command and gets a valid series": it needs two sessions to name one evidence directory, no evidence is overwritten or judged, and the error names the directory
