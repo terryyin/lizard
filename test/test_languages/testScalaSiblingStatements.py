@@ -1,3 +1,4 @@
+import sys
 import unittest
 
 from lizard import FileAnalyzer, get_extensions
@@ -423,6 +424,59 @@ def next(): Unit = ()'''))
       try
         refund(order)
       finally log''', [ReadAheadAtLineEnd(), 'nd', 'ns'])
+
+    def test_an_extension_that_reads_an_equal_token_ahead(self):
+        class ShareTokens:  # pylint: disable=R0903
+            ordering_index = 0
+
+            def __call__(self, tokens, _reader):
+                return (sys.intern(str(token)) for token in tokens)
+
+        def read_ahead_after_return(tokens, _reader):
+            for token in tokens:
+                yield token
+                if token == 'return':
+                    yield from [next(tokens), next(tokens)]
+
+        self.assert_nesting((3, 3), '''
+    if (paid) return if
+    if (late) { late } else { paid }
+    then refund(order)''', [ShareTokens(), read_ahead_after_return, 'nd', 'ns'])
+
+    def test_an_extension_that_changes_the_code(self):
+        def remove_then(tokens, _reader):
+            return (token for token in tokens if token != 'then')
+
+        for expected, extension, body in (
+                ((2, 2), remove_then, '''
+    if paid then
+    if late then refund(order)'''),
+                ((1, 1), 'ignoreassert', '''
+    assert(paid && late)
+    if (paid) ship(order)
+    if (late) refund(order)''')):
+            for extensions in ([extension, 'nd', 'ns'], ['nd', extension, 'ns'], ['ns', extension, 'nd']):
+                with self.subTest(extensions):
+                    self.assert_nesting(expected, body, extensions)
+
+    def test_the_nesting_extensions_read_no_token_ahead_of_the_others(self):
+        class CommentOwners:  # pylint: disable=R0903
+            ordering_index = 0
+
+            def __call__(self, tokens, reader):
+                for token in tokens:
+                    if token.startswith('/*'):
+                        owners.append((token, reader.context.current_function.name))
+                    yield token
+
+        source = '''object Orders { def pay(/* cents */ fee: Int): Int = fee
+  object Generated { /* GENERATED CODE */ /* more */ }
+}'''
+        for extensions in (['nd'], ['ns']):
+            with self.subTest(extensions):
+                owners = []
+                FileAnalyzer(get_extensions([CommentOwners()] + extensions)).analyze_source_code('orders.scala', source)
+                self.assertEqual([('/* cents */', 'pay'), ('/* GENERATED CODE */', '*global*')], owners)
 
     def assert_nesting(self, expected, body, extensions=('nd', 'ns')):
         source = 'object Orders {\n  def process(order: Order): Unit = {' + body + '\n  }\n}'
