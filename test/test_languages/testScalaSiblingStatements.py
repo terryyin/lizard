@@ -107,6 +107,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
     def test_a_guard_without_braces_is_not_a_statement(self):
         for expected, generator in (
                 ((2, 2), 'item <- items'),
+                ((2, 2), 'item \u2190 items'),
                 ((2, 2), '(item, fee) <- items'),
                 ((3, 3), 'item <- for box <- boxes yield box')):
             with self.subTest(generator):
@@ -116,8 +117,23 @@ class TestScalaSiblingStatements(unittest.TestCase):
     yield item''')
 
     def test_a_comparison_with_a_negative_number_is_not_a_generator(self):
-        self.assert_nesting((1, 1), '''
+        for before in ('', 'for (item <- items) ship(item)'):
+            with self.subTest(before):
+                self.assert_nesting((1, 1), '''
+    ''' + before + '''
     if (paid) late = fee < -1
+    if (late) refund(order)''')
+
+    def test_the_body_of_a_function_on_the_next_line_stays_in_its_statement(self):
+        for arrow in ('=>', '?=>', '\u21d2'):
+            with self.subTest(arrow):
+                self.assert_nesting((2, 2), '''
+    if (paid) callback = (late: Boolean) ''' + arrow + '''
+    if (late) refund(order)''')
+
+    def test_a_statement_after_code_that_is_not_implemented(self):
+        self.assert_nesting((1, 1), '''
+    if (paid) ???
     if (late) refund(order)''')
 
     def test_the_end_of_a_do_while_is_not_a_statement(self):
