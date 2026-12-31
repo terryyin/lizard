@@ -390,6 +390,29 @@ def next(): Unit = ()'''))
         self.assertEqual([('pay', 0, 0)], nesting(source, [buffer_all, 'nd', 'ns', record]))
         self.assertEqual(['def', 'pay', '(', ')', ':', 'Unit', '=', '{', '}'], passed_on)
 
+    def test_the_marks_change_no_token(self):
+        class AddEmptyToken:  # pylint: disable=R0903
+            ordering_index = 0
+
+            def __call__(self, tokens, _reader):
+                for token in tokens:
+                    yield from (token, '') if token in ('pay', 'if') else (token,)
+
+        def record(tokens, _reader):
+            for token in tokens:
+                passed_on.append(token)
+                yield token
+
+        # The file ends with a keyword at the start of a line.
+        source = 'def pay(): Unit = {}\nif (paid) pay()\nif'
+        results = []
+        for extensions in ([], ['nd'], ['ns']):
+            passed_on = []
+            analyzer = FileAnalyzer(get_extensions([AddEmptyToken()] + extensions + [record]))
+            file_info = analyzer.analyze_source_code('orders.scala', source)
+            results.append((passed_on, file_info.nloc, file_info.token_count))
+        self.assertEqual([results[0]] * 2, results[1:])
+
     def test_an_extension_that_reads_the_second_of_two_braces_ahead(self):
         def read_ahead_at_a_brace(tokens, _reader):
             for token in tokens:
