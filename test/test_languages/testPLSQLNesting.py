@@ -173,6 +173,10 @@ RESTART = SETTINGS + 'create package body jobs as\n'
     "text varchar2(99) := '\n" + HASH_SETTINGS + "';\n",
     "text varchar2(99) := q'[\n" + HASH_SETTINGS + "]';\n",
     '/*\n' + HASH_SETTINGS.replace('#', '  #') + '*/\n',
+    '/*\r' + HASH_SETTINGS.replace('\n', '\r') + '*/\n',
+    '/*\n@settings.sql\n*/\n',
+    '/*\n  @@settings\n*/\n',
+    "text varchar2(99) := '\n@settings.sql\n';\n",
     '.\nclear buffer\n' + RESTART,
     'id number\n.\n' + RESTART,
     'id number\n . \n' + RESTART,
@@ -183,7 +187,7 @@ RESTART = SETTINGS + 'create package body jobs as\n'
     "text varchar2(99) := '\n/\n" + RESTART + "text varchar2(99) := '';\n",
 ])
 def test_script_input_inside_a_package_adds_no_level(script_input):
-    """SQL*Plus runs a line that starts with # and ends its input at a lone period or slash."""
+    """SQL*Plus runs a line that starts with # or @ and ends its input at a lone period or slash."""
     raw = in_package('if ready then ^finish;\nif urgent then notify; end if;').replace(
         'procedure', script_input + 'procedure', 1)
     expanded = raw.replace('^finish', 'stop; end if')
