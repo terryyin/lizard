@@ -22,15 +22,16 @@ _ALLOWED_AFTER = {
     "replace": ("package", "editionable", "noneditionable", "("),
     "editionable": ("package",),
     "noneditionable": ("package",),
-    "%": ("type", "rowtype", "found", "notfound", "isopen", "rowcount",
-          "bulk_rowcount", "bulk_exceptions"),
+    "%": ("found", "notfound", "isopen", "rowcount", "bulk_rowcount",
+          "bulk_exceptions"),
 }
 _BEFORE_TABLE = ("update", "into", "from", "join")
 _FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_#"
+_TYPE_ATTRIBUTES = ("type", "rowtype")
 _OPERATORS = (":=", "||", "!=", "^=")
-_TEXT_START = re.compile(r"n?q'[\[({<]|n?'|\"")
+_TEXT_START = re.compile(r"n?q'\S|n?'|\"")
 _SUBSTITUTION_IN_TEXT = re.compile(
-    r"(?:^|\s)[^\w\s(\"'](?=\w)|[$^~!?@\\{}`|\[\]&%#](?=\w)")
+    r"&|(?:^|\s)[^\w\s(\"'](?=\w)|[$^~!?@\\{}`|\[\]%#]\s*(?=\w)")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
@@ -43,13 +44,14 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.line = 0
         self.parentheses = 0
         self.blocks = 0
+        self.has_value = False  # A value follows := or DEFAULT in this statement.
         self.function = None
         self.open_ifs = 0
 
     def _state_global(self, token):
         if self.is_in_doubt:
             return
-        if token.isspace():
+        if not token.strip():
             self.is_touching = False
             return
         word = token.lower()
@@ -57,6 +59,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.is_touching = self.is_touching and line == self.line
         self.is_in_doubt = self._is_misplaced(word) or not self._is_balanced(word)
         self.words = self.words[1:] + (word,)
+        self.has_value = word != ";" and (self.has_value or word in (":=", "default"))
         self.is_touching = True
         if self.is_in_doubt:
             return
@@ -68,8 +71,10 @@ class PLSQLOpenIfs(CodeStateMachine):
             self.open_ifs -= 1
 
     def read_comment(self, token, comment):
-        # 5//* is a division before a block comment.
-        if token.startswith("//") or _SUBSTITUTION_IN_TEXT.search(comment):
+        # 5//* is a division before a block comment. A carriage return can end
+        # a line comment before the tokenizer ends it.
+        if (token.startswith("//") or token.startswith("--") and "\r" in comment.rstrip()
+                or _SUBSTITUTION_IN_TEXT.search(comment)):
             self.is_in_doubt = True
 
     def _open_if(self):
@@ -79,6 +84,8 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.open_ifs += 1
 
     def _raise_metrics(self):
+        if not any(getattr(self.function, metric, 0) for metric in _METRICS):
+            self.is_in_doubt = True  # The extensions are not loaded.
         for metric in _METRICS:
             # The metric of an extension that is not loaded stays 0.
             if 0 < getattr(self.function, metric, 0) < self.open_ifs:
@@ -102,6 +109,8 @@ class PLSQLOpenIfs(CodeStateMachine):
         before, last = self.words[-2:]
         if (before, last) == (";", "/"):
             return word != "create"
+        if last == "%" and word in _TYPE_ATTRIBUTES:
+            return self.blocks > 0 or self.has_value  # Only a declaration has a type.
         if last in _ALLOWED_AFTER:
             return word not in _ALLOWED_AFTER[last]
         if last in _STATEMENT_STARTS:
@@ -110,6 +119,8 @@ class PLSQLOpenIfs(CodeStateMachine):
             return True
         if last in ("&", "&&"):
             return not (self.is_touching and _is_name(word) and before in _BEFORE_TABLE)
+        if self.words[0][0] == "&":
+            return not (self.is_touching and word[0].isalpha())
         if "&" in (before[0], self.words[-3][0]):
             return not (self.is_touching and word == ".")
         if _TEXT_START.match(word):
@@ -118,17 +129,15 @@ class PLSQLOpenIfs(CodeStateMachine):
             return not _is_name(last)
         if word[0] in _FOREIGN_SYMBOLS:
             return word not in _OPERATORS
-        return self.is_touching and _is_name(word) and not self._can_touch_a_name(before, last)
+        return self.is_touching and _is_name(word) and not _can_touch_a_name(before, last)
 
-    def _can_touch_a_name(self, before, last):
-        if last == ".":
-            return before[0].isalpha() or before == ")" or self.words[-4][0] == "&"
-        if last == "(":
-            return not (before[0].isdigit() or before[-1] in "'\"")
-        if last == ":=":
-            return _is_operand(before)
-        return last == ";" or (
-            self.parentheses > 0 and last[-1] in ",<>=*/+-|" and _is_operand(before))
+
+def _can_touch_a_name(before, last):
+    if last == ".":
+        return before[0].isalpha() or before == ")"
+    if last == "(":
+        return not (before[0].isdigit() or before[-1] in "'\"")
+    return last == ":=" and _is_operand(before)
 
 
 def _is_name(word):
