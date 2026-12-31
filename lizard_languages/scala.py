@@ -202,6 +202,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 open_bodies.indent = ''
+                open_bodies.passed_on = token
                 yield token
             else:
                 if line_start in (1, 2):
