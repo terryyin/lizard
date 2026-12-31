@@ -165,6 +165,8 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 ('return"$" match { case "$"', '}'),
                 ('return"""$""" match { case """$"""', '}'),
                 ('mark\u0301"""${"x//" match { case """x//"""', '}}"""'),
+                ('mark_\u2295+"${"x//" match { case "x//"', '}}"'),
+                ('$_+"${"x//" match { case "x//"', '}}"'),
                 ('mark_+"${"x//" match { case "x//"', '}}"'),
                 ('mark_\u2295"${"x//" match { case "x//"', '}}"')):
             with self.subTest(start):
@@ -173,8 +175,14 @@ class TestScalaSiblingStatements(unittest.TestCase):
     if late => refund(order)
     ''' + end)
 
+    def test_a_string_directly_after_catch_can_hide_a_case(self):
+        self.assert_nesting((2, 2), '''
+    try { ship(order) } catch"$" match { case "$"
+    if late => refund
+    }''')
+
     def test_a_string_that_hides_no_code_has_no_effect(self):
-        for value in ('s"${fee}"', 'if (late) "fee" else "none"', '"$" + fee', 'fee + "$"', '\u00e9"${fee}"'):
+        for value in ('s"${fee}"', 'if (late) "fee" else "none"', 'late == "fee"', 'fee("$", "$")', '\u00e9"${fee}"'):
             with self.subTest(value):
                 self.assert_nesting((1, 1), '''
     val text = ''' + value + '''
