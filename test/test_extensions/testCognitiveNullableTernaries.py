@@ -1,10 +1,14 @@
 """Cognitive ternaries in C#, where `?` also marks a nullable type."""
 
+import gc
+import weakref
+from collections import UserString
 from itertools import islice
 
 import pytest
 
 from lizard import FileAnalyzer, get_extensions
+from lizard_languages.csharp import CSharpReader
 from .testCognitiveComplexity import cogc
 
 
@@ -143,16 +147,32 @@ def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
         }""" % name) == [0]
 
 
-def test_csharp_verbatim_name_that_an_extension_empties():
-    class EmptyNames(ReadSource):
+@pytest.mark.parametrize("middle, change", [
+    ("@size", lambda token: "" if token == "size" else token),
+    ("1", lambda token: UserString(token) if token == "1" else token),
+])
+def test_csharp_ternary_with_tokens_that_an_extension_replaces(middle, change):
+    class ReplaceTokens(ReadSource):
         def __call__(self, tokens, _):
-            for token in tokens:
-                yield "" if token == "size" else token
+            return map(change, tokens)
 
-    analyze = FileAnalyzer(get_extensions([EmptyNames(), "cognitive"]))
+    analyze = FileAnalyzer(get_extensions([ReplaceTokens(), "cognitive"]))
     result = analyze.analyze_source_code(
-        "Example.cs", "class A { int F(bool p) { return p ? @size : 0; } }")
+        "Example.cs", "class A { int F(bool p) { return p ? %s : 0; } }" % middle)
     assert [f.cognitive_complexity for f in result.function_list] == [1]
+
+
+def test_csharp_tokens_do_not_keep_the_source():
+    class Source(str):
+        """A string that can have a weak reference."""
+
+    source = Source("int F(bool p) { return p ? 1 /* note */ : 0; }")
+    reference = weakref.ref(source)
+    tokens = CSharpReader.generate_tokens(source)
+    list(tokens)
+    del source
+    gc.collect()
+    assert reference() is None
 
 
 def cognitive_with_changed_tokens(source):
