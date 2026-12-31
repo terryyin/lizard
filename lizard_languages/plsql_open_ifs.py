@@ -16,15 +16,16 @@ from .code_reader import CodeStateMachine
 
 _METRICS = ("max_nesting_depth", "max_nested_structures")
 _PACKAGE_HEADER = ("create", "or", "replace", "editionable", "noneditionable", "package")
-# What comes before an IF statement; the > ends a label. SQL also permits a name
-# that is spelled if, such as a table alias.
-_BEFORE_IF = (";", "begin", "then", "else", "loop", ">")
+# What comes before an IF statement, except a label. SQL also permits a name that
+# is spelled if, such as a table alias.
+_BEFORE_IF = (";", "begin", "then", "else", "loop")
 _SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 _SCHEMA_PREFIX = re.compile(r"\w+(?:\.(?:\.(\w+)?)?)?$")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
 # a # in a name, the division in 5//*, a line comment that ends at a carriage
-# return and a wrapped package, which is encoded and ends without a semicolon.
-_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^wrapped$")
+# return, a q'' literal with a form feed or similar as its delimiter and a
+# wrapped package, which is encoded and ends without a semicolon.
+_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]|^wrapped$")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
@@ -34,7 +35,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.words = ("", "")
         self.prefix = ""
         self.is_package = False
-        self.is_sql = False
+        self.sql_words = 0
         self.function = None
         self.open_ifs = 0
 
@@ -48,7 +49,10 @@ class PLSQLOpenIfs(CodeStateMachine):
             return
         before, last = self.words
         self.words = (last, word)
-        self.is_sql = word in _SQL_STATEMENTS or self.is_sql and word not in (";", "loop")
+        if word == ";" or (last, word) == (")", "loop"):
+            self.sql_words = 0
+        elif self.sql_words or word in _SQL_STATEMENTS and last != "$":
+            self.sql_words += 1
         if last == ";" and word in ("/", "."):
             self.is_package = False
         elif not self.is_package:
@@ -56,15 +60,17 @@ class PLSQLOpenIfs(CodeStateMachine):
             if word not in _PACKAGE_HEADER:
                 self.next(self._state_in_doubt)
         elif word in ("&", "&&") and (
-                last == "update" and before != "for" or (before, last) == ("insert", "into")):
+                (self.sql_words, last) == (2, "update")
+                or (self.sql_words, before, last) == (3, "insert", "into")):
             self.prefix = ""
             self.next(self._state_schema_prefix)
         elif _IN_DOUBT.search(word) or (last, word) in (("$", "if"), ("if", "$")):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
-        elif word == "if" and last in _BEFORE_IF and not self.is_sql:
-            self._open_if()
+        elif word == "if" and not self.sql_words:
+            if last in _BEFORE_IF or (before, last) == (">", ">"):
+                self._open_if()
         elif word == "then":
             self._raise_metrics()
 
