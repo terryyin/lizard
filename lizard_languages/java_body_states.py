@@ -2,7 +2,7 @@
 Java method-body and class-body nesting state machines.
 '''
 
-from lizard_languages.code_reader import CodeStateMachine, MemberName
+from lizard_languages.code_reader import CodeStateMachine
 from .java import JavaStates, _JAVA_BRACE_COUNT
 
 
@@ -29,7 +29,7 @@ class JavaFunctionBodyStates(JavaStates):
         if self.ignore_tokens:
             self.ignore_tokens = False
             return
-        if token == "new" and not isinstance(token, MemberName):
+        if token == "new":
             self._start_new()
         else:
             if self._exit_with_brace_depth:
@@ -67,7 +67,7 @@ class JavaInitializerStates(JavaStates):
         # A block or a `case 1:` can start with a local record.
         if self._try_start_a_class(token, after_annotation or self.last_token in ('{', ':')):
             return
-        if token == 'new' and not isinstance(token, MemberName):
+        if token == 'new':
             self._start_new()
         elif token in ('(', '[', '{', '~('):  # The reader joins `~` and the next token.
             self._open_brackets += 1
@@ -80,7 +80,7 @@ class JavaInitializerStates(JavaStates):
 
     def _state_class_declaration(self, token):
         # A statement can also start with a variable, e.g. `record.close();`.
-        if self.is_record and self.last_token == 'record' and not isinstance(self.last_token, MemberName) and (
+        if self.is_record and self.last_token == 'record' and (
                 token == 'instanceof' or (token.isascii() and not token[0].isalnum() and token[0] not in '_$\\')):
             self.next(self._state_global, token)
         else:
@@ -183,7 +183,7 @@ class JavaClassBodyStates(JavaStates):
                 token == '=' or (token == '(' and self._in_enum_constants and self._class_body_brace == 1)):
             self.sub_state(JavaInitializerStates(self.context))
             return
-        if token == 'new' and not isinstance(token, MemberName):
+        if token == 'new':
             self._start_new()
             return
 

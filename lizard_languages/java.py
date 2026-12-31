@@ -4,10 +4,10 @@ Language parser for Java
 
 import re
 from bisect import bisect_right
-from itertools import chain
+from functools import partial
 
 from lizard_core.function_info import FunctionInfo, Namespace
-from lizard_languages.code_reader import CodeStateMachine, MemberName
+from lizard_languages.code_reader import CodeStateMachine
 from .clike import CLikeReader, CLikeStates, \
     TemplateIdentifierNestingStackStates, clike_tokens, clike_token_pattern
 from .token_pattern import tokens_from_matches
@@ -26,25 +26,25 @@ _JAVA_IGNORED = re.compile(
     '[\x00-\x08\x0e-\x1b\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e'
     '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd'
     '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
-# The tokenizer splits a name at $ and other currency signs: $new and class$ are names.
+# The shared tokenizer splits a name at $ and other currency signs, so $new and class$ need their own pattern.
 _JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
-# A name with ignored characters. A final one belongs to it if it was an escape (\x00 in the view), after a
-# keyword, or before the next name or parenthesis.
-_JAVA_NAME = re.compile(
-    rf'(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+(?!\w)'
-    rf'|(?![0-9])\w(?:\w|{_JAVA_IGNORED.pattern})*(?:(?<=[\w\x00])|(?=\s*[\w(]))')
+_JAVA_SPLIT = r'[^\x00-#%-\x7f\w\s]'
+# Each character matches one part only, because `re` tries each combination of the parts.
+_JAVA_NAME_CHARACTER = rf'(?:\w|{_JAVA_SPLIT}|[\x00-\x08\x0e-\x1b\x7f\x85])'
+_JAVA_SPLIT_KEYWORD = '(?:' + '|'.join(
+    f'{_JAVA_IGNORED.pattern}*'.join(keyword) for keyword in _JAVA_SPLIT_KEYWORDS) + ')'
+# A name with a keyword next to a split, or a name with ignored characters. A final one belongs to the second
+# name if it was an escape (\x00 in the view), after a keyword, or before the next name or parenthesis.
+_JAVA_NAME = (
+    rf'(?<!{_JAVA_NAME_CHARACTER})(?![0-9])(?:'
+    rf'{_JAVA_NAME_CHARACTER}*(?:(?<={_JAVA_SPLIT})|(?<={_JAVA_IGNORED.pattern})){_JAVA_SPLIT_KEYWORD}(?!\w)|'
+    rf'{_JAVA_SPLIT_KEYWORD}{_JAVA_IGNORED.pattern}*{_JAVA_SPLIT}){_JAVA_NAME_CHARACTER}*'
+    rf'|(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+(?!\w)'
+    rf'|(?![0-9])\w(?:\w|{_JAVA_IGNORED.pattern})*(?:(?<=[\w\x00])|(?=[^\S\x85]*[\w(]))')
 # Starts at the split, because a search for one character is faster than for the words.
 _JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
-    r'[^\x00-#%-\x7f\w](?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
+    _JAVA_SPLIT + r'(?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
     '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
-
-
-class JavaToken(str):
-    """The first code token from the default tokenizer.
-
-    A custom tokenizer can give an escape or a part of a name as a token. So the states read
-    expressions only if this token comes first. A check of each token would be slow.
-    """
 
 
 class _UnicodeSpace(str):
@@ -68,24 +68,14 @@ def _java_tokens(source):
         addition = r'|//[^\r\n]*'
         token_class = _raw_text_class(raw_source, escape_ends, offsets)
     if _has_split_name(source):
-        addition += '|' + _JAVA_NAME.pattern
+        addition += '|' + _JAVA_NAME
         token_class = _name_class(token_class)
     if '"""' in source:
         addition = _JAVA_TEXT_BLOCK + addition
     matches = clike_token_pattern(addition, source).finditer(source)
     if token_class:
         matches = ((token_class(match),) for match in matches)
-    return tokens_from_matches(chain(_mark_code_start(matches), matches))
-
-
-def _mark_code_start(matches):
-    for match in matches:
-        token = match[0]
-        if token.isspace() or JavaReader.get_comment_from_token(token) is not None:
-            yield match
-        else:
-            yield match if isinstance(token, MemberName) else (JavaToken(token),)
-            return
+    return tokens_from_matches(matches)
 
 
 def _raw_text_class(raw_source, escape_ends, offsets):
@@ -106,19 +96,15 @@ def _raw_text_class(raw_source, escape_ends, offsets):
 def _name_class(token_class):
     def name_class(match):
         token = token_class(match) if token_class else match.group()
-        if token[0] == '_' or token[0].isalpha():
-            token = _JAVA_IGNORED.sub('', token)
-        if token in _JAVA_SPLIT_KEYWORDS:
-            start, end = match.span()
-            if _is_split(match.string[max(0, start - 1):start]) or _is_split(match.string[end:end + 1]):
-                return MemberName(token)
+        if token[0] == '_' or token[0].isalpha() or _is_split_name(token):
+            return _JAVA_IGNORED.sub('', token) or token
         return token
     return name_class
 
 
-def _is_split(char):
+def _is_split_name(token):
     # Outside comments and literals, non-ASCII characters belong to names.
-    return char == '$' or (char > '\x7f' and not char.isspace()) or _JAVA_IGNORED.match(char)
+    return len(token) > 1 and (token[0] == '$' or (token[0] > '\x7f' and not token.isspace()))
 
 
 def _has_split_name(source):
@@ -243,25 +229,24 @@ def _java_record_begins_type_declaration(last_token, after_unqualified_annotatio
     return False
 
 
-class JavaReader(CLikeReader):
-    # pylint: disable=R0903
+class _JavaTokenizer:
+    """Give the default tokens to a reader and its states.
 
-    ext = ['java']
-    language_names = ['java']
-    has_expression_blocks = True
-    nested_structure_keywords = frozenset((
-        'if', 'else', 'for', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
+    A caller with a custom pattern, a token class, or no reader gets the shared C-like tokens. These can hold
+    a part of a name or an escape, so the states do not read expressions in them.
+    """
 
-    def __init__(self, context):
-        super(JavaReader, self).__init__(context)
-        states = JavaStates(context)
-        states.next(states.state_code_start)
-        self.parallel_states = [states, TemplateIdentifierNestingStackStates(context)]
+    def __get__(self, reader, _=None):
+        return self.shared_tokens if reader is None else partial(self.reader_tokens, reader)
+
+    def reader_tokens(self, reader, source_code, addition='', token_class=None):
+        is_default = not addition and token_class is None
+        for state in reader.parallel_states:
+            state.has_java_tokens = is_default
+        return _java_tokens(source_code) if is_default else self.shared_tokens(source_code, addition, token_class)
 
     @staticmethod
-    def generate_tokens(source_code, addition='', token_class=None):
-        if not addition and token_class is None:
-            return _java_tokens(source_code)
+    def shared_tokens(source_code, addition='', token_class=None):
         has_raw_delimiter = '"""' in source_code
         if r'\u' in source_code and (has_raw_delimiter or 'u0022' in source_code):
             if token_class is None:
@@ -270,6 +255,21 @@ class JavaReader(CLikeReader):
         if has_raw_delimiter:
             addition = _JAVA_TEXT_BLOCK + addition
         return clike_tokens(source_code, addition, token_class)
+
+
+class JavaReader(CLikeReader):
+    # pylint: disable=R0903
+
+    ext = ['java']
+    language_names = ['java']
+    has_expression_blocks = True
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
+    generate_tokens = _JavaTokenizer()
+
+    def __init__(self, context):
+        super(JavaReader, self).__init__(context)
+        self.parallel_states = [JavaStates(context), TemplateIdentifierNestingStackStates(context)]
 
     @staticmethod
     def get_comment_from_token(token):
@@ -299,10 +299,6 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
     def sub_state(self, state, callback=None, token=None):
         state.has_java_tokens = self.has_java_tokens
         super().sub_state(state, callback, token)
-
-    def state_code_start(self, token):
-        self.has_java_tokens = isinstance(token, (JavaToken, MemberName))
-        self.next(self._state_global, token)
 
     def _consume_java_expression_tokens(self, token):
         """Skip tokens that are not class declarations: Foo.class, Type::meth."""
@@ -390,8 +386,6 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
-            if isinstance(token, MemberName):
-                return False
             self._java_after_unqualified_annotation = False
             self.class_name = None
             self.is_record = False
@@ -399,7 +393,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.in_record_constructor = False
             self._state = self._state_class_declaration
             return True
-        if token == "record" and not isinstance(token, MemberName):
+        if token == "record":
             if self.in_method_body:
                 self._state = self._state_local_record_name
                 return True
@@ -442,7 +436,10 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if token in _JAVA_STATEMENT_KEYWORDS:
             return
         if not self.in_record_constructor:  # Only process as potential function if not in record constructor
-            super(JavaStates, self)._state_global(token)
+            if self.has_java_tokens and _is_split_name(token):
+                self.try_new_function(token)
+            else:
+                super(JavaStates, self)._state_global(token)
 
     def _state_decorator(self, _):
         self._state = self._state_post_decorator
@@ -472,7 +469,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.sub_state(body, callback, token)
         elif token == '(':  # Record parameters
             self._state = self._state_record_parameters
-        elif token[0].isalpha():
+        elif token[0].isalpha() or (self.has_java_tokens and _is_split_name(token)):
             if not self.class_name:  # Only set class name if not already set
                 self.class_name = token
 
