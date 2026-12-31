@@ -16,6 +16,10 @@ from .code_reader import CodeStateMachine
 
 _METRICS = ("max_nesting_depth", "max_nested_structures")
 _PACKAGE_HEADER = ("create", "or", "replace", "editionable", "noneditionable", "package")
+# What comes before an IF statement; the > ends a label. SQL also permits a name
+# that is spelled if, such as a table alias.
+_BEFORE_IF = (";", "begin", "then", "else", "loop", ">")
+_SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 _SCHEMA_PREFIX = re.compile(r"\w+(?:\.(?:\.(\w+)?)?)?$")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
 # a # in a name, the division in 5//*, a line comment that ends at a carriage
@@ -30,6 +34,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.words = ("", "")
         self.prefix = ""
         self.is_package = False
+        self.is_sql = False
         self.function = None
         self.open_ifs = 0
 
@@ -43,6 +48,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             return
         before, last = self.words
         self.words = (last, word)
+        self.is_sql = word in _SQL_STATEMENTS or self.is_sql and word not in (";", "loop")
         if last == ";" and word in ("/", "."):
             self.is_package = False
         elif not self.is_package:
@@ -57,7 +63,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
-        elif word == "if" and last not in ("package", "body"):  # Not IF NOT EXISTS.
+        elif word == "if" and last in _BEFORE_IF and not self.is_sql:
             self._open_if()
         elif word == "then":
             self._raise_metrics()
