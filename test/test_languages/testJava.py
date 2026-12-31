@@ -3,7 +3,7 @@ from collections import UserString
 from functools import lru_cache, partial
 from unittest.mock import patch
 from lizard import FileAnalyzer, FileInfoBuilder, get_extensions
-from lizard_languages.java import JavaReader
+from lizard_languages.java import JavaReader, JavaStates
 from .java_helpers import get_java_function_list
 
 
@@ -238,6 +238,27 @@ class Help {
             tokens = processor(tokens, reader)
         list(reader(tokens, reader))
         self.assertEqual(["A::f"], [function.name for function in context.fileinfo.function_list])
+
+    def test_a_state_can_read_a_part_with_a_method(self):
+        class PackageStates(JavaStates):
+            def _state_global(self, token):
+                if token == "package":
+                    self.sub_state(self.package_name)
+                else:
+                    super()._state_global(token)
+
+            def package_name(self, token):
+                return token == ";"
+
+        class PackageReader(JavaReader):
+            ext = []
+
+            def __init__(self, context):
+                super().__init__(context)
+                self.parallel_states[0] = PackageStates(context)
+        with patch("lizard_core.file_analyzer.get_reader_for", return_value=PackageReader):
+            result = get_java_function_list("package p; class A { int size = WIDTH < 2; void f() { } }")
+        self.assertEqual(["A::f"], [function.name for function in result])
 
     def test_a_reader_can_have_another_kind_of_state(self):
         class TokenCounter:
