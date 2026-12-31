@@ -35,7 +35,7 @@ Two entry points carry the proof:
   series takes at least ten minutes and needs a machine the test cannot make busy,
   so `run_series` takes three collaborators that the command supplies for real:
   `launch(comparison, out_path)`, which starts one `paired_benchmark.py` process
-  and returns once its report is on disk; `load()`, which returns the 1-minute
+  and returns it, for `run_series` to await while it reads the load; `load()`, which returns the 1-minute
   load average; and `pause(seconds)`. Tests pass a `launch` that writes a report
   in `paired_benchmark.py`'s own shape, and a scripted `load`. Judging is not
   substituted: the tests read the verdicts that the real `combine_launches.py`
@@ -60,8 +60,8 @@ change is complete, and `nix develop -c make` for format checking. Each slice's
 focused check is `nix develop -c python -m pytest test/test_timing_series*.py
 test/test_pr_processing_skill.py`.
 
-Layout since slice 2: `run_series` tests are in `test/test_timing_series.py`,
-tests of the real command in `test/test_timing_series_command.py`, and both take
+Layout: `run_series` tests are in `test/test_timing_series.py` and, for load and
+replacement, `test/test_timing_series_load.py`; tests of the real command in `test/test_timing_series_command.py`. All take
 their Windows skip from `test/timing_series_helpers.py`.
 
 ## Architecture
@@ -116,12 +116,14 @@ a stated input that a qualification can lower. This blocks no slice.
   launch and every 5 seconds during it, and waits without a time limit.
 - **The rule**, in this order for a finished launch: a load reading above the
   limit during it replaces it; otherwise an error in its report stops the series;
-  otherwise `inconclusive-short-batches` replaces it; otherwise it is kept,
-  whatever its result.
+  otherwise `inconclusive-short-batches` replaces it; otherwise `passes` or
+  `bound-not-met` keeps it, whatever its result; otherwise it stops the series.
 - **Lock.** `fcntl.flock` on `~/.lizard-timing-series.lock`, taken before the
   series record is written and never released by the code. The file holds the
   holder's process ID and `--out`, so that a waiting series can name what it
-  waits for. Tests point `HOME` at a temporary directory.
+  waits for. A running launch inherits the open lock file, because it outlives a
+  killed series by up to a minute at a load below the limit: the lock is free
+  once the series and its launch have both ended. Tests point `HOME` at a temporary directory.
 - **Exit codes.** 0 when every comparison passes, 1 when the series is complete
   and one does not, 2 when the series stops.
 
@@ -163,7 +165,7 @@ replacements included.
 
 ### 4. A launch that load reached is replaced, and both are recorded
 Type: Behavior
-Status: planned
+Status: done
 Proof: `run_series` with a `load` that passes the limit during the third launch, and a far-over-limit result on a quiet launch; the entries of `series.json` and the 12 kept reports given to `combine`.
 
 Behavior: given a load reading above the limit while a launch runs → when that
@@ -229,7 +231,7 @@ Disposition: proved by slice 2: `test/test_timing_series_command.py` `test_a_lau
 ### G4. A report with neither a valid verdict nor an error is kept
 Reported: slice 2 — "a report with verdict `setup-error` but no `error` is still recorded as kept"
 Story clause: "A launch that cannot run for a reason other than load, such as a missing checkout or an empty corpus, stops the series with that reason."
-Disposition: receiving slice 4
+Disposition: proved by slice 4: `test/test_timing_series.py` `test_a_launch_that_measured_nothing_stops_the_series`
 
 ### G5. An empty comparisons list succeeds
 Reported: slice 2 — "An empty list exits 0."
@@ -240,3 +242,8 @@ Disposition: proved by slice 3: `test/test_timing_series_command.py` `test_unusa
 Reported: slice 3 — "No test shows the real command waiting and then launching; that sequence is proved only through `run_series`."
 Story clause: "Before each launch it waits until the machine is quiet."
 Disposition: receiving slice 6
+
+### G7. A killed series leaves its launch running
+Reported: slice 4 — "If the command is ended by SIGTERM or SIGKILL, its running benchmark is not stopped."
+Story clause: "No order is promised among several waiting series, only that one runs at a time."
+Disposition: receiving slice 5

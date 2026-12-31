@@ -1,6 +1,7 @@
 """Run one series of paired_benchmark.py launches and judge every comparison."""
 
 import argparse
+from itertools import count, product
 import json
 import os
 from pathlib import Path
@@ -8,28 +9,33 @@ import subprocess
 import sys
 import time
 
-from combine_launches import MIN_LAUNCHES, combine
+from combine_launches import MIN_LAUNCHES, VALID_VERDICTS, combine
 
 
 BENCHMARK = Path(__file__).resolve().with_name("paired_benchmark.py")
 LOAD_LIMIT_PER_CPU = 0.4
 WAIT_SECONDS = 30
+LAUNCH_LOAD_SECONDS = 5
+SHORT_BATCHES = "inconclusive-short-batches"
 RULE = (
     "For each finished launch, in this order: "
     "a 1-minute load average above the load limit during the launch replaces it; "
     "otherwise an error in its report stops the series; "
-    "otherwise the verdict inconclusive-short-batches replaces it; "
-    "otherwise it is kept, whatever its result."
+    "otherwise the verdict " + SHORT_BATCHES + " replaces it; "
+    "otherwise the verdict " + " or ".join(VALID_VERDICTS) + " keeps it, "
+    "however far its result is from the bound; "
+    "otherwise it has no usable verdict and stops the series. "
+    "A replacement follows the same rule, and their number has no limit."
 )
 
 
 def launch(comparison, out_path):
-    """Measure the comparison once, in a new process that writes out_path."""
+    """Start the process that measures the comparison once and writes out_path."""
     command = [sys.executable, str(BENCHMARK), "--out", str(out_path)]
     for name in ("baseline", "candidate", "corpus", "workload", "extension"):
         if comparison.get(name) is not None:
             command += ["--" + name, comparison[name]]
-    subprocess.run(command)
+    return subprocess.Popen(command)
 
 
 def machine_load():
@@ -51,6 +57,22 @@ def wait_until_quiet(load, pause, load_limit):
         pause(WAIT_SECONDS)
 
 
+def loads_until_ended(process, load):
+    """Return the loads read while the launch runs and once when it has ended."""
+    loads = []
+    try:
+        while True:
+            try:
+                process.wait(timeout=LAUNCH_LOAD_SECONDS)
+                return loads + [load()]
+            except subprocess.TimeoutExpired:
+                loads.append(load())
+    except BaseException:  # Ctrl-C too: do not leave the launch running.
+        process.kill()
+        process.wait()
+        raise
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
@@ -65,11 +87,30 @@ def read_report(path):
         }
 
 
-def decide(report):
+def decide(report, loads, load_limit):
     """Apply RULE to a finished launch; the result goes into its series entry."""
+    if max(loads) > load_limit:
+        return {
+            "replaced": "the 1-minute load average reached %s, above the limit %s"
+            % (max(loads), load_limit)
+        }
     if "error" in report:
         return {"stopped": report["error"]}
-    return {"kept": True}
+    verdict = report.get("verdict")
+    if verdict == SHORT_BATCHES:
+        return {"replaced": "its verdict is " + verdict}
+    if verdict in VALID_VERDICTS:
+        return {"kept": True}
+    return {"stopped": "the launch ended without a usable verdict: %s" % verdict}
+
+
+def measure(comparison, path, load_limit, launch, load, pause):
+    """Launch once on a quiet machine; return the report and its series entry."""
+    loads = [wait_until_quiet(load, pause, load_limit)]
+    loads += loads_until_ended(launch(comparison, path), load)
+    report = read_report(path)
+    decision = decide(report, loads, load_limit)
+    return report, {"report": str(path), "loads": loads, **decision}
 
 
 def judge(reports):
@@ -77,6 +118,17 @@ def judge(reports):
         return combine(reports)
     except ValueError as error:
         return {"passes": False, "error": str(error)}
+
+
+def judge_every_comparison(kept, out):
+    """Write and print each comparison's verdict; return whether all pass."""
+    passes = True
+    for name, reports in kept.items():
+        judged = judge(reports)
+        write_json(out / (name + "-combined.json"), judged)
+        say({"comparison": name, **judged})
+        passes = passes and judged["passes"]
+    return passes
 
 
 def run_series(comparisons, out, launches, load_limit, launch, load, pause):
@@ -91,31 +143,22 @@ def run_series(comparisons, out, launches, load_limit, launch, load, pause):
     }
     write_json(out / "series.json", record)
     kept = {comparison["name"]: [] for comparison in comparisons}
-    for number in range(1, launches + 1):
-        for comparison in comparisons:
-            name = comparison["name"]
-            path = out / ("%s-%02d-%d.json" % (name, number, 1))
-            loads = [wait_until_quiet(load, pause, load_limit)]
-            launch(comparison, path)
-            report = read_report(path)
-            decision = decide(report)
-            record["launches"].append(
-                {"report": str(path), "loads": loads, **decision}
-            )
-            if "stopped" in decision:
-                record["stopped"] = decision["stopped"]
-                write_json(out / "series.json", record)
-                say(record["launches"][-1])
-                return 2
+    for number, comparison in product(range(1, launches + 1), comparisons):
+        name = comparison["name"]
+        for attempt in count(1):
+            path = out / ("%s-%02d-%d.json" % (name, number, attempt))
+            report, entry = measure(comparison, path, load_limit, launch, load, pause)
+            record["launches"].append(entry)
+            if "stopped" in entry:
+                record["stopped"] = entry["stopped"]
             write_json(out / "series.json", record)
-            kept[name].append(report)
-    passes = True
-    for name, reports in kept.items():
-        judged = judge(reports)
-        write_json(out / (name + "-combined.json"), judged)
-        say({"comparison": name, **judged})
-        passes = passes and judged["passes"]
-    return 0 if passes else 1
+            if "kept" in entry:
+                kept[name].append(report)
+                break
+            say(entry)
+            if "stopped" in entry:
+                return 2
+    return 0 if judge_every_comparison(kept, out) else 1
 
 
 def main():

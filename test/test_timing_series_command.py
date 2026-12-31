@@ -1,6 +1,6 @@
 """The timing series command as a real process, up to its first launch."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 import os
 import select
@@ -42,7 +42,9 @@ def started_command(directory, comparisons, *options):
     try:
         yield process
     finally:
-        if process.poll() is None:
+        # Its launch can still run when the command itself has ended. macOS answers
+        # PermissionError for a group in which every process has ended.
+        with suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
 
@@ -160,3 +162,30 @@ def test_the_default_load_limit_is_four_tenths_of_the_cpus():
     )
     described = " ".join(result.stdout.split())
     assert "(default: %s)" % (0.4 * os.cpu_count()) in described
+
+
+def test_an_interrupted_command_ends_with_its_running_launch(tmp_path):
+    started = tmp_path / "started"
+    os.mkfifo(str(started))
+    # A checkout that reports its import, then measures until its benchmark ends.
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "lizard.py").write_text(
+        "import sys\nopen(%r, 'w').write('started')\nsys.stdin.read()\n" % str(started)
+    )
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.py").write_text("")
+    entry = comparison(
+        "api", baseline=str(checkout), candidate=str(checkout), corpus=str(corpus)
+    )
+    # Children of a shell's background job ignore SIGINT unless it is set here.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    with started_command(tmp_path, [entry]) as process:
+        # Opened for writing too, so that opening does not wait for the launch.
+        with open(os.open(str(started), os.O_RDWR), "rb", buffering=0) as events:
+            assert select.select([events], [], [], 60)[0], "no launch started"
+        process.send_signal(signal.SIGINT)
+        # The launch holds the same pipes, so they close only when it has ended too.
+        process.communicate(timeout=60)
+    assert process.returncode == -signal.SIGINT
