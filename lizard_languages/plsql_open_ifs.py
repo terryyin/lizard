@@ -36,6 +36,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.prefix = ""
         self.is_package = False
         self.sql_words = 0
+        self.sql_parens = 0
         self.function = None
         self.open_ifs = 0
 
@@ -49,10 +50,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             return
         before, last = self.words
         self.words = (last, word)
-        if word == ";" or (last, word) == (")", "loop"):
-            self.sql_words = 0
-        elif self.sql_words or word in _SQL_STATEMENTS and last != "$":
-            self.sql_words += 1
+        self._count_sql_words(last, word)
         if last == ";" and word in ("/", "."):
             self.is_package = False
         elif not self.is_package:
@@ -73,6 +71,17 @@ class PLSQLOpenIfs(CodeStateMachine):
                 self._open_if()
         elif word == "then":
             self._raise_metrics()
+
+    def _count_sql_words(self, last, word):
+        """A query in a cursor FOR loop ends at its closing parenthesis."""
+        if word == ";" or word == "loop" and self.sql_parens < 0:
+            self.sql_words = 0
+        elif self.sql_words:
+            self.sql_words += 1
+            self.sql_parens = max(self.sql_parens, 0) + (word == "(") - (word == ")")
+        elif word in _SQL_STATEMENTS and last != "$":
+            self.sql_words = 1
+            self.sql_parens = 0
 
     def _state_schema_prefix(self, token):
         """Read the rest of &owner..table"""
