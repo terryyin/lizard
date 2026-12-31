@@ -142,9 +142,10 @@ def test_an_end_if_from_a_substitution_closes_the_level(statement, finish):
     assert (nesting_of(raw), nesting_of(expanded)) == ((1, 1), (1, 1))
 
 
+@pytest.mark.parametrize('line_end', ['\n', '\r\n', '\r'])
 @pytest.mark.parametrize('command', ['@finish.sql', '@@finish.sql', '  @finish', '@"finish.sql"'])
-def test_an_end_if_from_an_included_file_closes_the_level(command):
-    raw = 'if ready then stop;\n' + command + '\nstop; if urgent then notify; end if;'
+def test_an_end_if_from_an_included_file_closes_the_level(command, line_end):
+    raw = 'if ready then stop;' + line_end + command + line_end + 'stop; if urgent then notify; end if;'
     expanded = raw.replace(command, 'end if;')
 
     assert (nesting_of(raw), nesting_of(expanded)) == ((1, 1), (1, 1))
@@ -178,6 +179,7 @@ RESTART = SETTINGS + 'create package body jobs as\n'
     '/*\n  @@settings\n*/\n',
     "text varchar2(99) := '\n@settings.sql\n';\n",
     '.\nclear buffer\n' + RESTART,
+    '\r.\r' + RESTART.replace('\n', '\r'),
     'id number\n.\n' + RESTART,
     'id number\n . \n' + RESTART,
     'id number\n/\n' + RESTART,
