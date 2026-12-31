@@ -24,6 +24,10 @@ _UNCLEAR_CODE = re.compile(r"""["']|^[^\S\n]*[^\s#][^\n]*#""", re.M)
 _LONGEST_LOOK_AHEAD = 20000
 
 
+class ReturnArgumentBrace(str):
+    """A brace that starts an argument of the return type, not the body."""
+
+
 def starts_return_argument(tokens):
     """Whether the brace before the tokens starts an argument of the return type.
 
@@ -91,7 +95,6 @@ class CLikeStates(CodeStateMachine):
         self.bracket_stack = []
         self._saved_tokens = []
         self._return_branches = []
-        self._in_return_argument = False
 
     def try_new_function(self, name):
         self.context.try_new_function(name)
@@ -209,17 +212,12 @@ class CLikeStates(CodeStateMachine):
             self.br_count += 1
         elif token == ')' and self.br_count:
             self.br_count -= 1
-        elif self._in_return_argument:
-            self._in_return_argument = token != '}'
-        elif not self.br_count and token in (';', '{'):
+        elif not self.br_count and token in (';', '{') and not isinstance(token, ReturnArgumentBrace):
             self._state = self._state_dec_to_imp
             self._state(token)
 
     def expects_return_brace(self):
-        return self._state == self._state_trailing_return and not (self.br_count or self._in_return_argument)
-
-    def skip_return_argument(self):
-        self._in_return_argument = True
+        return self._state == self._state_trailing_return and not self.br_count
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return

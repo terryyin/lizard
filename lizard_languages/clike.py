@@ -10,7 +10,8 @@ from weakref import WeakSet
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
-from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES, starts_return_argument
+from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
+from .clike_states import ReturnArgumentBrace, starts_return_argument
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -143,9 +144,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         if directive in MacroPrefixDefinitions.DIRECTIVES:
                             self._read_macro_directive(directive, macro.group(2))
                     elif token == '{' and function_reader and function_reader.expects_return_brace():
-                        if starts_return_argument(_look_ahead(ahead, tokens)):
-                            function_reader.skip_return_argument()
-                        yield token
+                        is_argument = starts_return_argument(_look_ahead(ahead, tokens))
+                        yield ReturnArgumentBrace(token) if is_argument else token
                         break
                     else:
                         yield token
