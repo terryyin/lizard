@@ -122,6 +122,7 @@ def test_a_procedure_inside_an_if_starts_without_open_ifs():
     'if ready then id := job.obj#; end if;\nstop; if urgent then notify; end if;',
     'if ready then id := 5//**/2; end if;\nstop; if urgent then notify; end if;',
     'if ready then stop; -- note\rend if;\nif urgent then notify; end if;',
+    "text := q'\fa'; if ready then stop; 'b\f'; if urgent then notify; end if;",
 ])
 def test_code_that_the_tokenizer_misreads_adds_no_level(statements):
     assert nesting_of(statements) == (1, 1)
@@ -141,6 +142,8 @@ def test_a_dollar_sign_can_make_an_if_something_else(statements, expected):
     "text := '&finish'", "text := q'!& finish!'",
     'stop; -- &finish\nstop', 'stop /* & finish */', 'select 1 into &finish..id from dual',
     'update &finish', 'update &finish.id', 'insert into &finish..',
+    'merge into jobs using ids on (id = 1) when matched then update &finish..id',
+    'select x$insert into &finish..id from dual', 'id := x$update &finish..id',
 ])
 def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
     """SQL*Plus replaces &finish with any text, such as `1; end if`."""
@@ -190,6 +193,9 @@ def test_text_without_a_setting_is_read_as_it_is(statement, expected):
     in_package('if ready then case when urgent then notify; end case; end if;'),
     in_package('select 1 into id from dual if; ' + FLAT),
     in_package('select id if into id from jobs; ' + FLAT),
+    in_package('select x$loop if into id from jobs; ' + FLAT),
+    in_package('select 1 into id from jobs loop where 2 > if; ' + FLAT),
+    in_package('select 1 into id from (select 1 from jobs) loop where 2 > if; ' + FLAT),
 ])
 def test_an_if_outside_another_if_adds_no_level(source):
     assert max(structures for _, structures in nesting_by_function(source).values()) == 1
