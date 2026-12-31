@@ -224,7 +224,7 @@ class CSharpReader(CLikeReader):
             if token == '?':
                 names, split, previous = 0, False, ''
             elif names < 2 and not self.has_split_name:
-                if not isinstance(token, str):
+                if type(token) is not str:
                     self.has_split_name = True      # a custom token can hide a branch
                 elif token.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(token, previous)
