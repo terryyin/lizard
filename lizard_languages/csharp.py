@@ -221,11 +221,10 @@ class CSharpReader(CLikeReader):
         Later extensions can hold or copy tokens, so note it before them."""
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
-            # A custom token need not be a string, and ``str`` can change one that is.
-            text = token if isinstance(token, str) else str(token)
-            if text == '?':
+            if token == '?':
                 names, split = 0, False
             elif names < 2:
+                text = str(token[:])    # A slice of a custom token has its plain text.
                 if text.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(text, previous)
                 elif not (text.isspace() or text in _MORE_SPACES or
@@ -233,9 +232,9 @@ class CSharpReader(CLikeReader):
                     names += 1      # ``@size`` is one name
                     if names == 1:
                         split = split or _BRANCH_IN_TOKEN.search(text)
-                    elif text == ':' and split:
+                    elif token == ':' and split:
                         self.has_split_name = True
-            previous = text
+            previous = token
             yield token
 
     @staticmethod
