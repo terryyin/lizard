@@ -177,7 +177,7 @@ class JavaReader(CLikeReader):
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903
     _template_tokens = None
-    _reading_comparison = False
+    _is_comparison = False
 
     def __init__(self, context):
         super(JavaStates, self).__init__(context)
@@ -275,7 +275,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_template_in_name(self, token):
-        if self._reading_comparison:
+        if self._is_comparison:
             self.next(self._state_global, token)
             return
         if self._template_tokens is None:
@@ -297,11 +297,18 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         tokens, self._template_tokens = self._template_tokens, None
         self.br_count = 0
         self._state = self._state_global
-        self._reading_comparison = True
-        for token in tokens:
+        comparisons = []  # A `<` with no matching `>`. The others can start type arguments.
+        for index, token in enumerate(tokens):
+            if token == '<':
+                comparisons.append(index)
+            elif token == '>' and comparisons:
+                comparisons.pop()
+        comparisons = set(comparisons)
+        for index, token in enumerate(tokens):
+            self._is_comparison = index in comparisons
             if token:  # A custom token pattern can match an empty string.
                 self(token)
-        self._reading_comparison = False
+        self._is_comparison = False
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
