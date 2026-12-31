@@ -171,6 +171,8 @@ class Comment(str):
     ("1", lambda token: UserString(token) if token == "1" else token),
     ("1", lambda token: Space() if token == " " else token),
     ("one /* old */", lambda token: Comment(token) if token == "/* old */" else token),
+    # A proxy is an instance of ``str``, but a regex does not accept it.
+    ("1 /**/", lambda token, note=Comment("/**/"): weakref.proxy(note) if token == note else token),
 ])
 def test_csharp_ternary_with_tokens_that_an_extension_replaces(middle, change):
     class ReplaceTokens(ReadSource):
