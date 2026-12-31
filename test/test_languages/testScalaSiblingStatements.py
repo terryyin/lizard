@@ -95,6 +95,17 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
 
+    def test_a_line_break_in_a_condition_before_the_first_line(self):
+        for start in (
+                'if paid\n      && late then\n    ship(order)',
+                'if paid\n    then\n    ship(order)',
+                'if (paid)\n      && late then\n    ship(order)',
+                'while paid\n      && late do\n    ship(order)',
+                'orders.foreach { item => if paid\n      && late then ship(item) }\n    if paid then return'):
+            with self.subTest(start):
+                self.assert_nesting((2, 2), ' ' + start + '''
+    if late then refund(order)''')
+
     def test_other_code_before_the_first_line(self):
         for start in (
                 '// all', 'item =>', '(item, fee) =>', 'print(\n      paid)', 'print(max(paid, late))',
