@@ -99,13 +99,28 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
 
-    def test_a_line_with_less_indentation_after_a_lambda_head(self):
-        self.assert_nesting((2, 2), ''' (item: Item,
+    def test_a_lambda_head_with_a_line_break(self):
+        # The second `if` belongs to the first one.
+        for line in ('print(item)', '\\'):
+            with self.subTest(line):
+                self.assert_nesting((2, 2), ''' (item: Item,
       fee: Int) =>
-        print(item)
+        ''' + line + '''
     if paid then
-      print(fee)
+        print(fee)
         if late then refund(item)''')
+        # These are siblings, but nothing shows that before the second one.
+        self.assert_nesting((2, 2), ''' (item: Item,
+     fee: Int) => // all
+    if (paid) ship(order)
+    if (late) refund(order)''')
+
+    def test_a_callback_in_a_condition_on_the_line_of_the_brace(self):
+        self.assert_nesting((2, 2), ''' if orders exists: item =>
+      print(item)
+      if item.late then refund(item)
+      item.paid
+    then ship(order)''')
 
     def test_a_callback_on_the_line_of_the_brace(self):
         for start in ('orders(paid,\n      late) foreach: item =>', 'foreach[Item,\n      Fee]: item =>'):
@@ -124,8 +139,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
 }'''))
 
     def test_only_a_head_on_the_line_of_the_brace(self):
-        for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2',
-                      '(item: Item,\n     fee: Int) => // all'):
+        for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2'):
             with self.subTest(start):
                 self.assert_nesting((1, 1), ' ' + start + '''
     if (paid) ship(order)
