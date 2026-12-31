@@ -161,6 +161,8 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 - Execution: SEED-091#pr-820-go-if-initializers at `13e97311`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 
+- Response: SEED-105#shared-timing-series-runner at `d5d0b4b6` adds one shared command, `timing_series.py`. Its first real series settled a 3% gate on the busy shared host in 79 minutes, with 12 launches kept and 13 replaced for load. Still to observe: in the next three timed qualifications no session writes its own driver, load check or replacement rule, and no two series overlap.
+
 - Execution: SEED-102#go-declaration-without-body at `d38d8152`
   - Timestamp: 2026-12-27T15:31:25+08:00
   - Tool: Claude Code
@@ -314,6 +316,15 @@ Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
   - Evidence: 2026-12-27; commit `d38d8152`, 22 changed lines in `lizard_languages/go.py`; the agent's usage record.
   - Observed effect: The pass used 58,098 tokens and 115 seconds, and reran the full suite. It changed one docstring that the slice had made misleading.
   - Inference: The docstring fix was worth having. The coordinator had already removed the one duplication before the pass.
+
+- Execution: SEED-105#shared-timing-series-runner at `518a9470`
+  - Timestamp: 2026-12-31, 10:12 to 11:53 +08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: six passes, one per slice, before `518a9470`, `e7ac5587`, `c2cb453e`, `f26b1442`, `155fcf00` and `ac821dcf`; the agents' usage records.
+  - Observed effect: The passes used 61,331, 70,700, 69,327, 71,609, 69,337 and 68,001 tokens. Three of them (slices 1, 3 and 5) changed only names or one shared helper in test support. The other three split a test file at its size limit, split a function with three nested loops, and restored a rule that the new guidance had dropped. The coordinator had named the first two as candidates before the pass.
+  - Inference: The slices took 1.5 to 4.2 active minutes each, so a pass often cost about as many tokens as the slice's implementation (70,296 to 104,488).
 
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-105#shared-timing-series-runner",
+  "title": "Run paired timing series through one shared runner",
+  "completedAt": "2026-12-31T04:17:06.405Z",
+  "developer": "Terry Yin",
+  "agent": "Kaoru-chan",
+  "host": "claude",
+  "model": "opus"
+}
