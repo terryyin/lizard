@@ -17,6 +17,11 @@ _CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
 _AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
 # An element, a comment or an instruction of XML starts with one of these.
 _AFTER_XML_BRACKET = re.compile(r'[^\W\d]|[!?]')
+# Directly before a quote, the tokenizer reads such a keyword as an interpolator.
+_BEFORE_STRING = frozenset((
+    'case', 'do', 'else', 'finally', 'for', 'if', 'return', 'then', 'throw', 'try', 'val', 'var', 'while', 'yield'))
+# It does not read a name with such an end as one.
+_UNREAD_INTERPOLATOR = re.compile(r'''[^\W\d].*[^\w$`]$|[^\w\x00-\x7f]$''')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -60,7 +65,8 @@ class SiblingStatements:
             if self.before_token or token == ';':
                 scope.has_for = False
             self.before_token = in_head = False
-            if self._hides_code(token):
+            if self._hides_code(previous, token):
+                # A hidden bracket would also change the scope of the code after it.
                 yield from tokens
                 return
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
@@ -79,12 +85,14 @@ class SiblingStatements:
                 scope.has_do = True
             previous = token
 
-    def _hides_code(self, token):
-        """Whether the tokens from here on can differ from the code. A symbol
-        such as 'a hides everything up to the next apostrophe, and XML
-        text can look like code."""
+    def _hides_code(self, previous, token):
+        """Whether the tokens can differ from the code. A symbol such as 'a
+        hides everything up to the next apostrophe, a string can end at a
+        wrong quote, and XML text can look like code."""
         if token[0] == "'":
             return len(token) > 3 and token[1] != '\\' and token[-1] == "'"
+        if token[0] == '"':
+            return previous in _BEFORE_STRING and '$' in token or _UNREAD_INTERPOLATOR.match(previous)
         return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
