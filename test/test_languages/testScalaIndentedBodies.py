@@ -1,7 +1,9 @@
 import textwrap
 import unittest
+from unittest.mock import patch
 
-from lizard import FileAnalyzer, get_extensions, preprocessing
+from lizard import FileAnalyzer, FileInfoBuilder, get_extensions, preprocessing
+from lizard_languages import ScalaReader
 from .scala_helpers import get_scala_function_list
 
 
@@ -323,7 +325,7 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_characters_and_comparisons_are_no_quotes_or_xml(self):
         for value in ("'{'", "'['", "'\\''", "'\\u007b'", '1 < x', 'a[B <: C]', 'x <- y',
                       "// don't '{ <a>\n", '"\'{ <a>"', "/* /* a */ don't '{ <a> */ 1", "`'{ <a>`",
-                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''',
+                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''', "if'a' == c then 1", "c match { case'a' => 1 }",
                       't\u0301"${"don\'t"}"', '''s"${f('t)}"'''):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 3, 2)], methods(
@@ -353,33 +355,67 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
         self.assertEqual([('f', 1, 4, 1)], methods('def f(using Context) =\n    call\n  {\n    1 }\n'))
 
 
-class TestTokenDemand(unittest.TestCase):
+class TestDemandOfALongFile(unittest.TestCase):
 
-    def test_no_long_read_ahead(self):
-        for lines, end_line in (('  println(2)\n' * 1000, 1002), ('  end ' + '/**/ ' * 1000 + 'if\n', 3),
-                                ('  end if' + ' /**/' * 1000 + '\n', 3)):
-            with self.subTest(lines=lines[:12]):
-                source = 'def f(using c: C) =\n  if a then b\n' + lines
-                read, ahead = [], []
+    def analyze(self, source, reader=ScalaReader):
+        """The methods, and how many tokens preprocess read for each token."""
+        read, ahead = [], []
 
-                def record(tokens, _reader):
-                    for token in tokens:
-                        if token == '\n' or not token.isspace():
-                            read.append(token)
-                        yield token
+        def record(tokens, _reader):
+            for token in tokens:
+                read.append(token)
+                yield token
 
-                def compare(tokens, _reader):
-                    for count, token in enumerate(tokens, 1):
-                        ahead.append(len(read) - count)
-                        yield token
+        def compare(tokens, _reader):
+            count = 0
+            for token in tokens:
+                ahead.append(len(read) - count)
+                count = len(read)
+                yield token
 
-                result = FileAnalyzer([record, preprocessing, compare] + get_extensions([])[1:]).analyze_source_code(
-                    'a.scala', source)
+        with patch('lizard_core.file_analyzer.get_reader_for', return_value=reader):
+            result = FileAnalyzer([record, preprocessing, compare] + get_extensions([])[1:]).analyze_source_code(
+                'a.scala', source)
+        return [(f.name, f.end_line, f.cyclomatic_complexity) for f in result.function_list], ahead
 
-                self.assertEqual([('f', end_line, 2)], [
-                    (f.name, f.end_line, f.cyclomatic_complexity) for f in result.function_list])
-                self.assertEqual(len(read), len(ahead))
-                self.assertLess(max(ahead), 20)
+    def test_no_read_ahead(self):
+        for lines, expected in (('  println(2)\n' * 1000, ('f', 1002, 2)),
+                                ('  end ' + '/**/ ' * 1000 + 'if\n', ('f', 3, 2)),
+                                ('  end if' + ' /**/' * 1000 + '\n', ('f', 3, 2)),
+                                ('  for x <-\n    end if' + ' /**/' * 1000 + ' x > 0 yield x\n', ('f', 4, 4))):
+            with self.subTest(lines=lines[:24]):
+                functions, ahead = self.analyze('def f(using c: C) =\n  if a then b\n' + lines)
+
+                self.assertEqual([expected], functions)
+                self.assertLess(max(ahead), 5)
+
+    def test_generated_code_after_an_end_marker_keeps_the_marker(self):
+        for comment in ('// GENERATED CODE', '/* GENERATED CODE */'):
+            with self.subTest(comment=comment):
+                source = 'def f(using c: C) =\n  if a then b\n  end if %s\n' % comment
+
+                function, = FileAnalyzer(get_extensions([])).analyze_source_code('a.scala', source).function_list
+
+                self.assertEqual((2, 15), (function.cyclomatic_complexity, function.token_count))
+
+    def test_no_read_ahead_with_separate_spaces(self):
+        class Reader(ScalaReader):
+            @staticmethod
+            def generate_tokens(source_code, addition='', token_class=None):
+                return ScalaReader.generate_tokens(source_code, '| ' + addition, token_class)
+
+        _, ahead = self.analyze('case' + ' ' * 1000 + 'class C(x: Int)\n', Reader)
+
+        self.assertLess(ahead[0], 5)
+
+    def test_mixed_indentation_is_kept_once(self):
+        reader = ScalaReader(FileInfoBuilder('a.scala'))
+        source = 'def f(using x: Int) =\n  1 +\n' + '    2 +\n  \t3 +\n  \t 4 +\n    5 +\n  \t6 +\n' * 1000
+
+        for _ in reader.preprocess(reader.generate_tokens(source)):
+            pass
+
+        self.assertLess(len(reader.parallel_states[0].open_bodies.enclosing_lines), 6)
 
 
 class TestUnfinishedIndentedBody(unittest.TestCase):
