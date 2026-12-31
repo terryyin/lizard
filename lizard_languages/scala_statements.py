@@ -59,7 +59,7 @@ class SiblingStatements:
     ends the statement before it. Before any other line, the statement
     stays open, because the line can belong to it.
 
-"    This reads the tokens before the reader drops the spaces. An extension
+    This reads the tokens before the reader drops the spaces. An extension
     that changes other tokens after that does not move a mark."""
 
     def __init__(self):
