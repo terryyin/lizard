@@ -27,9 +27,8 @@ _NO_INTERPOLATORS = frozenset((
     'object', 'override', 'package', 'private', 'protected', 'return', 'sealed', 'super', 'then', 'this', 'throw',
     'trait', 'true', 'try', 'type', 'val', 'var', 'while', 'with', 'yield', '_'))
 _WORD_OR_BRACKET_END = re.compile(r'[\w$()\[\]{},;]$')
-# The nesting extensions open a level at each of these. `else` and the like only
-# come after one of them or after `case`, and only a `while` can follow a `do`.
-_STRUCTURE_STARTS = _CONDITION_KEYWORDS | {'foreach', 'try', 'def'}
+# A token in the head of a lambda. One with other tokens can hide a line break.
+_LAMBDA_HEAD = re.compile(r'(?:[\w$]+|[(),:]|=>|\u21d2)$')
 _ARROWS = ('=>', '\u21d2')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
@@ -54,6 +53,7 @@ class SiblingStatements:
         line = 0
         previous = '{'
         in_head = False
+        in_lambda_head = True
         for token in tokens:
             scope = scopes[-1]
             starts_line = lines.line != line
@@ -61,13 +61,10 @@ class SiblingStatements:
                 line = lines.line
                 if scope.indent is None:
                     scope.indent = lines.indent
-                    if previous != '{' and (previous not in _ARROWS or scope.starts_with_structure):
+                    if not in_lambda_head or previous not in ('{', *_ARROWS):
                         # The compiler can use the indentation of the code outside.
                         # A later line in the braces can then belong to this code.
                         scope.has_statements = False
-                elif not lines.indent.startswith(scope.indent):
-                    # A later line can have the indentation again, but belong to this one.
-                    scope.has_statements = False
                 elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
                     self.before_token = (
                         scope.has_statements and not in_head
@@ -88,8 +85,9 @@ class SiblingStatements:
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
-            if scope.indent is None and token in _STRUCTURE_STARTS:
-                scope.starts_with_structure = True
+            in_lambda_head = token == '{' or (
+                in_lambda_head and not starts_line and previous not in _ARROWS
+                and token not in _CONDITION_KEYWORDS and _LAMBDA_HEAD.match(token))
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
             elif token in _CLOSERS:
@@ -119,14 +117,13 @@ class _Scope:  # pylint: disable=R0903
     """The code in a pair of brackets."""
 
     __slots__ = (
-        'is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for',
-        'starts_with_structure', 'indent')
+        'is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for', 'indent')
 
     def __init__(self, bracket, previous=None, outer=None):
         # The condition or the generators of a structure.
         self.is_head = previous in _CONDITION_KEYWORDS
         self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
         self.has_statements = not self.is_head and not self.in_parentheses
-        self.has_guards = self.has_do = self.has_for = self.starts_with_structure = False
+        self.has_guards = self.has_do = self.has_for = False
         # The indentation of the first line, once it has started.
         self.indent = None
