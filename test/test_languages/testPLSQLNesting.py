@@ -155,6 +155,7 @@ def test_a_substitution_after_for_update_adds_no_level():
     'set define *', 'SET DEF *', "define trace = '--'", "REM don't\nset define *\nREM can't",
     "column text new_value finish\nselect 't set id = 1; end if; --' text from dual;", 'accept finish',
     'create package jobs as end;\n/\nset define *',
+    'create package jobs as end;\n.\nrun\nset define *',
 ])
 def test_a_package_after_other_script_commands_gets_no_level(setting):
     source = in_package(NESTED.replace('stop', 'update &finish..jobs set id = 1 *finish'))
