@@ -96,6 +96,30 @@ class TestScalaSiblingStatements(unittest.TestCase):
     ship(order, fee) +
     if (paid) 1 else 2''')
 
+    def test_a_condition_on_the_next_line_stays_in_its_structure(self):
+        for head, end in (('if', 'then'), ('while', 'do')):
+            with self.subTest(head):
+                self.assert_nesting((2, 2), '''
+    ''' + head + '''
+    if (paid) { late } else { false }
+    ''' + end + ''' ship(order)''')
+
+    def test_a_guard_without_braces_is_not_a_statement(self):
+        for expected, generator in (
+                ((2, 2), 'item <- items'),
+                ((2, 2), '(item, fee) <- items'),
+                ((3, 3), 'item <- for box <- boxes yield box')):
+            with self.subTest(generator):
+                self.assert_nesting(expected, '''
+    for ''' + generator + '''
+    if item.paid
+    yield item''')
+
+    def test_a_comparison_with_a_negative_number_is_not_a_generator(self):
+        self.assert_nesting((1, 1), '''
+    if (paid) ship(fee < -1)
+    if (late) refund(order)''')
+
     def test_the_end_of_a_do_while_is_not_a_statement(self):
         self.assert_nesting((2, 3), '''
     do
