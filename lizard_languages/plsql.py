@@ -94,14 +94,14 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         Override to recognize PL/SQL's -- line comments in addition to /* */ block comments.
         PL/SQL uses -- for single-line comments (like SQL standard).
         """
-        # SQL*Plus replaces &name in strings and comments too.
-        # 5//* is a division before a block comment.
-        if "&" in token or token.startswith("//"):
-            self.open_ifs.is_file_in_doubt = True
         if token.startswith("--"):
-            return token[2:]
-        # Delegate to parent for /* */ and // comments
-        return super().get_comment_from_token(token)
+            comment = token[2:]
+        else:
+            # Delegate to parent for /* */ and // comments
+            comment = super().get_comment_from_token(token)
+        if comment is not None:
+            self.open_ifs.read_comment(token, comment)
+        return comment
 
 
 class PLSQLStates(PLSQLDeclarationStates, CodeStateMachine):

@@ -1,83 +1,144 @@
 """
-Nesting of IF inside IF in PL/SQL package body files.
+Nesting of IF inside IF in PL/SQL packages.
 
 The nesting metrics close every level at a semicolon, so an IF loses its level
 after its first statement. This state counts each IF until its END IF.
 
-SQL*Plus can replace a name with other text, such as an IF or an END IF. A file
-that is not plain PL/SQL, or that the tokenizer can misread, keeps the values
-of the nesting metrics.
+SQL*Plus can replace a name after a symbol with any text, such as an END IF or
+the start of a comment. The symbol is & unless a script selects another one. So
+the state stops at the first symbol before a name that plain PL/SQL does not
+explain, and the rest of the file keeps the values of the nesting metrics. It
+also stops at text that is not a package or that the tokenizer can misread.
 """
 
-from collections import Counter
+import re
 
 from .code_reader import CodeStateMachine
 
 _METRICS = ("max_nesting_depth", "max_nested_structures")
 _STATEMENT_STARTS = (";", "then", "else", "begin", "loop")
 _ALLOWED_AFTER = {
-    "create": ("or", "package"),
-    "replace": ("package", "("),
+    "create": ("or", "package", "editionable", "noneditionable"),
+    "replace": ("package", "editionable", "noneditionable", "("),
+    "editionable": ("package",),
+    "noneditionable": ("package",),
     "%": ("type", "rowtype", "found", "notfound", "isopen", "rowcount",
           "bulk_rowcount", "bulk_exceptions"),
 }
-_FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_"
+_BEFORE_TABLE = ("update", "into", "from", "join")
+_FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_#"
 _OPERATORS = (":=", "||", "!=", "^=")
-_IN_DOUBT = float("inf")
+_TEXT_START = re.compile(r"n?q'[\[({<]|n?'|\"")
+_SUBSTITUTION_IN_TEXT = re.compile(
+    r"(?:^|\s)[^\w\s(\"'](?=\w)|[$^~!?@\\{}`|\[\]&%#](?=\w)")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
 
     def __init__(self, context):
         super().__init__(context)
-        self.open_ifs = Counter()
-        self.deepest = Counter()
-        self.is_file_in_doubt = False
-        self.words = ("", ";", "/")  # A file begins like the code after a unit.
+        self.is_in_doubt = False
+        self.words = (";", ";", ";", "/")  # A file begins like the code after a unit.
+        self.is_touching = False  # No space or line break before the next word
         self.line = 0
+        self.parentheses = 0
+        self.blocks = 0
         self.function = None
+        self.open_ifs = 0
 
     def _state_global(self, token):
-        if self.is_file_in_doubt or token.isspace():
+        if self.is_in_doubt:
+            return
+        if token.isspace():
+            self.is_touching = False
             return
         word = token.lower()
+        line, self.line = self.line, getattr(self.context, "current_line", 0)
+        self.is_touching = self.is_touching and line == self.line
+        self.is_in_doubt = self._is_misplaced(word) or not self._is_balanced(word)
         self.words = self.words[1:] + (word,)
-        function, self.function = self.function, self.context.current_function
-        line, self.line = self.line, self.context.current_line
-        if self._is_in_doubt(begins_line=line != self.line):
-            self.is_file_in_doubt = True
-        elif self.words[1] == "end" and self.function is not function:
-            self.open_ifs[self.function] = _IN_DOUBT  # A CASE can end a function.
-        elif word in ("if", "end_if"):
-            self.open_ifs[self.function] += 1 if word == "if" else -1
-            self.deepest[self.function] = max(
-                self.deepest[self.function], self.open_ifs[self.function])
-
-    def _is_in_doubt(self, begins_line):
-        before_last, last, word = self.words
-        begins_statement = last in _STATEMENT_STARTS
+        self.is_touching = True
+        if self.is_in_doubt:
+            return
         if word == "if":
-            return not (begins_line and begins_statement)
-        if (before_last, last) == (";", "/"):
+            self._open_if()
+        elif word == "then":
+            self._raise_metrics()
+        elif word == "end_if":
+            self.open_ifs -= 1
+
+    def read_comment(self, token, comment):
+        # 5//* is a division before a block comment.
+        if token.startswith("//") or _SUBSTITUTION_IN_TEXT.search(comment):
+            self.is_in_doubt = True
+
+    def _open_if(self):
+        function = getattr(self.context, "current_function", None)
+        if function is not self.function:
+            self.function, self.open_ifs = function, 0
+        self.open_ifs += 1
+
+    def _raise_metrics(self):
+        for metric in _METRICS:
+            # The metric of an extension that is not loaded stays 0.
+            if 0 < getattr(self.function, metric, 0) < self.open_ifs:
+                setattr(self.function, metric, self.open_ifs)
+
+    def _is_balanced(self, word):
+        """The reader ends the function at the END of a CASE or an inner block."""
+        if word in ("(", ")"):
+            self.parentheses += 1 if word == "(" else -1
+        elif word in ("begin", "case"):
+            self.blocks += 1
+        elif word == "end":
+            self.blocks = max(self.blocks - 1, 0)
+            return self.blocks == 0
+        elif word == "end_case":
+            self.blocks -= 1
+            return self.blocks > 0
+        return self.parentheses == 0 if word == ";" else self.parentheses >= 0
+
+    def _is_misplaced(self, word):
+        before, last = self.words[-2:]
+        if (before, last) == (";", "/"):
             return word != "create"
         if last in _ALLOWED_AFTER:
             return word not in _ALLOWED_AFTER[last]
-        if begins_statement and not (word[0].isalnum() or word[0] == "'"):
-            return (last, word) != (";", "/")
-        is_incomplete_quote = last in ("q", "nq") and word[0] == "'"
-        return is_incomplete_quote or _is_foreign(word)
+        if last in _STATEMENT_STARTS:
+            return not (word[0].isalpha() or (last, word) == (";", "/"))
+        if word == "if":
+            return True
+        if last in ("&", "&&"):
+            return not (self.is_touching and _is_name(word) and before in _BEFORE_TABLE)
+        if "&" in (before[0], self.words[-3][0]):
+            return not (self.is_touching and word == ".")
+        if _TEXT_START.match(word):
+            return self.is_touching and _is_name(last) or _is_text_in_doubt(word)
+        if word == "%":
+            return not _is_name(last)
+        if word[0] in _FOREIGN_SYMBOLS:
+            return word not in _OPERATORS
+        return self.is_touching and _is_name(word) and not self._can_touch_a_name(before, last)
 
-    def statemachine_before_return(self):
-        if self.is_file_in_doubt or not self.context.fileinfo.filename.lower().endswith(".pkb"):
-            return
-        for function, depth in self.deepest.items():
-            for metric in _METRICS:
-                # The metric of an extension that is not loaded stays 0.
-                if self.open_ifs[function] == 0 < getattr(function, metric, 0) < depth:
-                    setattr(function, metric, depth)
+    def _can_touch_a_name(self, before, last):
+        if last == ".":
+            return before[0].isalpha() or before == ")" or self.words[-4][0] == "&"
+        if last == "(":
+            return not (before[0].isdigit() or before[-1] in "'\"")
+        if last == ":=":
+            return _is_operand(before)
+        return last == ";" or (
+            self.parentheses > 0 and last[-1] in ",<>=*/+-|" and _is_operand(before))
 
 
-def _is_foreign(word):
-    is_misread = word[0] == "#" or word[0] in "'\"" and (
-        len(word) == 1 or "\\" + word[0] in word)
-    return is_misread or word[0] in _FOREIGN_SYMBOLS and word not in _OPERATORS
+def _is_name(word):
+    return word[-1].isalnum() or word[-1] == "_"
+
+
+def _is_operand(word):
+    return _is_name(word) or word[-1] in ")'\""
+
+
+def _is_text_in_doubt(word):
+    text = word[_TEXT_START.match(word).end():]
+    return not text or "\\" in text or bool(_SUBSTITUTION_IN_TEXT.search(text))
