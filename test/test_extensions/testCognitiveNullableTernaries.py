@@ -56,7 +56,9 @@ def test_csharp_nullable_types_add_nothing(body):
     "// old\u2028\n#else",
     # C# has no comment in a directive, so this one hides code only from Lizard.
     "\n#region Copy\n#endregion src/*\n#else\n/* limit */",
-    "\n#region Copy\n#endregion src/*\n, limit /* new */"])
+    "\n#region Copy\n#endregion src/*\n, limit /* new */",
+    # C# reads no comment in the branch that it skips.
+    " /*\n#else\n/* new */"])
 def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     assert cogc("Example.cs", """
         class Example {
@@ -72,18 +74,28 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
         }""" % directives) == [0, 0]
 
 
-def test_csharp_colon_after_a_branch_that_ends_with_a_string():
+@pytest.mark.parametrize("text", [
+    '"text"',
     # Lizard reads this name and string as one C++ raw string.
-    assert cogc("Example.cs", """
+    'R"(text)"',
+])
+def test_csharp_colon_after_a_branch_that_ends_with_a_string(text):
+    def name_strings(tokens, _):
+        for token in tokens:
+            yield "TEXT" if token.startswith('"') else token
+
+    analyze = FileAnalyzer(get_extensions([name_strings, "cognitive"]))
+    result = analyze.analyze_source_code("Example.cs", """
         class Example {
             object Run() {
                 return Read(value
 #if OLD
-                    ? R"(text)"
+                    ? %s
 #endif
                     : 42);
             }
-        }""") == [0]
+        }""" % text)
+    assert [f.cognitive_complexity for f in result.function_list] == [0]
 
 
 def read_ahead(tokens, _):
