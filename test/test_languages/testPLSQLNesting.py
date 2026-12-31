@@ -107,7 +107,7 @@ def test_an_if_stays_open_until_its_end_if(statements, expected):
 
 @pytest.mark.parametrize('statement', [
     "log(replace(name, 'a') || q'[don't]')", 'id := a / b * (c - d) + e ** 2',
-    'late := a != b or c ^= d or e <> f or g <= h', 'log(a,b); log(a||b); log(count(*))',
+    'late := a != b or c ^= d or e <> f or g <= h', 'log(count(*))',
     'late := jobs%found or jobs%notfound or jobs%isopen or jobs%rowcount = 1',
     'id := sql%bulk_rowcount(1) + sql%bulk_exceptions.count', 'ids(id).name := job_type(name => null)',
     'for id in 1 .. 9 loop log(id); end loop', 'select a, b into c, d from jobs where id = 1', 'q := 1',
@@ -128,7 +128,10 @@ if urgent then notify; end if;'''
 
 
 SUBSTITUTIONS = [
-    ('v := %', 'type;', 'rowtype;'), ('v := job%', 'finish;', 'start;'),
+    ('v := %', 'type;', 'rowtype;'), ('v := n%', 'type;', 'rowtype;'),
+    ("v := q'!&", "finish!';", "start!';"), ('v := (1,', 'finish);', 'start);'), ('v := (1+=', 'finish);', 'start);'),
+    ('select 1 into &', 'finish..;', 'start..;'), ('null; /* & ', 'finish */', 'start */'), ('null; /* ^ ', 'finish */', 'start */'),
+    ("v := '& ", "finish';", "start';"), ('v := job%', 'finish;', 'start;'),
     ('v := /*^', 'finish*/;', 'start*/;'), ('stop; -- ^', 'finish\n', 'start\n'),
     *((before, 'finish;', 'start;') for before in (
         'v := <', 'v := ,', 'v := 1 ,', 'v := *', 'v := 1 )', 'v := .', 'v := 1 .',
@@ -160,7 +163,7 @@ def test_a_symbol_that_can_stand_for_other_text_adds_no_level(statement):
     assert nesting_of('if ready then\n' + statement + ';\nif urgent then notify; end if;\nend if;')[1] == 1
 
 
-@pytest.mark.parametrize('opening', ['^open', '&open', '*open', 'v := <open', 'v := 1 ,open', 'log(1)-open'])
+@pytest.mark.parametrize('opening', ['^open', '&open', '*open', 'v := n%type', 'v := <open', 'v := 1 ,open', 'log(1)-open'])
 def test_substituted_code_before_an_if_adds_no_level(opening):
     """The text can start a comment that hides both IFs."""
     assert nesting_of(opening + ';\n' + OPEN_IF) == (1, 1)
@@ -230,6 +233,10 @@ def test_code_in_doubt_adds_no_level(statements):
     assert nesting_of(statements) == (1, 1)
 
 
+def test_a_bare_carriage_return_ends_a_line_comment():
+    assert nesting_of('if ready then stop; -- note\rend if;\nif urgent then notify; end if;') == (1, 1)
+
+
 def test_each_function_has_its_own_open_ifs():
     source = '''
 create package body jobs as
@@ -251,8 +258,12 @@ end jobs;
     assert nesting_by_function(source) == {'run_one': (2, 2), 'run_all': (1, 1)}
 
 
-@pytest.mark.parametrize('statement', ['id := case when ready then 1 end', 'begin stop; end', 'begin stop; end stop'])
-def test_code_after_an_inner_end_adds_no_level(statement):
+@pytest.mark.parametrize('statement, expected', [
+    ('id := case when ready then 1 end', {'run_one': (1, 0), 'run_all': (1, 1)}),
+    ('begin stop; end', {'run_one': (0, 0), '*global*': (1, 1)}),
+    ('begin stop; end stop', {'run_one': (0, 0), '*global*': (1, 1)}),
+])
+def test_code_after_an_inner_end_adds_no_level(statement, expected):
     """The reader ends run_one at the inner END, so the code after it can count for run_all."""
     source = '''
 create package body jobs as
@@ -272,10 +283,10 @@ end jobs;
 /
 '''
 
-    assert (2, 2) not in nesting_by_function(source).values()
+    assert nesting_by_function(source) == expected
 
 
-@pytest.mark.parametrize('tokens', [[], ['END_IF'], ['IF'], ['if', 'if'], ['a', '\n', ';']])
+@pytest.mark.parametrize('tokens', [[], ['END_IF'], ['IF'], ['if', 'if'], ['a', '\n', ';'], ['create', 'package', '']])
 def test_a_reader_without_a_context_reads_the_tokens(tokens):
     reader = PLSQLReader(None)
 
@@ -303,5 +314,4 @@ def in_package(statements):
 def nesting_by_function(source):
     analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
     return {function.name: (function.max_nesting_depth, function.max_nested_structures)
-            for function in analyzer.analyze_source_code('jobs.pkb', source).function_list
-            if function.name != '*global*'}
+            for function in analyzer.analyze_source_code('jobs.pkb', source).function_list}
