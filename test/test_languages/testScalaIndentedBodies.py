@@ -167,10 +167,15 @@ class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
                 self.assertEqual(['f', 'h'], self.names(
                     self.BODY + '  // #lizard forgives\n  ' + method + '\n  g(x)\ndef h(x: Int) = x\n'))
 
+    def test_directive_between_a_modifier_and_an_inner_method(self):
+        for modifier in ('private', '@a', '@`a`'):
+            with self.subTest(modifier=modifier):
+                self.assertEqual(['f', 'h'], self.names(
+                    self.BODY + '  ' + modifier + ' /* #lizard forgives */ def g(x: Int) = x\n  g(x)\ndef h(x: Int) = x\n'))
+
     def test_directive_inside_the_body(self):
         for body in ('  // #lizard forgives\n  val x = 1\n  x\n',
                      '  val x = 1 // #lizard forgives\n  x\n',
-                     '  val x = 1\n  x // #lizard forgives\n',
                      '  List(1)\n// #lizard forgives\n    .map(_ + 1)\n'):
             with self.subTest(body=body):
                 self.assertEqual(['g'], self.names('def f(using Context) =\n' + body + 'def g(x: Int) = x\n'))
@@ -190,16 +195,26 @@ class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
                     '  g()\ndef h(x: Int) = x\n'))
 
     def test_other_comments_inside_the_body(self):
-        for comment in ('// #lizard forgive global', '// see #lizard forgives', '/* text\n*/'):
+        for comment in ('// text', '/* text\n*/'):
             with self.subTest(comment=comment):
                 last = 5 + comment.count('\n')
                 self.assertEqual([('f', 1, last, 1), ('g', last + 1, last + 1, 1)], methods(
                     'def f(using Context) =\n  val x = 1\n  print(x)\n' + comment + '\n  x\ndef g(x: Int) = x\n'))
 
+    def test_any_directive_below_the_clause_keeps_the_measurement(self):
+        # A longer body could take a directive from the next method. So the
+        # body ends after its first expression, also if there is no such risk.
+        for line in ('// #lizard forgive global', '// see #lizard forgives'):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 1, 2, 1), ('g', 6, 6, 1)], methods(
+                    self.BODY + line + '\n  x\ndef g(x: Int) = x\n'))
+        self.assertEqual(['f', 'h'], self.names(
+            self.BODY + '  x // #lizard forgives\ndef g(x: Int) = x\ndef h(x: Int) = x\n'))
+
     def test_generated_code_below_the_body(self):
         for comment in ('// GENERATED CODE', '// #lizard forgives GENERATED CODE'):
             with self.subTest(comment=comment):
-                self.assertEqual([('f', 1, 3, 1)], methods(self.BODY + comment + '\ndef g(x: Int) = x\n'))
+                self.assertEqual([('f', 1, 2, 1)], methods(self.BODY + comment + '\ndef g(x: Int) = x\n'))
 
 
 class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
@@ -445,14 +460,14 @@ class TestDemandOfALongFile(unittest.TestCase):
                 self.assertEqual([expected], functions)
                 self.assertLess(max(ahead), 5)
 
-    def test_generated_code_after_an_end_marker_keeps_the_marker(self):
+    def test_generated_code_after_an_end_marker(self):
         for comment in ('// GENERATED CODE', '/* GENERATED CODE */'):
             with self.subTest(comment=comment):
                 source = 'def f(using c: C) =\n  if a then b\n  end if %s\n' % comment
 
                 function, = FileAnalyzer(get_extensions([])).analyze_source_code('a.scala', source).function_list
 
-                self.assertEqual((2, 15), (function.cyclomatic_complexity, function.token_count))
+                self.assertEqual((2, 13), (function.cyclomatic_complexity, function.token_count))
 
     def test_no_read_ahead_with_separate_spaces(self):
         class Reader(ScalaReader):
