@@ -5,7 +5,7 @@ _JUMPS = frozenset(('return', 'throw', 'break', 'continue'))
 _KEYWORDS = _JUMPS | {'in', 'is', 'as', 'if', 'else', 'for', 'while', 'do', 'try', 'when'}
 _MEMBER_ACCESS = frozenset(('.', '?.'))
 _BEFORE_OPERAND = _MEMBER_ACCESS | {
-    'return', 'throw', '=', '==', '!=', '===', '!==', '<', '<=', '>=',
+    'return', 'throw', '==', '!=', '===', '!==', '<', '<=', '>=',
     '+', '-', '*', '/', '%', '&&', '||', '?:'}
 _OPERANDS = frozenset((')', ']', 'break', 'continue'))
 _QUOTES = ('"', "'")
@@ -45,7 +45,7 @@ class KotlinGuard:
         self._complete = self._completes_operand(token)
         self._previous = token
         self._line = self._context.current_line
-        return self._depth >= 0
+        return self._depth >= 0  # A bracket around the guard ends it.
 
     def ends_before(self, token):
         """Whether the token that stopped the guard starts the next statement."""
