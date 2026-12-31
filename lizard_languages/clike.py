@@ -5,7 +5,9 @@ Language parser for C, C++ -like languages.
 import re
 import itertools
 from collections import deque
-from .token_pattern import compiled_token_pattern, tokens_from_matches, tokens_in_span
+from types import GeneratorType
+from weakref import WeakSet
+from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES, starts_return_argument
@@ -31,9 +33,16 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
             return token[2:]
 
 
+# The token generators that run no other code when their tokens are read.
+_PLAIN_TOKENS = WeakSet()
+
+
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
-    return tokens_in_span(clike_token_pattern(addition, source_code), source_code, 0, len(source_code), token_class)
+    tokens = tokens_in_span(clike_token_pattern(addition, source_code), source_code, 0, len(source_code), token_class)
+    if token_class is None:
+        _PLAIN_TOKENS.add(tokens)
+    return tokens
 
 
 def clike_token_pattern(addition='', source=''):
@@ -147,9 +156,11 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         """The state that needs a look ahead at a return type's brace.
 
         An extension before this reader can remove tokens, or count them for the
-        current function when they are read. So only the tokenizer is read ahead.
+        current function when they are read. So only plain tokens are read ahead.
         """
-        if getattr(tokens, 'gi_code', None) is tokens_from_matches.__code__ and isinstance(self.parallel_states, tuple):
+        # A wrapper can pass isinstance, so compare the exact type.
+        # pylint: disable-next=unidiomatic-typecheck
+        if type(tokens) is GeneratorType and tokens in _PLAIN_TOKENS and isinstance(self.parallel_states, tuple):
             for state in self.parallel_states:
                 if isinstance(state, CppStates):
                     return state
