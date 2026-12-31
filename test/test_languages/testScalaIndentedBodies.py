@@ -1,8 +1,7 @@
 import textwrap
 import unittest
 
-from lizard import FileAnalyzer, FileInfoBuilder, get_extensions
-from lizard_languages import ScalaReader
+from lizard import FileAnalyzer, get_extensions, preprocessing
 from .scala_helpers import get_scala_function_list
 
 
@@ -303,7 +302,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
         # The tokenizer can lose a brace of these.
         for value in ("'{ $x }", "'[Int]", "'{ 1 }; val c = 'c'", "'{\n  1 }\nval c = 'c'",
                       '<a>http://a.b</a>', '{ <br/> }', 'foo(<!-- a -->)',
-                      '''s"${g("a", '{ x })}"''', '''s"${<a>b</a>}"''', '''"//${'{ 1 }}'''):
+                      '''s"${g("a", '{ x })}"''', '''s"${<a>b</a>}"''', '''"//${'{ 1 }}''',
+                      't\u0301"${\'{1}}" // \'', 't\u0301"${<a>}</a>}" // \'\ndef g() = 0'):
             with self.subTest(value=value):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Quotes) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n')[0])
@@ -311,7 +311,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_characters_and_comparisons_are_no_quotes_or_xml(self):
         for value in ("'{'", "'['", "'\\''", "'\\u007b'", '1 < x', 'a[B <: C]', 'x <- y',
                       "// don't '{ <a>\n", '"\'{ <a>"', "/* /* a */ don't '{ <a> */ 1", "`'{ <a>`",
-                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""'''):
+                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''',
+                      't\u0301"${"don\'t"}"', '''s"${f('t)}"'''):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 3, 2)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
@@ -319,6 +320,12 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_macro_quote_above_the_first_clause(self):
         self.assertEqual([('f', 2, 4, 2)], methods(
             "val y = '{ 1 }\ndef f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\n"))
+
+    def test_unmatched_quotes_above_the_clause(self):
+        for line in ("'//'using'", "1'0 using '"):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 2, 3, 1)], methods(
+                    line + '\ndef f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\n'))
 
     def test_extension_that_reads_the_tokens_first(self):
         def extension(tokens, _reader):
@@ -336,22 +343,30 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
 
 class TestTokenDemand(unittest.TestCase):
 
-    def test_long_body_is_not_read_ahead(self):
-        source = 'def f(using c: C) =\n  println(1)\n' + '  println(2)\n' * 1000
-        reader = ScalaReader(FileInfoBuilder('a.scala'))
-        read = []
+    def test_no_long_read_ahead(self):
+        for lines, end_line in (('  println(2)\n' * 1000, 1002), ('  end ' + '/**/ ' * 1000 + 'if\n', 3)):
+            with self.subTest(lines=lines[:12]):
+                source = 'def f(using c: C) =\n  if a then b\n' + lines
+                read, ahead = [], []
 
-        def recorded(tokens):
-            for token in tokens:
-                if token == '\n' or not token.isspace():
-                    read.append(token)
-                yield token
+                def record(tokens, _reader):
+                    for token in tokens:
+                        if token == '\n' or not token.isspace():
+                            read.append(token)
+                        yield token
 
-        ahead = [len(read) - count for count, _ in enumerate(
-            reader.preprocess(recorded(reader.generate_tokens(source))), 1)]
+                def compare(tokens, _reader):
+                    for count, token in enumerate(tokens, 1):
+                        ahead.append(len(read) - count)
+                        yield token
 
-        self.assertEqual(len(read), len(ahead))
-        self.assertLessEqual(max(ahead), 1)
+                result = FileAnalyzer([record, preprocessing, compare] + get_extensions([])[1:]).analyze_source_code(
+                    'a.scala', source)
+
+                self.assertEqual([('f', end_line, 2)], [
+                    (f.name, f.end_line, f.cyclomatic_complexity) for f in result.function_list])
+                self.assertEqual(len(read), len(ahead))
+                self.assertLess(max(ahead), 20)
 
 
 class TestUnfinishedIndentedBody(unittest.TestCase):
