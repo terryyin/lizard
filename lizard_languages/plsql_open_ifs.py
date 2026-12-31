@@ -25,14 +25,22 @@ _ALLOWED_AFTER = {
     "%": ("found", "notfound", "isopen", "rowcount", "bulk_rowcount",
           "bulk_exceptions"),
 }
-_BEFORE_TABLE = ("update", "into", "from", "join")
+_BEFORE_TABLE = {"update": _STATEMENT_STARTS, "into": ("insert", "merge")}
 _FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_#"
 _TYPE_ATTRIBUTES = ("type", "rowtype")
 _OPERATORS = (":=", "||", "!=", "^=")
-_TEXT_START = re.compile(r"n?q'\S|n?'|\"")
-# Ordinary text has quotes, brackets, URLs and hyphens inside or before words.
+_BEFORE_PARENTHESIS = ("and", "by", "elsif", "if", "in", "into", "not", "on", "or", "return", "using",
+                       "values", "when", "where", "while")
+_NOT_NAMES = frozenset("""
+all alter and any as asc at begin between by case check create cursor declare default desc
+distinct drop else elsif end end_case end_if end_loop exception exit false fetch for from
+function goto grant group having if in index insert intersect into is like lock loop minus
+not null of on or order procedure raise return revoke select share size start subtype table
+then to true type union unique update values view when where while with""".split())
+# Ordinary text has quotes, brackets, URLs and hyphens inside or before words, and
+# a space after a comma, a colon or the + of a hint.
 _SUBSTITUTION_IN_TEXT = re.compile(
-    r"&|[^\w\s(\"'./-](?=\w)|(?:^|\s)[./-](?=\w)|[$^~!?@\\{}`|\[\]%#]\s*(?=\w)")
+    r"&|[^\w\s(\"'./-](?=\w)|(?:^|\s)[./-]+(?=\w)|[^\w\s(\"'./,:+-][ \t]+(?=\w)")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
@@ -75,7 +83,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         # 5//* is a division before a block comment. A carriage return can end
         # a line comment before the tokenizer ends it.
         if (token.startswith("//") or token.startswith("--") and "\r" in comment.rstrip()
-                or _SUBSTITUTION_IN_TEXT.search(comment)):
+                or _is_name(comment[:1] or " ") or _SUBSTITUTION_IN_TEXT.search(comment)):
             self.is_in_doubt = True
 
     def _open_if(self):
@@ -119,15 +127,16 @@ class PLSQLOpenIfs(CodeStateMachine):
         if word == "if":
             return True
         if last in ("&", "&&"):
-            return not (self.is_touching and _is_name(word) and before in _BEFORE_TABLE)
+            return not (self.is_touching and _is_name(word)
+                        and self.words[-3] in _BEFORE_TABLE.get(before, ()))
         if self.words[0][0] == "&":
             return not (self.is_touching and word[0].isalpha())
         if "&" in (before[0], self.words[-3][0]):
             return not (self.is_touching and word == ".")
-        if _TEXT_START.match(word):
+        if "'" in word or word[0] == '"':
             return self.is_touching and _is_name(last) or _is_text_in_doubt(word)
         if word == "%":
-            return not _is_name(last)
+            return last != "sql" and not _is_plain_name(last)
         if word[0] in _FOREIGN_SYMBOLS:
             return word not in _OPERATORS
         return self.is_touching and _is_name(word) and not _can_touch_a_name(before, last)
@@ -135,9 +144,10 @@ class PLSQLOpenIfs(CodeStateMachine):
 
 def _can_touch_a_name(before, last):
     if last == ".":
-        return before[0].isalpha() or before == ")"
+        return _is_plain_name(before) or before == ")"
     if last == "(":
-        return not (before[0].isdigit() or before[-1] in "'\"")
+        return (_is_plain_name(before) or before in _BEFORE_PARENTHESIS
+                or not _is_operand(before) and before != ".")
     return last == ":=" and _is_operand(before)
 
 
@@ -145,10 +155,16 @@ def _is_name(word):
     return word[-1].isalnum() or word[-1] == "_"
 
 
+def _is_plain_name(word):
+    return word[0].isalpha() and word not in _NOT_NAMES and "'" not in word
+
+
 def _is_operand(word):
     return _is_name(word) or word[-1] in ")'\""
 
 
 def _is_text_in_doubt(word):
-    text = word[_TEXT_START.match(word).end():]
-    return not text or "\\" in text or bool(_SUBSTITUTION_IN_TEXT.search(text))
+    # The tokenizer can end a q'[...]' string too early.
+    text = word[1:]
+    return word[0] not in "'\"" or not text or "\\" in text or bool(_SUBSTITUTION_IN_TEXT.search(text))
+

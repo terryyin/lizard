@@ -58,8 +58,11 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
 
     def __init__(self, context):
         super(PLSQLReader, self).__init__(context)
-        self.open_ifs = PLSQLOpenIfs(context)
-        self.parallel_states = [self.open_ifs, PLSQLStates(context)]
+        self.open_ifs = None
+        self.parallel_states = [PLSQLStates(context)]
+        if hasattr(context, "add_nd_condition"):  # A nesting extension is loaded.
+            self.open_ifs = PLSQLOpenIfs(context)
+            self.parallel_states.insert(0, self.open_ifs)
         self._keyword_tokens = {
             keyword.upper() for keyword in self._build_conditions()}
 
@@ -99,7 +102,7 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         else:
             # Delegate to parent for /* */ and // comments
             comment = super().get_comment_from_token(token)
-        if comment is not None:
+        if comment is not None and self.open_ifs:
             self.open_ifs.read_comment(token, comment)
         return comment
 
