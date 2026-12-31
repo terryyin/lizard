@@ -129,9 +129,9 @@ _SPLIT_QUESTION = re.compile(r"""
         )?
         \s*(?:[#]|//|/\*|R")
       | <[\w\s.,@\[\]<>]*\?             # a type argument list can be one token
-      | [$@]*"(?:[^"\\]|\\.)*(?:""|%(branch)s)
+      | [$@]*"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
       | [$@]*@[$@]*"[^"]*(?:""|%(branch)s)
-      | '(?:[^'\\]|\\.)*%(branch)s
+      | '(?:[^'\\]|\\.)*\\?%(branch)s
     )""" % {'branch': _BRANCH_LINE}, re.X | re.S)
 
 
