@@ -131,6 +131,7 @@ SUBSTITUTIONS = [
     ('v := %', 'type;', 'rowtype;'), ('v := n%', 'type;', 'rowtype;'),
     ("v := q'!&", "finish!';", "start!';"), ('v := (1,', 'finish);', 'start);'), ('v := (1+=', 'finish);', 'start);'),
     ('select 1 into &', 'finish..;', 'start..;'), ('null; /* & ', 'finish */', 'start */'), ('null; /* ^ ', 'finish */', 'start */'),
+    ('null; /*x,', 'finish*/', 'start*/'), ('null; /*x+', 'finish*/', 'start*/'), ("v := 'x,", "finish';", "start';"),
     ("v := '& ", "finish';", "start';"), ('v := job%', 'finish;', 'start;'),
     ('v := /*^', 'finish*/;', 'start*/;'), ('stop; -- ^', 'finish\n', 'start\n'),
     *((before, 'finish;', 'start;') for before in (
