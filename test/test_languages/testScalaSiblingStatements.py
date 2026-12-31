@@ -99,6 +99,22 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
 
+    def test_a_callback_on_the_line_of_the_brace(self):
+        for start in ('orders(paid,\n      late) foreach: item =>', 'foreach[Item,\n      Fee]: item =>'):
+            with self.subTest(start):
+                self.assert_nesting((2, 2), ' ' + start + '''
+        ship(item)
+        if item.late then refund(item)''')
+
+    def test_a_local_method_on_the_line_of_the_brace(self):
+        self.assertEqual([('each', 0, 0), ('process', 2, 1)], nesting('''object Orders {
+  def process(order: Order): Unit = { def each(fee: Int,
+      late: Boolean) = callback = item =>
+        ship(item)
+        if late then refund(item)
+  }
+}'''))
+
     def test_only_a_head_on_the_line_of_the_brace(self):
         for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2',
                       '(item: Item,\n     fee: Int) => // all'):
