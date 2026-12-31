@@ -407,15 +407,27 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 self.assertEqual([('f', 1, 2, 1)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
 
-    def test_macro_quote_above_the_first_clause(self):
-        self.assertEqual([('f', 2, 4, 2)], methods(
-            "val y = '{ 1 }\ndef f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\n"))
+    def test_brace_that_the_tokenizer_invents_above_the_clause(self):
+        # The indented scope then looks like a scope in braces.
+        for value in ('return"$" + "{//"', "'{ 1 /* ' {// */ }", '<a>{{ // </a>'):
+            with self.subTest(value=value):
+                self.assertEqual(('f', 3, 4, 1), methods(
+                    'val x = List(new Object:\n  def s = ' + value + '\n  def f(using Int) =\n    1\n'
+                    '    , if b then 1 else 2)\n')[-1])
 
-    def test_unmatched_quotes_above_the_clause(self):
-        for line in ("'//'using'", "1'0 using '"):
+    def test_any_apostrophe_above_the_clause(self):
+        # This hides no brace, but a cheap check cannot tell.
+        for line in ("val y = '{ 1 }", "// don't", "'//'using'", "1'0 using '"):
             with self.subTest(line=line):
                 self.assertEqual([('f', 2, 3, 1)], methods(
                     line + '\ndef f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\n'))
+
+    def test_option_that_turns_indentation_off(self):
+        for option in ('-no-indent', '-noindent', '-old-syntax', '-source:3.0-migration'):
+            with self.subTest(option=option):
+                self.assertEqual([('f', 3, 4, 1)], methods(
+                    '//> using options "' + option + '"\nobject A {\n  def f(using Int) =\n    println(1)\n'
+                    '    if (true) println(2)\n}\n'))
 
     def test_extension_that_reads_the_tokens_first(self):
         def extension(tokens, _reader):
