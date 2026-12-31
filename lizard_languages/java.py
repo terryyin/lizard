@@ -272,20 +272,28 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_template_in_name(self, token):
-        # A type name follows, so `new` is not the end of a name such as `old$new`.
-        creates_object = self.last_token == 'new' and (token[0].isalpha() or token[0] in '_@')
-        if creates_object or token in (';', '{', '}'):
+        if token in (';', '{', '}'):
             # The `<` was a comparison or a shift, e.g. `boolean small = WIDTH < 18;`.
             self.br_count = 0
-            self._state = self._state_global
-            if creates_object:
-                self('new')
-            self(token)
+            self.next(self._state_global, token)
             return
         super()._state_template_in_name(token)
         if token == '@':
             # The arguments of an annotation can contain braces, e.g. List<@Tags({"a"}) String>.
             self._state = super()._state_template_in_name
+        elif token == 'new':
+            self._state = self._state_new_in_template
+
+    def _state_new_in_template(self, token):
+        if token != '(':
+            self._state_template_in_name(token)
+            return
+        # Type arguments have no `(` here, so this is `WIDTH < new Box(1)`, not `List<old$new>`.
+        self.br_count = 0
+        self._state = self._state_global
+        self('new')
+        self._state = self._state_new_parameters
+        self(token)
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
