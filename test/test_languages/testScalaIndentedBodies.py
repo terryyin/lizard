@@ -409,6 +409,46 @@ class TestDemandOfALongFile(unittest.TestCase):
 
         self.assertLess(ahead[0], 5)
 
+    def test_no_read_ahead_when_an_extension_splits_spaces(self):
+        read, ahead = [], []
+
+        def split_spaces(tokens, _reader):
+            for token in tokens:
+                for part in token if token.isspace() else [token]:
+                    read.append(part)
+                    yield part
+
+        def compare(tokens, _reader):
+            for token in tokens:
+                ahead.append(len(read))
+                yield token
+
+        FileAnalyzer([split_spaces, preprocessing, compare] + get_extensions([])[1:]).analyze_source_code(
+            'a.scala', 'case' + ' ' * 1000 + 'class C(x: Int)\ndef f(using Int) =\n  1\n')
+
+        self.assertLess(ahead[0], 5)
+
+    def test_an_extension_can_change_the_comments_before_the_code(self):
+        def strip_comments(tokens, _reader):
+            for token in tokens:
+                yield token.rstrip() if token.startswith('/') else token
+
+        for comment in ('// License\n', '\n/* License */ // Text\n'):
+            with self.subTest(comment=comment):
+                source = comment + 'def f(using Int) =\n  val x = 1\n  if x > 0 then 1 else 2\n'
+
+                function, = FileAnalyzer([strip_comments] + get_extensions([])).analyze_source_code(
+                    'a.scala', source).function_list
+
+                self.assertEqual((source.count('\n'), 2), (function.end_line, function.cyclomatic_complexity))
+
+    def test_case_line_encloses_and_case_class_does_not(self):
+        body = 'def f(using Int) =\n    val x = 1\n    if x > 0 then 1 else 2\n'
+        for line, expected in (('case 1 =>', (4, 1)), ('case', (4, 1)),
+                               ('case class C(x: Int)', (5, 2)), ('case   object C', (5, 2))):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 3) + expected], methods('object A {\n  ' + line + '\n  ' + body + '}\n'))
+
     def test_mixed_indentation_is_kept_once(self):
         reader = ScalaReader(FileInfoBuilder('a.scala'))
         source = 'def f(using x: Int) =\n  1 +\n' + '    2 +\n  \t3 +\n  \t 4 +\n    5 +\n  \t6 +\n' * 1000
