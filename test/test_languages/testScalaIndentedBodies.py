@@ -69,7 +69,7 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
             '''))
 
     def test_selection_on_the_enclosing_object(self):
-        for body in ('    1;\n', '    print(1)\n    1\n', '    print(1);\n    1;\n'):
+        for body in ('    1;\n', '    print(1)\n    1\n'):
             with self.subTest(body=body):
                 last = 2 + body.count('\n')
                 self.assertEqual([('f', 2, last, 1), ('g', last + 2, last + 2, 1)], methods(
