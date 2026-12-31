@@ -115,24 +115,23 @@ _DIRECTIVE_BRANCH = re.compile(_BRANCH + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*
 # that it skips.
 _BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH
 _BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
-_WORD = re.compile(r"\w")
 # A ``?`` before a directive or a comment, or before a string that holds a branch.
-# At most one token is in between, of any kind, because an extension can make it a
+# Besides ``@``, at most one token is in between, of any kind: an extension can make it a
 # name. Few files have one, and a search that starts at each ``?`` costs little.
 # ``R"`` starts a C++ raw string, which can join a name and a string.
 _SPLIT_QUESTION = re.compile(r"""
-    \?[\s%(spaces)s]*(?:
-        (?:(?: [^\s%(spaces)s?:;,.(){}"'/#]+      # a word or an operator
+    \?[\s@%(spaces)s]*(?:
+        (?:(?: [^\s@%(spaces)s?:;,.(){}"'/#]+     # a word or an operator
              | [;,.(){/]+ | ["']
-             | @?\.?\d[\w.'+-]*
-             | \$*"(?:[^"\\]|\\.)*"
-             | \$*@[$@]*"[^"]*"
+             | \.?\d[\w.'+-]*
+             | (?:\$[$@]*)?"(?:[^"\\]|\\.)*"
+             | (?:\$[$@]*)?"[^"]*"
              | '(?:[^'\\]|\\.)*'
-        )[\s%(spaces)s]*)?(?:[#]|//|/\*|R")
+        )[\s@%(spaces)s]*)?(?:[#]|//|/\*|R")
       | [:}]                            # the text after an interpolation hole
       | <[^?;(){}"'/#]*\?               # a type argument list can be one token
-      | \$*"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
-      | \$*@[$@]*"[^"]*(?:""|%(branch)s)
+      | (?:\$[$@]*)?"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
+      | (?:\$[$@]*)?"[^"]*(?:""|%(branch)s)
       | '(?:[^'\\]|\\.)*\\?%(branch)s
     )""" % {'branch': _BRANCH_LINE, 'spaces': _MORE_SPACES}, re.X | re.S)
 
@@ -229,11 +228,10 @@ class CSharpReader(CLikeReader):
                     self.has_split_name = True      # a custom token can hide a branch
                 elif token.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(token, previous)
-                elif not (token.isspace() or token in _MORE_SPACES):
+                elif not (token.isspace() or token in _MORE_SPACES or token == '@'):
+                    names += 1      # ``@size`` is one name
                     split = split or _BRANCH_IN_TOKEN.search(token)
-                    if previous != '@' or not _WORD.match(token):   # ``@size`` is one name
-                        names += 1
-                    if names == 2 and token == ':' and split:
+                    if token == ':' and split:
                         self.has_split_name = True
                 previous = token
             yield token
