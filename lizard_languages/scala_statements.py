@@ -27,6 +27,9 @@ _NO_INTERPOLATORS = frozenset((
     'object', 'override', 'package', 'private', 'protected', 'return', 'sealed', 'super', 'then', 'this', 'throw',
     'trait', 'true', 'try', 'type', 'val', 'var', 'while', 'with', 'yield', '_'))
 _WORD_OR_BRACKET_END = re.compile(r'[\w$()\[\]{},;]$')
+# The nesting extensions open a level at each of these. `else` and the like only
+# come after one of them or after `case`, and only a `while` can follow a `do`.
+_STRUCTURE_STARTS = _CONDITION_KEYWORDS | {'foreach', 'try', 'def'}
 _ARROWS = ('=>', '\u21d2')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
@@ -82,7 +85,7 @@ class SiblingStatements:
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
-            if scope.indent is None and (token in _CONDITION_KEYWORDS or token == 'try'):
+            if scope.indent is None and token in _STRUCTURE_STARTS:
                 scope.starts_with_structure = True
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
