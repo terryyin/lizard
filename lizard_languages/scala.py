@@ -81,6 +81,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         custom = token_class is not None or addition
+        # Scala takes this character for a letter, but the tokenizer for a space.
+        source_code = source_code.replace('\x85', 'x')
         # Quoted macro arguments such as `'input` do not start character literals.
         substitution = SUBSTITUTION.search(source_code)
         if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
