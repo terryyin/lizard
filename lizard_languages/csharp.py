@@ -224,16 +224,18 @@ class CSharpReader(CLikeReader):
             if token == '?':
                 names, split, previous = 0, False, ''
             elif names < 2 and not self.has_split_name:
-                if type(token) not in _TOKEN_TYPES:
-                    self.has_split_name = True      # a custom token can hide a branch
-                elif token.startswith(('#', '//', '/*')):
-                    split = split or _can_hide_branch(token, previous)
-                elif not (token.isspace() or token in _MORE_SPACES or token == '@'):
+                # A custom token can change the methods of ``str``, or only look like one.
+                text = str.__str__(token) if issubclass(type(token), str) else None
+                if text is None:
+                    self.has_split_name = True      # it can hide a branch
+                elif text.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(text, previous)
+                elif not (text.isspace() or text in _MORE_SPACES or text == '@'):
                     names += 1      # ``@size`` is one name
-                    split = split or _BRANCH_IN_TOKEN.search(token)
-                    if token == ':' and split:
+                    split = split or _BRANCH_IN_TOKEN.search(text)
+                    if text == ':' and split:
                         self.has_split_name = True
-                previous = token
+                previous = text
             yield token
 
     @staticmethod
@@ -487,9 +489,6 @@ class _InterpolationSwitchArm(_InterpolationPart):
     """A switch expression arm inside an interpolation hole."""
 
     is_switch_arm = True
-
-
-_TOKEN_TYPES = (str, _InterpolationPart, _InterpolationSwitchArm)
 
 
 def _token_spans(source):
