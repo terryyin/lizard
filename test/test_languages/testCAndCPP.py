@@ -39,27 +39,46 @@ class Test_C_Token_extension(unittest.TestCase):
 
                 self.assertEqual(expected, [fn.name for fn in result])
 
-    def test_extension_counts_tokens_before_the_reader(self):
-        class CheckCounter:
-            ordering_index = 0
-
-            def __call__(self, tokens, reader):
-                for token in tokens:
-                    if token == "CHECK":
-                        reader.context.add_condition()
-                    yield token
-
-        result = get_cpp_function_list_with_extension("""#define CHECK() if (stopped) return
+    def test_tokens_counted_before_the_reader(self):
+        source = """#define CHECK() if (stopped) return
 bool stopped = false;
 template<int> struct Tag {};
 auto stop() -> void { CHECK(); }
 auto make_tag() -> Tag<int{}> { return {}; }
 void neighbor() { CHECK(); }
-""", CheckCounter())
+"""
 
-        self.assertEqual(
-            [("stop", 2), ("make_tag", 1), ("neighbor", 2)],
-            [(fn.name, fn.cyclomatic_complexity) for fn in result])
+        def count(token, reader):
+            if token == "CHECK":
+                reader.context.add_condition()
+            return token
+
+        def generator(tokens, reader):
+            return (count(token, reader) for token in tokens)
+
+        def forwarding_iterator(tokens, reader):
+            class Tokens:
+                def __iter__(self):
+                    return self
+
+                def __next__(self):
+                    return count(next(tokens), reader)
+
+                def __getattr__(self, name):
+                    return getattr(tokens, name)
+            return Tokens()
+
+        def token_class(_, reader):
+            return reader.generate_tokens(source, token_class=lambda match: count(match.group(), reader))
+
+        for extension in (generator, forwarding_iterator, token_class):
+            extension.ordering_index = 0
+            with self.subTest(extension=extension.__name__):
+                result = get_cpp_function_list_with_extension(source, extension)
+
+                self.assertEqual(
+                    [("stop", 2), ("make_tag", 1), ("neighbor", 2)],
+                    [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
