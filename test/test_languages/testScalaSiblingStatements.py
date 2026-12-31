@@ -67,6 +67,14 @@ class TestScalaSiblingStatements(unittest.TestCase):
 }'''
         self.assertEqual([('ship', 1, 1), ('refund', 1, 1)], nesting(source))
 
+    def test_a_first_line_with_indentation_at_the_top_level(self):
+        for head in ('(order: Order): Unit =\n  if paid then', '(order: Order, \\\n  : Int): Unit = if paid then'):
+            with self.subTest(head):
+                self.assertEqual([('process', 2, 2), ('next', 0, 0)], nesting('    def process' + head + '''
+    ship(order)
+    if late then refund(order)
+def next(): Unit = ()'''))
+
     def test_a_statement_after_an_interpolation(self):
         self.assert_nesting((1, 1), '''
     val label = s"${ if (paid) 1 else 2 }"
