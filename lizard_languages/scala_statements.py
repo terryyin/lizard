@@ -17,11 +17,12 @@ _CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
 _AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
 # An element, a comment or an instruction of XML starts with one of these.
 _AFTER_XML_BRACKET = re.compile(r'[^\W\d]|[!?]')
-# Directly before a quote, the tokenizer reads such a keyword as an interpolator.
-_BEFORE_STRING = frozenset((
-    'case', 'do', 'else', 'finally', 'for', 'if', 'return', 'then', 'throw', 'try', 'val', 'var', 'while', 'yield'))
-# It does not read a name with such an end as one.
-_UNREAD_INTERPOLATOR = re.compile(r'''[^\W\d].*[^\w$`]$|[^\w\x00-\x7f]$''')
+# The end of a string with a `$` depends on whether an interpolator is directly
+# before it. The tokenizer can be wrong about that after a keyword, and after a
+# symbol, because the symbol can be the end of a name such as `s_+`.
+_KEYWORDS_BEFORE_STRING = _STATEMENT_KEYWORDS | {
+    'case', 'catch', 'do', 'else', 'extends', 'finally', 'match', 'new', 'then', 'type', 'with', 'yield'}
+_NAME_OR_BRACKET_END = re.compile(r'[\w$`()\[\]{},;]$')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -92,7 +93,8 @@ class SiblingStatements:
         if token[0] == "'":
             return len(token) > 3 and token[1] != '\\' and token[-1] == "'"
         if token[0] == '"':
-            return previous in _BEFORE_STRING and '$' in token or _UNREAD_INTERPOLATOR.match(previous)
+            return '$' in token and (
+                previous in _KEYWORDS_BEFORE_STRING or not _NAME_OR_BRACKET_END.search(previous))
         return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
