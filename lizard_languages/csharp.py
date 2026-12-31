@@ -121,13 +121,14 @@ _BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
 _SPLIT_QUESTION = re.compile(r"""
     \?\s*(?:
         (?: [^\s?:;,.(){}"'/#]+         # a word or an operator
-          | [:;,.(){}/]+ | ["']
+          | [;,.(){/]+ | ["']
           | \.?\d[\w.'+-]*
           | [$@]*"(?:[^"\\]|\\.)*"
           | [$@]*@[$@]*"[^"]*"
           | '(?:[^'\\]|\\.)*'
         )?
         \s*(?:[#]|//|/\*|R")
+      | [:}]                            # the text after an interpolation hole
       | <[\w\s.,@\[\]<>]*\?             # a type argument list can be one token
       | [$@]*"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
       | [$@]*@[$@]*"[^"]*(?:""|%(branch)s)
