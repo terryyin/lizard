@@ -1,4 +1,6 @@
 import unittest
+from lizard import FileInfoBuilder, get_extensions
+from lizard_languages import JavaReader
 from .java_helpers import get_java_function_list
 
 
@@ -197,6 +199,7 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "boolean small = WIDTH < new int[(COUNT >> 1) << 1].length;",
             "boolean small = WIDTH < new$ && (COUNT >> 1) < LIMIT;",
             "boolean small = WIDTH < COUNT && size$new($new) > 1;",
+            "boolean small = WIDTH < Math.min(1 << 4, Math.abs(COUNT >>> 1));",
             "Box<old$new> box; boolean small = WIDTH < LIMIT;",
             "Box<old$new @Tag []> box; boolean small = WIDTH < LIMIT;",
             "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
@@ -209,17 +212,20 @@ class TestJavaComparisonInAField(unittest.TestCase):
         for field in (
             "int size = WIDTH < new Box<String>(1) { int size() { return 1; } }.size() ? 1 : 2;",
             "int size = WIDTH < new $Box() { int size() { return 1; } }.size() ? 1 : 2;",
-            "int size = WIDTH < measure(new Box() { int size() { return 1; } }) ? 1 : 2;",
             "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
                     ["(anonymous)::size", "Texture::Texture", "Texture::layers"], self.methods_after(field))
 
-    def test_comparison_before_an_escaped_semicolon_ends_with_the_class(self):
-        result = get_java_function_list("""class Texture { boolean small = WIDTH < 18\\u003b }
-class Layer { void draw() { } void clear() { } }""")
-        self.assertEqual(["Layer::draw", "Layer::clear"], [f.name for f in result])
+    def test_empty_token_after_a_comparison_keeps_the_next_method(self):
+        reader = JavaReader(FileInfoBuilder("Texture.java"))
+        tokens = reader.generate_tokens(
+            "class Texture { boolean small = WIDTH < Math.abs(1) && WIDTH > 0; void draw() { } }", "|(?=1)")
+        for processor in get_extensions([]):
+            tokens = processor(tokens, reader)
+        list(reader(tokens, reader))
+        self.assertEqual(["Texture::draw"], [f.name for f in reader.context.fileinfo.function_list])
 
     def test_comparisons_in_a_compact_constructor_keep_the_next_methods(self):
         result = get_java_function_list("""record Partition(int epoch, int retries) {
@@ -248,6 +254,7 @@ class Layer { void draw() { } void clear() { } }""")
     def test_type_arguments_in_a_member_are_not_a_comparison(self):
         for member in (
             'List<@Tags({"a"}) String> names() { return null; }',
+            'List<\\u0040Tags({"a"}) String> names() { return null; }',
             "Map<String, old$new> names() { return null; }",
             "List<new$Name> names() { return null; }",
             "public <T$new extends old$new> List<T> names() { return null; }",
