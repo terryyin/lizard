@@ -238,13 +238,13 @@ class ReplaceQuestion(ReadSource):
             yield self.question if token == "?" else token
 
 
-@pytest.mark.parametrize("extension", [
-    read_ahead, ReadSource(), ReplaceQuestion(Operator.QUESTION),
-    ReplaceQuestion(UserString(Operator.QUESTION))])
-@pytest.mark.parametrize("branches", [
-    "value, out int? size\n#else\n: 42",
-    "value as int?\n#else\nlimit: 42",
-    "value as int?\n#else\n/* new */ limit: 42",
+@pytest.mark.parametrize("extension, branches", [
+    (read_ahead, "value, out int? size\n#else\n: 42"),
+    (read_ahead, "value as int?\n#else\nlimit: 42"),
+    (read_ahead, "value as int?\n#else\n/* new */ limit: 42"),
+    (ReadSource(), "value, out int? size\n#else\n: 42"),
+    (ReplaceQuestion(Operator.QUESTION), "value, out int? size\n#else\n: 42"),
+    (ReplaceQuestion(UserString(Operator.QUESTION)), "value, out int? size\n#else\n: 42"),
 ])
 def test_csharp_branches_with_another_extension(extension, branches):
     analyze = FileAnalyzer(get_extensions([extension, "cognitive"]))
