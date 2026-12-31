@@ -123,6 +123,18 @@ class TestEndMarkersInAnIndentedBody(unittest.TestCase):
                 self.assertEqual([('f', 1, last, 2), ('g', last + 1, last + 1, 1)], methods(
                     'def f(using Context) =\n  val x = true\n  ' + line + '\ndef g(x: Int) = x\n'))
 
+    def test_name_before_a_keyword_that_ends_the_line(self):
+        analyzer = FileAnalyzer(get_extensions(['ns']))
+        for lines in ('while\n    end do\n    print(1)\n', 'if x then\n    end else\n    1\n'):
+            with self.subTest(lines=lines):
+                source = 'def f(using Context) =\n  val x = true\n  ' + lines
+
+                end, other = [[(f.cyclomatic_complexity, f.max_nested_structures) for f in
+                               analyzer.analyze_source_code('a.scala', text).function_list]
+                              for text in (source, source.replace('end', 'done'))]
+
+                self.assertEqual(other, end)
+
     def test_guard_after_end_on_the_same_line(self):
         self.assertEqual([('f', 1, 5, 3), ('g', 6, 6, 1)], methods('''\
             def f(using Context) =
@@ -344,7 +356,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
 class TestTokenDemand(unittest.TestCase):
 
     def test_no_long_read_ahead(self):
-        for lines, end_line in (('  println(2)\n' * 1000, 1002), ('  end ' + '/**/ ' * 1000 + 'if\n', 3)):
+        for lines, end_line in (('  println(2)\n' * 1000, 1002), ('  end ' + '/**/ ' * 1000 + 'if\n', 3),
+                                ('  end if' + ' /**/' * 1000 + '\n', 3)):
             with self.subTest(lines=lines[:12]):
                 source = 'def f(using c: C) =\n  if a then b\n' + lines
                 read, ahead = [], []
