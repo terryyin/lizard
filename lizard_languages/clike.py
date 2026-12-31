@@ -104,8 +104,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         pattern = self.macro_pattern
         custom = pattern is not _MACRO_PATTERN
         tilde = False
-        function_reader = self.parallel_states[0]
-        checks_return_braces = isinstance(function_reader, CppStates) and self.sees_directives
+        function_reader = next((state for state in self.parallel_states if isinstance(state, CppStates)), None)
+        checks_return_braces = function_reader is not None and self.sees_directives
         tokens = iter(tokens)
         # The tokens read ahead at a return type's brace, before their real turn.
         ahead = deque()
