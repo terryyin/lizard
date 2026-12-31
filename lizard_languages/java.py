@@ -291,7 +291,9 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self._type_argument_depth = 0
 
     def sub_state(self, state, callback=None, token=None):
-        state.has_java_tokens = self.has_java_tokens
+        # A state can also be a method, which has no attributes to set.
+        if self.has_java_tokens and isinstance(state, JavaStates):
+            state.has_java_tokens = True
         super().sub_state(state, callback, token)
 
     def _consume_java_expression_tokens(self, token):
