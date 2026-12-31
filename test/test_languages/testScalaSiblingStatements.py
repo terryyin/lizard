@@ -247,6 +247,18 @@ def next(): Unit = ()'''))
                 self.assert_nesting((2, 2), '''
     if (paid) ''' + code)
 
+    def test_statements_after_an_end_marker_with_a_control_character_keep_their_values(self):
+        self.assertEqual([('execute', 0, 0), ('process', 2, 2)], nesting('''object Orders {
+  def execute(using paid: Boolean): Unit =
+    val `if\x85` =
+      ship(order)
+    end if\x85
+  def process(order: Order): Unit = {
+    if (paid) ship(order)
+    if (late) refund(order)
+  }
+}'''))
+
     def test_a_control_character_stays_in_names_and_strings(self):
         source = '''object Orders {
   def max(): Int = 1
@@ -362,12 +374,51 @@ def next(): Unit = ()'''))
                     getattr(function, {'nd': 'max_nesting_depth', 'ns': 'max_nested_structures'}[name])
                     for name in names])
 
-    def assert_nesting(self, expected, body):
+    def test_statements_keep_their_values_when_an_extension_reads_ahead(self):
+        def buffer_all(tokens, _reader):
+            return list(tokens)
+
+        def read_ahead_at_a_brace(tokens, _reader):
+            for token in tokens:
+                yield from (token, next(tokens)) if token == '{' else (token,)
+
+        for processor, body in (
+                (buffer_all, '''
+    if (paid) ship(order)
+    if (late) refund(order)'''),
+                (read_ahead, '''
+    log
+    if (paid) return if
+    ( late ) log'''),
+                (read_ahead_at_a_brace, ''' { item =>
+      ship(item) }
+    if (paid) ship(order)
+    if (late) refund(order)''')):
+            with self.subTest(processor.__name__):
+                self.assert_nesting((2, 2), body, [processor, 'nd', 'ns'])
+
+    def test_an_extension_that_reads_ahead_between_the_nesting_extensions(self):
+        for extensions in (['nd', read_ahead, 'ns'], ['ns', read_ahead, 'nd']):
+            with self.subTest(extensions):
+                self.assert_nesting((2, 2), '''
+    log
+    if (paid) return if
+    ( late ) log''', extensions)
+
+    def assert_nesting(self, expected, body, extensions=('nd', 'ns')):
         source = 'object Orders {\n  def process(order: Order): Unit = {' + body + '\n  }\n}'
-        self.assertEqual([('process',) + expected], nesting(source))
+        self.assertEqual([('process',) + expected], nesting(source, extensions))
 
 
-def nesting(source):
-    analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+def read_ahead(tokens, _reader):
+    previous = next(tokens)
+    for token in tokens:
+        yield previous
+        previous = token
+    yield previous
+
+
+def nesting(source, extensions=('nd', 'ns')):
+    analyzer = FileAnalyzer(get_extensions(list(extensions)))
     functions = analyzer.analyze_source_code('orders.scala', source).function_list
     return [(f.name, f.max_nesting_depth, f.max_nested_structures) for f in functions]
