@@ -65,6 +65,9 @@ class SiblingStatements:
                         # The compiler can use the indentation of the code outside.
                         # A later line in the braces can then belong to this code.
                         scope.has_statements = False
+                elif not lines.indent.startswith(scope.indent):
+                    # A later line can have the indentation again, but belong to this one.
+                    scope.has_statements = False
                 elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
                     self.before_token = (
                         scope.has_statements and not in_head
