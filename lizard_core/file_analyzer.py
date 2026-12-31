@@ -120,7 +120,7 @@ class FileAnalyzer(object):  # pylint: disable=R0903
     def analyze_source_code(self, filename, code):
         context = FileInfoBuilder(filename)
         reader = (get_reader_for(filename) or CLikeReader)(context)
-        tokens = reader.generate_tokens(code)
+        tokens = reader.file_tokens(code)
         defaults = []
         try:
             for processor in self.processors:
