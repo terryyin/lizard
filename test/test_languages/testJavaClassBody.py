@@ -193,6 +193,7 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "static final boolean SMALL = WIDTH < LIMIT, FLAT = HEIGHT < LIMIT;",
             "static final int[] MASKS = { READ << 1, WRITE << 2 };",
             "boolean small = LIMIT < name.indexOf('@');",
+            "boolean small = WIDTH < new int[] { 1, 2 }.length;",
             "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
         ):
             with self.subTest(field=field):
@@ -224,10 +225,12 @@ class TestJavaComparisonInAField(unittest.TestCase):
         post(new Task() { Runnable draw = () -> { if (width < 1) { draw(); } stop(); }; });
     }
     void clear() { post(new Task() { int[] masks = { READ << 1 }; }); }
+    void fill() { post(new Task() { boolean small = WIDTH < new Box() { int[] sizes; }.size(); }); }
     void close() { }
 }""")
         self.assertEqual(
-            [("Texture::redraw", 2, 4, 2, 40), ("Texture::clear", 5, 5, 1, 27), ("Texture::close", 6, 6, 1, 5)],
+            [("Texture::redraw", 2, 4, 2, 40), ("Texture::clear", 5, 5, 1, 27),
+             ("Texture::fill", 6, 6, 1, 36), ("Texture::close", 7, 7, 1, 5)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.token_count) for f in result])
 
     def test_type_arguments_in_a_member_are_not_a_comparison(self):
