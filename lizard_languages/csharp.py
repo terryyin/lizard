@@ -106,14 +106,14 @@ def _mark_switch_arms(tokens):
 # C# reads U+001A and U+FEFF as spaces, and Python does not.
 _MORE_SPACES = "\x1a\ufeff"
 _SPACES = r"[ \t\v\f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000" + _MORE_SPACES + "]*"
-_BRANCH = "[#]" + _SPACES + r"(?:if|elif|else|endif)\b"
+_BRANCH_WORD = "[#]" + _SPACES + r"(?:if|elif|else|endif)\b"
 # Where ``#if`` starts another branch, and where Lizard can hide code in a directive
 # or a comment: C# ends both at more characters than ``\n``, and has no line
 # continuation and no block comment in a directive.
-_DIRECTIVE_BRANCH = re.compile(_BRANCH + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*")
+_DIRECTIVE_BRANCH = re.compile(_BRANCH_WORD + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*")
 # A branch that starts inside a comment or a string: C# reads neither in the code
 # that it skips.
-_BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH
+_BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH_WORD
 _BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
 # A ``?`` before a directive or a comment, or before a string that holds a branch.
 # Besides ``@``, at most one token is in between, of any kind: an extension can make it a
