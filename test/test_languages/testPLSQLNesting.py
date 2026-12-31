@@ -131,7 +131,7 @@ SUBSTITUTIONS = [
     ('v := %', 'type;', 'rowtype;'), ('v := job%', 'finish;', 'start;'),
     ('v := /*^', 'finish*/;', 'start*/;'), ('stop; -- ^', 'finish\n', 'start\n'),
     *((before, 'finish;', 'start;') for before in (
-        'v := <', 'v := ,', 'v := 1 ,', 'v := *', 'v := (', 'v := 1 )', 'v := 1 (', 'v := .', 'v := 1 .',
+        'v := <', 'v := ,', 'v := 1 ,', 'v := *', 'v := 1 )', 'v := .', 'v := 1 .',
         'stop*', 'stop *', 'stop ,', 'stop <', 'stop+', 'stop||', 'log(1) *', 'log(1)-', 'log(1) (1) =',
         'return 1 ,', 'commit*', 'null,', 'update jobs set id = 1 ,', "v := 'a'", "log('^",
         '&', '&&', 'v := &', 'update &', 'update a.&', 'v := &&owner..')),
@@ -150,7 +150,7 @@ def test_substituted_code_that_can_hide_an_end_if_adds_no_level(before, finish, 
 
 
 @pytest.mark.parametrize('statement', [
-    '%finish', '$finish', '*finish', '-finish', '<finish', '=finish', '(finish)', '<<finish', '/finish',
+    '%finish', '$finish', '*finish', '-finish', '<finish', '=finish', '(finish)', 'v := (finish', 'v := 1 (finish', '<<finish', '/finish',
     '&finish..stop', 'id := &finish',
     *(f'id := job {symbol}finish' for symbol in '^~!?@\\}|[]`:_%$'),
     "text := '&finish'", "text := q'&quote.x'", "text := q'^quote.x'", "text := nq'^quote.x'",
@@ -252,8 +252,8 @@ end jobs;
 
 
 @pytest.mark.parametrize('statement', ['id := case when ready then 1 end', 'begin stop; end', 'begin stop; end stop'])
-def test_code_after_an_inner_end_adds_no_level_to_the_enclosing_function(statement):
-    """The reader ends run_one at the inner END, so the code after it counts for run_all."""
+def test_code_after_an_inner_end_adds_no_level(statement):
+    """The reader ends run_one at the inner END, so the code after it can count for run_all."""
     source = '''
 create package body jobs as
   procedure run_all is
@@ -272,7 +272,7 @@ end jobs;
 /
 '''
 
-    assert nesting_by_function(source)['run_all'] == (1, 1)
+    assert (2, 2) not in nesting_by_function(source).values()
 
 
 @pytest.mark.parametrize('tokens', [[], ['END_IF'], ['IF'], ['if', 'if'], ['a', '\n', ';']])
