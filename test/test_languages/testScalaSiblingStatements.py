@@ -97,7 +97,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
     if (paid) 1 else 2''')
 
     def test_a_condition_on_the_next_line_stays_in_its_structure(self):
-        for head, end in (('if', 'then'), ('while', 'do')):
+        for head, end in (('if', 'then'), ('while', 'do'), ('fee = order.end\n    if', 'then')):
             with self.subTest(head):
                 self.assert_nesting((2, 2), '''
     ''' + head + '''
@@ -117,7 +117,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
 
     def test_a_comparison_with_a_negative_number_is_not_a_generator(self):
         self.assert_nesting((1, 1), '''
-    if (paid) ship(fee < -1)
+    if (paid) late = fee < -1
     if (late) refund(order)''')
 
     def test_the_end_of_a_do_while_is_not_a_statement(self):
