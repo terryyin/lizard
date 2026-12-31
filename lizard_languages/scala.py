@@ -3,7 +3,7 @@ Language parser for Scala
 '''
 import re
 from copy import copy
-from itertools import chain, islice, tee
+from itertools import chain, tee
 
 from lizard_core.combining_marks import reading_marks
 from .code_reader import CodeReader
@@ -35,7 +35,7 @@ _DIRECTIVE = re.compile(
 # the start of an XML literal. A digit separator is no Scala, so its `'` can
 # pair with any other. `_has_quote_or_xml` reads these.
 _COMMENT = r"/\*.*?\*/|//[^\n]*|`[^`\r\n]+`"
-_LITERAL = (r'|"(?:(?:\\.|[^"\\])*")?' r"|[\da-fA-F]'[\da-fA-F]|'(?:(?:\\.|[^'\\])*?')?"
+_LITERAL = (r'|"(?:(?:\\.|[^"\\])*")?' r"|\b\d\w*'[\da-fA-F]|'(?:(?:\\.|[^'\\])*?')?"
             r"|\busing\b|(?<=[\s({])<(?=[^\W\d]|[!?])")
 
 
@@ -116,6 +116,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         after_line_break = (1, 2, 2, 1, 2)
         line_start = 1
         follows_end = False
+        # In `end if`, the second word, until the next code shows that it is
+        # the last on its line. Then it is no condition.
+        end_word = None
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 or /% must be adjacent.
@@ -125,6 +128,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             if pending is not None:
                 yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
                 pending = None
+            if end_word is not None:
+                ends_line = _ends_line(token)
+                if not ends_line and (token.isspace() or token.startswith('/*')):
+                    if not token.isspace():
+                        yield token
+                    continue
+                yield code_reader.MemberName(end_word) if ends_line else end_word
+                end_word = None
             if name_part is not None:
                 if name_part == '':
                     if not token.isspace() and not token.startswith(_COMMENT_STARTS):
@@ -145,8 +156,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     token = self._question_mark
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
-                        open_bodies.start_line(
-                            self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
+                        if open_bodies.has_reliable_braces:
+                            open_bodies.start_line(
+                                self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start in (2, 4))
@@ -166,10 +178,10 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if line_start < 3:
                             line_start += 2
                 elif follows_end and not token.startswith(_COMMENT_STARTS):
-                    # In `end if`, the second word is no condition.
                     follows_end = False
-                    if token in _END_MARKERS and _is_last_on_line(copy(tokens)):
-                        token = code_reader.MemberName(token)
+                    if token in _END_MARKERS:
+                        end_word = token
+                        continue
                 elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
@@ -185,6 +197,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 open_bodies.indent = token
         if pending is not None:
             yield pending
+        if end_word is not None:
+            yield code_reader.MemberName(end_word)
 
 
 def _tokens(pattern, source_code, has_delimiters):
@@ -221,14 +235,9 @@ def _is_case_class(tokens):
     return False
 
 
-def _is_last_on_line(tokens):
-    """Whether no code follows on the line. After many comments, assume so."""
-    for token in islice(tokens, 12):
-        if '\n' in token and token.startswith(('\n', '/*')):
-            return True
-        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
-            return False
-    return True
+def _ends_line(token):
+    """Whether no code follows on the line. None follows generated code."""
+    return token.startswith(('\n', '//')) or token.startswith('/*') and ('\n' in token or 'GENERATED CODE' in token)
 
 
 class _LeadingInfixName(str):
