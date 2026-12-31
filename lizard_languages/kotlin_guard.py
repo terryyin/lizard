@@ -5,7 +5,7 @@ _JUMPS = frozenset(('return', 'throw', 'break', 'continue'))
 _KEYWORDS = _JUMPS | {'in', 'is', 'as', 'if', 'else', 'for', 'while', 'do', 'try', 'when'}
 _MEMBER_ACCESS = frozenset(('.', '?.'))
 _BEFORE_OPERAND = _MEMBER_ACCESS | {
-    'return', 'throw', '==', '!=', '===', '!==', '<', '<=', '>=',
+    'return', 'throw', '=', '==', '!=', '===', '!==', '<', '<=', '>=',
     '+', '-', '*', '/', '%', '&&', '||', '?:'}
 _OPERANDS = frozenset((')', ']', 'break', 'continue'))
 _QUOTES = ('"', "'")
@@ -19,7 +19,8 @@ class KotlinGuard:
     so such an `if` on a later line starts the next statement. After
     anything else, the guard may not be over: `return port or` with an
     `if` on the next line, or `return` in brackets, where a line break
-    does not end it."""
+    does not end it. Simple statements between the guard and the `if` are
+    read as part of the guard."""
 
     def __init__(self, context, stops):
         self._context = context
