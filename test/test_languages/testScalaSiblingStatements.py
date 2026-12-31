@@ -83,6 +83,32 @@ class TestScalaSiblingStatements(unittest.TestCase):
     ''' + head + '''
     if (late) refund(order)''')
 
+    def test_a_line_break_in_brackets_before_the_first_line(self):
+        for start in (
+                'if (paid &&\n      late) then\n    ship(order)',
+                'if (paid && /*\n      */ late) then\n    ship(order)',
+                'print(paid, // now\n      late)\n    if paid then return',
+                'print(paid, {\n      late },\n      paid)\n    if paid then return',
+                'print { max(paid,\n      late) }\n    if paid then return',
+                'val fees: Map[Item,\n      Int] = all\n    if paid then return'):
+            with self.subTest(start):
+                self.assert_nesting((2, 2), ' ' + start + '''
+    if late then refund(order)''')
+
+    def test_other_code_before_the_first_line(self):
+        for start in (
+                '// all', 'item =>', '(item, fee) =>', 'print(\n      paid)', 'print(max(paid, late))',
+                'print(\n      max(paid,\n      late))'):
+            with self.subTest(start):
+                self.assert_nesting((1, 1), ' ' + start + '''
+    if (paid) ship(order)
+    if (late) refund(order)''')
+
+    def test_a_form_feed_starts_a_line(self):
+        self.assert_nesting((2, 2), '''\f    if paid then
+        ship(order)
+        if late then refund(order)''')
+
     def test_a_line_with_more_indentation_stays_in_the_body(self):
         self.assert_nesting((2, 2), '''
     if paid then
