@@ -31,24 +31,28 @@ class _OpenBodies(list):
 
     def __init__(self):
         super().__init__()
-        # The number and indentation of the current line, after those of
-        # the closest line above it that can enclose it, and so on.
-        self.enclosing_lines = []
+        # The number of the current line, after that of the closest line above
+        # it that can enclose it, and so on, by (indentation, is_case).
+        self.enclosing_lines = {}
 
     def start_line(self, number, is_case):
         """A line can enclose lines with more indentation. A `case` can
         also enclose lines with the same indentation."""
         lines = self.enclosing_lines
-        while lines and lines[-1][1].startswith(self.indent) and (is_case or lines[-1][1:] != (self.indent, True)):
-            lines.pop()
+        while lines:
+            last = next(reversed(lines))
+            if not last[0].startswith(self.indent) or not is_case and last == (self.indent, True):
+                break
+            lines.popitem()
         # Tabs and spaces can alternate. Then no line ends the others.
-        lines[:] = [line for line in lines if line[1:] != (self.indent, is_case)]
-        lines.append((number, self.indent, is_case))
+        lines.pop((self.indent, is_case), None)
+        lines[self.indent, is_case] = number
 
     def is_enclosed_since(self, number):
         """Whether a line below line `number` can enclose the current code."""
-        lines = self.enclosing_lines
-        return bool(lines) and (lines[-1][2] or len(lines) > 1 and lines[-2][0] > number)
+        lines = reversed(self.enclosing_lines.items())
+        (_, is_case), _ = next(lines, (('', False), 0))
+        return is_case or next(lines, ('', 0))[1] > number
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903

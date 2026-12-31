@@ -2,8 +2,7 @@
 Language parser for Scala
 '''
 import re
-from copy import copy
-from itertools import chain, tee
+from itertools import chain
 
 from lizard_core.combining_marks import reading_marks
 from .code_reader import CodeReader
@@ -99,8 +98,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             delimiters = '|[{}]' + STRING_DELIMITERS if has_delimiters else ''
             literals = reading_marks(re.compile(_COMMENT + delimiters + quotes + _LITERAL, re.S), source_code)
             if not _has_quote_or_xml(_tokens(literals, source_code, has_delimiters)):
-                # Tell preprocess with the first token, which no extension replaces.
-                tokens = chain((_ReliableSource(next(tokens)),), tokens)
+                tokens = chain(_mark_first_code(tokens), tokens)
         return tokens
 
     def preprocess(self, tokens):
@@ -108,14 +106,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
-        # A copy of this iterator reads ahead, but never far.
-        tokens, = tee(tokens, 1)
-        open_bodies.has_reliable_braces = isinstance(next(copy(tokens), None), _ReliableSource)
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3 and 4: after a comment at such a line start.
         after_line_break = (1, 2, 2, 1, 2)
         line_start = 1
-        follows_end = False
+        follows_case = follows_end = False
         # In `end if`, the second word, until the next code shows that it is
         # the last on its line. Then it is no condition.
         end_word = None
@@ -128,6 +123,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             if pending is not None:
                 yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
                 pending = None
+            if follows_case and (token == '\n' or not token.isspace()):
+                open_bodies.start_line(self.context.current_line, token not in ('class', 'object'))
+                follows_case = False
             if end_word is not None:
                 ends_line = _ends_line(token)
                 if not ends_line and (token.isspace() or token.startswith('/*')):
@@ -156,9 +154,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     token = self._question_mark
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
+                        if isinstance(token, _ReliableSource):
+                            open_bodies.has_reliable_braces = True
                         if open_bodies.has_reliable_braces:
-                            open_bodies.start_line(
-                                self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
+                            follows_case = token == 'case'
+                            if not follows_case:
+                                open_bodies.start_line(self.context.current_line, False)
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start in (2, 4))
@@ -210,8 +211,17 @@ def _tokens(pattern, source_code, has_delimiters):
 
 
 class _ReliableSource(str):
-    """The first token of a source with a `using` and no macro quote or XML
+    """The first code token of a source with a `using` and no macro quote or XML
     literal after it. The tokenizer reads neither, so it can lose their braces."""
+
+
+def _mark_first_code(tokens):
+    """The tokens up to the first one that is no space or comment."""
+    for token in tokens:
+        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+            yield _ReliableSource(token)
+            return
+        yield token
 
 
 def _has_quote_or_xml(tokens):
@@ -224,14 +234,6 @@ def _has_quote_or_xml(tokens):
         elif has_using and (token == '<' or token[0] == "'" and (
                 len(token) == 1 or len(token) > 3 and token[1] != '\\')):
             return True
-    return False
-
-
-def _is_case_class(tokens):
-    """Whether `class` or `object` follows `case` on its line."""
-    for token in tokens:
-        if token == '\n' or not token.isspace():
-            return token in ('class', 'object')
     return False
 
 
