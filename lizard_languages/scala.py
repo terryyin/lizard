@@ -25,14 +25,13 @@ _SIGNATURE_TOKENS = (
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
 _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
-# A directive, or a mark after which comment_counter reads no more tokens.
-_DIRECTIVE = re.compile(
-    r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
 # Below the first `using`, the tokenizer can miss or invent a brace or the end
 # of a line. Every such place has one of these: a macro quote, an XML literal,
 # a substitution, a line end that only one of Scala and Lizard sees, or `.5`.
-_UNRELIABLE = re.compile(r"""'|</|/>|<[!?]|\$[{"]|\\\n|\r(?!\n)|\f|(?<!\d)\.\d""")
+# A directive or a mark of generated code acts on the method that is open.
+_UNRELIABLE = re.compile(r"""'|</|/>|<[!?]|\$[{"]|\\\n|\r(?!\n)|\f|(?<!\d)\.\d"""
+                         '|#lizard forgive|GENERATED CODE|DO NOT EDIT')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -164,11 +163,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                                 line_start = 0
                                 continue
                         line_start = 0
-                    else:
-                        if open_bodies and _DIRECTIVE.search(token):
-                            open_bodies[-1].end_body_before_comment()
-                        if line_start < 3:
-                            line_start += 2
+                    elif line_start < 3:
+                        line_start += 2
                 elif follows_end and not token.startswith(_COMMENT_STARTS):
                     follows_end = False
                     if token in _END_MARKERS:
@@ -198,8 +194,8 @@ class _ReliableSource(str):
 
 
 def _marked(tokens, source_code):
-    """The tokens. If nothing below the first `using` can hide a brace, the
-    first code token says so."""
+    """The tokens. If an indented body below the first `using` is safe to
+    read, the first code token says so."""
     start = source_code.find('using')
     if start < 0 or _UNRELIABLE.search(source_code, start):
         return tokens
@@ -216,8 +212,7 @@ def _mark_first_code(tokens):
 
 
 def _ends_line(token):
-    """Whether no code follows on the line. None follows generated code."""
-    return token.startswith(('\n', '//')) or token.startswith('/*') and ('\n' in token or 'GENERATED CODE' in token)
+    return token.startswith(('\n', '//')) or token.startswith('/*') and '\n' in token
 
 
 class _LeadingInfixName(str):

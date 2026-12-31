@@ -294,12 +294,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             if not continues or self._has_more_lines and token not in ('.', 'match'):
                 self._end_function_body()
 
-    def end_body_before_comment(self):
-        """A directive on its own line below the first expression is for
-        the next method, as it is in a body without a `using` clause."""
-        if self._has_more_lines and self._brackets <= 0 and self._state in (self._function_body,):
-            self._end_function_body()
-
     def is_in_indented_body(self):
         return self._margin is not None and self._state in (self._function_body,)
 
