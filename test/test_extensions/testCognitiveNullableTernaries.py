@@ -268,6 +268,7 @@ def test_csharp_branches_with_another_extension(extension, branches):
     "#if DEBUG\n#endif\n return active ? on /* old\n */ : off;",
     "#if DEBUG\n#endif\n return active ? on\n#pragma warning disable\n : off;",
     "#if DEBUG\n#endif\n return active ? on // not in #if DEBUG\n : off;",
+    'return $"{(active ? on /* old */ : off)}";',
 ])
 def test_csharp_ternary_near_a_directive(body):
     assert cogc("Example.cs", """
