@@ -322,20 +322,29 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Quotes) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n')[0])
 
+    def test_string_that_the_tokenizer_reads_as_code(self):
+        # A keyword or a name in backticks is no interpolator. The tokenizer
+        # does not know an interpolator that ends in a combining mark.
+        for value in ('return"${"', 'return"$" + "{"', 'a `b`"${"', 't\u0301"""${"""{"""}"""'):
+            with self.subTest(value=value):
+                self.assertEqual([('f', 1, 2), ('g', 5, 5)], [
+                    (f.name, f.start_line, f.end_line) for f in get_scala_function_list(
+                        'def f(using Int) =\n  val x = 1\n  ' + value + '\nval y = if b then 1 else 2\ndef g() = 0\n')])
+
     def test_comparisons_are_no_xml(self):
         for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"'):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 3, 2)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
 
-    def test_any_apostrophe_or_tag_below_the_clause(self):
+    def test_any_apostrophe_tag_or_substitution_below_the_clause(self):
         # None of these hides a brace. A cheap check cannot tell, so the
         # body ends after its first expression.
         for value in ("'{'", "'['", "'\\''", "'\\u007b'",
                       "// don't '{ <a>\n", '"\'{ <a>"', "/* /* a */ don't '{ <a> */ 1", "`'{ <a>`",
                       '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''', "if'a' == c then 1",
                       "c match { case'a' => 1 }",
-                      't\u0301"${"don\'t"}"', '''s"${f('t)}"''', '1 // </a>'):
+                      't\u0301"${"don\'t"}"', '''s"${f('t)}"''', '1 // </a>', 's"${x}"'):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 2, 1)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
