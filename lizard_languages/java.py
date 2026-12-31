@@ -261,8 +261,6 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             function.long_name = prefix + function.long_name[prefix_length:]
 
     def try_new_function(self, name):
-        if self._reading_comparison:
-            return
         # Don't create a function for record compact constructor
         if self.is_record and name == self.class_name:
             self.in_record_constructor = True
@@ -277,17 +275,20 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.context.current_function.name = f"{self.class_name}::{name}"
 
     def _state_template_in_name(self, token):
+        if self._reading_comparison:
+            self.next(self._state_global, token)
+            return
         if self._template_tokens is None:
             self._template_tokens = []
         self._template_tokens.append(token)
-        if token in (';', '(', '}'):
+        if token in (';', '('):
             self._read_as_comparison()
             return
         super()._state_template_in_name(token)
-        if token == '@':
+        if token in ('@', '\\'):
             # Only an annotation can put a `(` in type arguments, e.g. List<@Size(1) String>.
             self._state = super()._state_template_in_name
-        if token == '@' or not self.br_count:
+        if token in ('@', '\\') or not self.br_count:
             self._template_tokens = None
 
     def _read_as_comparison(self):
@@ -297,7 +298,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self._state = self._state_global
         self._reading_comparison = True
         for token in tokens:
-            self(token)
+            if token:  # A custom token pattern can match an empty string.
+                self(token)
         self._reading_comparison = False
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
