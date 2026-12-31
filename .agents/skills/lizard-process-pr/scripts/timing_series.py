@@ -34,6 +34,23 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
+def read_report(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {
+            "error": BENCHMARK.name + " ended without a report; "
+            "its own message is on standard error"
+        }
+
+
+def decide(report):
+    """Apply RULE to a finished launch; the result goes into its series entry."""
+    if "error" in report:
+        return {"stopped": report["error"]}
+    return {"kept": True}
+
+
 def judge(reports):
     try:
         return combine(reports)
@@ -42,7 +59,7 @@ def judge(reports):
 
 
 def run_series(comparisons, out, launches, load_limit, launch):
-    """Return 0 when every comparison passes, otherwise 1."""
+    """Return 0 when every comparison passes, 1 when one does not, 2 when stopped."""
     out.mkdir(parents=True)
     record = {
         "comparisons": comparisons,
@@ -58,9 +75,16 @@ def run_series(comparisons, out, launches, load_limit, launch):
             name = comparison["name"]
             path = out / ("%s-%02d-%d.json" % (name, number, 1))
             launch(comparison, path)
-            kept[name].append(json.loads(path.read_text()))
-            record["launches"].append({"report": str(path), "kept": True})
+            report = read_report(path)
+            decision = decide(report)
+            record["launches"].append({"report": str(path), **decision})
+            if "stopped" in decision:
+                record["stopped"] = decision["stopped"]
+                write_json(out / "series.json", record)
+                print(json.dumps(record["launches"][-1]))
+                return 2
             write_json(out / "series.json", record)
+            kept[name].append(report)
     passes = True
     for name, reports in kept.items():
         judged = judge(reports)
@@ -92,8 +116,16 @@ def main():
         help="highest 1-minute load average of a quiet machine (default: %(default)s)",
     )
     args = parser.parse_args()
+    comparisons = json.loads(args.comparisons.read_text())
+    if args.launches < MIN_LAUNCHES:
+        parser.error("--launches must be at least %d" % MIN_LAUNCHES)
+    # Names become file names, and those may ignore case.
+    if len({entry["name"].lower() for entry in comparisons}) < len(comparisons):
+        parser.error("each comparison needs its own name, also when case is ignored")
+    if args.out.exists():
+        parser.error("--out exists; choose a new evidence directory")
     return run_series(
-        json.loads(args.comparisons.read_text()),
+        comparisons,
         args.out.resolve(),
         args.launches,
         args.load_limit,

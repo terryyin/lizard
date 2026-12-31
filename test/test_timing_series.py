@@ -1,34 +1,17 @@
-"""Observable contracts of the timing series runner; verdicts are really calculated."""
+"""A whole timing series with scripted launches; its verdicts are really calculated."""
 
 import json
-import os
-import signal
-import subprocess
 import sys
 
 import pytest
 
 from .test_pr_processing_skill import SCRIPTS, launch as launch_report, load_helper
+from .timing_series_helpers import comparison, read, series_record
 
-
-if os.name == "nt":
-    pytest.skip("the timing series runner is POSIX only", allow_module_level=True)
 
 sys.path.insert(0, str(SCRIPTS))  # The runner imports its sibling scripts.
 timing_series = load_helper("timing_series")
 evaluate = load_helper("paired_benchmark").evaluate
-UNREACHABLE_LOAD = 100000  # A real command never waits for the test machine.
-
-
-def comparison(name, **changes):
-    return {
-        "name": name,
-        "baseline": "/old",
-        "candidate": "/new",
-        "corpus": "/corpus",
-        "workload": "api",
-        **changes,
-    }
 
 
 def measured(ratio, **changes):
@@ -55,42 +38,9 @@ def run_series(out, launch, names=("api", "cli")):
     )
 
 
-def read(path):
-    return json.loads(path.read_text())
-
-
 def printed_verdicts(capsys):
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     return {line["comparison"]: line.get("verdict") for line in lines}
-
-
-def run_command(directory, comparisons):
-    """Run the real command; no child outlives the call."""
-    source = directory / "comparisons.json"
-    source.write_text(json.dumps(comparisons))
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            str(SCRIPTS / "timing_series.py"),
-            "--comparisons",
-            str(source),
-            "--out",
-            str(directory / "series"),
-            "--load-limit",
-            str(UNREACHABLE_LOAD),
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        start_new_session=True,
-    )
-    try:
-        process.communicate(timeout=60)
-    finally:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
-    return directory / "series"
 
 
 def test_the_terms_are_recorded_before_the_first_launch_and_never_change(tmp_path):
@@ -99,11 +49,11 @@ def test_the_terms_are_recorded_before_the_first_launch_and_never_change(tmp_pat
     seen = []
 
     def launch(comparison, out_path):
-        seen.append(read(out / "series.json"))
+        seen.append(series_record(out))
         benchmark(comparison, out_path)
 
     run_series(out, launch)
-    before, after = seen[0], read(out / "series.json")
+    before, after = seen[0], series_record(out)
     assert before.pop("launches") == []
     after.pop("launches")
     assert before == {
@@ -131,7 +81,7 @@ def test_a_launch_that_misses_the_bound_is_kept_and_the_series_goes_on(tmp_path)
     out = tmp_path / "series"
     benchmark = Benchmark(api=[measured(1)] * 2 + [missed] + [measured(1)] * 9)
     run_series(out, benchmark, names=["api"])
-    entries = read(out / "series.json")["launches"]
+    entries = series_record(out)["launches"]
     assert [(entry["report"], entry["kept"]) for entry in entries] == [
         (str(path), True) for path in benchmark.launched
     ]
@@ -161,31 +111,3 @@ def test_every_comparison_is_judged_after_one_has_no_verdict(tmp_path, capsys):
 def test_a_series_succeeds_when_every_comparison_passes(tmp_path):
     benchmark = Benchmark(api=[measured(1)] * 12, cli=[measured(1.01)] * 12)
     assert run_series(tmp_path / "series", benchmark) == 0
-
-
-def test_the_command_records_its_input_and_asks_for_12_launches(tmp_path):
-    comparisons = [comparison("api", baseline=str(tmp_path / "absent"))]
-    record = read(run_command(tmp_path, comparisons) / "series.json")
-    assert record["comparisons"] == comparisons
-    assert record["launches_per_comparison"] == 12
-    assert record["load_limit"] == UNREACHABLE_LOAD
-
-
-@pytest.mark.parametrize("extension", [{}, {"extension": "ns"}])
-def test_each_launch_is_a_new_benchmark_process_with_its_arguments(tmp_path, extension):
-    # The absent baseline ends the real benchmark before it measures anything.
-    arguments = {
-        "baseline": str(tmp_path / "absent"),
-        "candidate": str(tmp_path / "new"),
-        "corpus": str(tmp_path / "corpus"),
-        "workload": "cli",
-        **extension,
-    }
-    out = run_command(tmp_path, [{"name": "cli", **arguments}])
-    report = out / "cli-01-1.json"
-    script, *options = read(report)["command"]
-    assert script == str(SCRIPTS / "paired_benchmark.py")
-    assert dict(zip(options[::2], options[1::2])) == {
-        "--out": str(report),
-        **{"--" + name: value for name, value in arguments.items()},
-    }

@@ -57,8 +57,12 @@ Two entry points carry the proof:
 
 Local gates: `AGENTS.md` requires `nix develop -c python -m pytest` before a
 change is complete, and `nix develop -c make` for format checking. Each slice's
-focused check is `nix develop -c python -m pytest test/test_timing_series.py
+focused check is `nix develop -c python -m pytest test/test_timing_series*.py
 test/test_pr_processing_skill.py`.
+
+Layout since slice 2: `run_series` tests are in `test/test_timing_series.py`,
+tests of the real command in `test/test_timing_series_command.py`, and both take
+their Windows skip from `test/timing_series_helpers.py`.
 
 ## Architecture
 
@@ -137,7 +141,7 @@ printed, with exit code 1 when the first is a `confirmed-slowdown`.
 
 ### 2. A launch that cannot run stops the series
 Type: Behavior
-Status: planned
+Status: done
 Proof: the command as a real process with a missing baseline checkout; exit code 2, the report's error on standard output, one launch report on disk.
 
 Behavior: given a comparison whose baseline checkout does not exist → when the
@@ -210,7 +214,7 @@ load reading; slice 3 introduces it and slice 4 adds readings during a launch.
 ### G1. Two comparisons with one name share their report paths
 Reported: slice 1 — "two comparisons with the same name would share report paths"
 Story clause: "When every comparison has its launches, each one is judged by `combine_launches.py`."
-Disposition: receiving slice 2
+Disposition: proved by slice 2: `test/test_timing_series_command.py` `test_unusable_terms_are_refused_before_a_launch`
 
 ### G2. The default load limit has no test
 Reported: slice 1 — "The `--load-limit` default has no test."
@@ -220,4 +224,14 @@ Disposition: receiving slice 3
 ### G3. A launch with an error report is kept until the rule's stop exists
 Reported: slice 1 — "Launch with an error report: it is recorded as `kept` for now and the series runs on."
 Story clause: "stops the series with that reason"
-Disposition: receiving slice 2
+Disposition: proved by slice 2: `test/test_timing_series_command.py` `test_a_launch_that_cannot_run_stops_the_series_with_its_error`
+
+### G4. A report with neither a valid verdict nor an error is kept
+Reported: slice 2 — "a report with verdict `setup-error` but no `error` is still recorded as kept"
+Story clause: "A launch that cannot run for a reason other than load, such as a missing checkout or an empty corpus, stops the series with that reason."
+Disposition: receiving slice 4
+
+### G5. An empty comparisons list succeeds
+Reported: slice 2 — "An empty list exits 0."
+Story clause: "When every comparison has its launches, each one is judged by `combine_launches.py`."
+Disposition: receiving slice 3
