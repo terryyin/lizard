@@ -149,6 +149,13 @@ class TestScalaSiblingStatements(unittest.TestCase):
         self.assert_nesting((2, 2), '''\f    if paid then
         ship(order)
         if late then refund(order)''')
+        for head in ('item\f=>', '\f(item: Item) =>', '(item: Item, /* \f */ fee: Int) =>', 'item /* all */\f=>'):
+            with self.subTest(head):
+                self.assert_nesting((2, 2), ' ' + head + '''
+        print(item)
+    if paid then
+        ship(order)
+        if late then refund(order)''')
 
     def test_a_line_with_more_indentation_stays_in_the_body(self):
         self.assert_nesting((2, 2), '''
