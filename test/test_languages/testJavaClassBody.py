@@ -198,6 +198,7 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "boolean small = WIDTH < new$ && (COUNT >> 1) < LIMIT;",
             "boolean small = WIDTH < COUNT && size$new($new) > 1;",
             "Box<old$new> box; boolean small = WIDTH < LIMIT;",
+            "Box<old$new @Tag []> box; boolean small = WIDTH < LIMIT;",
             "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
             "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
         ):
