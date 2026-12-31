@@ -49,6 +49,8 @@ class PLSQLOpenIfs(CodeStateMachine):
     def _state_global(self, token):
         word = token.lower()
         if not word.strip():
+            if "\r" in word:
+                self.line = 0  # Lizard does not count this line.
             return
         line, self.line = self.line, getattr(self.context, "current_line", 0)
         starts_line = self.line != line
