@@ -325,7 +325,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_characters_and_comparisons_are_no_quotes_or_xml(self):
         for value in ("'{'", "'['", "'\\''", "'\\u007b'", '1 < x', 'a[B <: C]', 'x <- y',
                       "// don't '{ <a>\n", '"\'{ <a>"', "/* /* a */ don't '{ <a> */ 1", "`'{ <a>`",
-                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''', "if'a' == c then 1", "c match { case'a' => 1 }",
+                      '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''', "if'a' == c then 1",
+                      "c match { case'a' => 1 }",
                       't\u0301"${"don\'t"}"', '''s"${f('t)}"'''):
             with self.subTest(value=value):
                 self.assertEqual([('f', 1, 3, 2)], methods(
