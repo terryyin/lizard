@@ -28,7 +28,8 @@ _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 
 # An indented body needs all braces and line ends of the file. The tokenizer can
 # miss or invent one only in a file with a macro quote, an XML literal, a
-# substitution, a line end that only one of Scala and Lizard sees, or `.5`.
+# substitution, a backslash before a line end, a line end that only Scala sees,
+# or `.5`.
 # A directive acts on the method that ends next, so no end may move. Nothing is
 # measured below a mark of generated code. An option in a `//> using` line can
 # turn indentation off.
