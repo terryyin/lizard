@@ -1999,6 +1999,41 @@ int neighbor() { return 0; }
 
                 self.assertIn(("reset", 9), [(fn.name, fn.start_line) for fn in result])
 
+    def test_parenthesis_open_in_each_alternative_around_trailing_return_type(self):
+        source = """template<auto...> struct Tag {};
+int mask = VALUE;
+auto make_tag() -> Tag<Tag<int{1}, VALUE>{}> {
+    return {};
+}
+int neighbor() { return 0; }
+"""
+        value = "\n#if A\n(1\n#else\n(2\n#endif\n)"
+
+        result = get_cpp_function_list(source.replace("VALUE", value))
+
+        self.assertEqual(
+            [("make_tag", 9, 17), ("neighbor", 18, 18)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_body_in_macro_argument_after_comparison_in_trailing_return_type(self):
+        source = """#define BOTH(first, second) first second
+#define ℘(first, second) first second
+template<bool> using Nothing = void;
+CALL
+BEFORE auto reset() -> Nothing<1 < 2> {},
+constexpr bool ready = 2 > 1;)
+int neighbor() { return 0; }
+"""
+        for call in ("BOTH \\", "℘"):
+            for before in ("(", "(constexpr int mask = ~(1);", "(static_assert((2 > 1));",
+                           "(constexpr double ratio = 0.1'2; constexpr char close = ')';"):
+                with self.subTest(call=call, before=before):
+                    result = get_cpp_function_list(source.replace("CALL", call).replace("BEFORE", before))
+
+                    self.assertEqual(
+                        [("reset", 5, 5), ("neighbor", 7, 7)],
+                        [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
     def test_body_with_hidden_bracket_after_open_angle_in_trailing_return_type(self):
         source = """#define END_NOTHING 2>
 #define START_CALL call<int{
