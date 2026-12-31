@@ -4,7 +4,6 @@ Language parser for Scala
 import re
 from itertools import chain
 
-from lizard_core.combining_marks import reading_marks
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
@@ -30,12 +29,9 @@ _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 _DIRECTIVE = re.compile(
     r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
-# What the tokenizer reads as one token and can hide a quote or a brace, and
-# the start of an XML literal. A digit separator is no Scala, so its `'` can
-# pair with any other. `_has_quote_or_xml` reads these.
-_COMMENT = r"/\*.*?\*/|//[^\n]*|`[^`\r\n]+`"
-_LITERAL = (r'|"(?:(?:\\.|[^"\\])*")?' r"|\b\d\w*'[\da-fA-F]|'(?:(?:\\.|[^'\\])*?')?"
-            r"|\busing\b|(?<=[\s({])<(?=[^\W\d]|[!?])")
+# Every macro quote and XML literal has one of these. The tokenizer reads
+# neither, so it can lose their braces.
+_QUOTE_OR_XML = re.compile(r"'|</|/>|<[!?]")
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -73,33 +69,27 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         custom = token_class is not None or addition
-        has_delimiters = False
-        quotes = ''
         # Quoted macro arguments such as `'input` do not start character literals.
         substitution = SUBSTITUTION.search(source_code)
         if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
-            quotes = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])"
-        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + quotes + addition
+            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
+        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
             # Match common separators before trying the signature patterns.
             # A name ending in an underscore or followed by a dollar sign
             # can still be part of an operator definition.
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
-            has_delimiters = bool(substitution or RAW_QUOTES.search(source_code))
-        addition = addition + STRING_DELIMITERS if has_delimiters else r'|""".*?"""(?!")' + addition
-        pattern = compiled_token_pattern(addition, source_code)
-        if custom:
-            # Scala has no preprocessor: '#' is a type projection or an operator.
-            return tokens_in_span(pattern, source_code, 0, len(source_code),
-                                  token_class, macros=False)
-        tokens = _tokens(pattern, source_code, has_delimiters)
-        if 'using' in source_code:
-            delimiters = '|[{}]' + STRING_DELIMITERS if has_delimiters else ''
-            literals = reading_marks(re.compile(_COMMENT + delimiters + quotes + _LITERAL, re.S), source_code)
-            if not _has_quote_or_xml(_tokens(literals, source_code, has_delimiters)):
-                tokens = chain(_mark_first_code(tokens), tokens)
-        return tokens
+            if substitution or RAW_QUOTES.search(source_code):
+                pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
+                return _marked(tokens_with_interpolation(pattern, source_code), source_code)
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition, source_code)
+        if not custom and source_code.count('/*') > 1:
+            return _marked(tokens_with_nested_comments(pattern, source_code), source_code)
+        # Scala has no preprocessor: '#' is a type projection or an operator.
+        tokens = tokens_in_span(pattern, source_code, 0, len(source_code),
+                                token_class, macros=False)
+        return tokens if custom else _marked(tokens, source_code)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -202,17 +192,17 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             yield code_reader.MemberName(end_word)
 
 
-def _tokens(pattern, source_code, has_delimiters):
-    if has_delimiters:
-        return tokens_with_interpolation(pattern, source_code)
-    if source_code.count('/*') > 1:
-        return tokens_with_nested_comments(pattern, source_code)
-    return tokens_in_span(pattern, source_code, 0, len(source_code), macros=False)
-
-
 class _ReliableSource(str):
-    """The first code token of a source with a `using` and no macro quote or XML
-    literal after it. The tokenizer reads neither, so it can lose their braces."""
+    """The first code token of a source with reliable braces."""
+
+
+def _marked(tokens, source_code):
+    """The tokens. If a `using` has no macro quote or XML literal below it,
+    the first code token says so."""
+    start = source_code.find('using')
+    if start < 0 or _QUOTE_OR_XML.search(source_code, start):
+        return tokens
+    return chain(_mark_first_code(tokens), tokens)
 
 
 def _mark_first_code(tokens):
@@ -222,19 +212,6 @@ def _mark_first_code(tokens):
             yield _ReliableSource(token)
             return
         yield token
-
-
-def _has_quote_or_xml(tokens):
-    has_using = False
-    for token in tokens:
-        if token == 'using':
-            has_using = True
-        elif token[0].isalnum():
-            return True
-        elif has_using and (token == '<' or token[0] == "'" and (
-                len(token) == 1 or len(token) > 3 and token[1] != '\\')):
-            return True
-    return False
 
 
 def _ends_line(token):
