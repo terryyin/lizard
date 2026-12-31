@@ -87,6 +87,7 @@ end;
     ('if ready then log(a,b); if urgent then log(a||b); end if; end if;', 2),
     ("if ready then log(q'[don't]'); if urgent then notify; end if; end if;", 2),
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
+    ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
     ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
     ('if ready then log(a,b); end if; if urgent then notify; elsif late then warn; end if;', 1),
@@ -149,10 +150,11 @@ def test_a_substitution_after_for_update_adds_no_level():
 
 @pytest.mark.parametrize('setting', [
     'set define *', 'SET DEF *', "define trace = '--'", "REM don't\nset define *\nREM can't",
+    "column text new_value finish\nselect 't set id = 1; end if; --' text from dual;", 'accept finish',
     'create package jobs as end;\n/\nset define *',
 ])
-def test_a_script_that_selects_a_substitution_symbol_gets_no_level(setting):
-    source = in_package(NESTED.replace('stop', 'id := 1 *finish'))
+def test_a_package_after_other_script_commands_gets_no_level(setting):
+    source = in_package(NESTED.replace('stop', 'update &finish..jobs set id = 1 *finish'))
 
     assert nesting_by_function(setting + '\n' + source)['run_jobs'] == (1, 1)
 
@@ -171,12 +173,27 @@ def test_text_without_a_setting_is_read_as_it_is(statement, expected):
 @pytest.mark.parametrize('source', [
     'create procedure run_jobs as begin if @a = 1 merge jobs using ids on (id = 1) when matched then delete; '
     'if @a = 2 merge jobs using ids on (id = 2) when matched then delete; end',
+    'create procedure run_jobs @package int as begin select @package body; if @a = 1 merge jobs using ids on (id = 1) '
+    'when matched then delete; if @a = 2 merge jobs using ids on (id = 2) when matched then delete; end',
     in_package('stop;') + 'drop table if exists jobs;\n' + in_package('case when ready then stop; end case; ' + FLAT),
-    in_package(FLAT.replace('end if', 'end /* ready */ if', 1)),
+    in_package('begin begin ' + FLAT.replace('end if', 'end /* ready */ if', 1) + ' end; end;'),
+    in_package('begin begin ' + FLAT.replace('end if', 'end\nif', 1) + ' end; end;'),
     in_package('if ready then case when urgent then notify; end case; end if;'),
 ])
 def test_an_if_outside_another_if_adds_no_level(source):
     assert max(structures for _, structures in nesting_by_function(source).values()) == 1
+
+
+@pytest.mark.parametrize('source', [
+    'create package body jobs as begin\n' + FLAT.replace('end if', 'end /* ready */ if', 1) + '\nend;\n/\n',
+    in_package(FLAT) + 'REM if ready then stop;\nREM if urgent then stop;\n',
+])
+def test_code_outside_a_function_has_no_nested_if(source):
+    analyzer = FileAnalyzer(get_extensions(['nd', 'ns', 'outside']))
+
+    functions = analyzer.analyze_source_code('jobs.pkb', source).function_list
+
+    assert max(function.max_nested_structures for function in functions) == 1
 
 
 @pytest.mark.parametrize('tokens', [[], [''], ['END_IF'], ['IF'], ['create', 'package', '']])
