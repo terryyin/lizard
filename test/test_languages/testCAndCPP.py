@@ -2081,8 +2081,8 @@ int neighbor() { return 0; }
         for call in (
                 "KEEP \\\n(", "KEEP \\\n(/\\\n/ )\n", "double ratio = 0.1'2; KEEP(int n = 1'0;"):
             for rest in (">;", "int>;", "int>; char close = ')';", "int>; /* ) */", "int>; #",
-                         'int>; const char* text = R"()\\\n"//)";', "int>; /\\\f\n/ (\n", "int>; // text\r",
-                         "int>; //\r/*\n(\n*/"):
+                         'int>; const char* text = R"()\\\n"//)";', "int>; /\\\f\n/ (\n", "int>; /\\ \n/ (\n",
+                         "int>; /??/ \n/ (\n", "int>; // text\r", "int>; //\r/*\n(\n*/"):
                 with self.subTest(call=call, rest=rest):
                     result = get_cpp_function_list(source.replace("CALL", call).replace("REST", rest))
 
