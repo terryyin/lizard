@@ -215,6 +215,10 @@ def test_an_if_outside_another_if_adds_no_level(source):
     'into id from jobs; ' + FLAT + ' end;\n/\n',
     'create package body jobs as cursor ids is (select 1, 2 from dual) union select abs(1) loop, x$loop if from dual; '
     'begin ' + FLAT + ' end;\n/\n',
+    'create package body jobs as begin if ready then stop;\n.\n'
+    'create package body jobs as begin if urgent then notify; end if; end;\n/\n',
+    'create package body jobs as begin if ready then stop;\n/\n'
+    'create package body jobs as begin if urgent then notify; end if; end;\n/\n',
     in_package(FLAT) + 'REM if ready then stop;\nREM if urgent then stop;\n',
 ])
 def test_code_outside_a_function_has_no_nested_if(source):
