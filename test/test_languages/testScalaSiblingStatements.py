@@ -374,31 +374,34 @@ def next(): Unit = ()'''))
                     getattr(function, {'nd': 'max_nesting_depth', 'ns': 'max_nested_structures'}[name])
                     for name in names])
 
-    def test_statements_keep_their_values_when_an_extension_reads_ahead(self):
+    def test_an_extension_that_returns_a_list(self):
+        passed_on = []
+
         def buffer_all(tokens, _reader):
             return list(tokens)
 
+        def record(tokens, _reader):
+            for token in tokens:
+                passed_on.append(token)
+                yield token
+
+        source = 'def pay(): Unit = {\n}'
+        self.assertEqual([('pay', 0, 0)], nesting(source, [buffer_all, 'nd', 'ns', record]))
+        self.assertEqual(['def', 'pay', '(', ')', ':', 'Unit', '=', '{', '}'], passed_on)
+
+    def test_an_extension_that_reads_the_second_of_two_braces_ahead(self):
         def read_ahead_at_a_brace(tokens, _reader):
             for token in tokens:
                 yield from (token, next(tokens)) if token == '{' else (token,)
 
-        for processor, body in (
-                (buffer_all, '''
-    if (paid) ship(order)
-    if (late) refund(order)'''),
-                (read_ahead, '''
-    log
-    if (paid) return if
-    ( late ) log'''),
-                (read_ahead_at_a_brace, ''' { item =>
+        self.assertEqual([('process', 2, 2)], nesting('''def process(order: Order): Unit = { { item =>
       ship(item) }
     if (paid) ship(order)
-    if (late) refund(order)''')):
-            with self.subTest(processor.__name__):
-                self.assert_nesting((2, 2), body, [processor, 'nd', 'ns'])
+    if (late) refund(order)
+}''', [read_ahead_at_a_brace, 'nd', 'ns']))
 
-    def test_an_extension_that_reads_ahead_between_the_nesting_extensions(self):
-        for extensions in (['nd', read_ahead, 'ns'], ['ns', read_ahead, 'nd']):
+    def test_an_extension_that_reads_ahead(self):
+        for extensions in ([read_ahead, 'nd', 'ns'], ['nd', read_ahead, 'ns'], ['ns', read_ahead, 'nd']):
             with self.subTest(extensions):
                 self.assert_nesting((2, 2), '''
     log
