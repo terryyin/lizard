@@ -1663,10 +1663,11 @@ auto make_box(bool ready) -> decltype(Box{}) {
 
     def test_braced_template_argument_in_trailing_return_type(self):
         source = """template<class T> struct Box { T value; };
-template<auto Value> struct Tag {};
-template<bool, class T> struct Select {};
-auto declare_tag() -> Tag<ARGUMENT>;
-auto make_tag(bool ready) -> Tag<ARGUMENT> {
+struct Yes { constexpr operator bool() const { return true; } };
+template<auto...> struct Tag {};
+template<bool, class T> struct Select { using type = T; };
+auto declare_tag() -> RETURN_TYPE;
+auto make_tag(bool ready) -> RETURN_TYPE {
     if (ready) { return {}; }
     return {};
 }
@@ -1674,16 +1675,18 @@ template<int Size>
 auto compare() -> Select<Size < 4, int> { return {}; }
 int neighbor() { return 0; }
 """
-        for argument in (
-                "Box{1}", "Box<int>{true}", "Box{'a'}", "Box{1} /* version */", "Box{1}, Box{-2}, int{}",
-                "Box<int>{}, 2", "typename Box<int{1}>::type", "Box<int>{}\n, std::vector<int>\n"):
-            with self.subTest(argument=argument):
-                result = get_cpp_function_list(source.replace("ARGUMENT", argument))
+        for return_type in (
+                "Tag<Box{1}>", "Tag<Box<int>{true}>", "Tag<Box{'a'}>", "Tag<Box{1} /* version */>",
+                "Tag<Box{1}, Box{-2}, int{}>", "Tag<Box<int>{}, 2>", "typename Select<Yes{}, const ::Yes>::type",
+                "Select<Yes{}\n, Box<int>\n>"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
 
-                lines = argument.count("\n")
-                start, end = 5 + lines, 8 + 2 * lines
+                lines = return_type.count("\n")
+                start, end = 6 + lines, 9 + 2 * lines
                 self.assertEqual(
-                    [("make_tag", start, end, 2), ("compare", end + 2, end + 2, 1), ("neighbor", end + 3, end + 3, 1)],
+                    [("Yes::operator bool", 2, 2, 1), ("make_tag", start, end, 2),
+                     ("compare", end + 2, end + 2, 1), ("neighbor", end + 3, end + 3, 1)],
                     [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
                 )
 
@@ -1804,11 +1807,12 @@ class Test_Preprocessing(unittest.TestCase):
         for subscript in ("[0]", "<:0:>", "[0:>"):
             with self.subTest(subscript=subscript):
                 result = get_cpp_function_list(
+                    "int data[3];\n"
                     "auto first() -> decltype(data" + subscript + ") { return data[0]; }\n"
                     "int neighbor() { return 7; }\n")
 
                 self.assertEqual(
-                    [("first", 1, 1), ("neighbor", 2, 2)],
+                    [("first", 2, 2), ("neighbor", 3, 3)],
                     [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_unclear_brace_in_trailing_return_type(self):
@@ -1830,6 +1834,17 @@ int neighbor() { return 0; }
 
                 self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
 
+    def test_long_trailing_return_type_after_braced_argument(self):
+        source = """struct Text {};
+template<int, class...> struct Tag {};
+auto make_tag() -> Tag<int{1}ARGUMENTS> const { return {}; }
+int neighbor() { return 0; }
+"""
+
+        result = get_cpp_function_list(source.replace("ARGUMENTS", ", const ::Text" * 40))
+
+        self.assertEqual(["make_tag", "neighbor"], [fn.name for fn in result])
+
     def test_empty_body_in_macro_call_after_trailing_return_type(self):
         source = """#define KEEP(first, ...) first
 template<auto...> struct Tag {};
@@ -1839,7 +1854,7 @@ int neighbor() { return 0; }
         for call in (
                 "KEEP \\\n(", "KEEP \\\n(/\\\n/ )\n", "double ratio = 0.1'2; KEEP(int n = 1'0;"):
             for rest in (">;", "int>;", "int>; char close = ')';", "int>; /* ) */", "int>; #",
-                         'int>; const char* text = "\'" R"(\n#)";'):
+                         'int>; const char* text = R"()\\\n"//)";'):
                 with self.subTest(call=call, rest=rest):
                     result = get_cpp_function_list(source.replace("CALL", call).replace("REST", rest))
 
