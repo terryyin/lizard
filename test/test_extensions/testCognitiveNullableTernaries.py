@@ -72,20 +72,32 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
         }""" % directives) == [0, 0]
 
 
+def read_ahead(tokens, _):
+    for token in tokens:
+        following = list(islice(tokens, 2)) if token == "?" else ()
+        yield token
+        for held in following:
+            yield held
+
+
+class ReadSource:
+    """An extension that gets the tokens before the reader's preprocessing."""
+
+    ordering_index = 0
+
+    def __call__(self, tokens, _):
+        for token in tokens:
+            yield token
+
+
+@pytest.mark.parametrize("extension", [read_ahead, ReadSource()])
 @pytest.mark.parametrize("branches", [
     "value, out int? size\n#else\n: 42",
     "value as int?\n#else\nlimit: 42",
     "value as int?\n#else\n/* new */ limit: 42",
 ])
-def test_csharp_branches_with_an_extension_that_reads_ahead(branches):
-    def read_ahead(tokens, _):
-        for token in tokens:
-            following = list(islice(tokens, 2)) if token == "?" else ()
-            yield token
-            for held in following:
-                yield held
-
-    analyze = FileAnalyzer(get_extensions([read_ahead, "cognitive"]))
+def test_csharp_branches_with_another_extension(extension, branches):
+    analyze = FileAnalyzer(get_extensions([extension, "cognitive"]))
     result = analyze.analyze_source_code("Example.cs", """
         class Example {
             object Run() {
