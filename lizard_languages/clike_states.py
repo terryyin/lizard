@@ -12,15 +12,14 @@ CPP_CONDITIONAL_DIRECTIVES = CPP_CONDITIONAL_START | {"elif", "elifdef", "elifnd
 _VALUE = r"(?:\.?\d[\w.]*(?![\w.])|(?:true|false|nullptr)\b|(?<!\w)'(?:\\.|[^'\\\n])'|[ \t,+-])"
 _VALUES_TOKEN = re.compile(_VALUE + "+$")
 _ARGUMENT = r"\{" + _VALUE + r"*\}"
+_NAME = r"(?!(?:const|typename|template)\b)\w+"
 _ARGUMENT_AND_REST_OF_TYPE = re.compile(
-    _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\s+)?(?:::\s*)?\w+|::\s*(?:template\s+)?\w+|>|\.\.\.|[*&]|" +
-    _ARGUMENT + r"(?=\s*[>,])))*\s*>(?:\s*::\s*\w+)?[\s*&]*[{;]")
-_LINE_SPLICE = re.compile(r"\\[ \t\r]*\n")
-_COMMENT_OR_LITERAL = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|(?<!\w)\.?\d(?:[eEpP][+-]|'\w|[\w.])*|"""
-    r"""(?<!\w)(?:u8|[uUL])?R"(?P<delimiter>[^\s()\\]{0,16})\(.*?\)(?P=delimiter)"|"""
-    r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
-# An open comment or quote, or a # that does not start a directive.
+    _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\b\s*)*(?:::\s*)?" + _NAME +
+    r"|::\s*(?:template\b\s*)?" + _NAME + r"|>|\.\.\.|[*&]|" + _ARGUMENT + r"(?=\s*[>,])))*"
+    r"\s*>(?:\s*::\s*" + _NAME + r")?[\s*&]*[{;]")
+_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+_LINE_SPLICE = re.compile(r"(?:\\|\?\?/)[ \t\r]*\n")
+# An open comment, a quote, or a # that does not start a directive.
 _UNCLEAR_CODE = re.compile(r"""/\*|["']|^[^\S\n]*[^\s#][^\n]*#""", re.M)
 _LONGEST_LOOK_AHEAD = 20000
 
@@ -32,6 +31,7 @@ def starts_return_argument(tokens):
     More of a type can follow a body only inside a macro call. Then the call
     still has to close, and no directive can come before that.
     """
+    tokens = _limit(tokens)
     text = "{"
     for token in tokens:
         text += token
@@ -49,15 +49,25 @@ def starts_return_argument(tokens):
         text += "#" if token[0] == "#" else token
         if token[0] == "#" or token == ";" and not is_empty:
             break
-        if len(text) > _LONGEST_LOOK_AHEAD:
-            return False
-    # The tokenizer can misread a number or a spliced comment, so read the text again.
-    code = _COMMENT_OR_LITERAL.sub(
-        lambda match: " " if match.group().startswith("/") else "0", _LINE_SPLICE.sub("", text))
+    if _LINE_SPLICE.search(text):
+        return False
+    code = _COMMENT.sub(" ", text)
     argument = _ARGUMENT_AND_REST_OF_TYPE.match(code)
     if argument is None or argument.group().count(">") <= argument.group().count("<"):
         return False
-    return not is_empty or not ("??/" in text or _UNCLEAR_CODE.search(code) or _closes_outer_parenthesis(code))
+    # The tokenizer can misread a quote, so an empty brace is the body if one follows.
+    return not is_empty or not (_UNCLEAR_CODE.search(code) or _closes_outer_parenthesis(code))
+
+
+def _limit(tokens):
+    """The first tokens. A line splice, which stops the check, replaces the rest."""
+    length = 0
+    for token in tokens:
+        length += len(token)
+        if length > _LONGEST_LOOK_AHEAD:
+            yield "\\\n"
+            return
+        yield token
 
 
 def _closes_outer_parenthesis(code):
