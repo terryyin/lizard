@@ -303,7 +303,7 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
         # The tokenizer can lose a brace of these.
         for value in ("'{ $x }", "'[Int]", "'{ 1 }; val c = 'c'", "'{\n  1 }\nval c = 'c'",
                       '<a>http://a.b</a>', '{ <br/> }', 'foo(<!-- a -->)',
-                      '''s"${g("a", '{ x })}"''', '''s"${<a>b</a>}"'''):
+                      '''s"${g("a", '{ x })}"''', '''s"${<a>b</a>}"''', '''"//${'{ 1 }}'''):
             with self.subTest(value=value):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Quotes) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n')[0])
