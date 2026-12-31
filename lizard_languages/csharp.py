@@ -120,18 +120,17 @@ _BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
 # ``R"`` starts a C++ raw string, which can join a name and a string.
 _SPLIT_QUESTION = re.compile(r"""
     \?\s*(?:
-        (?: [^\s?:;,.(){}"'/#]+         # a word or an operator
-          | [;,.(){/]+ | ["']
-          | \.?\d[\w.'+-]*
-          | [$@]*"(?:[^"\\]|\\.)*"
-          | [$@]*@[$@]*"[^"]*"
-          | '(?:[^'\\]|\\.)*'
-        )?
-        \s*(?:[#]|//|/\*|R")
+        (?:(?: [^\s?:;,.(){}"'/#]+      # a word or an operator
+             | [;,.(){/]+ | ["']
+             | \.?\d[\w.'+-]*
+             | \$*"(?:[^"\\]|\\.)*"
+             | \$*@[$@]*"[^"]*"
+             | '(?:[^'\\]|\\.)*'
+        )\s*)?(?:[#]|//|/\*|R")
       | [:}]                            # the text after an interpolation hole
-      | <[\w\s.,@\[\]<>]*\?             # a type argument list can be one token
-      | [$@]*"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
-      | [$@]*@[$@]*"[^"]*(?:""|%(branch)s)
+      | <[^?;(){}"'/#]*\?               # a type argument list can be one token
+      | \$*"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
+      | \$*@[$@]*"[^"]*(?:""|%(branch)s)
       | '(?:[^'\\]|\\.)*\\?%(branch)s
     )""" % {'branch': _BRANCH_LINE}, re.X | re.S)
 
@@ -226,8 +225,9 @@ class CSharpReader(CLikeReader):
             elif names < 2:
                 if token.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(token, previous)
-                elif not token.isspace():
-                    names += 1
+                elif not (token.isspace() or
+                          previous == '@' and token.isidentifier()):
+                    names += 1      # ``@size`` is one name
                     if names == 1:
                         split = split or _BRANCH_IN_TOKEN.search(token)
                     elif token == ':' and split:
