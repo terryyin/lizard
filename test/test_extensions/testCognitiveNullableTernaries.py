@@ -160,15 +160,17 @@ class Space:
         return True
 
 
-class Keyword(str, Enum):
-    join = "join"       # Python 3.8 also gives this for ``Keyword.join.join``
+class Comment(str):
+    """A string with a method that accepts less than the usual one."""
+    def startswith(self, prefix):
+        return self.lower().startswith(prefix.lower())
 
 
 @pytest.mark.parametrize("middle, change", [
     ("@size", lambda token: "" if token == "size" else token),
     ("1", lambda token: UserString(token) if token == "1" else token),
     ("1", lambda token: Space() if token == " " else token),
-    ("join", lambda token: Keyword.join if token == "join" else token),
+    ("/* one */ 1", lambda token: Comment(token) if token == "/* one */" else token),
 ])
 def test_csharp_ternary_with_tokens_that_an_extension_replaces(middle, change):
     class ReplaceTokens(ReadSource):
