@@ -1964,6 +1964,8 @@ int neighbor() { return 0; }
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
 
     def test_memory_for_long_space_in_body_after_trailing_return_type(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("Another memory trace is active.")
         source = "auto reset() -> void {" + " " * 500000 + "}\n"
 
         tracemalloc.start()
