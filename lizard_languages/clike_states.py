@@ -109,8 +109,8 @@ def _next_return_groups(groups, token):
 
 
 _RETURN_GROUP_END = {"(": ")", "[": "]", "{": "}", "<": ">"}
-# A number, an operator, a bracket, a constant, or quoted text without punctuation.
-_PLAIN_VALUE = re.compile(r"""[\d.,:?!~^&|=<>+\-*/%(){}\[\]]|(?:true|false|nullptr|(['"])[\w ]*\1)$""")
+# A number, an operator, a bracket, a constant, or quoted text without spaces or punctuation.
+_PLAIN_VALUE = re.compile(r"""[\d.,:?!~^&|=<>+\-*/%(){}\[\]]|(?:true|false|nullptr|(['"])\w*\1)$""")
 _TYPE_OR_BODY_TOKEN = re.compile(r"\w|::|&|[*<([={;]$")
 
 
