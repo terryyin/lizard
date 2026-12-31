@@ -89,8 +89,8 @@ end;
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
-    ('if ready then stop; for job in (select id from jobs) loop if urgent then stop; if late then warn; end if; end if; '
-     'end loop; end if;', 3),
+    ('if ready then stop; for job in (select id from jobs) loop if urgent then stop; '
+     'if late then warn; end if; end if; end loop; end if;', 3),
     ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
     ('if ready then log(a,b); end if; if urgent then notify; elsif late then warn; end if;', 1),
