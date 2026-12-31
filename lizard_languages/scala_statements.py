@@ -57,8 +57,10 @@ class SiblingStatements:
         line = 0
         previous = '{'
         in_head = False
+        tokens = iter(tokens)
         for token in tokens:
-            if lines.has_letter_as_space:
+            # An extension that reads ahead moves the lines away from this token.
+            if token is not lines.passed_on or lines.has_letter_as_space:
                 yield token
                 break
             scope = scopes[-1]
@@ -81,6 +83,8 @@ class SiblingStatements:
                         and not (token == 'while' and scope.has_do)
                         and _AFTER_KEYWORD.match(next(copy(lines.following), '\n')))
             yield token
+            # The next token has to be a new one, also if it is equal.
+            lines.passed_on = None
             if self.before_token or token == ';':
                 scope.has_for = False
             self.before_token = in_head = False

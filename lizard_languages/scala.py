@@ -126,7 +126,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         pending = None
         for token in tokens:
             if pending is not None:
-                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                open_bodies.passed_on = _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                yield open_bodies.passed_on
                 pending = None
             if follows_case and (token == '\n' or not token.isspace()):
                 open_bodies.start_line(self.context.current_line, token not in ('class', 'object'))
@@ -136,8 +137,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if not ends_line and (token.isspace() or token.startswith('/*')):
                     if not token.isspace():
                         yield token
+                    elif '\x85' in token:
+                        open_bodies.has_letter_as_space = True
                     continue
-                yield code_reader.MemberName(end_word) if ends_line else end_word
+                open_bodies.passed_on = code_reader.MemberName(end_word) if ends_line else end_word
+                yield open_bodies.passed_on
                 end_word = None
             if name_part is not None:
                 if name_part == '':
@@ -148,7 +152,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 elif (token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token))
                       or _symbolic_suffix(name_part) and _symbolic_suffix(token)):
                     name_part = token
-                    yield _NameContinuation(token)
+                    open_bodies.passed_on = _NameContinuation(token)
+                    yield open_bodies.passed_on
                     continue
                 else:
                     name_part = None
@@ -192,6 +197,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start > 2 and '\n' in token:
                     last_line = token.rpartition('\n')[2]
                     open_bodies.indent = last_line[:-len(last_line.lstrip())]
+                open_bodies.passed_on = token
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
