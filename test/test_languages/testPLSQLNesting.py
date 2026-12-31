@@ -197,6 +197,8 @@ def test_text_without_a_setting_is_read_as_it_is(statement, expected):
     in_package('select id if into id from jobs; ' + FLAT),
     in_package('select x$loop if into id from jobs; ' + FLAT),
     in_package('select abs(1) loop, x$loop if into id, b from jobs; ' + FLAT),
+    in_package('for job in (select id from jobs) loop stop; end loop; select loop, x$loop if into id, b from jobs; '
+               + FLAT),
     in_package('select 1 into id from jobs loop where 2 > if; ' + FLAT),
     in_package('select 1 into id from (select 1 from jobs) loop where 2 > if; ' + FLAT),
 ])
