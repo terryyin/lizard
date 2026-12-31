@@ -4,14 +4,13 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
-from collections import deque
 from types import GeneratorType
 from weakref import WeakSet
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
-from .clike_states import ReturnArgumentBrace, starts_return_argument
+from .clike_states import ReturnArgumentBrace, ReturnTypeLookAhead
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -114,8 +113,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         tilde = False
         function_reader = self._reader_of_return_braces(tokens)
         tokens = iter(tokens)
-        # The tokens read ahead at a return type's brace, before their real turn.
-        ahead = deque()
+        return_types = ReturnTypeLookAhead(tokens)
+        ahead = return_types.ahead
         while True:
             for token in itertools.chain(_drain(ahead), tokens) if ahead else tokens:
                 if token == '~':
@@ -144,8 +143,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         if directive in MacroPrefixDefinitions.DIRECTIVES:
                             self._read_macro_directive(directive, macro.group(2))
                     elif token == '{' and function_reader and function_reader.expects_return_brace():
-                        is_argument = starts_return_argument(_look_ahead(ahead, tokens))
-                        yield ReturnArgumentBrace(token) if is_argument else token
+                        yield ReturnArgumentBrace(token) if return_types.starts_argument() else token
                         break
                     else:
                         yield token
@@ -165,13 +163,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 if isinstance(state, CppStates):
                     return state
         return None
-
-
-def _look_ahead(ahead, tokens):
-    yield from ahead
-    for token in tokens:
-        ahead.append(token)
-        yield token
 
 
 def _drain(ahead):
