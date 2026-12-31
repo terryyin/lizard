@@ -153,11 +153,11 @@ class TestScalaSiblingStatements(unittest.TestCase):
     if late => refund(order)
     }''')
 
-    def test_statements_after_a_character_end(self):
-        for character in ("'a'", "'\\''", "'\\u0041'", "'{'"):
-            with self.subTest(character):
+    def test_an_apostrophe_that_hides_no_code_has_no_effect(self):
+        for value in ("'a'", "'\\''", "'\\u0041'", "'{'", 's"${fee}", \'ready'):
+            with self.subTest(value):
                 self.assert_nesting((1, 1), '''
-    if (paid) print(''' + character + ''')
+    if (paid) print(''' + value + ''')
     if (late) refund(order)''')
 
     def test_a_line_of_xml_text_is_not_a_statement(self):
