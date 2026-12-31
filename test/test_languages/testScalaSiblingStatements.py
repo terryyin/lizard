@@ -99,6 +99,14 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
 
+    def test_a_line_with_less_indentation_after_a_lambda_head(self):
+        self.assert_nesting((2, 2), ''' (item: Item,
+      fee: Int) =>
+        print(item)
+    if paid then
+      print(fee)
+        if late then refund(item)''')
+
     def test_a_callback_on_the_line_of_the_brace(self):
         for start in ('orders(paid,\n      late) foreach: item =>', 'foreach[Item,\n      Fee]: item =>'):
             with self.subTest(start):
