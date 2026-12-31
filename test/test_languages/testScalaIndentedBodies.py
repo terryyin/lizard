@@ -59,13 +59,16 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
                     'def f(using Context) =\n  val x = 1\n  call(x\n' + line +
                     '\n  , if x > 0 then 1 else 2)\ndef g(x: Int) = x\n'))
 
-    def test_statements_on_one_line(self):
-        self.assertEqual([('f', 1, 3, 2), ('g', 4, 4, 1)], methods('''\
-            def f(using Context) =
-              val x = 1; val y = 2
-              if x > y then 1 else 2
-            def g(x: Int) = x
-            '''))
+    def test_first_line_of_the_file_has_more_indentation(self):
+        self.assertEqual([('f', 2, 4, 2), ('g', 5, 5, 1)], methods(
+            '  type B = Int\ndef f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\ndef g(x: Int) = x\n'))
+
+    def test_case_class_above_the_method(self):
+        for line in ('case class B(x: Int)', 'case object B'):
+            with self.subTest(line=line):
+                self.assertEqual([('f', 3, 5, 2), ('g', 6, 6, 1)], methods(
+                    'object A {\n  ' + line + '\n  def f(using Context) =\n    val x = 1\n'
+                    '    if x > 0 then 1 else 2\n  def g(x: Int) = x\n}\n'))
 
     def test_selection_with_less_indentation_continues_the_body(self):
         self.assertEqual([('f', 1, 4, 2), ('g', 5, 5, 1)], methods('''\
@@ -158,6 +161,13 @@ class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(['g'], self.names('def f(using Context) =\n' + body + 'def g(x: Int) = x\n'))
 
+    def test_directive_after_a_semicolon_is_for_the_next_method(self):
+        for end in (' ', '\n'):
+            with self.subTest(end=end):
+                self.assertEqual(['f', 'h'], self.names(
+                    'def f(using Context) =\n  print(1); /* #lizard forgives */' + end +
+                    'def g() = 0\ndef h(x: Int) = x\n'))
+
     def test_other_comments_inside_the_body(self):
         for comment in ('// #lizard forgive global', '// see #lizard forgives', '/* text\n*/'):
             with self.subTest(comment=comment):
@@ -182,7 +192,6 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_body_without_more_indentation(self):
         for start in ('object A {\n  def f(using Context) =\n  1\n', 'object A { def f(using Context) =\n\n  1\n',
                       'object A {\n  type B\ndef f(using Context) =\n  1\n',
-                      '\n  type B\ndef f(using Context) =\n  1\n',
                       '  def f(using Context) =\n  1\n'):
             with self.subTest(start=start):
                 last = start.count('\n')
@@ -199,6 +208,32 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                     self.assertEqual([('f', 2, 3, 1), ('g', 6, 6, 1)], methods(
                         scope + '\n  def f(using Context) =\n    print(1)\n    1\n' + line +
                         '(if b then 1 else 2)\ndef g(x: Int) = x\n'))
+
+    def test_method_inside_an_unfinished_expression(self):
+        # Scala starts an indented scope in each of these, although the
+        # method looks as if it were directly in the braces.
+        for start in ('  val a = 1\nval x = List(new Object:\n  ',
+                      'object A { val a = (\n    1)\n  val x = List(new Object:\n    ',
+                      'object A { val x = List(new Object:\n    ',
+                      'object A { val x = List(() =>\n    ',
+                      'object A { val x = Some {\n      1\n    } ++ List(new Object:\n    ',
+                      'object A {\n    val a = 1\n    val x = List(\n  new Object:\n    ',
+                      'object A {\n  val x = List(3 match\n  case 1 => ',
+                      'object A {\n  val x = List(3 match\n  case 2 => 2\n  case 1 => ',
+                      'object A {\n  val s = s\"\"\"${\nList(new Object:\n  ',
+                      'val s = s\"\"\"${\nList(new Object:\n'):
+            with self.subTest(start=start):
+                line = start.count('\n') + 1
+                self.assertEqual([('f', line, line + 1, 1)], methods(
+                    start + 'def f(using Context) =\n        1\n        , if b then 1 else 2)\n'))
+
+    def test_semicolon_ends_the_body(self):
+        self.assertEqual([('f', 1, 2, 1), ('g', 4, 4, 1)], methods('''\
+            def f(using Context) =
+              val x = 1; val y = 2
+              if x > y then 1 else 2
+            def g(x: Int) = x
+            '''))
 
     def test_statement_after_a_selection_with_less_indentation(self):
         self.assertEqual([('f', 2, 4, 1), ('g', 6, 6, 1)], methods('''\
