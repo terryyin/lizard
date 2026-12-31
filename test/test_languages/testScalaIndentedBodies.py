@@ -315,21 +315,29 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
     def test_file_with_a_macro_quote_or_an_xml_literal(self):
         # The tokenizer can lose a brace of these.
         for value in ("'{ $x }", "'[Int]", "'{ 1 }; val c = 'c'", "'{\n  1 }\nval c = 'c'",
-                      '<a>http://a.b</a>', '{ <br/> }', 'foo(<!-- a -->)',
+                      '<a>http://a.b</a>', '{ <br/> }', 'foo(<!-- a -->)', '<?a {?>', '<![CDATA[{]]>',
                       '''s"${g("a", '{ x })}"''', '''s"${<a>b</a>}"''', '''"//${'{ 1 }}''',
                       't\u0301"${\'{1}}" // \'', 't\u0301"${<a>}</a>}" // \'\ndef g() = 0'):
             with self.subTest(value=value):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Quotes) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n')[0])
 
-    def test_characters_and_comparisons_are_no_quotes_or_xml(self):
-        for value in ("'{'", "'['", "'\\''", "'\\u007b'", '1 < x', 'a[B <: C]', 'x <- y',
+    def test_comparisons_are_no_xml(self):
+        for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"'):
+            with self.subTest(value=value):
+                self.assertEqual([('f', 1, 3, 2)], methods(
+                    'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
+
+    def test_any_apostrophe_or_tag_below_the_clause(self):
+        # None of these hides a brace. A cheap check cannot tell, so the
+        # body ends after its first expression.
+        for value in ("'{'", "'['", "'\\''", "'\\u007b'",
                       "// don't '{ <a>\n", '"\'{ <a>"', "/* /* a */ don't '{ <a> */ 1", "`'{ <a>`",
                       '''s"'${x}' <a>"''', '''s"\\"'{ ${g("'{")} <a>"''', '''""""'{ <a>"""''', "if'a' == c then 1",
                       "c match { case'a' => 1 }",
-                      't\u0301"${"don\'t"}"', '''s"${f('t)}"'''):
+                      't\u0301"${"don\'t"}"', '''s"${f('t)}"''', '1 // </a>'):
             with self.subTest(value=value):
-                self.assertEqual([('f', 1, 3, 2)], methods(
+                self.assertEqual([('f', 1, 2, 1)], methods(
                     'def f(using Context) =\n  val x = 1\n  if x > 0 then 1 else 2\nval y = ' + value + '\n'))
 
     def test_macro_quote_above_the_first_clause(self):
