@@ -174,9 +174,9 @@ class Help {
 
     def assert_functions_with_extension(self, expected, code, extension, ordering_index):
         extension.ordering_index = ordering_index
-        for hook in ({}, {'addition': '|CUSTOM'}):
-            generate_tokens = staticmethod(partial(JavaReader.generate_tokens, **hook))
-            with self.subTest(extension=extension.__name__, hook=hook), \
+        for generate_tokens in (JavaReader.__dict__['generate_tokens'],
+                                staticmethod(partial(JavaReader.generate_tokens, addition='|CUSTOM'))):
+            with self.subTest(extension=extension.__name__, generate_tokens=generate_tokens), \
                     patch.object(JavaReader, 'generate_tokens', generate_tokens):
                 result = FileAnalyzer(get_extensions([extension])).analyze_source_code("a.java", code)
                 self.assertEqual(expected, [(f.name, f.token_count) for f in result.function_list])
@@ -201,6 +201,23 @@ class Help {
                     yield token
         self.assert_functions_with_extension(
             [("A::f", 5)], 'class A { String s = "$new"; /*off*/ void hidden() { } /*on*/ void f() { } }', visible, 1)
+
+    def test_extension_can_remove_the_first_tokens(self):
+        def without_first_annotation(tokens, _):
+            for token in tokens:
+                if token == "Deprecated":
+                    break
+            yield from tokens
+        self.assert_functions_with_extension(
+            [("A::f", 5)],
+            "@Deprecated class A { int $new = 1; boolean small = $new < 2; void f() { } }", without_first_annotation, 1)
+
+    def test_extension_can_rebuild_words(self):
+        def rebuilt(tokens, _):
+            return (str(token) if token.isalpha() else token for token in tokens)
+        self.assert_functions_with_extension(
+            [("A::f", 5), ("A::g", 5)],
+            "class A { int $new = 1; boolean small = $new < 2; void f() { } void g() { } }", rebuilt, 1)
 
     def test_extension_can_read_ahead(self):
         def one_ahead(tokens, _):

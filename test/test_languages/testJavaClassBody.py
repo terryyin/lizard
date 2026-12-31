@@ -384,6 +384,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
             r"int size = new Object[] { record\u002c 2 }.length;",
             "Consumer<String> check = record -> { int size; record.trim(); };",
             "boolean small = old" + "\u200b" * 64 + "new < 2;",
+            "boolean small = $new < old" + "\u200b" * 64 + ";",
             # Python 3.8 doesn't know these characters.
             "boolean small = old\u20c0new < 2;",
             "boolean small = old\ua7c0new < 2;",
@@ -405,6 +406,15 @@ class TestJavaFieldInitializers(unittest.TestCase):
                 self.assertEqual(
                     [("Texture::small", 2), ("Texture::width", 3)],
                     [(f.name, f.start_line) for f in result])
+
+    def test_name_with_a_keyword_next_to_a_currency_sign_is_one_name(self):
+        for name in ("$new", "old$new", "new$", "$class", "class$", "\u20acrecord", "$new$size"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    [(f"Texture::{name}", 2, 1, ["scale"]), ("Texture::height", 3, 1, [])],
+                    self.methods_in(f"int {name}(int scale) {{ return {name}; }}"))
+                result = get_java_function_list(f"class {name} {{ {name}() {{ }} int size() {{ return 1; }} }}")
+                self.assertEqual([f"{name}::{name}", f"{name}::size"], [f.name for f in result])
 
     def test_ignored_character_next_to_new_keeps_the_anonymous_class(self):
         long_escaped_space = "\\" + "u" * 60 + "0020"
