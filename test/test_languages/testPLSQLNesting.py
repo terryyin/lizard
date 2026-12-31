@@ -88,6 +88,8 @@ end;
     ("if ready then log(q'[don't]'); if urgent then notify; end if; end if;", 2),
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
+    ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
+    ('if ready then for job in (select id from jobs) loop if urgent then notify; end if; end loop; end if;', 3),
     ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
     ('if ready then log(a,b); end if; if urgent then notify; elsif late then warn; end if;', 1),
@@ -184,6 +186,8 @@ def test_text_without_a_setting_is_read_as_it_is(statement, expected):
     in_package('begin begin ' + FLAT.replace('end if', 'end /* ready */ if', 1) + ' end; end;'),
     in_package('begin begin ' + FLAT.replace('end if', 'end\nif', 1) + ' end; end;'),
     in_package('if ready then case when urgent then notify; end case; end if;'),
+    in_package('select 1 into id from dual if; ' + FLAT),
+    in_package('select id if into id from jobs; ' + FLAT),
 ])
 def test_an_if_outside_another_if_adds_no_level(source):
     assert max(structures for _, structures in nesting_by_function(source).values()) == 1
@@ -193,6 +197,8 @@ def test_an_if_outside_another_if_adds_no_level(source):
     'create package body jobs as begin\n' + FLAT.replace('end if', 'end /* ready */ if', 1) + '\nend;\n/\n',
     'create package if not exists jobs as end;\n/\n'
     'create package body if not exists jobs as id number; begin if ready then stop; end if; end;\n/\n',
+    'create package body jobs as id number; begin select case when a = 1 then if when a = 2 then 0 end '
+    'into id from jobs; ' + FLAT + ' end;\n/\n',
     in_package(FLAT) + 'REM if ready then stop;\nREM if urgent then stop;\n',
 ])
 def test_code_outside_a_function_has_no_nested_if(source):
