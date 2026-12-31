@@ -142,7 +142,8 @@ class TestScalaSiblingStatements(unittest.TestCase):
 }'''))
 
     def test_only_a_head_on_the_line_of_the_brace(self):
-        for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2'):
+        for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2',
+                      '/* each */ item => // all', 'item => fee =>'):
             with self.subTest(start):
                 self.assert_nesting((1, 1), ' ' + start + '''
     if (paid) ship(order)
