@@ -1988,6 +1988,7 @@ int neighbor() { return 0; }
                 "{ int START_LIST 1} > size; }", "{ int<%1 > (0)} > size; }", "{ START_CALL -1}>(); }",
                 "{ ℘ -1}>(); }", "{ $ -1}>(); }", "{\n#include \"start_call.h\"\n-1}>(); }",
                 "{ 0.1'2 + call<int{1'000}>(); }", '{ "\\\\\n" }>;" ; }',
+                "{ 0.1'2 and START_CALL 1'000}>(); }", "{ 0.1'2 and '}>;'; }",
                 "{ using Other = START_ARGUMENT 1}>; }",
                 "{}\n#define END /* closes\nthe list */ }>;", "{}\n#define END /\\\n*\n>;\n*/",
                 "{}\n#define END // closes ??/\n>;",
