@@ -54,8 +54,15 @@ class SiblingStatements:
             scope = scopes[-1]
             starts_line = lines.line != line
             if starts_line:
+                if not line and any('\f' in text for text in copy(lines.following)):
+                    # It starts a line for the compiler, but not here.
+                    yield token
+                    yield from tokens
+                    return
                 line = lines.line
                 if scope.indent is None:
+                    if scope.in_parentheses and previous not in _OPENERS:
+                        _lose_indentation(scopes)
                     scope.indent = lines.indent
                 elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
                     self.before_token = (
@@ -102,6 +109,16 @@ class SiblingStatements:
         return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
+def _lose_indentation(scopes):
+    """A line break in brackets, before the first line of the braces around
+    them, gives the braces the indentation of the code outside. A line with
+    more indentation can then belong to the structure before it."""
+    for scope in reversed(scopes):
+        if scope.indent is not None:
+            break
+        scope.has_statements = False
+
+
 class _Scope:  # pylint: disable=R0903
     """The code in a pair of brackets."""
 
@@ -110,7 +127,7 @@ class _Scope:  # pylint: disable=R0903
     def __init__(self, bracket, previous=None, outer=None):
         # The condition or the generators of a structure.
         self.is_head = previous in _CONDITION_KEYWORDS
-        self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
+        self.in_parentheses = bracket != '{' or outer is not None and outer.in_parentheses
         self.has_statements = not self.is_head and not self.in_parentheses
         self.has_guards = self.has_do = self.has_for = False
         # The indentation of the first line, once it has started.
