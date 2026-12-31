@@ -107,6 +107,7 @@ def test_csharp_colon_after_a_branch_that_ends_with_a_long_token(text):
     '"text\u2028#else\u2028 + ": 42" /* " */',
     '"text\\\u2028#else\u2028 + ": 42" /* " */',
     '@R"+(\u2028#else\u2028)+": 42" /* " */',      # a C++ raw string after ``@``
+    '@ "text\u2028#else\u2028 + ": 42" /* " */',
 ])
 def test_csharp_colon_after_a_branch_inside_a_string(text):
     assert cognitive_with_changed_tokens("""
@@ -135,8 +136,9 @@ def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
         }""" % hole_end) == [0]
 
 
-# Python does not accept every C# name, such as the second one. C# reads U+FEFF as a space.
-@pytest.mark.parametrize("name", ["size", "\u0e33", "size\ufeff"])
+# Python does not accept every C# name, such as the second one. C# reads U+FEFF as a space,
+# and accepts all text in the branch that it skips.
+@pytest.mark.parametrize("name", ["size", "\u0e33", "size\ufeff", "size @"])
 def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
     assert cognitive_with_changed_tokens("""
         class Example {
