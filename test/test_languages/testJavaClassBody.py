@@ -182,3 +182,71 @@ public class Example {
             "static { try { } catch (Exception e) { } }",
         ):
             self.assertEqual([], get_java_function_list(code), code)
+
+
+class TestJavaComparisonInAField(unittest.TestCase):
+
+    def test_comparison_or_shift_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            "static final boolean SCALE_TEXTURE = Build.VERSION.SDK_INT < 18;",
+            "static final int SLASH_AND_SPACE = (SLASH << 8) | SPACE;",
+            "static final boolean SMALL = WIDTH < LIMIT, FLAT = HEIGHT < LIMIT;",
+            "static final int[] MASKS = { READ << 1, WRITE << 2 };",
+            "boolean small = LIMIT < name.indexOf('@');",
+            "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(["Texture::Texture", "Texture::layers"], self.methods_after(field))
+
+    def test_anonymous_class_after_a_comparison_owns_its_methods(self):
+        for field in (
+            "int size = WIDTH < new @Fast Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    ["(anonymous)::size", "Texture::Texture", "Texture::layers"], self.methods_after(field))
+
+    def test_comparisons_in_a_compact_constructor_keep_the_next_methods(self):
+        result = get_java_function_list("""record Partition(int epoch, int retries) {
+    Partition {
+        if (epoch < 0) { throw new IllegalArgumentException(); }
+        if (retries < LIMIT) { throw new IllegalArgumentException(); }
+    }
+    boolean failed() { return true; }
+}""")
+        self.assertEqual([("Partition::failed", 6)], [(f.name, f.start_line) for f in result])
+
+    def test_comparison_in_an_anonymous_class_stays_in_the_method(self):
+        result = get_java_function_list("""class Texture {
+    void redraw() {
+        post(new Task() { Runnable draw = () -> { if (width < 1) { draw(); } stop(); }; });
+    }
+    void clear() { post(new Task() { int[] masks = { READ << 1 }; }); }
+    void close() { }
+}""")
+        self.assertEqual(
+            [("Texture::redraw", 2, 4, 2, 40), ("Texture::clear", 5, 5, 1, 27), ("Texture::close", 6, 6, 1, 5)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.token_count) for f in result])
+
+    def test_type_arguments_in_a_member_are_not_a_comparison(self):
+        for member in (
+            'List<@Tags({"a"}) String> names() { return null; }',
+            "Map<String, old$new> names() { return null; }",
+            "List<new$Name> names() { return null; }",
+        ):
+            with self.subTest(member=member):
+                result = get_java_function_list(
+                    f"class Texture {{ void redraw() {{ post(new Task() {{ {member} }}); }} }}")
+                self.assertEqual(
+                    [("(anonymous)::names", 8), ("Texture::redraw", 16)],
+                    [(f.name, f.token_count) for f in result])
+
+    @staticmethod
+    def methods_after(field):
+        result = get_java_function_list(f"""class Texture {{
+    {field}
+    <T> Texture(T source) {{ }}
+    <T> List<T> layers(Map<String, List<T>> byName) {{ return null; }}
+}}""")
+        return [f.name for f in result]
