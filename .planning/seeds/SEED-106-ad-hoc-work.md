@@ -45,8 +45,7 @@ C#, Erlang, R, R with `-Ecognitive`, and C and C++; CLI on Python, Java,
 JavaScript, Go, Ruby and Dart together. The contributors' own 12-launch bounds
 stand for #723, #760, #880, #881 and #891.
 
-**Result (2026-12-30):** 10 of the 11 pull requests are merged. #910 waits for the
-developer, so the story stays open.
+**Result (2026-12-31):** all 11 pull requests are merged.
 
 - **Merged unchanged at the heads above:** #723, #760, #832, #880, #884, #885,
   #891, #901, #909.
@@ -54,20 +53,18 @@ developer, so the story stays open.
   A pattern gets only the ranges of marks that its source holds. With every mark
   of Unicode, each pattern took 0.18 seconds to compile instead of 0.01, and the
   CLI was 24% slower on 240 files of which one held a mark.
-- **#910, UTF-8 on every system: ready, but its hosted run is held.** GitHub waits
-  for a maintainer to press **Approve and run** on
-  [run 52667924348](https://github.com/terryyin/lizard/actions/runs/52667924348).
-  The head to merge is `de30233c`. Two corrections are on the contributor's
-  branch: a merge of master, whose `auto_read` passes keyword arguments on, and
-  the patch target of the two new tests, which did not resolve before Python 3.12.
+- **#910 was merged at `de30233c` after two corrections on the contributor's
+  branch:** a merge of master, whose `auto_read` passes keyword arguments on, and
+  the patch target of the two new tests, which did not resolve before Python
+  3.12. The developer approved its hosted run, which was green.
 - No comment was posted, and no pull request was closed by hand.
 
 **Direction check:** all 11 fix existing results or reading, and change no
 option, output format or public API.
 
-**Proof:** master at `a1b607ad` has the product code and tests of the tested
-candidate without the two files of #910. Full suite on the Nix Python: 6103
-passed and 6 skipped (5977 before), 6105 with #910, and `make` is clean. Master
+**Proof:** master at `a019fcfb` has the product code and tests of the tested
+candidate. Full suite on the Nix Python: 6105 passed and 6 skipped (5977
+before), and `make` is clean. Master
 and the candidate were compared on 3,380 files of 16 public projects. Users will
 see these changes:
 
