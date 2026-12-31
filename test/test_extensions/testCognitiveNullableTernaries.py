@@ -72,6 +72,20 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
         }""" % directives) == [0, 0]
 
 
+def test_csharp_colon_after_a_branch_that_ends_with_a_string():
+    # Lizard reads this name and string as one C++ raw string.
+    assert cogc("Example.cs", """
+        class Example {
+            object Run() {
+                return Read(value
+#if OLD
+                    ? R"(text)"
+#endif
+                    : 42);
+            }
+        }""") == [0]
+
+
 def read_ahead(tokens, _):
     for token in tokens:
         following = list(islice(tokens, 2)) if token == "?" else ()
