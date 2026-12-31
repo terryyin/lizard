@@ -143,6 +143,7 @@ def test_a_dollar_sign_can_make_an_if_something_else(statements, expected):
     'stop; -- &finish\nstop', 'stop /* & finish */', 'select 1 into &finish..id from dual',
     'update &finish', 'update &finish.id', 'insert into &finish..',
     'merge into jobs using ids on (id = 1) when matched then update &finish..id',
+    'merge into &finish..jobs using ids on (id = 1) when matched then delete',
     'select x$insert into &finish..id from dual', 'id := x$update &finish..id',
 ])
 def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
