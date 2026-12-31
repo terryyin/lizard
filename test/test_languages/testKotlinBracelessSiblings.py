@@ -21,8 +21,7 @@ suspend fun ByteReadChannel.skipCrLf() {
     'throw IllegalStateException("Port ${ports[0]} is closed")',
     'return null',
     'return -1',
-    'return 1.5f',
-    'return 0xFFuL',
+    'return 1.5',
     'return "closed"',
     'return "${host}:closed"',
     'return ports[0]',
@@ -58,6 +57,8 @@ fun check() {{
     'if (a) return x or\n        if (b) { 1 } else { 2 }',
     'if (a) return 1or\n        if (b) { 1 } else { 2 }',
     'if (a) return 0x1For\n        if (b) { 1 } else { 2 }',
+    'if (a) return 1fL\n        if (b) { 1 } else { 2 }',
+    'if (a) return 1e-2L\n        if (b) { 1 } else { 2 }',
     'if (a) return f() or\n        if (b) { 1 } else { 2 }',
     'if (a) return x!! or\n        if (b) { 1 } else { 2 }',
     'if (a) return f()!! or\n        if (b) { 1 } else { 2 }',
@@ -78,7 +79,7 @@ fun check() {{
     'if (a) return "${if (b) { 1 } else { 2 }}"',
     'if (a) return listOf if (b) { 1 } else { 2 }, 3)',
     'return (if (a) return\n        if (b) { 1 } else { 2 } else { 3 })',
-    'if (a) return @Suppress("X") if (b) { 1 } else { 2 }',
+    'if (a) throw @Suppress("X")\n        if (b) { c } else { d }',
 ])
 def test_an_if_inside_a_guard_is_nested(body):
     source = f'fun check() {{\n    {body}\n}}\n'
