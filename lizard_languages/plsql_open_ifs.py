@@ -30,8 +30,9 @@ _FOREIGN_SYMBOLS = "$^~!?@\\{}`|[]:_#"
 _TYPE_ATTRIBUTES = ("type", "rowtype")
 _OPERATORS = (":=", "||", "!=", "^=")
 _TEXT_START = re.compile(r"n?q'\S|n?'|\"")
+# Ordinary text has quotes, brackets, URLs and hyphens inside or before words.
 _SUBSTITUTION_IN_TEXT = re.compile(
-    r"&|(?:^|\s)[^\w\s(\"'](?=\w)|[$^~!?@\\{}`|\[\]%#]\s*(?=\w)")
+    r"&|[^\w\s(\"'./-](?=\w)|(?:^|\s)[./-](?=\w)|[$^~!?@\\{}`|\[\]%#]\s*(?=\w)")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
