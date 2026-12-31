@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sessionId": "5f900ef8-007b-4e4c-935a-4d7aa735fded",
+  "workflow": "dough-story-refinement",
+  "closedAt": "2026-12-31T01:35:20.220Z",
+  "story": "SEED-105#shared-timing-series-runner",
+  "ranges": [
+    {
+      "base": "7e1bb71614c9f3ca2510d9248887a6b2c0e9f6f2",
+      "candidate": "4dba90a9cfe068d15d0a80c3c88493519c5f880d"
+    }
+  ]
+}
