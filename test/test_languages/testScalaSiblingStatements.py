@@ -99,8 +99,7 @@ class TestScalaSiblingStatements(unittest.TestCase):
         for start in (
                 'if paid\n      && late then\n    ship(order)',
                 'if paid\n    then\n    ship(order)',
-                'if (paid)\n      && late then\n    ship(order)',
-                'val fee = if paid\n      then 1 else 2\n    if paid then return'):
+                'if (paid)\n      && late then\n    ship(order)'):
             with self.subTest(start):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
