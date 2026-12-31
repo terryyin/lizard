@@ -428,6 +428,18 @@ class TestDemandOfALongFile(unittest.TestCase):
 
         self.assertLess(ahead[0], 5)
 
+    def test_an_extension_can_split_the_indentation(self):
+        def split_spaces(tokens, _reader):
+            for token in tokens:
+                yield from token if token.isspace() else [token]
+
+        source = 'def f(using Int) =\n    List(1)\n  .size\n    val x = if true then 1 else 0\n'
+
+        function, = FileAnalyzer([split_spaces] + get_extensions([])).analyze_source_code(
+            'a.scala', source).function_list
+
+        self.assertEqual((3, 1), (function.end_line, function.cyclomatic_complexity))
+
     def test_an_extension_can_change_the_comments_before_the_code(self):
         def strip_comments(tokens, _reader):
             for token in tokens:
