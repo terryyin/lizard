@@ -108,10 +108,31 @@ def _mark_switch_arms(tokens):
 # continuation and no comment in a directive.
 _DIRECTIVE_BRANCH = re.compile(
     r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
-# A ``?`` or ``? name`` before a directive or a comment. Few files have one, and a
-# search that starts at each ``?`` costs little. The tokenizer can also read a name
-# and a string as one word, the C++ raw string ``R"(text)"``.
-_SPLIT_QUESTION = re.compile(r"\?\s*(?:[^\s?:;,.(){}\"'/#]+\s*)?(?:#|//|/\*|R\")")
+# A branch that starts inside a comment or a string: C# reads neither in the code
+# that it skips.
+_BRANCH_LINE = (
+    r"[\n\r\x85\u2028\u2029][^\S\n\r\x85\u2028\u2029]*[#][^\S\n\r\x85\u2028\u2029]*"
+    r"(?:if|elif|else|endif)\b")
+_BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
+# A ``?`` before a directive or a comment, or before a string that holds a branch.
+# At most one token is in between, of any kind, because an extension can make it a
+# name. Few files have one, and a search that starts at each ``?`` costs little.
+# ``R"`` starts a C++ raw string, which can join a name and a string.
+_SPLIT_QUESTION = re.compile(r"""
+    \?\s*(?:
+        (?: [^\s?:;,.(){}"'/#]+         # a word or an operator
+          | [:;,.(){}/]+ | ["']
+          | \.?\d[\w.'+-]*
+          | [$@]*"(?:[^"\\]|\\.)*"
+          | [$@]*@[$@]*"[^"]*"
+          | '(?:[^'\\]|\\.)*'
+        )?
+        \s*(?:[#]|//|/\*|R")
+      | <[\w\s.,@\[\]<>]*\?             # a type argument list can be one token
+      | [$@]*"(?:[^"\\]|\\.)*(?:""|%(branch)s)
+      | [$@]*@[$@]*"[^"]*(?:""|%(branch)s)
+      | '(?:[^'\\]|\\.)*%(branch)s
+    )""" % {'branch': _BRANCH_LINE}, re.X | re.S)
 
 
 def _can_hide_branch(token, previous):
@@ -120,7 +141,8 @@ def _can_hide_branch(token, previous):
         return _DIRECTIVE_BRANCH.search(token)
     if token.startswith('//'):
         return len(token.splitlines()) > 1
-    return previous.startswith('#')     # a comment that starts in a directive
+    # A comment that starts in a directive hides the code after it.
+    return previous.startswith('#') or _BRANCH_IN_TOKEN.search(token)
 
 
 class _CheckedTokens:
@@ -205,7 +227,9 @@ class CSharpReader(CLikeReader):
                     split = split or _can_hide_branch(token, previous)
                 elif not token.isspace():
                     names += 1
-                    if names == 2 and token == ':' and split:
+                    if names == 1:
+                        split = split or _BRANCH_IN_TOKEN.search(token)
+                    elif token == ':' and split:
                         self.has_split_name = True
             previous = token
             yield token
