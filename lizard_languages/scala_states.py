@@ -275,7 +275,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._method = self.context.current_function
         elif self._state in (self._function_body,):
             continues = self._continues_on(token, after_blank_line)
-            if self._margin is not None and not is_left and token not in ('}', 'def'):
+            if self._margin is not None and not is_left and token not in (';', '}', 'def'):
                 self._has_more_lines = self._has_more_lines or not continues
                 return
             # This line is below the indented lines, if there are any. Only a
