@@ -3,8 +3,9 @@ Language parser for Scala
 '''
 import re
 from copy import copy
-from itertools import chain, tee
+from itertools import chain, islice, tee
 
+from lizard_core.combining_marks import reading_marks
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
@@ -25,17 +26,17 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
+_END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 # A directive, or a mark after which comment_counter reads no more tokens.
 _DIRECTIVE = re.compile(
     r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
-# The parts of a source that can hold or lose a brace, without and with the
-# delimiters of interpolated and raw strings. A character is one token, so a
-# lone `'` starts a macro quote such as `'{ $x }`. A `<` starts an XML literal.
-_BRACE_CONTEXTS = [re.compile(
-    r"/\*.*?\*/|//[^\n]*|`[^`\r\n]+`" + delimiters + r'|"(?:(?:\\.|[^"\\])*")?|\busing\b'
-    r"|'(?:[^'\\]|\\.(?:\\.|[^'\\])*?)'|'|(?<=[\s({])<(?=[^\W\d]|[!?])", re.S)
-                   for delimiters in ('', '|[{}]' + STRING_DELIMITERS)]
+# What the tokenizer reads as one token and can hide a quote or a brace, and
+# the start of an XML literal. A digit separator is no Scala, so its `'` can
+# pair with any other. `_has_quote_or_xml` reads these.
+_COMMENT = r"/\*.*?\*/|//[^\n]*|`[^`\r\n]+`"
+_LITERAL = (r'|"(?:(?:\\.|[^"\\])*")?' r"|[\da-fA-F]'[\da-fA-F]|'(?:(?:\\.|[^'\\])*?')?"
+            r"|\busing\b|(?<=[\s({])<(?=[^\W\d]|[!?])")
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -74,11 +75,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         custom = token_class is not None or addition
         has_delimiters = False
+        quotes = ''
         # Quoted macro arguments such as `'input` do not start character literals.
         substitution = SUBSTITUTION.search(source_code)
         if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
-            addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
-        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
+            quotes = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])"
+        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + quotes + addition
         if not custom:
             # Match common separators before trying the signature patterns.
             # A name ending in an underscore or followed by a dollar sign
@@ -93,10 +95,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             return tokens_in_span(pattern, source_code, 0, len(source_code),
                                   token_class, macros=False)
         tokens = _tokens(pattern, source_code, has_delimiters)
-        if 'using' in source_code and not _has_quote_or_xml(
-                _tokens(_BRACE_CONTEXTS[has_delimiters], source_code, has_delimiters)):
-            # Tell preprocess with the first token, which no extension replaces.
-            tokens = chain((_ReliableSource(next(tokens)),), tokens)
+        if 'using' in source_code:
+            delimiters = '|[{}]' + STRING_DELIMITERS if has_delimiters else ''
+            literals = reading_marks(re.compile(_COMMENT + delimiters + quotes + _LITERAL, re.S), source_code)
+            if not _has_quote_or_xml(_tokens(literals, source_code, has_delimiters)):
+                # Tell preprocess with the first token, which no extension replaces.
+                tokens = chain((_ReliableSource(next(tokens)),), tokens)
         return tokens
 
     def preprocess(self, tokens):
@@ -104,13 +108,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
-        # A copy of this iterator reads ahead, at most to the end of the line.
+        # A copy of this iterator reads ahead, but never far.
         tokens, = tee(tokens, 1)
         open_bodies.has_reliable_braces = isinstance(next(copy(tokens), None), _ReliableSource)
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3 and 4: after a comment at such a line start.
         after_line_break = (1, 2, 2, 1, 2)
         line_start = 1
+        follows_end = False
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 or /% must be adjacent.
@@ -145,10 +150,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start in (2, 4))
-                            # In `end if`, the second word is no condition.
-                            if (token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body()
-                                    and _is_end_marker(copy(tokens))):
-                                name_part = ''
+                        follows_end = token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body()
                         if '_' in token and line_start not in (2, 4):
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
@@ -163,6 +165,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                             open_bodies[-1].end_body_before_comment()
                         if line_start < 3:
                             line_start += 2
+                elif follows_end and not token.startswith(_COMMENT_STARTS):
+                    # In `end if`, the second word is no condition.
+                    follows_end = False
+                    if token in _END_MARKERS and _is_last_on_line(copy(tokens)):
+                        token = code_reader.MemberName(token)
                 elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
@@ -198,7 +205,10 @@ def _has_quote_or_xml(tokens):
     for token in tokens:
         if token == 'using':
             has_using = True
-        elif has_using and token in ("'", '<'):
+        elif token[0].isalnum():
+            return True
+        elif has_using and (token == '<' or token[0] == "'" and (
+                len(token) == 1 or len(token) > 3 and token[1] != '\\')):
             return True
     return False
 
@@ -211,16 +221,14 @@ def _is_case_class(tokens):
     return False
 
 
-def _is_end_marker(tokens):
-    """Whether one word is all that follows `end` on its line."""
-    words = 0
-    for token in tokens:
+def _is_last_on_line(tokens):
+    """Whether no code follows on the line. After many comments, assume so."""
+    for token in islice(tokens, 12):
         if '\n' in token and token.startswith(('\n', '/*')):
-            break
-        words += not token.isspace() and not token.startswith(_COMMENT_STARTS)
-        if words > 1:
+            return True
+        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
             return False
-    return words == 1
+    return True
 
 
 class _LeadingInfixName(str):
