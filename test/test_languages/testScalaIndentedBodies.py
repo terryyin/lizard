@@ -330,6 +330,13 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 self.assertEqual(('f', 1, 2, 1), methods(
                     'def f(using Int) =\n  val x = 1\n  ' + value + '\nval y = if b then 1 else 2\n')[0])
 
+    def test_local_method_after_an_annotation_in_backticks(self):
+        for annotation in ('@`a`', '@a.`b`', '@`a`\n '):
+            with self.subTest(annotation=annotation):
+                self.assertEqual([('h', 2), ('g', 1)], [(name, ccn) for name, _, _, ccn in methods(
+                    'def f(using Int) =\n  val x = 1\n  ' + annotation
+                    + ' def h() = if b then 1 else 2\n  h()\ndef g() = 0\n')][1:])
+
     def test_line_that_scala_ends_elsewhere(self):
         # The tokenizer joins a backslash and the line break below it, and it
         # reads on after a comment that ends in a carriage return alone. A
