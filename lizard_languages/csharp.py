@@ -109,7 +109,7 @@ _SPACES = r"[ \t\v\f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000" + _MORE_SPACES + 
 _BRANCH = "[#]" + _SPACES + r"(?:if|elif|else|endif)\b"
 # Where ``#if`` starts another branch, and where Lizard can hide code in a directive
 # or a comment: C# ends both at more characters than ``\n``, and has no line
-# continuation and no comment in a directive.
+# continuation and no block comment in a directive.
 _DIRECTIVE_BRANCH = re.compile(_BRANCH + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*")
 # A branch that starts inside a comment or a string: C# reads neither in the code
 # that it skips.
@@ -221,7 +221,8 @@ class CSharpReader(CLikeReader):
         Later extensions can hold or copy tokens, so note it before them."""
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
-            text = str(token)       # A custom token need not be a string.
+            # A custom token need not be a string, and ``str`` can change one that is.
+            text = token if isinstance(token, str) else str(token)
             if text == '?':
                 names, split = 0, False
             elif names < 2:
