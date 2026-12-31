@@ -29,6 +29,25 @@ class _OpenBodies(list):
     indent = ''  # The leading spaces of the current line.
     has_reliable_braces = False
 
+    def __init__(self):
+        super().__init__()
+        # The number and indentation of the current line, after those of
+        # the closest line above it that can enclose it, and so on.
+        self._lines = []
+
+    def start_line(self, number, is_case):
+        """A line can enclose lines with more indentation. A `case` can
+        also enclose lines with the same indentation."""
+        lines = self._lines
+        while lines and lines[-1][1].startswith(self.indent) and lines[-1][1:] != (self.indent, True):
+            lines.pop()
+        lines.append((number, self.indent, is_case))
+
+    def is_enclosed_since(self, number):
+        """Whether a line below line `number` can enclose the current code."""
+        lines = self._lines
+        return bool(lines) and (lines[-1][2] or len(lines) > 1 and lines[-2][0] > number)
+
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
@@ -53,13 +72,15 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # Nested states share the stack of result types and expression
         # bodies that may end at a line break.
         self.open_bodies = _OpenBodies() if open_bodies is None else open_bodies
-        self._state = self._scope_start
 
     # The line of the brace that opened this scope, and the indentation of
-    # the first line below it.
-    scope_line = 0
-    _scope_indent = None
-    _indent = ''  # The indentation of the method.
+    # its code, or None if the brace does not end its line.
+    _scope_line = 0
+    _scope_indent = ''
+    # The indentation of a method directly in the braces or at the top
+    # level. The code around another one, as in `List(new Object:`, can go
+    # on at any indentation.
+    _indent = None
     _has_using_clause = False
     # The indentation of a Scala 3 body that starts below the signature.
     _margin = None
@@ -69,20 +90,26 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def statemachine_clone(self):
         clone = ScalaStates(self.context, self.open_bodies)
-        clone.scope_line = self.context.current_line
+        clone.start_scope(self.context.current_line)
         return clone
 
-    def _scope_start(self, token):
-        if self.context.current_line > self.scope_line:
-            self._scope_indent = self.open_bodies.indent
-            self._state = self._state_global
+    def start_scope(self, line):
+        self._scope_line = line
+        self._state = self._first_in_scope
+
+    def _first_in_scope(self, token):
+        is_below = self.context.current_line > self._scope_line
+        self._scope_indent = self.open_bodies.indent if is_below else None
+        self._state = self._state_global
         return self._state_global(token)
 
     def _state_global(self, token):
         if token != self.FUNC_KEYWORD and token not in '{}':
             return
         if token == self.FUNC_KEYWORD:
-            self._indent = self.open_bodies.indent
+            is_direct = (self.open_bodies.indent == self._scope_indent and not self._interpolations
+                         and not self.open_bodies.is_enclosed_since(self._scope_line))
+            self._indent = self._scope_indent if is_direct else None
             self._has_using_clause = False
         # Nested substitutions need no new parser while already inside a block.
         if token is INTERPOLATION_OPEN:
@@ -203,10 +230,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.context.current_function.end_line = self.context.current_line
             self.next(self._state_global, token)
         elif token == ';' and self._brackets <= 0 and not self._open_dos:
-            if self._margin is None:
-                self._end_function_body()
-            else:
-                self._has_more_lines = True
+            self._end_function_body()
         elif token == 'def' and self.last_token[0] not in '"`':
             # No expression goes on into a definition. After a quote, the
             # word is text in a multi-line string, which the tokenizer
@@ -245,9 +269,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
         elif self._state in (self._expect_function_body,):
-            # In a scope without braces, such as `try new Object:`, the code
-            # around the method can go on at any indentation.
-            if (self._has_using_clause and self._indent == self._scope_indent
+            if (self._has_using_clause and self._indent is not None
                     and indent != self._indent and indent.startswith(self._indent)):
                 self._margin = indent
                 self._method = self.context.current_function

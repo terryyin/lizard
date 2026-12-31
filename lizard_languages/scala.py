@@ -130,6 +130,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     open_bodies.has_reliable_braces = not _has_quote_or_xml(copy(tokens))
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
+                        open_bodies.start_line(
+                            self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
                                 token, line_start == 2)
@@ -178,6 +180,14 @@ def _has_quote_or_xml(tokens):
         if previous == '<' and (token[0].isalpha() or token[0] in '_!?') and (before.isspace() or before in '({'):
             return True
         before, previous = previous, token
+    return False
+
+
+def _is_case_class(tokens):
+    """Whether `class` or `object` follows `case` on its line."""
+    for token in tokens:
+        if token == '\n' or not token.isspace():
+            return token in ('class', 'object')
     return False
 
 
