@@ -31,7 +31,7 @@ class SiblingStatements:
         scopes = [_Scope('{')]
         line = 0
         previous = '{'
-        after_head = False
+        in_head = False
         for token in tokens:
             scope = scopes[-1]
             if context.current_line != line:
@@ -39,20 +39,25 @@ class SiblingStatements:
                     scope.indent = self._lines.indent
                 elif token in _STATEMENT_KEYWORDS and scope.indent == self._lines.indent:
                     self.before_token = (
-                        scope.has_statements and not after_head and previous not in _CONTINUES_AT_LINE_END
+                        scope.has_statements and not in_head and previous not in _CONTINUES_AT_LINE_END
                         # The line can be a guard or part of the body of a case.
-                        and not scope.has_cases
+                        and not scope.has_guards
                         # It can be the end of a do-while.
                         and not (token == 'while' and scope.has_do))
             yield token
-            self.before_token = after_head = False
-            if previous == 'case' and token not in ('class', 'object'):
-                scope.has_cases = True
+            self.before_token = in_head = False
+            if previous == 'case' and token not in ('class', 'object') or (
+                    previous == '<' and token == '-' and scope.has_for):
+                scope.has_guards = True
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
             elif token in _CLOSERS:
                 if len(scopes) > 1:
-                    after_head = scopes.pop().is_head
+                    in_head = scopes.pop().is_head
+            elif token in _CONDITION_KEYWORDS:
+                scope.has_for = scope.has_for or token == 'for'
+                # The keyword of an end marker has no condition.
+                in_head = previous != 'end' or context.current_line != line
             elif token == 'do':
                 scope.has_do = True
             line = context.current_line
@@ -62,13 +67,13 @@ class SiblingStatements:
 class _Scope:  # pylint: disable=R0903
     """The code in a pair of brackets."""
 
-    __slots__ = ('is_head', 'in_parentheses', 'has_statements', 'has_cases', 'has_do', 'indent')
+    __slots__ = ('is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for', 'indent')
 
     def __init__(self, bracket, previous=None, outer=None):
         # The condition or the generators of a structure.
         self.is_head = previous in _CONDITION_KEYWORDS
         self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
         self.has_statements = not self.is_head and not self.in_parentheses
-        self.has_cases = self.has_do = False
+        self.has_guards = self.has_do = self.has_for = False
         # The indentation of the first line, once it has started.
         self.indent = None
