@@ -1,6 +1,7 @@
 '''
 The ends of sibling Scala statements, for the nesting extensions
 '''
+import re
 from .scala_states import _CONDITION_KEYWORDS, _CONTINUES_AT_LINE_END
 
 # No operand starts with one of these. At the start of a line, it starts a
@@ -8,6 +9,9 @@ from .scala_states import _CONDITION_KEYWORDS, _CONTINUES_AT_LINE_END
 _STATEMENT_KEYWORDS = frozenset((
     'if', 'for', 'while', 'try', 'return', 'throw', 'val', 'var', 'def', 'lazy', 'implicit',
     'private', 'protected', 'override', 'final', 'sealed', 'abstract', 'class', 'object', 'trait'))
+# The last character of a token that can end a statement. After any other
+# symbol, the statement can continue.
+_CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -39,15 +43,18 @@ class SiblingStatements:
                     scope.indent = self._lines.indent
                 elif token in _STATEMENT_KEYWORDS and scope.indent == self._lines.indent:
                     self.before_token = (
-                        scope.has_statements and not in_head and previous not in _CONTINUES_AT_LINE_END
+                        scope.has_statements and not in_head
+                        and _CAN_END.search(previous) and previous not in _CONTINUES_AT_LINE_END
                         # The line can be a guard or part of the body of a case.
                         and not scope.has_guards
                         # It can be the end of a do-while.
                         and not (token == 'while' and scope.has_do))
             yield token
+            if self.before_token:
+                scope.has_for = False
             self.before_token = in_head = False
-            if previous == 'case' and token not in ('class', 'object') or (
-                    previous == '<' and token == '-' and scope.has_for):
+            if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
+                    token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
