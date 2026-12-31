@@ -165,7 +165,8 @@ class TestScalaSiblingStatements(unittest.TestCase):
                 ('return"$" match { case "$"', '}'),
                 ('return"""$""" match { case """$"""', '}'),
                 ('mark\u0301"""${"x//" match { case """x//"""', '}}"""'),
-                ('mark_+"${"x//" match { case "x//"', '}}"')):
+                ('mark_+"${"x//" match { case "x//"', '}}"'),
+                ('mark_\u2295"${"x//" match { case "x//"', '}}"')):
             with self.subTest(start):
                 self.assert_nesting((2, 2), '''
     if (paid) ''' + start + '''
