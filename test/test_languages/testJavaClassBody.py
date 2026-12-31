@@ -203,7 +203,7 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "int red = Math.min(COLOR >> 16, 255); List<String> names; int green = Math.min(COLOR >> 8, 255);",
             "boolean ready = WIDTH < LIMIT && layers instanceof ArrayList<T$class> && layers.size() > 0;",
             "Box<old$new> box; boolean small = WIDTH < LIMIT;",
-            "Box<old$new @Tag []> box; boolean small = WIDTH < LIMIT;",
+            "Box<old$class @Tag []> box; boolean small = WIDTH < LIMIT;",
             "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
             "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
         ):
