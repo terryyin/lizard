@@ -52,6 +52,8 @@ class SiblingStatements:
     def read(self, tokens):
         lines = self._lines
         scopes = [_Scope('{')]
+        # The top level has no indentation, even if its first line has.
+        scopes[0].indent = ''
         line = 0
         previous = '{'
         in_head = False
