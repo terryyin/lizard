@@ -28,6 +28,7 @@ class _OpenBodies(list):
 
     indent = ''  # The leading spaces of the current line.
     has_reliable_braces = False
+    has_letter_as_space = False  # Whether a space so far is a letter in Scala.
     line = 0  # The number of lines with code so far.
     following = iter(())  # The tokens after the current one, with spaces.
 

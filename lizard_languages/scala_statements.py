@@ -14,7 +14,7 @@ _STATEMENT_KEYWORDS = frozenset((
 # symbol, the statement can continue.
 _CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
 # After any other token, a keyword can be the start of a longer name.
-_AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
+_AFTER_KEYWORD = re.compile(r'[^\S\x85]|[(\[{/;]')
 # An element, a comment or an instruction of XML starts with one of these.
 _AFTER_XML_BRACKET = re.compile(r'[^\W\d]|[!?]')
 # The end of a string with a `$` depends on whether an interpolator is directly
@@ -58,6 +58,9 @@ class SiblingStatements:
         previous = '{'
         in_head = False
         for token in tokens:
+            if lines.has_letter_as_space:
+                yield token
+                break
             scope = scopes[-1]
             starts_line = lines.line != line
             if starts_line:
@@ -83,8 +86,7 @@ class SiblingStatements:
             self.before_token = in_head = False
             if self._hides_code(previous, token):
                 # A hidden bracket would also change the scope of the code after it.
-                yield from tokens
-                return
+                break
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
@@ -101,6 +103,7 @@ class SiblingStatements:
             elif token == 'do':
                 scope.has_do = True
             previous = token
+        yield from tokens
 
     def _is_lambda_head(self):
         """Whether the rest of the line is only the head of a lambda."""
