@@ -59,7 +59,7 @@ def test_csharp_nullable_types_add_nothing(body):
     "\u2028#else", "\u2029#else", "\u0085#else",
     "// old\u2028#else", "// old\u2029#else", "// old\u0085#else",
     "// old\u2028\n#else",
-    # C# has no comment in a directive, so this one hides code only from Lizard.
+    # C# has no block comment in a directive, so this one hides code only from Lizard.
     "\n#region Copy\n#endregion src/*\n#else\n/* limit */",
     "\n#region Copy\n#endregion src/*\n, limit /* new */",
     # C# reads no comment in the branch that it skips.
@@ -209,13 +209,18 @@ class Operator(str, Enum):
     QUESTION = "?"
 
 
-class NameOperators(ReadSource):
+class ReplaceQuestion(ReadSource):
+    def __init__(self, question):
+        self.question = question
+
     def __call__(self, tokens, _):
         for token in tokens:
-            yield Operator.QUESTION if token == "?" else token
+            yield self.question if token == "?" else token
 
 
-@pytest.mark.parametrize("extension", [read_ahead, ReadSource(), NameOperators()])
+@pytest.mark.parametrize("extension", [
+    read_ahead, ReadSource(), ReplaceQuestion(Operator.QUESTION),
+    ReplaceQuestion(UserString(Operator.QUESTION))])
 @pytest.mark.parametrize("branches", [
     "value, out int? size\n#else\n: 42",
     "value as int?\n#else\nlimit: 42",
