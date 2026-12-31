@@ -44,6 +44,10 @@ def clike_token_pattern(addition='', source=''):
     return compiled_token_pattern(addition, source)
 
 
+# The brackets that the function reader must see before the state machines do.
+_RETURN_TYPE_BRACKETS = frozenset("(){")
+
+
 # pylint: disable=R0903
 class CLikeReader(CodeReader, CCppCommentsMixin):
     ''' This is the reader for C, C++ and Java. '''
@@ -114,6 +118,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                     tilde = True
                 elif tilde:
                     tilde = False
+                    if token == "(" and function_reader is not None:
+                        function_reader.read_parenthesis(token)
                     yield "~" + token
                 elif not token.isspace() or token == '\n':
                     macro = pattern.match(token) if custom or token[:1] == '#' else None
@@ -133,10 +139,13 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         if directive in MacroPrefixDefinitions.DIRECTIVES:
                             self._read_macro_directive(directive, macro.group(2))
                     else:
-                        if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
-                            function_reader.check_return_brace(self._look_ahead(ahead, tokens), pattern)
-                            yield token
-                            break
+                        if token in _RETURN_TYPE_BRACKETS and function_reader is not None:
+                            if token != "{":
+                                function_reader.read_parenthesis(token)
+                            elif function_reader.return_brace_needs_check():
+                                function_reader.check_return_brace(self._look_ahead(ahead, tokens), pattern)
+                                yield token
+                                break
                         yield token
             else:
                 return

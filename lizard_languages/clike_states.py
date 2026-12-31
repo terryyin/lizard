@@ -27,13 +27,17 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
     belongs to another path. A name in it may then be a macro that opens another
     brace, and a quote may start in the middle of a number. So an argument has
     only tokens that cannot hide a bracket.
+
+    In a macro call, a comma can also follow the body. A greater-than sign after
+    it has an operand, so the last angle must stand right before the real body.
     """
     path = groups + ("}",), False
     # The path at the start of each open conditional, and the paths around the
     # current alternative. The first one skips all alternatives. It is None
     # after an #else.
-    conditionals = [((start, False), [(start, False) if can_skip else None]) for start, can_skip in branches]
+    conditionals = [((start, False), [(start, False) if can_skip else None]) for start, can_skip, _ in branches]
     previous = "{"
+    comma_after_brace = False
     for token in tokens:
         groups, after_brace = path
         if "??/" in token or (token[0] in "\\#/" and "\\" in token):
@@ -58,6 +62,9 @@ def _starts_return_argument(tokens, groups, branches, directive_pattern):
             if not groups and token in ("{", ";"):
                 return not any(
                     other and (other[1] or "}" in other[0]) for _, others in conditionals for other in others)
+            comma_after_brace = comma_after_brace or after_brace and token == ","
+            if comma_after_brace and (not groups or token == "operator"):
+                return False
             groups = _next_return_groups(groups, token)
             path = groups, token == "}" and groups[-1] in (">", "]")
             previous = token
@@ -126,6 +133,8 @@ class CLikeStates(CodeStateMachine):
         self._saved_tokens = []
         self._return_branches = []
         self._return_groups = ()
+        self._open_parentheses = 0
+        self._in_macro_call = False
 
     def try_new_function(self, name):
         self.context.try_new_function(name)
@@ -201,6 +210,7 @@ class CLikeStates(CodeStateMachine):
             self._state = self._state_throws
         elif token == '->':
             self._return_groups = ()
+            self._in_macro_call = self._open_parentheses > 0
             self._state = self._state_trailing_return
         elif token == 'noexcept':
             self._state = self._state_noexcept
@@ -252,20 +262,26 @@ class CLikeStates(CodeStateMachine):
                 self._return_groups[-1:] in ((">",), ("]",)))
 
     def check_return_brace(self, following, directive_pattern):
-        if not _starts_return_argument(
+        # In a macro call, a comma can follow the body like an argument.
+        if self._in_macro_call or not _starts_return_argument(
                 following, self._return_groups, self._return_branches, directive_pattern):
             self._return_groups = ()
+
+    def read_parenthesis(self, token):
+        self._open_parentheses = max(0, self._open_parentheses + (1 if token == "(" else -1))
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return
         if directive in CPP_CONDITIONAL_START:
-            self._return_branches.append((self._return_groups if in_return_type else (), True))
+            groups = self._return_groups if in_return_type else ()
+            self._return_branches.append((groups, True, self._open_parentheses))
         elif self._return_branches:
-            groups, _ = self._return_branches.pop()
+            groups, _, open_parentheses = self._return_branches.pop()
             if directive != "endif":
-                self._return_branches.append((groups, directive != "else"))
+                # Each alternative starts with the brackets open before the first one.
+                self._return_branches.append((groups, directive != "else", open_parentheses))
+                self._open_parentheses = open_parentheses
                 if in_return_type:
-                    # Each alternative starts with the groups open before the first one.
                     self._return_groups = groups
 
     def _state_old_c_params(self, token):
