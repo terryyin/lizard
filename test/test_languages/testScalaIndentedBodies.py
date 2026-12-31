@@ -255,6 +255,14 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
             def g(x: Int) = x
             '''))
 
+    def test_semicolon_at_a_line_start_is_outside_the_body(self):
+        for body in ('  1\n', '  val x = 1\n  x\n'):
+            for line in ('  ;', '    ;', ';', '  ; // text'):
+                with self.subTest(body=body, line=line):
+                    last = 1 + body.count('\n')
+                    self.assertEqual([('f', 1, last, 1), ('g', last + 2, last + 2, 1)], methods(
+                        'def f(using Context) =\n' + body + line + '\ndef g(x: Int) = x\n'))
+
     def test_statement_after_a_selection_with_less_indentation(self):
         self.assertEqual([('f', 2, 4, 1), ('g', 6, 6, 1)], methods('''\
             object A {
