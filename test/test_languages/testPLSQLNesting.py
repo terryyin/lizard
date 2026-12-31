@@ -146,6 +146,34 @@ def test_a_package_after_other_script_commands_gets_no_level(setting):
     assert nesting_by_function(setting + '\n' + source)['run_jobs'] == (1, 1)
 
 
+SETTINGS = 'set define ^\ndefine finish = "stop; end if"\n'
+HASH_SETTINGS = '#set define ^\n#define finish = "stop; end if"\n'
+RESTART = SETTINGS + 'create package body jobs as\n'
+
+
+@pytest.mark.parametrize('script_input', [
+    '/*\n' + HASH_SETTINGS + '*/\n',
+    "text varchar2(99) := '\n" + HASH_SETTINGS + "';\n",
+    "text varchar2(99) := q'[\n" + HASH_SETTINGS + "]';\n",
+    '/*\n  ' + HASH_SETTINGS + '*/\n',
+    '.\nclear buffer\n' + RESTART,
+    'id number\n.\n' + RESTART,
+    'id number\n . \n' + RESTART,
+    'id number\n/\n' + RESTART,
+    '/*\n.\n' + RESTART + '/* */\n',
+    '/*\n/\n' + RESTART + '/* */\n',
+    "text varchar2(99) := '\n.\n" + RESTART + "text varchar2(99) := '';\n",
+    "text varchar2(99) := '\n/\n" + RESTART + "text varchar2(99) := '';\n",
+])
+def test_script_input_inside_a_package_adds_no_level(script_input):
+    """SQL*Plus runs a line that starts with # and ends its input at a lone period or slash."""
+    raw = in_package('if ready then ^finish;\nif urgent then notify; end if;').replace(
+        'procedure', script_input + 'procedure', 1)
+    expanded = raw.replace('^finish', 'stop; end if')
+
+    assert (nesting_by_function(raw)['run_jobs'], nesting_by_function(expanded)['run_jobs']) == ((1, 1), (1, 1))
+
+
 @pytest.mark.parametrize('statement, expected', [
     ('null; /*x, finish*/', 2),
     ('null; /*x*/ end if; /**/', 1),
