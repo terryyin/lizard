@@ -89,7 +89,7 @@ end;
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
-    ('if ready then stop; for job in (select id from jobs) loop if urgent then stop; '
+    ('if ready then stop; for job in (select max(id) from jobs) loop if urgent then stop; '
      'if late then warn; end if; end if; end loop; end if;', 3),
     ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
@@ -151,9 +151,10 @@ def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
     assert nesting_of(NESTED.replace('stop', statement)) == (1, 1)
 
 
-def test_a_substitution_after_for_update_adds_no_level():
+@pytest.mark.parametrize('column', ['id', 'abs(1) loop'])
+def test_a_substitution_after_for_update_adds_no_level(column):
     """Master counts one level for the FOR."""
-    statements = ('if ready then select id into id from jobs for update &finish..id; if urgent then stop; '
+    statements = ('if ready then select ' + column + ' into id from jobs for update &finish..id; if urgent then stop; '
                   + NESTED + ' end if; end if;')
 
     assert nesting_of(statements) == (2, 2)
@@ -195,6 +196,7 @@ def test_text_without_a_setting_is_read_as_it_is(statement, expected):
     in_package('select 1 into id from dual if; ' + FLAT),
     in_package('select id if into id from jobs; ' + FLAT),
     in_package('select x$loop if into id from jobs; ' + FLAT),
+    in_package('select abs(1) loop, x$loop if into id, b from jobs; ' + FLAT),
     in_package('select 1 into id from jobs loop where 2 > if; ' + FLAT),
     in_package('select 1 into id from (select 1 from jobs) loop where 2 > if; ' + FLAT),
 ])
@@ -208,6 +210,8 @@ def test_an_if_outside_another_if_adds_no_level(source):
     'create package body if not exists jobs as id number; begin if ready then stop; end if; end;\n/\n',
     'create package body jobs as id number; begin select case when a = 1 then if when a = 2 then 0 end '
     'into id from jobs; ' + FLAT + ' end;\n/\n',
+    'create package body jobs as cursor ids is (select 1, 2 from dual) union select abs(1) loop, x$loop if from dual; '
+    'begin ' + FLAT + ' end;\n/\n',
     in_package(FLAT) + 'REM if ready then stop;\nREM if urgent then stop;\n',
 ])
 def test_code_outside_a_function_has_no_nested_if(source):
