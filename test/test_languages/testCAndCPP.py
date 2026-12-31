@@ -1,4 +1,5 @@
 import sys
+import tracemalloc
 import unittest
 from time import process_time
 from lizard import analyze_file
@@ -1927,13 +1928,53 @@ int neighbor() { return 0; }
     def test_long_trailing_return_type_after_braced_argument(self):
         source = """struct Text {};
 template<int, class...> struct Tag {};
-auto make_tag() -> Tag<int{1}ARGUMENTS> const { return {}; }
+auto make_tag(bool ready) -> Tag<int{1}ARGUMENTS> {
+    if (ready) { return {}; }
+    return {};
+}
 int neighbor() { return 0; }
 """
 
         result = get_cpp_function_list(source.replace("ARGUMENTS", ", const ::Text" * 40))
 
-        self.assertEqual(["make_tag", "neighbor"], [fn.name for fn in result])
+        self.assertEqual(
+            [("make_tag", 3, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_longest_trailing_return_type(self):
+        result = get_cpp_function_list(
+            "template<int> struct Tag {};\n"
+            "auto declare_tag() -> Tag<int{1}" + " " * 19996 + ">;\n"
+            "int neighbor() { return 0; }\n")
+
+        self.assertEqual(["neighbor"], [fn.name for fn in result])
+
+    def test_long_comment_in_body_after_braced_argument(self):
+        result = get_cpp_function_list("""template<int> struct Tag {};
+auto make_tag(bool ready) -> Tag<int{1}> {
+    /* NOTES */
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+""".replace("NOTES", "note " * 5000))
+
+        self.assertEqual(
+            [("make_tag", 2, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_memory_for_long_space_in_body_after_trailing_return_type(self):
+        source = "auto reset() -> void {" + " " * 500000 + "}\n"
+
+        tracemalloc.start()
+        try:
+            result = get_cpp_function_list(source)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertEqual(["reset"], [fn.name for fn in result])
+        self.assertLess(peak, 20 * len(source))
 
     def test_braced_argument_far_before_the_end_of_the_file(self):
         source = """template<class T> struct Box { T value; };
@@ -1999,6 +2040,9 @@ int neighbor() { return 0; }
         def functions_with_empty_bodies(count):
             return "auto make_tag() -> Tag<int{1}> {}\n" * count
 
+        def functions_in_macro_call(count):
+            return "JOIN \\\n(" + ",\n".join(["auto make_tag() -> Tag<int{1}> {}"] * count) + ")\n"
+
         def arguments(count):
             return "auto make_tag() -> Tag<" + "int{}, " * count + "2> { return {}; }\n"
 
@@ -2017,7 +2061,8 @@ int neighbor() { return 0; }
                 sys.setprofile(previous)
             return count
 
-        for repeat in (functions, functions_before_text, functions_with_empty_bodies, arguments):
+        for repeat in (functions, functions_before_text, functions_with_empty_bodies,
+                       functions_in_macro_call, arguments):
             with self.subTest(repeat=repeat.__name__):
                 calls(repeat(1))  # The first run also fills the caches.
 
@@ -2034,7 +2079,8 @@ int neighbor() { return 0; }
         for call in (
                 "KEEP \\\n(", "KEEP \\\n(/\\\n/ )\n", "double ratio = 0.1'2; KEEP(int n = 1'0;"):
             for rest in (">;", "int>;", "int>; char close = ')';", "int>; /* ) */", "int>; #",
-                         'int>; const char* text = R"()\\\n"//)";', "int>; /\\\f\n/ (\n", "int>; // text\r"):
+                         'int>; const char* text = R"()\\\n"//)";', "int>; /\\\f\n/ (\n", "int>; // text\r",
+                         "int>; //\r/*\n(\n*/"):
                 with self.subTest(call=call, rest=rest):
                     result = get_cpp_function_list(source.replace("CALL", call).replace("REST", rest))
 
