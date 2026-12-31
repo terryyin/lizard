@@ -148,17 +148,21 @@ def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
         }""" % name) == [0]
 
 
-class TokenAt(UserString):
-    """A token that needs its position."""
-    def __init__(self, text, position):
-        super().__init__(text)
-        self.position = position
+class Space:
+    """A token that is not a string."""
+    def isspace(self):
+        return True
+
+
+class Keyword(str, Enum):
+    join = "join"       # Python 3.8 also gives this for ``Keyword.join.join``
 
 
 @pytest.mark.parametrize("middle, change", [
     ("@size", lambda token: "" if token == "size" else token),
     ("1", lambda token: UserString(token) if token == "1" else token),
-    ("1", lambda token: TokenAt(token, 0) if token == " " else token),
+    ("1", lambda token: Space() if token == " " else token),
+    ("join", lambda token: Keyword.join if token == "join" else token),
 ])
 def test_csharp_ternary_with_tokens_that_an_extension_replaces(middle, change):
     class ReplaceTokens(ReadSource):
