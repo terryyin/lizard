@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "sessionId": "250476aa-4dc8-419e-81e0-33be20cba211",
+  "workflow": "dough-execute-plan",
+  "closedAt": "2026-12-31T04:22:16.293Z",
+  "story": "SEED-105#shared-timing-series-runner",
+  "ranges": [
+    {
+      "base": "b030884cb284e079248d5912616abb9c0e4432a7",
+      "candidate": "518a9470e54023c37a00cc294e1f10aa623441fe"
+    },
+    {
+      "base": "518a9470e54023c37a00cc294e1f10aa623441fe",
+      "candidate": "e7ac5587951bd62b5d6049f6b52d22a93136924f"
+    },
+    {
+      "base": "e7ac5587951bd62b5d6049f6b52d22a93136924f",
+      "candidate": "c2cb453ea7b6cc849dfb4002a444020d03a65e59"
+    },
+    {
+      "base": "c2cb453ea7b6cc849dfb4002a444020d03a65e59",
+      "candidate": "f26b144206cc9df08b2c100fb42448e325ae537e"
+    },
+    {
+      "base": "f26b144206cc9df08b2c100fb42448e325ae537e",
+      "candidate": "155fcf00edf32871d0bcfe0c9f134a9a1ed6ddaf"
+    },
+    {
+      "base": "155fcf00edf32871d0bcfe0c9f134a9a1ed6ddaf",
+      "candidate": "ac821dcfd90b07401ce2bf6f8761bcd2d287cb47"
+    },
+    {
+      "base": "ac821dcfd90b07401ce2bf6f8761bcd2d287cb47",
+      "candidate": "d5d0b4b6385600314eec53a21ca5549ab2b833ea"
+    },
+    {
+      "base": "d5d0b4b6385600314eec53a21ca5549ab2b833ea",
+      "candidate": "428ae0252bf80136bf42dc0e1d554bf5517888ee"
+    },
+    {
+      "base": "428ae0252bf80136bf42dc0e1d554bf5517888ee",
+      "candidate": "2f162f7a118c6cba6b831c7b26c9dfdf4b901386"
+    }
+  ]
+}
