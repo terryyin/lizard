@@ -200,6 +200,7 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "boolean small = WIDTH < new$ && (COUNT >> 1) < LIMIT;",
             "boolean small = WIDTH < COUNT && size$new($new) > 1;",
             "boolean small = WIDTH < Math.min(1 << 4, Math.abs(COUNT >>> 1));",
+            "boolean ready = WIDTH < LIMIT && layers instanceof ArrayList<T$class> && layers.size() > 0;",
             "Box<old$new> box; boolean small = WIDTH < LIMIT;",
             "Box<old$new @Tag []> box; boolean small = WIDTH < LIMIT;",
             "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
