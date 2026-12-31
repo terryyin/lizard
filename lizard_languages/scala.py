@@ -195,7 +195,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 open_bodies.indent = ''
                 yield token
             elif line_start in (1, 2):
-                open_bodies.indent = token
+                open_bodies.indent += token
         if pending is not None:
             yield pending
         if end_word is not None:
