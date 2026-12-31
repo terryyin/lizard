@@ -19,7 +19,8 @@ _CONTINUES_AT_LINE_END = frozenset((
 
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
 _CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
-_CONTINUES_INDENTED_BODY = _CONTINUES_FROM_LINE_START - {'{'}
+# At the start of a line, these can belong to the code around the method.
+_ENDS_INDENTED_BODY = frozenset(('}', 'def', ',', ')', ']', 'then', 'do'))
 _STARTS_USING_CLAUSE = re.compile(r'[\w`(\[{@"]|=>$')
 
 
@@ -190,6 +191,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._open_bracket()
         elif token in (')', ']'):
             self._close_bracket()
+            if self._brackets < 0:
+                self._end_indented_body()
         elif token == 'do':
             # Not the `do` of Scala 3 `while (cond) do` or `for (...) do`.
             if not (self.last_token == ')' and
@@ -204,16 +207,22 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.context.current_function.end_line = self.context.current_line
             self.next(self._state_global, token)
         elif token == ';' and self._brackets <= 0 and not self._open_dos:
-            if self._margin is None:
-                self._end_function_body()
-            else:
-                self._has_more_lines = True
+            self._end_function_body()
+        elif token == ',' and self._brackets <= 0:
+            self._end_indented_body()
         elif token == 'def' and self.last_token[0] not in '"`':
             # No expression goes on into a definition. After a quote, the
             # word is text in a multi-line string, which the tokenizer
             # splits, or a name in backticks.
             self._end_function_body()
             self.next(self._state_global, token)
+
+    def _end_indented_body(self):
+        """The method may be inside the brackets of a list, and this token
+        ends its element. Indentation no longer counts."""
+        self._margin = None
+        if self._has_more_lines:
+            self._end_function_body()
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
@@ -253,11 +262,11 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._method = self.context.current_function
         elif self._state in (self._function_body,):
             continues = self._continues_on(token, after_blank_line)
-            if self._margin is not None and not is_left and token not in ('}', 'def'):
+            if self._margin is not None and not is_left and token not in _ENDS_INDENTED_BODY:
                 self._has_more_lines = self._has_more_lines or not continues
                 return
             if self._has_more_lines:
-                continues = token in _CONTINUES_INDENTED_BODY and indent.startswith(self._indent)
+                continues = token in ('.', 'match') and indent.startswith(self._indent)
             if not continues:
                 self._end_function_body()
 
