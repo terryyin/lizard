@@ -160,6 +160,26 @@ class TestScalaSiblingStatements(unittest.TestCase):
     if (paid) print(''' + value + ''')
     if (late) refund(order)''')
 
+    def test_statements_after_a_string_that_hides_code_keep_their_values(self):
+        for start, end in (
+                ('return"$" match { case "$"', '}'),
+                ('return"""$""" match { case """$"""', '}'),
+                ('mark\u0301"""${"x//" match { case """x//"""', '}}"""'),
+                ('mark_+"${"x//" match { case "x//"', '}}"')):
+            with self.subTest(start):
+                self.assert_nesting((2, 2), '''
+    if (paid) ''' + start + '''
+    if late => refund(order)
+    ''' + end)
+
+    def test_a_string_that_hides_no_code_has_no_effect(self):
+        for value in ('s"${fee}"', 'if (late) "fee" else "none"', '"$" + fee', 'fee + "$"', '\u00e9"${fee}"'):
+            with self.subTest(value):
+                self.assert_nesting((1, 1), '''
+    val text = ''' + value + '''
+    if (paid) ship(order)
+    if (late) refund(order)''')
+
     def test_a_line_of_xml_text_is_not_a_statement(self):
         for start, end in (('<p>', '</p>'), ('<!-- a', '-->'), ('<?a b', '?>')):
             with self.subTest(start):
