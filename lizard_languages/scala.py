@@ -66,6 +66,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [ScalaStates(context)]
 
     def implied_semicolons(self, tokens):
+        """For the nesting extensions. Each one gets its own finder, because the
+        extension for nested structures only asks when it reads a token."""
         statements = SiblingStatements(self.parallel_states[0].open_bodies)
         return statements.read(tokens), statements
 
