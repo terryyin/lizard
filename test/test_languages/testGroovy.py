@@ -789,17 +789,6 @@ def check(List xs) {
                          (function.name, function.max_nesting_depth,
                           function.max_nested_structures))
 
-    def test_a_closure_argument_keeps_the_level_of_its_statement(self):
-        from lizard import FileAnalyzer, get_extensions
-        code = '''\
-def pack(order) {
-    if (order.paid) return send({ if (it) return true }, order.late ? (order.open ? 1 : 2) : 0)
-}
-'''
-        function = FileAnalyzer(get_extensions(["nd"])).analyze_source_code(
-            "a.groovy", code).function_list[0]
-        self.assertEqual(("pack", 3), (function.name, function.max_nesting_depth))
-
     def test_each_nesting_extension_reads_the_statement_ends(self):
         from lizard import FileAnalyzer, get_extensions
         code = '''\

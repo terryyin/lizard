@@ -2,16 +2,17 @@
 Language parser for Scala
 '''
 import re
+from copy import copy
+from itertools import tee
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .clike import CCppCommentsMixin
 from . import code_reader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
-from .scala_layout import Layout
 from .scala_states import (
-    LeadingInfixName, ScalaStates, _NameContinuation, CONDITION_KEYWORDS,
-    CONTINUES_AT_LINE_END, CONTINUES_FROM_LINE_START)
+    ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
+    _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
     tokens_with_nested_comments)
@@ -24,7 +25,9 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
-_PREFIXES = ('+', '-', '!', '~')
+# A directive, or a mark after which comment_counter reads no more tokens.
+_DIRECTIVE = re.compile(
+    r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -48,27 +51,18 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     @staticmethod
     def starts_statement(token, _previous_line):
         return ((token[0].isalnum() or token[0] == '_')
-                and not isinstance(token, LeadingInfixName))
+                and not isinstance(token, _LeadingInfixName))
 
-    branch_headers = CONDITION_KEYWORDS
+    branch_headers = _CONDITION_KEYWORDS
 
     @staticmethod
     def ends_branch(previous, token):
-        return (previous not in CONTINUES_AT_LINE_END and previous not in CONDITION_KEYWORDS
-                and token not in CONTINUES_FROM_LINE_START and token not in ('then', '&&', '||'))
+        return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
+                and token not in _CONTINUES_FROM_LINE_START)
 
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
-        self._layout = None
-
-    def implied_semicolons(self, tokens):
-        """The tokens, and the finder of what the lines imply before each.
-        The nesting extensions ask for it. The first one starts it."""
-        if self._layout is None:
-            self._layout = Layout(self.context, self.parallel_states[0].open_bodies)
-            tokens = self._layout.read(tokens)
-        return tokens, self._layout
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -85,8 +79,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if substitution or RAW_QUOTES.search(source_code):
-                return tokens_with_interpolation(compiled_token_pattern(addition + STRING_DELIMITERS), source_code)
-        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+                pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
+                return tokens_with_interpolation(pattern, source_code)
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition, source_code)
         if not custom and source_code.count('/*') > 1:
             return tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
@@ -98,9 +93,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
+        # A copy of this iterator reads ahead.
+        tokens, = tee(tokens, 1)
+        has_using = False
         # 0: inside a line, 1: at a line start, 2: at a line start after a
-        # blank line, 3: after a comment at a line start, which is no blank.
-        after_line_break = (1, 2, 2, 1)
+        # blank line, 3 and 4: after a comment at such a line start.
+        after_line_break = (1, 2, 2, 1, 2)
         line_start = 1
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
@@ -109,8 +107,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         pending = None
         for token in tokens:
             if pending is not None:
-                is_infix = _symbolic_suffix(token) or pending in _PREFIXES and token.isspace()
-                yield LeadingInfixName(pending) if is_infix else pending
+                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
                 pending = None
             if name_part is not None:
                 if name_part == '':
@@ -130,47 +127,86 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     name_part = ''
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
+                elif token == 'using' and not has_using:
+                    has_using = True
+                    open_bodies.has_reliable_braces = not _has_quote_or_xml(copy(tokens))
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
-                        open_bodies.end_before_line(token, line_start == 2)
-                        open_bodies.line_start = token
-                        if token in _PREFIXES:
-                            # `+ a` continues the line before, and `+a` does not.
-                            pending = token
-                            line_start = 0
-                            continue
-                        if '_' in token and line_start != 2:
+                        open_bodies.start_line(
+                            self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
+                        if open_bodies:
+                            open_bodies[-1].end_body_before_line(
+                                token, line_start in (2, 4))
+                            # In `end if`, the second word is no condition.
+                            if (token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body()
+                                    and _is_end_marker(copy(tokens))):
+                                name_part = ''
+                        if '_' in token and line_start not in (2, 4):
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
-                                token = LeadingInfixName(token)
+                                token = _LeadingInfixName(token)
                             elif token.endswith('_') and token.isidentifier():
                                 pending = token
                                 line_start = 0
                                 continue
                         line_start = 0
                     else:
-                        if '#lizard forgive' in token:
-                            # It belongs to what follows, as an annotation does.
-                            open_bodies.end_before_line('@', line_start == 2)
-                        if line_start == 1:
-                            line_start = 3
-                if '\n' in token and token.startswith('/*'):
+                        if open_bodies and _DIRECTIVE.search(token):
+                            open_bodies[-1].end_body_before_comment()
+                        if line_start < 3:
+                            line_start += 2
+                elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
+                if line_start > 2 and '\n' in token:
                     last_line = token.rpartition('\n')[2]
-                    open_bodies.indent = len(last_line) - len(last_line.lstrip())
+                    open_bodies.indent = last_line[:-len(last_line.lstrip())]
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
-                open_bodies.indent = 0
+                open_bodies.indent = ''
                 yield token
             elif line_start in (1, 2):
-                open_bodies.indent = len(token)
+                open_bodies.indent = token
         if pending is not None:
             yield pending
-        # Close complete bodies before an extension closes the global code.
-        open_bodies.indent = -1
-        open_bodies.end_before_line('def', False)
+
+
+def _has_quote_or_xml(tokens):
+    """Whether the tokens hold a macro quote such as `'{ $x }` or an XML
+    literal. The tokenizer reads neither, so it can lose their braces."""
+    before = previous = ' '
+    for token in tokens:
+        if token[0] == "'" and (len(token) == 1 or len(token) > 3 and token[1] != '\\'):
+            return True
+        if previous == '<' and (token[0].isalpha() or token[0] in '_!?') and (before.isspace() or before in '({'):
+            return True
+        before, previous = previous, token
+    return False
+
+
+def _is_case_class(tokens):
+    """Whether `class` or `object` follows `case` on its line."""
+    for token in tokens:
+        if token == '\n' or not token.isspace():
+            return token in ('class', 'object')
+    return False
+
+
+def _is_end_marker(tokens):
+    """Whether one word is all that follows `end` on its line."""
+    words = 0
+    for token in tokens:
+        if '\n' in token and token.startswith(('\n', '/*')):
+            break
+        words += not token.isspace() and not token.startswith(_COMMENT_STARTS)
+        if words > 1:
+            return False
+    return words == 1
+
+
+class _LeadingInfixName(str):
+    """The identifier part of a Scala 3 operator such as ``and_+``."""
 
 
 def _symbolic_suffix(token):

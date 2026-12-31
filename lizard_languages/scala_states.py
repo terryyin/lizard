@@ -1,47 +1,52 @@
 '''
 Function state machine for Scala
 '''
+import re
+
 from . import code_reader
 from .golike import GoLikeStates
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 
 # A line break inside a body does not end it before a token that cannot
 # start a statement, or after an operator that needs a right operand.
-CONTINUES_FROM_LINE_START = frozenset((
+_CONTINUES_FROM_LINE_START = frozenset((
     '.', '{', 'else', 'catch', 'finally', 'match', 'with', 'yield'))
-# After these, an indented block can start at the line break.
-_OPENS_BLOCK = frozenset((
-    '=', '=>', '?=>', ':', 'else', 'then', 'do', 'yield', 'try', 'finally',
-    'match', 'catch', 'throw'))
-CONTINUES_AT_LINE_END = _OPENS_BLOCK | frozenset((
-    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '<=', '>=',
-    '<', '|', '&', '^', '->', '+=', '-=', ',', '.', 'new'))
+_CONTINUES_AT_LINE_END = frozenset((
+    '&&', '||', '+', '-', '*', '/', '%', '++', '::', '==', '!=', '=>',
+    '<=', '>=', '<', '|', '&', '^', '->', '=', '+=', '-=', ':',
+    ',', '.', 'else', 'then', 'do', 'yield', 'try', 'finally', 'match',
+    'catch', 'new', 'throw'))
 
-_CONTINUES_TYPE = frozenset(('with', 'match', 'forSome'))
 _DECLARATION_ENDS = frozenset((';', '}', 'def', 'val', 'var', 'class', 'object', 'trait', 'import'))
-CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
-_OPERATOR_STARTS = frozenset('!#%&*+-/:<=>?\\^|~')
-# These cannot continue a result type on a line with less indentation.
-_ENDS_TYPE = frozenset('!~+-({}@')
-
-
-# What a state knows about the body it reads.
-_BODY_FIELDS = (
-    '_indent', '_body_indent', '_brackets', '_conditions', '_after_condition', '_open_dos', '_in_loop_head',
-    '_forgiven')
+_CONDITION_KEYWORDS = frozenset(('if', 'while', 'for'))
+_STARTS_USING_CLAUSE = re.compile(r'[\w`(\[{@"]|=>$')
 
 
 class _OpenBodies(list):
-    """The states whose result type or expression body can end at a line
-    break, innermost last, and the indentation and first token of the
-    current line."""
+    """The states whose result type or expression body may end at a line
+    break, innermost last."""
 
-    indent = 0
-    line_start = ''
+    indent = ''  # The leading spaces of the current line.
+    has_reliable_braces = False
 
-    def end_before_line(self, token, after_blank_line):
-        while self and self[-1].end_body_before_line(token, after_blank_line):
-            pass
+    def __init__(self):
+        super().__init__()
+        # The number and indentation of the current line, after those of
+        # the closest line above it that can enclose it, and so on.
+        self._lines = []
+
+    def start_line(self, number, is_case):
+        """A line can enclose lines with more indentation. A `case` can
+        also enclose lines with the same indentation."""
+        lines = self._lines
+        while lines and lines[-1][1].startswith(self.indent) and (is_case or lines[-1][1:] != (self.indent, True)):
+            lines.pop()
+        lines.append((number, self.indent, is_case))
+
+    def is_enclosed_since(self, number):
+        """Whether a line below line `number` can enclose the current code."""
+        lines = self._lines
+        return bool(lines) and (lines[-1][2] or len(lines) > 1 and lines[-2][0] > number)
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
@@ -61,37 +66,51 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         # The keyword whose condition the last ')' closed, or None.
         self._after_condition = None
         self._open_dos = 0
-        # Whether a `do` would be the one of `while ready do`.
-        self._in_loop_head = False
-        # The forgive directive of the function, kept from those in its body.
-        self._forgiven = False
         # The token before the last one in the body: `counter.+` selects a
         # member named `+`, which needs no right operand.
         self._previous = None
         # Nested states share the stack of result types and expression
         # bodies that may end at a line break.
         self.open_bodies = _OpenBodies() if open_bodies is None else open_bodies
-        # The indentation of the definition. None: it does not start its
-        # line, so the indentation tells nothing.
-        self._indent = None
-        # The indentation of the first line that belongs to the body alone.
-        self._body_indent = None
-        self._scope_line = context.current_line
-        # The bodies around a function defined in an indented body.
-        self._outer_bodies = []
+
+    # The line of the brace that opened this scope, and the indentation of
+    # its code, or None if the brace does not end its line.
+    _scope_line = 0
+    _scope_indent = ''
+    # The indentation of a method directly in the braces or at the top
+    # level. The code around another one, as in `List(new Object:`, can go
+    # on at any indentation.
+    _indent = None
+    _has_using_clause = False
+    # The indentation of a Scala 3 body that starts below the signature.
+    _margin = None
+    _method = None
+    # Whether that body goes on below its first expression.
+    _has_more_lines = False
 
     def statemachine_clone(self):
-        return ScalaStates(self.context, self.open_bodies)
+        clone = ScalaStates(self.context, self.open_bodies)
+        clone.start_scope(self.context.current_line)
+        return clone
+
+    def start_scope(self, line):
+        self._scope_line = line
+        self._state = self._first_in_scope
+
+    def _first_in_scope(self, token):
+        is_below = self.context.current_line > self._scope_line
+        self._scope_indent = self.open_bodies.indent if is_below else None
+        self._state = self._state_global
+        return self._state_global(token)
 
     def _state_global(self, token):
-        if self._outer_bodies:
-            self._resume_outer_body()
-            self._function_body(token)
-            return
         if token != self.FUNC_KEYWORD and token not in '{}':
             return
         if token == self.FUNC_KEYWORD:
-            self._indent = self.open_bodies.indent if self._scope_line != self.context.current_line else None
+            is_direct = (self.open_bodies.indent == self._scope_indent and not self._interpolations
+                         and not self.open_bodies.is_enclosed_since(self._scope_line))
+            self._indent = self._scope_indent if is_direct else None
+            self._has_using_clause = False
         # Nested substitutions need no new parser while already inside a block.
         if token is INTERPOLATION_OPEN:
             self._interpolations += 1
@@ -128,6 +147,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets = 0
                 self._state = self._expect_function_impl
             return
+        if self._parameter == ['using'] and _STARTS_USING_CLAUSE.match(token):
+            # Only Scala 3 has `(using Context)`. In Scala 2, `using: Int`
+            # and `using$context: Int` are parameters.
+            self._has_using_clause = self.open_bodies.has_reliable_braces
         if token == ':' and self._brackets == 1 and not self._parameter_name:
             self._parameter_name = self.last_token.strip('`')
         elif token in ('(', '[', '{'):
@@ -163,35 +186,24 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                 self._brackets -= 1
                 self._type_complete = True
         elif token == '=':
-            self._body_indent = None
             self._state = self._expect_function_body
         elif token in _DECLARATION_ENDS or (token == 'type' and self.last_token != '.'):
             self._end_signature(token)
         else:
             # In `Int Assoc String`, the infix name needs a right operand.
-            self._type_complete = not self._type_complete and _is_operand(token)
+            self._type_complete = not self._type_complete and (
+                token.isidentifier() or token.startswith('`') or token.isdecimal())
 
     def _end_signature(self, token):
         self.open_bodies.pop()
         self._abandon_bodyless_declaration(token)
-
-    def _abandon_bodyless_declaration(self, token):
-        if self._outer_bodies:
-            # The outer method keeps its own directive in `_forgiven`.
-            self.context.forgive = False
-        super()._abandon_bodyless_declaration(token)
 
     def _expect_function_body(self, token):
         """The body starts after '=', on the same line or the next."""
         self._brackets = 0
         self._conditions = []
         self._open_dos = 0
-        self._in_loop_head = False
-        self._forgiven, self.context.forgive = self.context.forgive, False
         self.next(self._function_body, token)
-
-    def _is_deeper(self):
-        return self._indent is not None and self.open_bodies.indent > self._indent
 
     def _function_body(self, token):
         self._previous = self.last_token
@@ -205,12 +217,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
         elif token in (')', ']'):
             self._close_bracket()
         elif token == 'do':
-            if not self._in_loop_head:
+            # Not the `do` of Scala 3 `while (cond) do` or `for (...) do`.
+            if not (self.last_token == ')' and
+                    self._after_condition in ('while', 'for')):
                 self._open_dos += 1
-            self._in_loop_head = False
-        elif token in ('while', 'for'):
-            # Not the `while` that ends `do ... while (cond)`.
-            self._in_loop_head = not self._open_dos
         elif token == '}':
             # The brace closes the enclosing block, which ends on this line
             # and owns the brace.
@@ -219,33 +229,17 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.context.current_function.token_count += 1
             self.context.current_function.end_line = self.context.current_line
             self.next(self._state_global, token)
-        elif token == ';' and self._brackets <= 0 and not self._open_dos and self._body_indent is None:
+        elif token == ';' and self._brackets <= 0 and (self._has_more_lines or not self._open_dos):
             self._end_function_body()
-        elif token == 'def':
-            # No expression goes on into a definition.
-            if self._is_deeper():
-                self._start_inner_function(token)
-            else:
-                self._end_function_body()
-                self.next(self._state_global, token)
-        elif self._in_loop_head and self._after_condition and self.last_token == ')' and _is_operand(token):
-            # The body of `while (cond) body`.
-            self._in_loop_head = False
-
-    def _start_inner_function(self, token):
-        self._after_condition = None
-        self._outer_bodies.append([getattr(self, field) for field in _BODY_FIELDS])
-        outer, self._outer_bodies = self._outer_bodies, []
-        self.next(self._state_global, token)
-        self._outer_bodies = outer
-
-    def _resume_outer_body(self):
-        for field, value in zip(_BODY_FIELDS, self._outer_bodies.pop()):
-            setattr(self, field, value)
-        self._state = self._function_body
+        elif token == 'def' and self.last_token[0] not in '"`':
+            # No expression goes on into a definition. After a quote, the
+            # word is text in a multi-line string, which the tokenizer
+            # splits, or a name in backticks.
+            self._end_function_body()
+            self.next(self._state_global, token)
 
     def _open_bracket(self):
-        if self.last_token in CONDITION_KEYWORDS:
+        if self.last_token in _CONDITION_KEYWORDS:
             if self.last_token == 'while' and self._open_dos:
                 # The `while` that ends `do ... while (cond)`.
                 self._open_dos -= 1
@@ -261,60 +255,52 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _reopen_body(self):
         self.open_bodies.append(self)
-        if self._after_condition and self._previous == ')':
-            self._in_loop_head = False
         # `for { ... }` is a loop header, like `for (...)`.
         self._after_condition = 'for' if self._previous == 'for' else None
 
     def end_body_before_line(self, token, after_blank_line):
-        """A line break can end a result type or an expression body.
-        Return whether it did."""
-        if self._outer_bodies and self._state in (self._state_global,):
-            self._resume_outer_body()
-        if self._brackets > 0:
-            return False
-        if self._state in (self._expect_function_body,):
-            if self._is_deeper():
-                self._body_indent = self.open_bodies.indent
-        elif self._state in (self._read_result_type,):
-            outdented = self._indent is not None and self.open_bodies.indent < self._indent
-            if (self._type_complete and token not in _CONTINUES_TYPE and (
-                    token.isidentifier() or (token == '@' and not self._is_deeper())
-                    or (outdented and (_is_operand(token) or token in _ENDS_TYPE)))):
+        """A line break can end a result type or an expression body."""
+        indent = self.open_bodies.indent
+        is_left = self._margin is not None and not indent.startswith(self._margin)
+        if self._brackets > 0 and not (self._has_more_lines and is_left and token == 'def'):
+            return
+        if self._state in (self._read_result_type,):
+            if (self._type_complete and token.isidentifier()
+                    and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
-                return True
-        elif (self._state in (self._function_body,)
-              and not self._continues_on(token, after_blank_line)):
+        elif self._state in (self._expect_function_body,):
+            if (self._has_using_clause and self._indent is not None
+                    and indent != self._indent and indent.startswith(self._indent)):
+                self._margin = indent
+                self._method = self.context.current_function
+        elif self._state in (self._function_body,):
+            continues = self._continues_on(token, after_blank_line)
+            if self._margin is not None and not is_left and token not in (';', '}', 'def'):
+                self._has_more_lines = self._has_more_lines or not continues
+                return
+            # The indented lines, if there are any, end here. After more than
+            # one expression, only a selection can still continue the body.
+            self._margin = None
+            if not continues or self._has_more_lines and token not in ('.', 'match'):
+                self._end_function_body()
+
+    def end_body_before_comment(self):
+        """A directive on its own line below the first expression is for
+        the next method, as it is in a body without a `using` clause."""
+        if self._has_more_lines and self._brackets <= 0 and self._state in (self._function_body,):
             self._end_function_body()
-            return True
-        return False
+
+    def is_in_indented_body(self):
+        return self._margin is not None and self._state in (self._function_body,)
 
     def _continues_on(self, token, after_blank_line):
         """Whether `token`, the first on a new line, continues the body."""
         last = self.last_token
-        if self._previous == 'end' and self.open_bodies.line_start == 'end':
-            # An end marker, such as `end match`, opens nothing.
-            last = self.last_token = ''
-        indent = self.open_bodies.indent
-        if self._body_indent is not None and indent < self._body_indent:
-            # The block ended. What follows may still continue the body.
-            self._body_indent = None
-            if last == '=>':
-                # A case without a body.
-                return False
-        if self._is_deeper():
-            if self._body_indent is None and (
-                    last in _OPENS_BLOCK or last in CONDITION_KEYWORDS
-                    or (last == ')' and self._after_condition and token != '(')):
-                self._body_indent = indent
-            if self._body_indent is not None or (token[0] in _OPERATOR_STARTS and token not in ('!', '~')):
-                return True
-        if token in CONTINUES_FROM_LINE_START and (
-                self._indent is None or indent >= self._indent):
+        if token in _CONTINUES_FROM_LINE_START:
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if self._previous != '.' and (last in CONTINUES_AT_LINE_END or last.startswith('#')):
+        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
         if last == '>' and self._previous == '>':
             # A shift. One `>` can end an XML literal.
@@ -327,33 +313,27 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
 
     def _end_function_body(self):
         self.open_bodies.pop()
-        self._end_function()
+        self._margin = None
+        self._has_more_lines = False
+        self.context.end_of_function()
         self._state = self._state_global
 
-    def _end_function(self):
-        end_line = self.context.current_function.end_line
-        if self._forgiven is True or not self.context.forgive:
-            self.context.forgive = self._forgiven
-        self.context.end_of_function()
-        if self._outer_bodies:
-            self.context.current_function.end_line = end_line
-
     def statemachine_before_return(self):
-        if self._state in (self._expect_function_body, self._function_body):
-            self._end_function()
-        while self._outer_bodies:
-            self._resume_outer_body()
-            self._end_function()
+        if isinstance(self._state, ScalaStates):
+            self.end_unclosed_body()
+        elif self._state in (self._expect_function_body, self._function_body):
+            self.context.end_of_function()
 
-
-def _is_operand(token):
-    return token[0].isalnum() or token[0] in '_`"\''
+    def end_unclosed_body(self):
+        """The file ends inside a brace. Report the method anyway if only
+        its indentation carried it past the end of an expression."""
+        if isinstance(self._state, ScalaStates):
+            self._state.end_unclosed_body()
+        if self._has_more_lines:
+            while self._method in self.context.stacked_functions:
+                self.context.current_function = self.context.stacked_functions.pop()
+            self.context.end_of_function()
 
 
 class _NameContinuation(code_reader.MemberName):
     """An adjacent part of a method name split at a dollar sign or operator."""
-
-
-class LeadingInfixName(str):
-    """The start of an operator that continues the line before,
-    such as ``and_+`` or a ``+`` before a space."""

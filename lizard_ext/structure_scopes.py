@@ -28,18 +28,14 @@ class StructureScopes(ExtensionBase):
     def _read_interpolations(self, tokens, reader):
         """Suspend the enclosing statement while a substitution's own scope is open."""
         self._start_file(reader)
+        opening, closing = reader.interpolation_braces
+        scopes = []
         ends = None
         if hasattr(reader, 'implied_semicolons'):
-            # Ask before an extension that reads these tokens does.
             tokens, ends = reader.implied_semicolons(tokens)
-        return self._read_scopes(tokens, ends, *reader.interpolation_braces)
-
-    def _read_scopes(self, tokens, ends, opening, closing):
-        scopes = []
         for token in tokens:
             if ends and ends.before_token:
-                for mark in getattr(ends, 'in_file', ';'):
-                    self._state(mark)
+                self._state(';')
             if token is opening:
                 scopes.append((self._state, self.br_count, self._open_if, len(self.structure_piles)))
                 self._open_if = False

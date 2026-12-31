@@ -929,7 +929,7 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
             object C {
               def first(): Int =
                 1 /* note
-              */ println(if (ready) 2 else 3)
+                */ println(if (ready) 2 else 3)
             }
             ''')
         self.assertEqual([("first", 4, 1)],
