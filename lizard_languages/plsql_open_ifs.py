@@ -22,10 +22,10 @@ _BEFORE_IF = (";", "begin", "then", "else", "loop", ">")
 _SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
 # a # in a name, the division in 5//*, a line comment that ends at a carriage
-# return, a q'' literal with a form feed or similar as its delimiter, a wrapped
-# package, which is encoded and ends without a semicolon, and a line in a comment
-# or string that SQL*Plus reads itself: it starts with # or is a lone . or /
-_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]|^wrapped$"
+# return, a q'' literal with a form feed or similar as its delimiter and a line in
+# a comment or string that SQL*Plus reads itself: it starts with # or is a lone .
+# or /
+_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]"
                        r"|\n[^\S\n]*(?:#|[./][^\S\n]*\n)")
 
 
@@ -55,7 +55,7 @@ class PLSQLOpenIfs(CodeStateMachine):
         self.is_lone = word in ("/", ".") and self.line != line
         last, self.last = self.last, word
         self._follow_sql(word)
-        if last == ";" and word in ("/", "."):
+        if last == ";" and word == "/":
             self.is_package = False
             self.open_ifs = 0  # The input can end inside an IF.
         elif not self.is_package:
