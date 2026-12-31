@@ -200,6 +200,17 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                         scope + '\n  def f(using Context) =\n    print(1)\n    1\n' + line +
                         '(if b then 1 else 2)\ndef g(x: Int) = x\n'))
 
+    def test_statement_after_a_selection_with_less_indentation(self):
+        self.assertEqual([('f', 2, 4, 1), ('g', 6, 6, 1)], methods('''\
+            object A {
+              def f(using Context) =
+                List(1)
+              .size
+                if b then 1 else 2
+              def g(x: Int) = x
+            }
+            '''))
+
     def test_line_with_less_indentation_after_one_expression(self):
         self.assertEqual([('f', 2), ('g', 1)], [(name, ccn) for name, _, _, ccn in methods('''\
             object A {
