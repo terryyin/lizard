@@ -79,6 +79,7 @@ fun check() {{
     'if (a) return f(x, if (b) { 1 } else { 2 })',
     'if (a) return "${if (b) { 1 } else { 2 }}"',
     'if (a) return listOf if (b) { 1 } else { 2 }, 3)',
+    'if (a) return x) + f(0\n        if (b) { 1 } else { 2 })',
     'return (if (a) return\n        if (b) { 1 } else { 2 } else { 3 })',
     'if (a) throw @Suppress("X")\n        if (b) { c } else { d }',
 ])
