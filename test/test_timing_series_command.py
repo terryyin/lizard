@@ -1,0 +1,130 @@
+"""The timing series command as a real process, up to its first launch."""
+
+import json
+import os
+import signal
+
+import pytest
+
+from .test_pr_processing_skill import SCRIPTS
+from .timing_series_helpers import comparison, read, series_record
+from .timing_series_processes import (
+    UNREACHABLE_LOAD,
+    EndlessLaunch,
+    first_printed,
+    run_command,
+    started_command,
+    unable_to_launch,
+)
+
+
+def test_the_command_records_its_input_and_asks_for_12_launches(tmp_path):
+    comparisons = [unable_to_launch(tmp_path)]
+    run_command(tmp_path, comparisons)
+    record = series_record(tmp_path / "series")
+    assert record["comparisons"] == comparisons
+    assert record["launches_per_comparison"] == 12
+    assert record["load_limit"] == UNREACHABLE_LOAD
+
+
+@pytest.mark.parametrize("extension", [{}, {"extension": "ns"}])
+def test_each_launch_is_a_new_benchmark_process_with_its_arguments(tmp_path, extension):
+    # The absent baseline ends the real benchmark before it measures anything.
+    arguments = {
+        "baseline": str(tmp_path / "absent"),
+        "candidate": str(tmp_path / "new"),
+        "corpus": str(tmp_path / "corpus"),
+        "workload": "cli",
+        **extension,
+    }
+    run_command(tmp_path, [{"name": "cli", **arguments}])
+    report = tmp_path / "series" / "cli-01-1.json"
+    script, *options = read(report)["command"]
+    assert script == str(SCRIPTS / "paired_benchmark.py")
+    assert dict(zip(options[::2], options[1::2])) == {
+        "--out": str(report),
+        **{"--" + name: value for name, value in arguments.items()},
+    }
+
+
+def test_a_launch_that_cannot_run_stops_the_series_with_its_error(tmp_path):
+    entry = unable_to_launch(tmp_path)
+    result = run_command(tmp_path, [entry])
+    assert result.returncode == 2
+    printed = [json.loads(line) for line in result.stdout.splitlines()]
+    error = next(line["error"] for line in printed if "error" in line)
+    assert entry["baseline"] in error
+    record = series_record(tmp_path / "series")
+    assert record["stopped"] == error
+    assert not record["launches"][0].get("kept")
+
+
+def test_a_stopped_series_launches_and_judges_nothing_more(tmp_path):
+    comparisons = [unable_to_launch(tmp_path, name) for name in ("api", "cli")]
+    result = run_command(tmp_path, comparisons)
+    written = {path.name for path in (tmp_path / "series").iterdir()}
+    assert written == {"series.json", "api-01-1.json"}
+    assert '"comparison"' not in result.stdout
+
+
+def test_a_launch_that_ends_without_a_report_stops_the_series(tmp_path):
+    result = run_command(tmp_path, [comparison("api", workload="unknown")])
+    assert result.returncode == 2
+    assert "invalid choice: 'unknown'" in result.stderr
+    reason = series_record(tmp_path / "series")["stopped"]
+    assert "without a report" in reason
+    assert reason in result.stdout
+
+
+@pytest.mark.parametrize(
+    "names, options, message",
+    [
+        ([], [], "--comparisons must list at least one comparison"),
+        (["api"], ["--launches", "11"], "--launches must be at least 12"),
+        (["api", "api"], [], "each comparison needs its own name"),
+        (["api", "API"], [], "each comparison needs its own name"),
+    ],
+)
+def test_unusable_terms_are_refused_before_a_launch(tmp_path, names, options, message):
+    result = run_command(tmp_path, [comparison(name) for name in names], *options)
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert not (tmp_path / "series").exists()
+
+
+def test_an_existing_evidence_directory_is_refused_and_left_alone(tmp_path):
+    earlier = tmp_path / "series" / "series.json"
+    earlier.parent.mkdir()
+    earlier.write_text("earlier evidence")
+    result = run_command(tmp_path, [comparison("api")])
+    assert result.returncode == 2
+    assert "--out exists" in result.stderr
+    assert list(earlier.parent.iterdir()) == [earlier]
+    assert earlier.read_text() == "earlier evidence"
+
+
+def test_a_waiting_command_shows_the_machine_load_through_a_pipe_at_once(tmp_path):
+    below_any_load = ["--load-limit", "-1"]
+    with started_command(tmp_path, [comparison("api")], *below_any_load) as process:
+        line = first_printed(process)
+    assert line["waiting_for"] == "the machine"
+    assert line["load"] >= 0
+    assert [path.name for path in (tmp_path / "series").iterdir()] == ["series.json"]
+
+
+def test_the_default_load_limit_is_four_tenths_of_the_cpus(tmp_path):
+    result = run_command(tmp_path, [], "--help")
+    described = " ".join(result.stdout.split())
+    assert "(default: %s)" % (0.4 * os.cpu_count()) in described
+
+
+def test_an_interrupted_command_ends_with_its_running_launch(tmp_path):
+    endless = EndlessLaunch(tmp_path)
+    # Children of a shell's background job ignore SIGINT unless it is set here.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    with started_command(tmp_path, [endless.comparison]) as process:
+        endless.await_benchmark()
+        process.send_signal(signal.SIGINT)
+        # The launch holds the same pipes, so they close only when it has ended too.
+        process.communicate(timeout=60)
+    assert process.returncode == -signal.SIGINT

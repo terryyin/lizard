@@ -7,7 +7,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Taken
 
 - [login](seeds/SEED-100-ad-hoc-work.md#ad-hoc-work) — SEED-100#ad-hoc-work
-- [Run paired timing series through one shared runner](seeds/SEED-105-shared-timing-series-runner.md#shared-timing-series-runner) — SEED-105#shared-timing-series-runner ([plan](slice-plans/087-shared-timing-series-runner/PLAN.md))
 
 ## Backlog list
 
