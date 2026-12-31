@@ -23,10 +23,10 @@ _SQL_STATEMENTS = ("select", "insert", "update", "delete", "merge")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
 # a # in a name, the division in 5//*, a line comment that ends at a carriage
 # return, a q'' literal with a form feed or similar as its delimiter and a line in
-# a comment or string that SQL*Plus reads itself: it starts with # or is a lone .
-# or /
+# a comment or string that SQL*Plus reads itself: it starts with # or @, or is a
+# lone . or /
 _IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^'[^\S \t\r\n]"
-                       r"|\n[^\S\n]*(?:#|[./][^\S\n]*\n)")
+                       r"|[\r\n][^\S\r\n]*(?:[#@]|[./][^\S\r\n]*[\r\n])")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
