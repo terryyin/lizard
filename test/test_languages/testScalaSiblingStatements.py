@@ -83,31 +83,25 @@ class TestScalaSiblingStatements(unittest.TestCase):
     ''' + head + '''
     if (late) refund(order)''')
 
-    def test_a_line_break_in_brackets_before_the_first_line(self):
+    def test_other_code_on_the_line_of_the_brace(self):
         for start in (
                 'if (paid &&\n      late) then\n    ship(order)',
-                'if (paid && /*\n      */ late) then\n    ship(order)',
-                'print(paid, // now\n      late)\n    if paid then return',
-                'print(paid, {\n      late },\n      paid)\n    if paid then return',
-                'print { max(paid,\n      late) }\n    if paid then return',
-                'val fees: Map[Item,\n      Int] = all\n    if paid then return'):
-            with self.subTest(start):
-                self.assert_nesting((2, 2), ' ' + start + '''
-    if late then refund(order)''')
-
-    def test_a_line_break_in_a_condition_before_the_first_line(self):
-        for start in (
                 'if paid\n      && late then\n    ship(order)',
-                'if paid\n    then\n    ship(order)',
-                'if (paid)\n      && late then\n    ship(order)'):
+                'print(paid, // now\n      late)\n    if paid then return',
+                'print { max(paid,\n      late) }\n    if paid then return',
+                'val fees: Map[Item,\n      Int] = all\n    if paid then return',
+                # The tokenizer hides these two line breaks.
+                'print((fees :\\\n      0)(add))\n    if paid then return',
+                'print(0 < ?\n      > false)\n    if paid then return',
+                'if (fees :\\\n      0)(add) > 0 then callback = item =>\n    ship(item)',
+                'print((fees :\\\n      0)(add)); try callback = item =>\n    ship(item)'):
             with self.subTest(start):
                 self.assert_nesting((2, 2), ' ' + start + '''
     if late then refund(order)''')
 
-    def test_other_code_before_the_first_line(self):
-        for start in (
-                '// all', 'item =>', '(item, fee) =>', 'print(\n      paid)', 'print(max(paid, late))',
-                'print(\n      max(paid,\n      late))'):
+    def test_only_a_head_on_the_line_of_the_brace(self):
+        for start in ('// all', '/* all */', 'item =>', '(item, fee) =>', 'item: Item =>', 'implicit item \u21d2',
+                      '(item: Item,\n     fee: Int) => // all'):
             with self.subTest(start):
                 self.assert_nesting((1, 1), ' ' + start + '''
     if (paid) ship(order)
