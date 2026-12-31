@@ -1950,6 +1950,20 @@ auto make_tag(bool ready) -> Tag<Box<int>{}, 2> {
             [("make_tag", 3, 6, 2)] + [("neighbor", line, line, 1) for line in range(7, 1007)],
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
 
+    def test_brace_character_in_expanded_argument(self):
+        result = get_cpp_function_list("""template<auto...> struct Tag {};
+template<class... Byte>
+auto make_tag(bool ready) -> Tag<Byte{'{'}...> {
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("make_tag", 3, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
     def test_braced_arguments_around_unclear_code(self):
         source = """template<class T> struct Box { T value; };
 struct Pair { int first, second; };
