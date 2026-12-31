@@ -96,11 +96,14 @@ def test_an_if_stays_open_until_its_end_if(statements, expected):
     assert nesting_of(statements) == (expected, expected)
 
 
-def test_each_function_has_its_own_open_ifs():
-    source = in_package('if ready then stop; end if;').replace(
-        'begin', 'procedure run_one is begin ' + NESTED + ' end;\nbegin')
+@pytest.mark.parametrize('first, second, expected', [
+    (NESTED, FLAT, {'run_one': (2, 2), 'run_jobs': (1, 1)}),
+    (FLAT, NESTED, {'run_one': (1, 1), 'run_jobs': (2, 2)}),
+])
+def test_each_function_has_its_own_open_ifs(first, second, expected):
+    source = in_package(second).replace('begin', 'procedure run_one is begin ' + first + ' end;\nbegin')
 
-    assert nesting_by_function(source) == {'run_one': (2, 2), 'run_jobs': (1, 1)}
+    assert nesting_by_function(source) == expected
 
 
 def test_a_procedure_inside_an_if_starts_without_open_ifs():
