@@ -27,8 +27,10 @@ _NO_INTERPOLATORS = frozenset((
     'object', 'override', 'package', 'private', 'protected', 'return', 'sealed', 'super', 'then', 'this', 'throw',
     'trait', 'true', 'try', 'type', 'val', 'var', 'while', 'with', 'yield', '_'))
 _WORD_OR_BRACKET_END = re.compile(r'[\w$()\[\]{},;]$')
-# A token in the head of a lambda. One with other tokens can hide a line break.
-_LAMBDA_HEAD = re.compile(r'(?:[\w$]+|[(),:]|=>|\u21d2)$')
+# The head of a lambda on one line, with spaces and comments. The compiler also
+# starts a line at a form feed, and any other token can hide a line break.
+_LAMBDA_HEAD = re.compile(r'[\w$]+|[(),:]|=>|\u21d2')
+_SPACE = re.compile(r'[^\S\n\f]+|/[*/][^\n\f]*')
 _ARROWS = ('=>', '\u21d2')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
@@ -53,7 +55,6 @@ class SiblingStatements:
         line = 0
         previous = '{'
         in_head = False
-        in_lambda_head = True
         for token in tokens:
             scope = scopes[-1]
             starts_line = lines.line != line
@@ -61,7 +62,7 @@ class SiblingStatements:
                 line = lines.line
                 if scope.indent is None:
                     scope.indent = lines.indent
-                    if not in_lambda_head or previous not in ('{', *_ARROWS):
+                    if previous != '{' and not scope.has_lambda_head:
                         # The compiler can use the indentation of the code outside.
                         # A later line in the braces can then belong to this code.
                         scope.has_statements = False
@@ -85,11 +86,9 @@ class SiblingStatements:
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
-            in_lambda_head = token == '{' or (
-                in_lambda_head and not starts_line and previous not in _ARROWS
-                and token not in _CONDITION_KEYWORDS and _LAMBDA_HEAD.match(token))
             if token in _OPENERS:
                 scopes.append(_Scope(token, previous, scope))
+                scopes[-1].has_lambda_head = token == '{' and self._is_lambda_head()
             elif token in _CLOSERS:
                 if len(scopes) > 1:
                     in_head = scopes.pop().is_head
@@ -100,6 +99,20 @@ class SiblingStatements:
             elif token == 'do':
                 scope.has_do = True
             previous = token
+
+    def _is_lambda_head(self):
+        """Whether the rest of the line is only the head of a lambda."""
+        previous = None
+        depth = 0
+        for token in copy(self._lines.following):
+            if token == '\n':
+                return previous in _ARROWS and depth == 0
+            if not _SPACE.fullmatch(token):
+                if previous in _ARROWS or token in _CONDITION_KEYWORDS or not _LAMBDA_HEAD.fullmatch(token):
+                    return False
+                depth += (token == '(') - (token == ')')
+                previous = token
+        return False
 
     def _hides_code(self, previous, token):
         """Whether the tokens can differ from the code. A symbol such as 'a
@@ -117,13 +130,14 @@ class _Scope:  # pylint: disable=R0903
     """The code in a pair of brackets."""
 
     __slots__ = (
-        'is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for', 'indent')
+        'is_head', 'in_parentheses', 'has_statements', 'has_guards', 'has_do', 'has_for',
+        'has_lambda_head', 'indent')
 
     def __init__(self, bracket, previous=None, outer=None):
         # The condition or the generators of a structure.
         self.is_head = previous in _CONDITION_KEYWORDS
         self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
         self.has_statements = not self.is_head and not self.in_parentheses
-        self.has_guards = self.has_do = self.has_for = False
+        self.has_guards = self.has_do = self.has_for = self.has_lambda_head = False
         # The indentation of the first line, once it has started.
         self.indent = None
