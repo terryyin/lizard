@@ -438,6 +438,31 @@ def process(order: Order): Unit = {
             results.append((passed_on, file_info.nloc, file_info.token_count))
         self.assertEqual([results[0]] * 2, results[1:])
 
+    def test_the_tokens_of_an_extension_keep_their_data(self):
+        class PositionedToken(str):
+            position = None
+
+        class AddPositions:  # pylint: disable=R0903
+            ordering_index = 0
+
+            def __call__(self, tokens, _reader):
+                for position, token in enumerate(tokens):
+                    token = PositionedToken(token)
+                    token.position = position
+                    yield token
+
+        def record(tokens, _reader):
+            for token in tokens:
+                if token == 'if':
+                    positions.append(token.position)
+                yield token
+
+        positions = []
+        source = 'def pay(): Unit = {\n  if (paid) go()\n  if (late) go()\n}'
+        # The reader does not replace these tokens, so the first `if` stays open.
+        self.assertEqual([('pay', 2, 2)], nesting(source, [AddPositions(), 'nd', 'ns', record]))
+        self.assertEqual([14, 25], positions)
+
     def test_an_extension_that_reads_the_second_of_two_braces_ahead(self):
         def read_ahead_at_a_brace(tokens, _reader):
             for token in tokens:
