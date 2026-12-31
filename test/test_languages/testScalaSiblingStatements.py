@@ -1,0 +1,159 @@
+import unittest
+
+from lizard import FileAnalyzer, get_extensions
+
+
+class TestScalaSiblingStatements(unittest.TestCase):
+    """Nesting depth and nested structures of statements without braces."""
+
+    def test_if_statements_with_bodies_on_the_next_line(self):
+        self.assert_nesting((1, 1), '''
+    if (order.paid)
+      ship(order)
+    if (order.late)
+      refund(order)
+    if (order.open)
+      poll(order)''')
+
+    def test_a_keyword_starts_a_sibling_statement(self):
+        for statement in (
+                'if (late) refund(order)',
+                'for (item <- items) pack(item)',
+                'while (late) poll(order)',
+                'try { refund(order) } finally { close(order) }',
+                'val fee = if (late) 5 else 0',
+                'var fee = if (late) 5 else 0',
+                'lazy val fee = if (late) 5 else 0',
+                'implicit val fee: Int = if (late) 5 else 0',
+                'return if (late) 5 else 0',
+                'throw if (late) tooLate else notPaid'):
+            with self.subTest(statement):
+                self.assert_nesting((1, 1), '''
+    if (paid) ship(order)
+    ''' + statement)
+
+    def test_one_line_methods(self):
+        source = '''class Switch {
+  def ifOn(action: => Unit): Unit = if (isOn) action
+  def ifOff(action: => Unit): Unit = if (!isOn) action
+  private def ifLocked(action: => Unit): Unit = if (isLocked) action
+  override def ifOpen(action: => Unit): Unit = if (isOpen) action
+}'''
+        self.assertEqual(
+            [('ifOn', 1, 1), ('ifOff', 1, 1), ('ifLocked', 1, 1), ('ifOpen', 1, 1)],
+            nesting(source))
+
+    def test_statements_in_a_lambda_in_braces(self):
+        self.assert_nesting((2, 1), '''
+    items.foreach { item =>
+      if (item.paid) ship(item)
+      if (item.late) refund(item)
+    }''')
+
+    def test_statements_after_a_case_class(self):
+        self.assert_nesting((1, 1), '''
+    case class Fee(amount: Int)
+    if (paid) ship(order)
+    if (late) refund(order)''')
+
+    def test_a_definition_after_an_end_marker(self):
+        source = '''class Orders {
+  def ship(): Unit =
+    if paid then
+      send()
+    end if
+
+  def refund(): Unit = if (late) pay()
+}'''
+        self.assertEqual([('ship', 1, 1), ('refund', 1, 1)], nesting(source))
+
+    def test_a_statement_after_an_interpolation(self):
+        self.assert_nesting((1, 1), '''
+    val label = s"${ if (paid) 1 else 2 }"
+    if (late) refund(order)''')
+
+    def test_a_body_with_the_indentation_of_its_structure_stays_nested(self):
+        for expected, head in (
+                ((2, 2), 'if (paid)'),
+                ((2, 2), 'for (item <- items)'),
+                ((2, 2), 'while (paid)'),
+                ((1, 2), 'if (paid) ship(order)\n    else')):
+            with self.subTest(head):
+                self.assert_nesting(expected, '''
+    ''' + head + '''
+    if (late) refund(order)''')
+
+    def test_a_line_with_more_indentation_stays_in_the_body(self):
+        self.assert_nesting((2, 2), '''
+    if paid then
+      ship(order)
+      if late then refund(order)''')
+
+    def test_an_incomplete_line_stays_open(self):
+        self.assert_nesting((1, 3), '''
+    val fee =
+    if (late) 5 else 0
+    ship(order, fee) +
+    if (paid) 1 else 2''')
+
+    def test_the_end_of_a_do_while_is_not_a_statement(self):
+        self.assert_nesting((2, 3), '''
+    do
+      if (late) poll(order)
+    while (open)''')
+
+    def test_generators_in_braces_are_not_statements(self):
+        self.assert_nesting((3, 3), '''
+    for {
+      item <- items
+      if item.paid
+      if item.late
+    } refund(item)''')
+
+    def test_a_case_stays_open_after_a_statement_in_its_body(self):
+        for expected, head in (((3, 1), 'items.foreach { case'), ((2, 1), 'order match {\n      case')):
+            with self.subTest(head):
+                self.assert_nesting(expected, '''
+    ''' + head + ''' Paid(price) =>
+      val fee = price + 1
+      if (late) refund(order, fee)
+    }''')
+
+    def test_a_guard_on_its_own_line_is_not_a_statement(self):
+        self.assert_nesting((3, 2), '''
+    order match {
+      case Paid(items)
+      if items.isEmpty => if (late) refund(order)
+    }''')
+
+    def test_statements_in_parentheses_keep_their_values(self):
+        self.assert_nesting((3, 2), '''
+    items.foreach(item => {
+      if (item.paid) ship(item)
+      if (item.late) refund(item)
+    })''')
+
+    def test_each_extension_on_its_own(self):
+        source = '''object Orders {
+  def process(order: Order): Unit = {
+    if (order.paid) ship(order)
+    if (order.late) refund(order)
+  }
+}'''
+        for names in (['nd'], ['ns'], ['ns', 'nd']):
+            with self.subTest(names):
+                function = FileAnalyzer(get_extensions(names)).analyze_source_code(
+                    'orders.scala', source).function_list[0]
+                self.assertEqual([1] * len(names), [
+                    getattr(function, {'nd': 'max_nesting_depth', 'ns': 'max_nested_structures'}[name])
+                    for name in names])
+
+    def assert_nesting(self, expected, body):
+        source = 'object Orders {\n  def process(order: Order): Unit = {' + body + '\n  }\n}'
+        self.assertEqual([('process',) + expected], nesting(source))
+
+
+def nesting(source):
+    analyzer = FileAnalyzer(get_extensions(['nd', 'ns']))
+    functions = analyzer.analyze_source_code('orders.scala', source).function_list
+    return [(f.name, f.max_nesting_depth, f.max_nested_structures) for f in functions]
