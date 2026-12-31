@@ -15,6 +15,8 @@ _STATEMENT_KEYWORDS = frozenset((
 _CAN_END = re.compile(r'''[\w$`"')\]}?]$''')
 # After any other token, a keyword can be the start of a longer name.
 _AFTER_KEYWORD = re.compile(r'[\s(\[{/;]')
+# An element, a comment or an instruction of XML starts with one of these.
+_AFTER_XML_BRACKET = re.compile(r'[^\W\d]|[!?]')
 _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
@@ -58,6 +60,9 @@ class SiblingStatements:
             if self.before_token or token == ';':
                 scope.has_for = False
             self.before_token = in_head = False
+            if self._hides_code(token):
+                yield from tokens
+                return
             if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
                     token == '\u2190' or token == '-' and previous == '<'):
                 scope.has_guards = True
@@ -73,6 +78,14 @@ class SiblingStatements:
             elif token == 'do':
                 scope.has_do = True
             previous = token
+
+    def _hides_code(self, token):
+        """Whether the tokens from here on can differ from the code. A symbol
+        such as 'a hides everything up to the next apostrophe, and XML
+        text can look like code."""
+        if token[0] == "'":
+            return len(token) > 3 and token[1] != '\\' and token[-1] == "'"
+        return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
 
 
 class _Scope:  # pylint: disable=R0903
