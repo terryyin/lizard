@@ -129,7 +129,8 @@ def test_a_dollar_sign_can_make_an_if_something_else(statements, expected):
 
 
 @pytest.mark.parametrize('statement', [
-    'stop &finish', '&finish..stop', 'id := &finish', 'id := &&owner..finish', "text := '&finish'", "text := q'!& finish!'",
+    'stop &finish', '&finish..stop', 'id := &finish', 'id := &&owner..finish',
+    "text := '&finish'", "text := q'!& finish!'",
     'stop; -- &finish\nstop', 'stop /* & finish */', 'select 1 into &finish..id from dual',
     'update &finish', 'update &finish.id', 'insert into &finish..',
 ])
@@ -140,7 +141,8 @@ def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
 
 def test_a_substitution_after_for_update_adds_no_level():
     """Master counts one level for the FOR."""
-    statements = 'if ready then select id into id from jobs for update &finish..id; if urgent then stop; ' + NESTED + ' end if; end if;'
+    statements = ('if ready then select id into id from jobs for update &finish..id; if urgent then stop; '
+                  + NESTED + ' end if; end if;')
 
     assert nesting_of(statements) == (2, 2)
 
