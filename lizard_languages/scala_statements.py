@@ -1,0 +1,74 @@
+'''
+The ends of sibling Scala statements, for the nesting extensions
+'''
+from .scala_states import _CONDITION_KEYWORDS, _CONTINUES_AT_LINE_END
+
+# No operand starts with one of these. At the start of a line, it starts a
+# statement, unless the code before it is not complete.
+_STATEMENT_KEYWORDS = frozenset((
+    'if', 'for', 'while', 'try', 'return', 'throw', 'val', 'var', 'def', 'lazy', 'implicit',
+    'private', 'protected', 'override', 'final', 'sealed', 'abstract', 'class', 'object', 'trait'))
+_OPENERS = frozenset('([{')
+_CLOSERS = frozenset(')]}')
+
+
+class SiblingStatements:
+    """Finds where a line break ends a statement directly in braces.
+
+    Only a keyword with the indentation of the first line in the braces
+    ends the statement before it. Before any other line, the statement
+    stays open, because the line can belong to it."""
+
+    # Whether a statement ends before the token that read() passes on.
+    before_token = False
+
+    def __init__(self, context, lines):
+        self._context = context
+        self._lines = lines
+
+    def read(self, tokens):
+        context = self._context
+        scopes = [_Scope('{')]
+        line = 0
+        previous = '{'
+        after_head = False
+        for token in tokens:
+            scope = scopes[-1]
+            if context.current_line != line:
+                if scope.indent is None:
+                    scope.indent = self._lines.indent
+                elif token in _STATEMENT_KEYWORDS and scope.indent == self._lines.indent:
+                    self.before_token = (
+                        scope.has_statements and not after_head and previous not in _CONTINUES_AT_LINE_END
+                        # The line can be a guard or part of the body of a case.
+                        and not scope.has_cases
+                        # It can be the end of a do-while.
+                        and not (token == 'while' and scope.has_do))
+            yield token
+            self.before_token = after_head = False
+            if previous == 'case' and token not in ('class', 'object'):
+                scope.has_cases = True
+            if token in _OPENERS:
+                scopes.append(_Scope(token, previous, scope))
+            elif token in _CLOSERS:
+                if len(scopes) > 1:
+                    after_head = scopes.pop().is_head
+            elif token == 'do':
+                scope.has_do = True
+            line = context.current_line
+            previous = token
+
+
+class _Scope:  # pylint: disable=R0903
+    """The code in a pair of brackets."""
+
+    __slots__ = ('is_head', 'in_parentheses', 'has_statements', 'has_cases', 'has_do', 'indent')
+
+    def __init__(self, bracket, previous=None, outer=None):
+        # The condition or the generators of a structure.
+        self.is_head = previous in _CONDITION_KEYWORDS
+        self.in_parentheses = bracket == '(' or outer is not None and outer.in_parentheses
+        self.has_statements = not self.is_head and not self.in_parentheses
+        self.has_cases = self.has_do = False
+        # The indentation of the first line, once it has started.
+        self.indent = None

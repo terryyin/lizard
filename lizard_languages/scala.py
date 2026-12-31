@@ -13,6 +13,7 @@ from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .scala_states import (
     ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
     _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
+from .scala_statements import SiblingStatements
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
     tokens_with_nested_comments)
@@ -63,6 +64,10 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     def __init__(self, context):
         super(ScalaReader, self).__init__(context)
         self.parallel_states = [ScalaStates(context)]
+
+    def implied_semicolons(self, tokens):
+        statements = SiblingStatements(self.context, self.parallel_states[0].open_bodies)
+        return statements.read(tokens), statements
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
