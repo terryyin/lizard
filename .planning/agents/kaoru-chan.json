@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "agent": "Kaoru-chan",
+  "email": "kaoru-chan@example.org",
+  "identity": "SEED-105#shared-timing-series-runner",
+  "mode": "story-branch",
+  "branch": "claude/run-paired-timing-series-through-one-shared-runn",
+  "host": "claude",
+  "model": "opus"
+}
