@@ -18,7 +18,6 @@ _ARGUMENT_AND_REST_OF_TYPE = re.compile(
     _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\b\s*)*(?:::\s*)?" + _NAME +
     r"|::\s*(?:template\b\s*)?" + _NAME + r"|>|\.\.\.|[*&]|" + _ARGUMENT + r"(?=\s*[>,])))*"
     r"\s*>(?:\s*::\s*" + _NAME + r")?[\s*&]*[{;]")
-_COMMENT = re.compile(r"//[^\r\n]*|/\*.*?(?:\*/|\Z)", re.S)
 _LINE_SPLICE = re.compile(r"(?:\\|\?\?/)\s")
 _LONGEST_TYPE = 20000
 
@@ -56,7 +55,7 @@ class ReturnTypeLookAhead:
         text = "{"
         for token in tokens:
             text += token
-            if not _VALUES_TOKEN.match(token):
+            if len(text) > _LONGEST_TYPE or not _VALUES_TOKEN.match(token):
                 break
         if not text.endswith("}"):
             return False
@@ -69,29 +68,23 @@ class ReturnTypeLookAhead:
 
     def _read_type(self, place):
         """The places of the argument braces from this one to the end of the type."""
-        text = code = "{"
+        code = ""
         places = [place]
-        closed_one = after_brace = False
         for token in self._look_ahead():
             place += 1
-            if token[0] == "#":
+            if _is_comment(token):
+                if _is_unclear_comment(token):
+                    break
+                token = " "
+            code += token
+            # The type cannot hold these, and one of them comes before the next return type.
+            if token[0] in "();#":
                 break
-            text += token
-            if len(text) > _LONGEST_TYPE:
+            if len(code) > _LONGEST_TYPE:
                 return set()
-            token_code = _without_comment(token)
-            code += token_code
-            places += [place] * token_code.count("{")
-            if token == ";" or after_brace and token_code.strip()[:1] not in (">", ",", ""):
-                break
-            if not token_code.isspace():
-                # Only the first brace can come before more of a name, as in `Box{}::type`.
-                after_brace = closed_one and token == "}"
-                closed_one = closed_one or token == "}"
-        argument = _ARGUMENT_AND_REST_OF_TYPE.match(code)
-        if argument is None or _LINE_SPLICE.search(text):
-            return set()
-        return _braces_inside_angles(argument.group()[:-1], places)
+            places += [place] * token.count("{")
+        argument = _ARGUMENT_AND_REST_OF_TYPE.match("{" + code)
+        return _braces_inside_angles(argument.group()[:-1], places) if argument else set()
 
     def _is_clear(self, place):
         """Whether the code after a brace shows that no macro call holds the brace."""
@@ -108,14 +101,14 @@ class ReturnTypeLookAhead:
         for token in self._look_ahead():
             place += 1
             text = text[-3:] + token
-            code = _without_comment(token)
+            code = " " if _is_comment(token) else token
             if token[0] == "#":
                 # Only a # that starts its line starts a directive.
                 if line_has_code:
                     clear = []
                 break
             # The tokenizer can misread a quote.
-            if "'" in code or '"' in code or _LINE_SPLICE.search(text):
+            if "'" in code or '"' in code or _LINE_SPLICE.search(text) or _is_unclear_comment(token):
                 clear = []
                 break
             for parenthesis in re.findall("[()]", code):
@@ -137,8 +130,13 @@ class ReturnTypeLookAhead:
             yield token
 
 
-def _without_comment(token):
-    return _COMMENT.sub(" ", token) if token.startswith(("//", "/*")) else token
+def _is_comment(token):
+    return token.startswith(("//", "/*"))
+
+
+def _is_unclear_comment(token):
+    """Whether a compiler can end the comment at another place than the tokenizer."""
+    return _is_comment(token) and bool(_LINE_SPLICE.search(token)) or token.startswith("//") and "\r" in token[:-1]
 
 
 def _braces_inside_angles(code, places):
