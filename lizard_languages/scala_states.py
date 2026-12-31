@@ -39,7 +39,7 @@ class _OpenBodies(list):
         """A line can enclose lines with more indentation. A `case` can
         also enclose lines with the same indentation."""
         lines = self._lines
-        while lines and lines[-1][1].startswith(self.indent) and lines[-1][1:] != (self.indent, True):
+        while lines and lines[-1][1].startswith(self.indent) and (is_case or lines[-1][1:] != (self.indent, True)):
             lines.pop()
         lines.append((number, self.indent, is_case))
 
@@ -229,7 +229,7 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.context.current_function.token_count += 1
             self.context.current_function.end_line = self.context.current_line
             self.next(self._state_global, token)
-        elif token == ';' and self._brackets <= 0 and not self._open_dos:
+        elif token == ';' and self._brackets <= 0 and (self._has_more_lines or not self._open_dos):
             self._end_function_body()
         elif token == 'def' and self.last_token[0] not in '"`':
             # No expression goes on into a definition. After a quote, the

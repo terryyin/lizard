@@ -95,8 +95,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         tokens, = tee(tokens, 1)
         has_using = False
         # 0: inside a line, 1: at a line start, 2: at a line start after a
-        # blank line, 3: after a comment at a line start, which is no blank.
-        after_line_break = (1, 2, 2, 1)
+        # blank line, 3 and 4: after a comment at such a line start.
+        after_line_break = (1, 2, 2, 1, 2)
         line_start = 1
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
@@ -134,12 +134,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                             self.context.current_line, token == 'case' and not _is_case_class(copy(tokens)))
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
-                                token, line_start == 2)
+                                token, line_start in (2, 4))
                             # In `end if`, the second word is no condition.
                             if (token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body()
                                     and _is_end_marker(copy(tokens))):
                                 name_part = ''
-                        if '_' in token and line_start != 2:
+                        if '_' in token and line_start not in (2, 4):
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
                                 token = _LeadingInfixName(token)
@@ -151,12 +151,12 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     else:
                         if open_bodies and _DIRECTIVE.search(token):
                             open_bodies[-1].end_body_before_comment()
-                        if line_start == 1:
-                            line_start = 3
+                        if line_start < 3:
+                            line_start += 2
                 elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
-                if line_start == 3 and '\n' in token:
+                if line_start > 2 and '\n' in token:
                     last_line = token.rpartition('\n')[2]
                     open_bodies.indent = last_line[:-len(last_line.lstrip())]
                 yield token
