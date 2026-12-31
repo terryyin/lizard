@@ -78,9 +78,11 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     '"text"',
     # Lizard reads this name and string as one C++ raw string.
     'R"(text)"',
+    # Lizard reads this type argument list as one token.
+    "<A\u0301?, int>",
 ])
-def test_csharp_colon_after_a_branch_that_ends_with_a_string(text):
-    assert cognitive_with_named_strings("""
+def test_csharp_colon_after_a_branch_that_ends_with_a_long_token(text):
+    assert cognitive_with_changed_tokens("""
         class Example {
             object Run() {
                 return Read(value
@@ -96,7 +98,7 @@ def test_csharp_colon_after_a_branch_that_ends_with_a_string(text):
 def test_csharp_colon_after_a_branch_inside_a_string(line_end):
     # C# reads no string in the branch that it skips, and U+2028 ends a line.
     # Lizard ends this string at the quote before the colon.
-    assert cognitive_with_named_strings("""
+    assert cognitive_with_changed_tokens("""
         class Example {
             object Run() {
                 return Read(value
@@ -110,7 +112,7 @@ def test_csharp_colon_after_a_branch_inside_a_string(line_end):
 
 @pytest.mark.parametrize("hole_end", ["}", ":N2}"])
 def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
-    assert cognitive_with_named_strings("""
+    assert cognitive_with_changed_tokens("""
         class Example {
             object Run() {
                 return Read(value
@@ -122,12 +124,28 @@ def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
         }""" % hole_end) == [0]
 
 
-def cognitive_with_named_strings(source):
-    def name_strings(tokens, _):
-        for token in tokens:
-            yield "TEXT" if token.endswith('"') else token
+def test_csharp_verbatim_name_before_the_colon_of_another_branch():
+    assert cognitive_with_changed_tokens("""
+        class Example {
+            object Run() {
+                return Read(value
+#if DEBUG
+                    , out int? @size
+#else
+                    : 42
+#endif
+                );
+            }
+        }""") == [0]
 
-    analyze = FileAnalyzer(get_extensions([name_strings, "cognitive"]))
+
+def cognitive_with_changed_tokens(source):
+    def change_tokens(tokens, _):
+        for token in tokens:
+            if token != "@":
+                yield "NAME" if token.endswith(('"', ">")) else token
+
+    analyze = FileAnalyzer(get_extensions([change_tokens, "cognitive"]))
     result = analyze.analyze_source_code("Example.cs", source)
     return [f.cognitive_complexity for f in result.function_list]
 
