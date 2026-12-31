@@ -29,9 +29,10 @@ _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 _DIRECTIVE = re.compile(
     r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
-# Every macro quote, XML literal and string substitution has one of these.
-# The tokenizer cannot read them all, so it can miss or invent a brace.
-_UNRELIABLE = re.compile(r"'|</|/>|<[!?]|\$[{\"]")
+# Below the first `using`, the tokenizer can miss or invent a brace or the end
+# of a line. Every such place has one of these: a macro quote, an XML literal,
+# a substitution, a line end that only one of Scala and Lizard sees, or `.5`.
+_UNRELIABLE = re.compile(r"""'|</|/>|<[!?]|\$[{"]|\\\n|\r(?!\n)|\f|(?<!\d)\.\d""")
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
