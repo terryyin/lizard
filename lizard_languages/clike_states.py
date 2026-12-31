@@ -17,10 +17,10 @@ _ARGUMENT_AND_REST_OF_TYPE = re.compile(
     _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\b\s*)*(?:::\s*)?" + _NAME +
     r"|::\s*(?:template\b\s*)?" + _NAME + r"|>|\.\.\.|[*&]|" + _ARGUMENT + r"(?=\s*[>,])))*"
     r"\s*>(?:\s*::\s*" + _NAME + r")?[\s*&]*[{;]")
-_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
-_LINE_SPLICE = re.compile(r"(?:\\|\?\?/)[ \t\r]*\n")
-# An open comment, a quote, or a # that does not start a directive.
-_UNCLEAR_CODE = re.compile(r"""/\*|["']|^[^\S\n]*[^\s#][^\n]*#""", re.M)
+_COMMENT = re.compile(r"//[^\r\n]*|/\*.*?(?:\*/|\Z)", re.S)
+_LINE_SPLICE = re.compile(r"(?:\\|\?\?/)\s")
+# A quote, or a # that does not start a directive.
+_UNCLEAR_CODE = re.compile(r"""["']|^[^\S\n]*[^\s#][^\n]*#""", re.M)
 _LONGEST_LOOK_AHEAD = 20000
 
 
@@ -29,7 +29,8 @@ def starts_return_argument(tokens):
 
     An angle before it can be a comparison, so an empty brace can be the body.
     More of a type can follow a body only inside a macro call. Then the call
-    still has to close, and no directive can come before that.
+    still has to close, and no directive can come before that. Such a call can
+    also split a brace at its commas and use only some of the parts.
     """
     tokens = _limit(tokens)
     text = "{"
@@ -39,15 +40,15 @@ def starts_return_argument(tokens):
             break
     if not text.endswith("}"):
         return False
-    is_empty = not text[1:-1].strip()
-    if is_empty:
+    can_be_body = "," in text or not text[1:-1].strip()
+    if can_be_body:
         token = next((token for token in tokens if not token.isspace()), "")
         if token not in (">", ","):
             return False
         text += token
     for token in tokens:
         text += "#" if token[0] == "#" else token
-        if token[0] == "#" or token == ";" and not is_empty:
+        if token[0] == "#" or token == ";" and not can_be_body:
             break
     if _LINE_SPLICE.search(text):
         return False
@@ -55,8 +56,8 @@ def starts_return_argument(tokens):
     argument = _ARGUMENT_AND_REST_OF_TYPE.match(code)
     if argument is None or argument.group().count(">") <= argument.group().count("<"):
         return False
-    # The tokenizer can misread a quote, so an empty brace is the body if one follows.
-    return not is_empty or not (_UNCLEAR_CODE.search(code) or _closes_outer_parenthesis(code))
+    # The tokenizer can misread a quote, so the brace is the body if one follows.
+    return not can_be_body or not (_UNCLEAR_CODE.search(code) or _closes_outer_parenthesis(code))
 
 
 def _limit(tokens):
