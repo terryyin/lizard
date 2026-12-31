@@ -194,6 +194,11 @@ class TestJavaComparisonInAField(unittest.TestCase):
             "static final int[] MASKS = { READ << 1, WRITE << 2 };",
             "boolean small = LIMIT < name.indexOf('@');",
             "boolean small = WIDTH < new int[] { 1, 2 }.length;",
+            "boolean small = WIDTH < new int[(COUNT >> 1) << 1].length;",
+            "boolean small = WIDTH < new$ && (COUNT >> 1) < LIMIT;",
+            "boolean small = WIDTH < COUNT && size$new($new) > 1;",
+            "Box<old$new> box; boolean small = WIDTH < LIMIT;",
+            "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
             "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
         ):
             with self.subTest(field=field):
@@ -203,11 +208,17 @@ class TestJavaComparisonInAField(unittest.TestCase):
         for field in (
             "int size = WIDTH < new Box<String>(1) { int size() { return 1; } }.size() ? 1 : 2;",
             "int size = WIDTH < new $Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < measure(new Box() { int size() { return 1; } }) ? 1 : 2;",
             "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
                     ["(anonymous)::size", "Texture::Texture", "Texture::layers"], self.methods_after(field))
+
+    def test_comparison_before_an_escaped_semicolon_ends_with_the_class(self):
+        result = get_java_function_list("""class Texture { boolean small = WIDTH < 18\\u003b }
+class Layer { void draw() { } void clear() { } }""")
+        self.assertEqual(["Layer::draw", "Layer::clear"], [f.name for f in result])
 
     def test_comparisons_in_a_compact_constructor_keep_the_next_methods(self):
         result = get_java_function_list("""record Partition(int epoch, int retries) {
