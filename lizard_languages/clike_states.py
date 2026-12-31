@@ -19,6 +19,8 @@ _ARGUMENT_AND_REST_OF_TYPE = re.compile(
     r"|::\s*(?:template\b\s*)?" + _NAME + r"|>|\.\.\.|[*&]|" + _ARGUMENT + r"(?=\s*[>,])))*"
     r"\s*>(?:\s*::\s*" + _NAME + r")?[\s*&]*[{;]")
 _LINE_SPLICE = re.compile(r"(?:\\|\?\?/)\s")
+# A single space, or a token without the characters that decide whether code is clear.
+_ORDINARY_TOKEN = re.compile(r"""[^\s'"\\/?#(){]+| """)
 _LONGEST_TYPE = 20000
 
 
@@ -100,6 +102,10 @@ class ReturnTypeLookAhead:
         text = ""
         for token in self._look_ahead():
             place += 1
+            if _ORDINARY_TOKEN.fullmatch(token) and text[-1:] not in "\\/":
+                text = token
+                line_has_code = line_has_code or token != " "
+                continue
             text = text[-3:] + token
             code = " " if _is_comment(token) else token
             if token[0] == "#":
