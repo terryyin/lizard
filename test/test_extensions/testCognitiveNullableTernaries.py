@@ -80,12 +80,7 @@ def test_csharp_nullable_type_before_the_colon_of_another_branch(directives):
     'R"(text)"',
 ])
 def test_csharp_colon_after_a_branch_that_ends_with_a_string(text):
-    def name_strings(tokens, _):
-        for token in tokens:
-            yield "TEXT" if token.startswith('"') else token
-
-    analyze = FileAnalyzer(get_extensions([name_strings, "cognitive"]))
-    result = analyze.analyze_source_code("Example.cs", """
+    assert cognitive_with_named_strings("""
         class Example {
             object Run() {
                 return Read(value
@@ -94,8 +89,33 @@ def test_csharp_colon_after_a_branch_that_ends_with_a_string(text):
 #endif
                     : 42);
             }
-        }""" % text)
-    assert [f.cognitive_complexity for f in result.function_list] == [0]
+        }""" % text) == [0]
+
+
+@pytest.mark.parametrize("line_end", ["\u2028", "\\\u2028"])
+def test_csharp_colon_after_a_branch_inside_a_string(line_end):
+    # C# reads no string in the branch that it skips, and U+2028 ends a line.
+    # Lizard ends this string at the quote before the colon.
+    assert cognitive_with_named_strings("""
+        class Example {
+            object Run() {
+                return Read(value
+#if OLD
+                    ? "text%s#else\u2028 + ": 42" /* " */
+#endif
+                    );
+            }
+        }""" % line_end) == [0]
+
+
+def cognitive_with_named_strings(source):
+    def name_strings(tokens, _):
+        for token in tokens:
+            yield "TEXT" if token.startswith('"') else token
+
+    analyze = FileAnalyzer(get_extensions([name_strings, "cognitive"]))
+    result = analyze.analyze_source_code("Example.cs", source)
+    return [f.cognitive_complexity for f in result.function_list]
 
 
 def read_ahead(tokens, _):
