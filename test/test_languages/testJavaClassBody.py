@@ -200,7 +200,8 @@ class TestJavaComparisonInAField(unittest.TestCase):
 
     def test_anonymous_class_after_a_comparison_owns_its_methods(self):
         for field in (
-            "int size = WIDTH < new @Fast Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < new Box<String>(1) { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < new $Box() { int size() { return 1; } }.size() ? 1 : 2;",
             "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
         ):
             with self.subTest(field=field):
@@ -234,6 +235,8 @@ class TestJavaComparisonInAField(unittest.TestCase):
             'List<@Tags({"a"}) String> names() { return null; }',
             "Map<String, old$new> names() { return null; }",
             "List<new$Name> names() { return null; }",
+            "public <T$new extends old$new> List<T> names() { return null; }",
+            "Map<old$new @Tag [], String> names() { return null; }",
         ):
             with self.subTest(member=member):
                 result = get_java_function_list(
