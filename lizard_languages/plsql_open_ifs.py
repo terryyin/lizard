@@ -18,9 +18,9 @@ _METRICS = ("max_nesting_depth", "max_nested_structures")
 _PACKAGE_HEADER = ("create", "or", "replace", "editionable", "noneditionable", "package")
 _SCHEMA_PREFIX = re.compile(r"\w+(?:\.(?:\.(\w+)?)?)?$")
 # In this order: a substitution, a backslash that is not an escape in PL/SQL,
-# a # in a name, the division in 5//* and a line comment that ends at a
-# carriage return.
-_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)")
+# a # in a name, the division in 5//*, a line comment that ends at a carriage
+# return and a wrapped package, which is encoded and ends without a semicolon.
+_IN_DOUBT = re.compile(r"&|\\|^#|^//|^--.*\r(?!$)|^wrapped$")
 
 
 class PLSQLOpenIfs(CodeStateMachine):
@@ -57,7 +57,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
-        elif word == "if":
+        elif word == "if" and last not in ("package", "body"):  # Not IF NOT EXISTS.
             self._open_if()
         elif word == "then":
             self._raise_metrics()
