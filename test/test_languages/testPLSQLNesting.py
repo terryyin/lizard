@@ -156,6 +156,7 @@ def test_a_substitution_after_for_update_adds_no_level():
     "column text new_value finish\nselect 't set id = 1; end if; --' text from dual;", 'accept finish',
     'create package jobs as end;\n/\nset define *',
     'create package jobs as end;\n.\nrun\nset define *',
+    'create package jobs wrapped\na000000\n1f\nabcd\n/\nset define *',
 ])
 def test_a_package_after_other_script_commands_gets_no_level(setting):
     source = in_package(NESTED.replace('stop', 'update &finish..jobs set id = 1 *finish'))
@@ -190,6 +191,8 @@ def test_an_if_outside_another_if_adds_no_level(source):
 
 @pytest.mark.parametrize('source', [
     'create package body jobs as begin\n' + FLAT.replace('end if', 'end /* ready */ if', 1) + '\nend;\n/\n',
+    'create package if not exists jobs as end;\n/\n'
+    'create package body if not exists jobs as id number; begin if ready then stop; end if; end;\n/\n',
     in_package(FLAT) + 'REM if ready then stop;\nREM if urgent then stop;\n',
 ])
 def test_code_outside_a_function_has_no_nested_if(source):
