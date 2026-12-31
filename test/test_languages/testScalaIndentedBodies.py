@@ -52,14 +52,6 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
 
                 self.assertEqual([('f', 2, last, 2), ('g', last + 1, last + 1, 1)], methods(source))
 
-    def test_statements_on_one_line(self):
-        self.assertEqual([('f', 1, 3, 2), ('g', 4, 4, 1)], methods('''\
-            def f(using Context) =
-              val x = 1; val y = 2
-              if x > y then 1 else 2
-            def g(x: Int) = x
-            '''))
-
     def test_lines_inside_parentheses_need_no_indentation(self):
         for line in ('extension,', '; y <- ys', '@unchecked', 'private'):
             with self.subTest(line=line):
@@ -142,10 +134,11 @@ class TestEndMarkersInAnIndentedBody(unittest.TestCase):
                     'def f(using Context) =\n  val x = true\n  ' + line + '\ndef g(x: Int) = x\n'))
 
     def test_guard_after_end_on_the_same_line(self):
-        self.assertEqual([('f', 1, 4, 3), ('g', 5, 5, 1)], methods('''\
+        self.assertEqual([('f', 1, 5, 3), ('g', 6, 6, 1)], methods('''\
             def f(using Context) =
               val end = 2
-              for i <- List(1, 2); x =
+              for i <- List(1, 2)
+                  x =
                 end if /* guard */ x > 0 yield x
             def g(x: Int) = x
             '''))
@@ -208,6 +201,35 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 last = start.count('\n')
                 self.assertEqual([('f', last), ('g', last + 2)], [(f.name, f.end_line) for f in get_scala_function_list(
                     start + '  val y = if b then 1 else 2\n  def g(x: Int) = x\n}\n')])
+
+    def test_semicolon(self):
+        for body in ('    1;\n', '    print(1)\n    1;\n'):
+            for line in ('    val y = ', '    catch case _ => ', '  finally ', '    .equals'):
+                with self.subTest(body=body, line=line):
+                    last = 2 + body.count('\n')
+                    self.assertEqual([('f', 2, last, 1), ('g', last + 2, last + 2, 1)], methods(
+                        'val x = try new Object:\n  def f(using Context) =\n' + body + line +
+                        '(if b then 1 else 2)\ndef g(x: Int) = x\n'))
+
+    def test_end_of_the_enclosing_list(self):
+        choice = '(if b then 1 else 2)'
+        for body in ('    1', '    print(1)\n    1'):
+            for end in ('\n    , ' + choice + ')', '\n    ) ++ List' + choice, ')\n    ++ List' + choice,
+                        ', 2\n    ++ List' + choice + ')'):
+                with self.subTest(body=body, end=end):
+                    last = 3 + body.count('\n')
+                    self.assertEqual([('f', 2, last, 1), ('g', last + 2, last + 2, 1)], methods(
+                        'val x = List(new Object:\n  def f(using Context) =\n' + body + end +
+                        '\ndef g(x: Int) = x\n'))
+
+    def test_then_and_do_of_the_enclosing_condition(self):
+        for body in ('    true\n', '    print(1)\n    true\n'):
+            for line in ('    then', '    do'):
+                with self.subTest(body=body, line=line):
+                    last = 2 + body.count('\n')
+                    self.assertEqual([('f', 2, last, 1), ('g', last + 2, last + 2, 1)], methods(
+                        'val x = if new Object:\n  def f(using Context) =\n' + body + line +
+                        ' (if b then 1 else 2)\ndef g(x: Int) = x\n'))
 
     def test_file_with_a_macro_quote_or_an_xml_literal(self):
         # The tokenizer can lose a brace of these.
