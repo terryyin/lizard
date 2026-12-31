@@ -35,5 +35,4 @@ class LizardExtension(object):  # pylint: disable=R0903
 
         if "c" not in reader.ext:
             return tokens
-        reader.sees_directives = False
         return preprocess_tokens(tokens)

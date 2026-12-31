@@ -5,7 +5,7 @@ Language parser for C, C++ -like languages.
 import re
 import itertools
 from collections import deque
-from .token_pattern import compiled_token_pattern, tokens_in_span
+from .token_pattern import compiled_token_pattern, tokens_from_matches, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES, starts_return_argument
@@ -53,8 +53,6 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     language_names = ['cpp', 'c']
     macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
-    # An extension clears this when it removes the directives from the tokens.
-    sees_directives = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
@@ -104,8 +102,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         pattern = self.macro_pattern
         custom = pattern is not _MACRO_PATTERN
         tilde = False
-        function_reader = next((state for state in self.parallel_states if isinstance(state, CppStates)), None)
-        checks_return_braces = function_reader is not None and self.sees_directives
+        function_reader = self._reader_of_return_braces(tokens)
         tokens = iter(tokens)
         # The tokens read ahead at a return type's brace, before their real turn.
         ahead = deque()
@@ -136,7 +133,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                             yield '\n'
                         if directive in MacroPrefixDefinitions.DIRECTIVES:
                             self._read_macro_directive(directive, macro.group(2))
-                    elif token == '{' and checks_return_braces and function_reader.expects_return_brace():
+                    elif token == '{' and function_reader and function_reader.expects_return_brace():
                         if starts_return_argument(_look_ahead(ahead, tokens)):
                             function_reader.skip_return_argument()
                         yield token
@@ -145,6 +142,18 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         yield token
             else:
                 return
+
+    def _reader_of_return_braces(self, tokens):
+        """The state that needs a look ahead at a return type's brace.
+
+        An extension before this reader can remove tokens, or count them for the
+        current function when they are read. So only the tokenizer is read ahead.
+        """
+        if getattr(tokens, 'gi_code', None) is tokens_from_matches.__code__ and isinstance(self.parallel_states, tuple):
+            for state in self.parallel_states:
+                if isinstance(state, CppStates):
+                    return state
+        return None
 
 
 def _look_ahead(ahead, tokens):
