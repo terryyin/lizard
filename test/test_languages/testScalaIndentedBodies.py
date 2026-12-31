@@ -337,6 +337,18 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                     'def f(using Int) =\n  val x = 1\n  ' + annotation
                     + ' def h() = if b then 1 else 2\n  h()\ndef g() = 0\n')][1:])
 
+    def test_first_expression_with_an_unseen_local_method(self):
+        # The reader takes this `def` for a name, so `h` would add all its
+        # decisions to a longer `f`.
+        self.assertEqual([('f', 1, 3, 2), ('g', 6, 6, 1)], methods('''\
+            def f(using Int) =
+              @`a` def h(x: Int) = x match
+                case 1 => 2
+                case 2 => 3
+              h(1)
+            def g() = 0
+            '''))
+
     def test_line_that_scala_ends_elsewhere(self):
         # The tokenizer joins a backslash and the line break below it, and it
         # reads on after a comment that ends in a carriage return alone. A
