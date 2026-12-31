@@ -89,7 +89,8 @@ end;
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
-    ('if ready then for job in (select id from jobs) loop if urgent then notify; end if; end loop; end if;', 3),
+    ('if ready then stop; for job in (select id from jobs) loop if urgent then stop; if late then warn; end if; end if; '
+     'end loop; end if;', 3),
     ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
     ('if ready then log(a,b); end if; if urgent then notify; elsif late then warn; end if;', 1),
@@ -129,6 +130,7 @@ def test_code_that_the_tokenizer_misreads_adds_no_level(statements):
 @pytest.mark.parametrize('statements, expected', [
     ('if ready then stop; $if test $then if late then $else if urgent then $end notify; end if; end if;', (2, 4)),
     ('if ready then stop; elsif if$urgent then notify; end if;', (1, 1)),
+    ('if$urgent := 1; if ready then stop; end if;', (1, 1)),
 ])
 def test_a_dollar_sign_can_make_an_if_something_else(statements, expected):
     assert nesting_of(statements) == expected
