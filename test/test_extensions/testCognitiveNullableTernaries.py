@@ -108,10 +108,24 @@ def test_csharp_colon_after_a_branch_inside_a_string(line_end):
         }""" % line_end) == [0]
 
 
+@pytest.mark.parametrize("hole_end", ["}", ":N2}"])
+def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
+    assert cognitive_with_named_strings("""
+        class Example {
+            object Run() {
+                return Read(value
+#if OLD
+                    , $"{value as int?%s"
+#endif
+                    : 42);
+            }
+        }""" % hole_end) == [0]
+
+
 def cognitive_with_named_strings(source):
     def name_strings(tokens, _):
         for token in tokens:
-            yield "TEXT" if token.startswith('"') else token
+            yield "TEXT" if token.endswith('"') else token
 
     analyze = FileAnalyzer(get_extensions([name_strings, "cognitive"]))
     result = analyze.analyze_source_code("Example.cs", source)
