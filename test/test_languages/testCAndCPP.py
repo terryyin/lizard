@@ -1,3 +1,4 @@
+import sys
 import unittest
 from time import process_time
 from lizard import analyze_file
@@ -1933,6 +1934,82 @@ int neighbor() { return 0; }
         result = get_cpp_function_list(source.replace("ARGUMENTS", ", const ::Text" * 40))
 
         self.assertEqual(["make_tag", "neighbor"], [fn.name for fn in result])
+
+    def test_braced_argument_far_before_the_end_of_the_file(self):
+        source = """template<class T> struct Box { T value; };
+template<auto...> struct Tag {};
+auto make_tag(bool ready) -> Tag<Box<int>{}, 2> {
+    if (ready) { return {}; }
+    return {};
+}
+""" + "int neighbor() { return 0; }\n" * 1000
+
+        result = get_cpp_function_list(source)
+
+        self.assertEqual(
+            [("make_tag", 3, 6, 2)] + [("neighbor", line, line, 1) for line in range(7, 1007)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_braced_arguments_around_unclear_code(self):
+        source = """template<class T> struct Box { T value; };
+struct Pair { int first, second; };
+template<auto...> struct Tag {};
+auto make_tag(bool ready) -> Tag<int{}, Pair{1, 2}, Box<int>{}> {
+    if (ready) { return {}; }
+    return {};
+}
+auto reset() -> Tag<1 < 2> {}
+#define LIMIT 3
+auto describe() -> Tag<int{1}, int{2}> { const char* text = "(/*"; return {}; }
+auto make_box(bool ready) -> Tag<Box<int>{}, 2> {
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+"""
+
+        result = get_cpp_function_list(source)
+
+        self.assertEqual(
+            [("make_tag", 4, 7, 2), ("reset", 8, 8, 1), ("describe", 10, 10, 1),
+             ("make_box", 11, 14, 2), ("neighbor", 15, 15, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_work_for_braced_arguments_grows_with_the_source(self):
+        def functions(count):
+            return "auto make_tag() -> Tag<Box<int>{}, 2> { return {}; }\n" * count
+
+        def functions_before_text(count):
+            return functions(count) + 'const char* name = "tags";\n'
+
+        def functions_with_empty_bodies(count):
+            return "auto make_tag() -> Tag<int{1}> {}\n" * count
+
+        def arguments(count):
+            return "auto make_tag() -> Tag<" + "int{}, " * count + "2> { return {}; }\n"
+
+        def calls(source):
+            count = 0
+
+            def profile(_frame, event, _arg):
+                nonlocal count
+                count += event in ("call", "c_call")
+
+            previous = sys.getprofile()
+            sys.setprofile(profile)
+            try:
+                get_cpp_function_list(source)
+            finally:
+                sys.setprofile(previous)
+            return count
+
+        for repeat in (functions, functions_before_text, functions_with_empty_bodies, arguments):
+            with self.subTest(repeat=repeat.__name__):
+                calls(repeat(1))  # The first run also fills the caches.
+
+                once, twice = calls(repeat(150)), calls(repeat(300))
+
+                self.assertLess(twice, 2.2 * once)
 
     def test_empty_body_in_macro_call_after_trailing_return_type(self):
         source = """#define KEEP(first, ...) first
