@@ -60,6 +60,8 @@ end xml_util;
     ("if ready then log(q'[don't]'); if urgent then notify; end if; end if;", 2),
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
+    ('if ready then id := id /\n2; id := id\n/ 2; if urgent then notify; end if; end if;', 2),
+    ("if ready then log('a\n/ b\n.c'); if urgent then notify; end if; end if;", 2),
     ('if ready then select id into id from jobs; if urgent then notify; end if; end if;', 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
     ('if ready then stop; for job in (select max(id) from jobs) loop if urgent then stop; '
@@ -79,6 +81,12 @@ def test_each_function_has_its_own_open_ifs(first, second, expected):
     source = in_package(second).replace('begin', 'procedure run_one is begin ' + first + ' end;\nbegin')
 
     assert nesting_by_function(source) == expected
+
+
+def test_a_package_after_another_package_has_nested_ifs():
+    source = 'create package jobs as\nprocedure run_jobs;\nend;\n/\n' + in_package(NESTED)
+
+    assert nesting_by_function(source)['run_jobs'] == (2, 2)
 
 
 def test_a_procedure_inside_an_if_starts_without_open_ifs():
@@ -155,7 +163,7 @@ RESTART = SETTINGS + 'create package body jobs as\n'
     '/*\n' + HASH_SETTINGS + '*/\n',
     "text varchar2(99) := '\n" + HASH_SETTINGS + "';\n",
     "text varchar2(99) := q'[\n" + HASH_SETTINGS + "]';\n",
-    '/*\n  ' + HASH_SETTINGS + '*/\n',
+    '/*\n' + HASH_SETTINGS.replace('#', '  #') + '*/\n',
     '.\nclear buffer\n' + RESTART,
     'id number\n.\n' + RESTART,
     'id number\n . \n' + RESTART,
