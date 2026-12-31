@@ -53,6 +53,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     language_names = ['cpp', 'c']
     macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
+    # An extension sets this when it removes a directive from the tokens.
+    directive_removed = False
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
@@ -132,20 +134,29 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                             self._read_macro_directive(directive, macro.group(2))
                     else:
                         if token == "{" and function_reader is not None and function_reader.return_brace_needs_check():
-                            function_reader.check_return_brace(_look_ahead(ahead, tokens), pattern)
+                            function_reader.check_return_brace(self._look_ahead(ahead, tokens), pattern)
                             yield token
                             break
                         yield token
             else:
                 return
 
+    def _look_ahead(self, ahead, tokens):
+        """Read the tokens and keep each one in ``ahead`` for its real turn.
 
-def _look_ahead(ahead, tokens):
-    """Read the tokens and keep each one in ``ahead`` for its real turn."""
-    yield from ahead
-    for token in tokens:
-        ahead.append(token)
-        yield token
+        Stop where an extension removed a directive, because the code after it
+        can belong to another alternative.
+        """
+        if not ahead:
+            self.directive_removed = False
+        if self.directive_removed:
+            return
+        yield from ahead
+        for token in tokens:
+            ahead.append(token)
+            if self.directive_removed:
+                return
+            yield token
 
 
 def _drain(ahead):
