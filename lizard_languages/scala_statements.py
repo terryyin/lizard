@@ -88,7 +88,8 @@ class SiblingStatements:
             if token.isspace() or token.startswith(('//', '/*')):
                 self._read_space(token)
             else:
-                if self._can_start_statement(token):
+                # A token of another type can have data of its own.
+                if type(token) is str and self._can_start_statement(token):
                     following = next(tokens, None)
                     if following is not None and _AFTER_KEYWORD.match(following):
                         token = StatementStart(token)
