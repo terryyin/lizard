@@ -205,6 +205,11 @@ Mac and waits by itself while the 1-minute load is above 6.4. Check with
 waiting output is itself the observation for slice 3's promise on the real host,
 and the verdict waits for a quieter hour.
 
+Progress on 2026-12-31: the documentation is done. The real series started at
+10:51 with the command line from `performance.md`. After an hour on a busy
+machine it had 2 kept launches and 8 replaced for load, four of those with the
+verdict `passes`. The 12 kept launches and the verdict are still owed.
+
 ## Refinement and concerns
 
 Slice-plan refinement was not needed: six slices, each with one outcome and one
@@ -243,7 +248,7 @@ Disposition: proved by slice 3: `test/test_timing_series_command.py` `test_unusa
 ### G6. The real command is not seen to wait and then launch
 Reported: slice 3 — "No test shows the real command waiting and then launching; that sequence is proved only through `run_series`."
 Story clause: "Before each launch it waits until the machine is quiet."
-Disposition: receiving slice 6
+Disposition: proved by slice 6: the real series of 2026-12-31 on the shared Mac, `.planning/evidence/seed-105/`: 8 of its first 10 launches followed a wait of 30 to 1116 seconds at loads of 6.47 to 24.19, and each started at or below the limit of 6.4
 
 ### G7. A killed series leaves its launch running
 Reported: slice 4 — "If the command is ended by SIGTERM or SIGKILL, its running benchmark is not stopped."
@@ -254,3 +259,8 @@ Disposition: proved by slice 5: `test/test_timing_series_lock.py` `test_the_laun
 Reported: slice 5 — "`--out` created during the wait: from reading the code, this ends in a `FileExistsError` traceback with exit code 1, and nothing is overwritten."
 Story clause: "a new series starts in a new directory"
 Disposition: no user cost "A maintainer qualifying a change's speed starts one command and gets a valid series": it needs two sessions to name one evidence directory, no evidence is overwritten or judged, and the error names the directory
+
+### G9. An unusable comparisons file ends in a traceback
+Reported: slice 6 — "a missing or malformed comparisons file, or an entry without `name`, ends in a Python traceback with exit code 1"
+Story clause: "The command takes the comparisons, the launch count, the load limit and an evidence directory."
+Disposition: no user cost "A maintainer qualifying a change's speed starts one command and gets a valid series": it ends at once, before the lock and any launch, writes no evidence or verdict, and the traceback names the file or field
