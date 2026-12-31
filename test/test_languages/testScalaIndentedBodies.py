@@ -266,6 +266,18 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
             }
             '''))
 
+    def test_block_after_a_selection_with_less_indentation(self):
+        self.assertEqual([('f', 2, 5, 1), ('g', 7, 7, 1)], methods('''\
+            object A {
+              def f(using Context) =
+                val x = List(1)
+                x
+              .size
+            { (if b then 1 else 2) }
+              def g(x: Int) = x
+            }
+            '''))
+
     def test_line_with_less_indentation_after_one_expression(self):
         self.assertEqual([('f', 2), ('g', 1)], [(name, ccn) for name, _, _, ccn in methods('''\
             object A {
