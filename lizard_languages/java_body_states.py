@@ -30,7 +30,7 @@ class JavaFunctionBodyStates(JavaStates):
             self.ignore_tokens = False
             return
         if token == "new":
-            self._start_new()
+            self.next(self._state_new)
         else:
             if self._exit_with_brace_depth:
                 d = _JAVA_BRACE_COUNT.get(token)
@@ -43,48 +43,6 @@ class JavaFunctionBodyStates(JavaStates):
 
     def _state_dummy(self, _):
         pass
-
-
-class JavaInitializerStates(JavaStates):
-    """Read a field initializer up to `;` or enum constant arguments up to `)`.
-
-    The names in them start no methods.
-    """
-
-    def __init__(self, context):
-        super().__init__(context)
-        self.last_token = '='
-        self._open_brackets = 0
-
-    def _state_global(self, token):
-        if self._consume_java_expression_tokens(token):
-            return
-        after_annotation = self._java_after_unqualified_annotation
-        self._java_after_unqualified_annotation = False
-        if token == '@':
-            self._state = self._state_decorator
-            return
-        # A block or a `case 1:` can start with a local record.
-        if self._try_start_a_class(token, after_annotation or self.last_token in ('{', ':')):
-            return
-        if token == 'new':
-            self._start_new()
-        elif token in ('(', '[', '{', '~('):  # The reader joins `~` and the next token.
-            self._open_brackets += 1
-        elif token in (')', ']', '}'):
-            self._open_brackets -= 1
-            if self._open_brackets < 0:
-                self.statemachine_return()
-        elif token == ';' and self._open_brackets == 0:
-            self.statemachine_return()
-
-    def _state_class_declaration(self, token):
-        # A statement can also start with a variable, e.g. `record.close();`.
-        if self.is_record and self.last_token == 'record' and (
-                token == 'instanceof' or (token.isascii() and not token[0].isalnum() and token[0] not in '_$\\')):
-            self.next(self._state_global, token)
-        else:
-            super()._state_class_declaration(token)
 
 
 class JavaClassBodyStates(JavaStates):
@@ -179,12 +137,11 @@ class JavaClassBodyStates(JavaStates):
             self.sub_state(JavaFunctionBodyStates(self.context, True), _after_init_block, token)
             return
 
-        if self.has_java_tokens and (
-                token == '=' or (token == '(' and self._in_enum_constants and self._class_body_brace == 1)):
-            self.sub_state(JavaInitializerStates(self.context))
-            return
         if token == 'new':
-            self._start_new()
+            # A field initializer may instantiate an anonymous class
+            # (= new Type<...>() { ... }); handle it so the field is not parsed as
+            # a method and the anonymous body's own methods are still counted.
+            self.next(self._state_new)
             return
 
         super()._state_global(token)

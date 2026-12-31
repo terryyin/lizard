@@ -216,10 +216,6 @@ class CodeReader:
         return tokens_in_span(
             pattern, source_code, 0, len(source_code), token_class)
 
-    def file_tokens(self, source_code):
-        """The tokens of the file that this reader is about to read."""
-        return self.generate_tokens(source_code)
-
     def __call__(self, tokens, reader):
         self.context = reader.context
         for token in tokens:

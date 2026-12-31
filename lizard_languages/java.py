@@ -19,31 +19,6 @@ _JAVA_LEXICAL_BOUNDARIES = re.compile(
 _JAVA_BACKSLASH = re.compile(r'\\(?:u+[0-9a-fA-F]{4})?')
 _JAVA_COMMENT_START = re.compile(r'(?:/|\\u+002[fF])(?:[/*]|\\u+002[aAfF])')
 _JAVA_ESCAPED_SPACE = re.compile(r'\\u+(?:000[9aAdDcC]|0020)')
-# Java ignores these characters in a name: Character.isIdentifierIgnorable in Java 21.
-_JAVA_IGNORED_ASCII = bytes((*range(0x00, 0x09), *range(0x0e, 0x1c), 0x7f))
-_JAVA_IGNORED = re.compile(
-    '[\x00-\x08\x0e-\x1b\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e'
-    '\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd'
-    '\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]')
-# The shared tokenizer splits a name at $ and other currency signs, so $new and class$ need their own pattern.
-_JAVA_SPLIT_KEYWORDS = ('new', 'class', 'enum', 'interface', 'record')
-_JAVA_SPLIT = r'[^\x00-#%-\x7f\w\s]'
-# Each character matches one part only, because `re` tries each combination of the parts.
-_JAVA_NAME_CHARACTER = rf'(?:\w|{_JAVA_SPLIT}|[\x00-\x08\x0e-\x1b\x7f\x85])'
-_JAVA_SPLIT_KEYWORD = '(?:' + '|'.join(
-    f'{_JAVA_IGNORED.pattern}*'.join(keyword) for keyword in _JAVA_SPLIT_KEYWORDS) + ')'
-# A name with a keyword next to a split, or a name with ignored characters. A final one belongs to the second
-# name if it was an escape (\x00 in the view), after a keyword, or before the next name or parenthesis.
-_JAVA_NAME = (
-    rf'(?<!{_JAVA_NAME_CHARACTER})(?![0-9])(?:'
-    rf'{_JAVA_NAME_CHARACTER}*(?:(?<={_JAVA_SPLIT})|(?<={_JAVA_IGNORED.pattern})){_JAVA_SPLIT_KEYWORD}(?!\w)|'
-    rf'{_JAVA_SPLIT_KEYWORD}{_JAVA_IGNORED.pattern}*{_JAVA_SPLIT}){_JAVA_NAME_CHARACTER}*'
-    rf'|(?:{"|".join(_JAVA_SPLIT_KEYWORDS)}){_JAVA_IGNORED.pattern}+(?!\w)'
-    rf'|(?![0-9])\w(?:\w|{_JAVA_IGNORED.pattern})*(?:(?<=[\w\x00])|(?=[^\S\x85]*[\w(]))')
-# Starts at the split, because a search for one character is faster than for the words.
-_JAVA_SPLIT_NEXT_TO_KEYWORD = re.compile(
-    _JAVA_SPLIT + r'(?:(?:' + '|'.join(_JAVA_SPLIT_KEYWORDS) + r')\b|' +
-    '|'.join(f'(?<={keyword}.)' for keyword in _JAVA_SPLIT_KEYWORDS) + ')')
 
 
 class _UnicodeSpace(str):
@@ -56,62 +31,6 @@ def _unicode_token(match):
     if token.startswith(r'\u') and _JAVA_ESCAPED_SPACE.fullmatch(token):
         return _UnicodeSpace(token)
     return token
-
-
-def _java_tokens(source):
-    # Java replaces the escapes first, so an escaped character makes the same tokens as the character.
-    addition, token_class = '', None
-    if r'\u' in source:
-        raw_source = source
-        source, escape_ends, offsets = _unicode_view(source)
-        addition = r'|//[^\r\n]*'
-        token_class = _raw_text_class(raw_source, escape_ends, offsets)
-    if _has_split_name(source):
-        addition += '|' + _JAVA_NAME
-        token_class = _name_class(token_class)
-    if '"""' in source:
-        addition = _JAVA_TEXT_BLOCK + addition
-    matches = clike_token_pattern(addition, source).finditer(source)
-    if token_class:
-        matches = ((token_class(match),) for match in matches)
-    return tokens_from_matches(matches)
-
-
-def _raw_text_class(raw_source, escape_ends, offsets):
-    def token_class(match):
-        token = match.group()
-        # Comments, literals and spaces keep their text, because it sets the line numbers.
-        if token[0] not in '/"\'' and not token.isspace() or token in ('/', '/='):
-            return token
-        start, end = match.span()
-        escape = bisect_right(escape_ends, start)
-        if escape == len(escape_ends) or escape_ends[escape] > end:
-            return token
-        raw = raw_source[start + offsets[escape]:end + offsets[bisect_right(escape_ends, end)]]
-        return _UnicodeSpace(raw) if token.isspace() else raw
-    return token_class
-
-
-def _name_class(token_class):
-    def name_class(match):
-        token = token_class(match) if token_class else match.group()
-        if token[0] == '_' or token[0].isalpha() or _is_split_name(token):
-            return _JAVA_IGNORED.sub('', token) or token
-        return token
-    return name_class
-
-
-def _is_split_name(token):
-    # Outside comments and literals, non-ASCII characters belong to names.
-    return len(token) > 1 and (token[0] == '$' or (token[0] > '\x7f' and not token.isspace()))
-
-
-def _has_split_name(source):
-    # Most sources have none of these characters, and the first checks are faster than the patterns.
-    is_ascii = source.isascii()
-    can_ignore = not is_ascii or len(source.encode().translate(None, _JAVA_IGNORED_ASCII)) < len(source)
-    return (can_ignore and _JAVA_IGNORED.search(source)) or (
-        (not is_ascii or '$' in source) and _JAVA_SPLIT_NEXT_TO_KEYWORD.search(source))
 
 
 def _unicode_matches(source, addition):
@@ -170,14 +89,7 @@ def _unicode_view(source):
         previous_escape = len(raw) > 1 and (previous_escape or backslashes % 2 == 0)
         if previous_escape:
             char = chr(int(raw[-4:], 16))
-            is_pair = '\udc00' <= char <= '\udfff' and chunks and '\ud800' <= chunks[-1] <= '\udbff'
-            if is_pair:  # Two escapes make one character.
-                char = (chunks.pop() + char).encode('utf-16', 'surrogatepass').decode('utf-16')
-            if char == '\n':
-                char = '\r'  # Ends a comment, but adds no line to the source.
-            elif _JAVA_IGNORED.match(char):
-                char = '\x00'
-            offsets.append(offsets[-1] + len(raw) - (0 if is_pair else 1))
+            offsets.append(offsets[-1] + len(raw) - 1)
             escape_ends.append(end - offsets[-1])
         else:
             char = raw
@@ -239,16 +151,9 @@ class JavaReader(CLikeReader):
 
     def __init__(self, context):
         super(JavaReader, self).__init__(context)
-        self.parallel_states = [JavaStates(context), TemplateIdentifierNestingStackStates(context)]
-
-    def file_tokens(self, source_code):
-        # A custom tokenizer can give a part of a name or an escape as a token, so it keeps the shared parsing.
-        if self.generate_tokens is not _SHARED_TOKENS:
-            return super().file_tokens(source_code)
-        for state in self.parallel_states:
-            if isinstance(state, JavaStates):
-                state.has_java_tokens = True
-        return _java_tokens(source_code)
+        self.parallel_states = [
+                JavaStates(context),
+                TemplateIdentifierNestingStackStates(context)]
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -270,14 +175,7 @@ class JavaReader(CLikeReader):
         return None
 
 
-_SHARED_TOKENS = JavaReader.generate_tokens
-
-
 class JavaStates(CLikeStates):  # pylint: disable=R0903
-    has_java_tokens = False
-    # On the class, because one more attribute on each state makes the others slower to read.
-    _annotation_depth = 0
-
     def __init__(self, context):
         super(JavaStates, self).__init__(context)
         self.class_name = None
@@ -288,13 +186,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self.handling_dot_class = False
         self.handling_method_ref = False
         self._java_after_unqualified_annotation = False
-        self._type_argument_depth = 0
-
-    def sub_state(self, state, callback=None, token=None):
-        # A state can also be a method, which has no attributes to set.
-        if self.has_java_tokens and isinstance(state, JavaStates):
-            state.has_java_tokens = True
-        super().sub_state(state, callback, token)
+        self._new_generic_depth = 0
 
     def _consume_java_expression_tokens(self, token):
         """Skip tokens that are not class declarations: Foo.class, Type::meth."""
@@ -302,8 +194,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.handling_method_ref = True
             return True
         if self.handling_method_ref:
-            # Type arguments may come first, e.g. Type::<String>new
-            self.handling_method_ref = self.has_java_tokens and self._read_type_arguments(token)
+            self.handling_method_ref = False
             return True
         if token == "." and not self.handling_dot_class:
             self.handling_dot_class = True
@@ -432,11 +323,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if token in _JAVA_STATEMENT_KEYWORDS:
             return
         if not self.in_record_constructor:  # Only process as potential function if not in record constructor
-            # Most tokens are ASCII, and a comparison is faster than a call.
-            if (token[0] == '$' or token[0] > '\x7f') and self.has_java_tokens and _is_split_name(token):
-                self.try_new_function(token)
-            else:
-                super(JavaStates, self)._state_global(token)
+            super(JavaStates, self)._state_global(token)
 
     def _state_decorator(self, _):
         self._state = self._state_post_decorator
@@ -466,7 +353,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.sub_state(body, callback, token)
         elif token == '(':  # Record parameters
             self._state = self._state_record_parameters
-        elif token[0].isalpha() or (self.has_java_tokens and _is_split_name(token)):
+        elif token[0].isalpha():
             if not self.class_name:  # Only set class name if not already set
                 self.class_name = token
 
@@ -494,64 +381,27 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.in_record_constructor = False
             self._state = self._state_global
 
-    def _read_type_arguments(self, token):
-        """Whether the token belongs to type arguments, e.g. <@Size(1 << 8) String>."""
-        if self._type_argument_depth == 0 and not token.startswith("<"):
-            return False
-        if token.endswith("("):
-            self._annotation_depth += 1
-        elif token == ")":
-            self._annotation_depth -= 1
-        elif self._annotation_depth == 0:
-            self._type_argument_depth += token.count("<") - token.count(">")
-        return True
-
-    def _start_new(self):
-        self.next(self._state_new if self.has_java_tokens else self._state_custom_new)
-
-    # The next two states read the plain tokens of a custom tokenizer.
-    def _state_custom_new(self, _):
-        self._type_argument_depth = 0
-        self._state = self._state_custom_new_parameters
-
-    def _state_custom_new_parameters(self, token):
-        if self._type_argument_depth > 0 or token.startswith("<"):
-            self._type_argument_depth += token.count("<") - token.count(">")
-        elif token == "(":
-            self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
-        elif token != "." and not token[0].isalpha() and token[0] != '_':
-            self._state_new_body(token)
-
     def _state_new(self, token):
-        self._type_argument_depth = self._annotation_depth = 0
-        self.next(self._state_new_parameters, token)
+        self._new_generic_depth = 0
+        self.next(self._state_new_parameters)
 
     def _state_new_parameters(self, token):
-        if self._read_type_arguments(token):
-            return
-        if token == "@":
-            self.next(self._state_new_annotation)
+        if self._new_generic_depth > 0 or token.startswith("<"):
+            # Skip the instantiated type's generic arguments, e.g. the <Long> in
+            # new ThreadLocal<Long>() or the <? super T> wildcard token, so they
+            # don't end the search for '(' / '{'.
+            self._new_generic_depth += token.count("<") - token.count(">")
             return
         if token == "(":
-            self.next(self._state_new_body)
             self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
             return
-        if token in ("[", "{", ")", "}", ",", ";"):
-            self._state_new_body(token)
-        # Other tokens belong to the type name before '(' or '{', e.g. a.View$Row.
-
-    def _state_new_annotation(self, token):
-        if token == "(":
-            self.next(self._state_new_parameters)
-            self.sub_state(JavaFunctionBodyStates(self.context, False), None, token)
-        elif token != "." and self.last_token not in ("@", "."):
-            self.next(self._state_new_parameters, token)
-
-    def _state_new_body(self, token):
         if token == "{":
             def callback():
                 self.next(self._state_global)
             self.sub_state(JavaClassBodyStates("(anonymous)", False, self.context), callback, token)
+            return
+        if token == "." or token[0].isalpha() or token[0] == '_':
+            # Unqualified or qualified type name segment before '(' / '{'.
             return
         self.next(self._state_global, token)
 
