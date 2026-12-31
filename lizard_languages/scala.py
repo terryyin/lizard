@@ -29,9 +29,9 @@ _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 _DIRECTIVE = re.compile(
     r'(?://|/\*)\s*#lizard forgive(?! global)|GENERATED CODE|^// Code generated .* DO NOT EDIT\.\r?$')
 
-# Every macro quote and XML literal has one of these. The tokenizer reads
-# neither, so it can lose their braces.
-_QUOTE_OR_XML = re.compile(r"'|</|/>|<[!?]")
+# Every macro quote, XML literal and string substitution has one of these.
+# The tokenizer cannot read them all, so it can miss or invent a brace.
+_UNRELIABLE = re.compile(r"'|</|/>|<[!?]|\$[{\"]")
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -197,10 +197,10 @@ class _ReliableSource(str):
 
 
 def _marked(tokens, source_code):
-    """The tokens. If a `using` has no macro quote or XML literal below it,
-    the first code token says so."""
+    """The tokens. If nothing below the first `using` can hide a brace, the
+    first code token says so."""
     start = source_code.find('using')
-    if start < 0 or _QUOTE_OR_XML.search(source_code, start):
+    if start < 0 or _UNRELIABLE.search(source_code, start):
         return tokens
     return chain(_mark_first_code(tokens), tokens)
 
