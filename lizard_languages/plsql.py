@@ -103,7 +103,7 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
             # Delegate to parent for /* */ and // comments
             comment = super().get_comment_from_token(token)
         if comment is not None and self.open_ifs:
-            self.open_ifs.read_comment(token, comment)
+            self.open_ifs.read_comment(token)
         return comment
 
 
