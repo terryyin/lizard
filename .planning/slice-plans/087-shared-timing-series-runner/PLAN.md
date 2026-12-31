@@ -222,6 +222,13 @@ proof loop, and all on one model, the series with its record and its rule.
 This review found no remaining slice-specific concern. Slices 3 and 4 share the
 load reading; slice 3 introduces it and slice 4 adds readings during a launch.
 
+## Execution complete
+
+Product advice: no change to the queue or to the direction. The default load limit
+of 0.4 per CPU held for its first series. In a busy hour it replaced 8 of 10
+launches, so consider a different limit only if the next timed qualifications
+often fail to finish.
+
 ## Story obligations
 
 ### G1. Two comparisons with one name share their report paths
