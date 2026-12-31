@@ -2,7 +2,6 @@
 The ends of sibling Scala statements, for the nesting extensions
 '''
 import re
-from copy import copy
 from .scala_states import _CONDITION_KEYWORDS, _CONTINUES_AT_LINE_END
 
 # No operand starts with one of these. At the start of a line, it starts a
@@ -36,103 +35,145 @@ _OPENERS = frozenset('([{')
 _CLOSERS = frozenset(')]}')
 
 
-class SiblingStatements:
-    """Finds where a line break ends a statement directly in braces.
+class StatementStart(str):
+    """A keyword that starts a statement. The line break before it ends the
+    statement before it."""
 
-    Only a keyword with the indentation of the first line in the braces
-    ends the statement before it. Before any other line, the statement
-    stays open, because the line can belong to it."""
+
+class StatementEnds:  # pylint: disable=R0903
+    """Tells a nesting extension where a line break ends a statement."""
 
     # Whether a statement ends before the token that read() passes on.
     before_token = False
 
-    def __init__(self, lines):
-        self._lines = lines
-
     def read(self, tokens):
-        lines = self._lines
-        scopes = [_Scope('{')]
-        # The top level has no indentation, even if its first line has.
-        scopes[0].indent = ''
-        line = 0
-        previous = '{'
-        in_head = False
-        tokens = iter(tokens)
         for token in tokens:
-            # An extension that reads ahead moves the lines away from this token.
-            if token is not lines.passed_on or lines.has_letter_as_space:
-                yield token
-                break
-            scope = scopes[-1]
-            starts_line = lines.line != line
-            if starts_line:
-                line = lines.line
-                if scope.indent is None:
-                    scope.indent = lines.indent
-                    if previous != '{' and not scope.has_lambda_head:
-                        # The compiler can use the indentation of the code outside.
-                        # A later line in the braces can then belong to this code.
-                        scope.has_statements = False
-                elif token in _STATEMENT_KEYWORDS and scope.indent == lines.indent:
-                    self.before_token = (
-                        scope.has_statements and not in_head
-                        and _CAN_END.search(previous) and previous not in _CONTINUES_AT_LINE_END
-                        # The line can be a guard or part of the body of a case.
-                        and not scope.has_guards
-                        # It can be the end of a do-while.
-                        and not (token == 'while' and scope.has_do)
-                        and _AFTER_KEYWORD.match(next(copy(lines.following), '\n')))
+            self.before_token = isinstance(token, StatementStart)
             yield token
-            # The next token has to be a new one, also if it is equal.
-            lines.passed_on = None
-            if self.before_token or token == ';':
-                scope.has_for = False
-            self.before_token = in_head = False
-            if self._hides_code(previous, token):
+
+
+class SiblingStatements:
+    """Marks the keywords that start a statement directly in braces.
+
+    Only a keyword with the indentation of the first line in the braces
+    ends the statement before it. Before any other line, the statement
+    stays open, because the line can belong to it.
+
+    This reads the tokens of the source, with spaces and comments, so the
+    marks do not depend on what the extensions do with the tokens."""
+
+    def __init__(self):
+        self._scopes = [_Scope('{')]
+        # The top level has no indentation, even if its first line has.
+        self._scopes[0].indent = ''
+        self._previous = '{'  # The last token that is no space or comment.
+        self._in_head = False
+        self._starts_line = True
+        self._indent = ''  # The leading spaces of the current line.
+        self._reads_indent = True
+        # The braces with only the head of a lambda so far on their line.
+        self._lambda_braces = None
+
+    def mark(self, tokens):
+        tokens = iter(tokens)
+        before = ''
+        token = next(tokens, None)
+        while token is not None:
+            following = None
+            if self._hides_code(before, token):
                 # A hidden bracket would also change the scope of the code after it.
-                break
-            if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
-                    token == '\u2190' or token == '-' and previous == '<'):
-                scope.has_guards = True
-            if token in _OPENERS:
-                scopes.append(_Scope(token, previous, scope))
-                scopes[-1].has_lambda_head = token == '{' and self._is_lambda_head()
-            elif token in _CLOSERS:
-                if len(scopes) > 1:
-                    in_head = scopes.pop().is_head
-            elif token in _CONDITION_KEYWORDS:
-                scope.has_for = scope.has_for or token == 'for'
-                # The keyword of an end marker has no condition.
-                in_head = previous != 'end' or starts_line
-            elif token == 'do':
-                scope.has_do = True
-            previous = token
-        yield from tokens
+                yield token
+                yield from tokens
+                return
+            if token.isspace() or token.startswith(('//', '/*')):
+                self._read_space(token)
+            else:
+                if self._can_start_statement(token):
+                    following = next(tokens, None)
+                    if following is not None and _AFTER_KEYWORD.match(following):
+                        token = StatementStart(token)
+                self._read_code(token)
+            yield token
+            before = token
+            token = next(tokens, None) if following is None else following
 
-    def _is_lambda_head(self):
-        """Whether the rest of the line is only the head of a lambda."""
-        previous = None
-        depth = 0
-        for token in copy(self._lines.following):
-            if token == '\n':
-                return previous in _ARROWS and depth == 0
-            if not _SPACE.fullmatch(token):
-                if token in _CONDITION_KEYWORDS or not _LAMBDA_HEAD.fullmatch(token):
-                    return False
-                depth += (token == '(') - (token == ')')
-                previous = token
-        return False
+    def _read_space(self, token):
+        """Follow the start of the line and its indentation."""
+        if token == '\n':
+            if self._lambda_braces is self._scopes[-1]:
+                self._lambda_braces.has_lambda_head = self._previous in _ARROWS
+            self._lambda_braces = None
+            self._starts_line = self._reads_indent = True
+            self._indent = ''
+            return
+        if not _SPACE.fullmatch(token):
+            self._lambda_braces = None
+        if token.isspace():
+            if self._reads_indent:
+                self._indent += token
+            return
+        self._reads_indent = False
+        if '\n' in token and token.startswith('/*'):
+            last_line = token.rpartition('\n')[2]
+            self._indent = last_line[:-len(last_line.lstrip())]
+            self._starts_line = True
 
-    def _hides_code(self, previous, token):
+    def _can_start_statement(self, token):
+        """Whether the token starts a statement, if it is a whole word."""
+        scope = self._scopes[-1]
+        return (
+            self._starts_line and token in _STATEMENT_KEYWORDS and scope.indent == self._indent
+            and scope.has_statements and not self._in_head
+            and _CAN_END.search(self._previous) and self._previous not in _CONTINUES_AT_LINE_END
+            # The line can be a guard or part of the body of a case.
+            and not scope.has_guards
+            # It can be the end of a do-while.
+            and not (token == 'while' and scope.has_do))
+
+    def _read_code(self, token):
+        scope = self._scopes[-1]
+        previous = self._previous
+        if self._starts_line and scope.indent is None:
+            scope.indent = self._indent
+            if previous != '{' and not scope.has_lambda_head:
+                # The compiler can use the indentation of the code outside.
+                # A later line in the braces can then belong to this code.
+                scope.has_statements = False
+        if isinstance(token, StatementStart) or token == ';':
+            scope.has_for = False
+        self._in_head = False
+        if previous == 'case' and token not in ('class', 'object') or scope.has_for and (
+                token == '\u2190' or token == '-' and previous == '<'):
+            scope.has_guards = True
+        if token in _CONDITION_KEYWORDS or not _LAMBDA_HEAD.fullmatch(token):
+            self._lambda_braces = None
+        if token in _OPENERS:
+            self._scopes.append(_Scope(token, previous, scope))
+            if token == '{':
+                self._lambda_braces = self._scopes[-1]
+        elif token in _CLOSERS:
+            if len(self._scopes) > 1:
+                self._in_head = self._scopes.pop().is_head
+        elif token in _CONDITION_KEYWORDS:
+            scope.has_for = scope.has_for or token == 'for'
+            # The keyword of an end marker has no condition.
+            self._in_head = previous != 'end' or self._starts_line
+        elif token == 'do':
+            scope.has_do = True
+        self._previous = token
+        self._starts_line = self._reads_indent = False
+
+    def _hides_code(self, before, token):
         """Whether the tokens can differ from the code. A symbol such as 'a
         hides everything up to the next apostrophe, a string can end at a
-        wrong quote, and XML text can look like code."""
-        if token[0] == "'":
+        wrong quote, and XML text can look like code. Scala takes the control
+        character U+0085 for a letter, but the tokenizer for a space."""
+        if token.startswith("'"):
             return len(token) > 3 and token[1] != '\\' and token[-1] == "'"
-        if token[0] == '"':
+        if token.startswith('"'):
             return '$' in token and (
-                previous in _NO_INTERPOLATORS or not _WORD_OR_BRACKET_END.search(previous))
-        return token == '<' and _AFTER_XML_BRACKET.match(next(copy(self._lines.following), '\n'))
+                self._previous in _NO_INTERPOLATORS or not _WORD_OR_BRACKET_END.search(self._previous))
+        return before == '<' and _AFTER_XML_BRACKET.match(token) or '\x85' in token and token.isspace()
 
 
 class _Scope:  # pylint: disable=R0903

@@ -2,7 +2,7 @@
 Language parser for Scala
 '''
 import re
-from itertools import chain, tee
+from itertools import chain
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -12,7 +12,7 @@ from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .scala_states import (
     ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
     _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
-from .scala_statements import SiblingStatements
+from .scala_statements import SiblingStatements, StatementEnds
 from .scala_tokens import (
     RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
     tokens_with_nested_comments)
@@ -47,6 +47,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     reuse_if_for_plain_else = True
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'finally'))
+    _marks_statements = False
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
@@ -73,10 +74,10 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         self.parallel_states = [ScalaStates(context)]
 
     def implied_semicolons(self, tokens):
-        """For the nesting extensions. Each one gets its own finder, because the
-        extension for nested structures only asks when it reads a token."""
-        statements = SiblingStatements(self.parallel_states[0].open_bodies)
-        return statements.read(tokens), statements
+        """For the nesting extensions, which ask before they read a token."""
+        self._marks_statements = True
+        ends = StatementEnds()
+        return ends.read(tokens), ends
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -108,9 +109,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         function body that it may end, before any counter charges it.
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
-        # A copy of this iterator reads ahead.
-        tokens, = tee(tokens, 1)
-        open_bodies.following = tokens
+        if self._marks_statements:
+            tokens = SiblingStatements().mark(tokens)
         # 0: inside a line, 1: at a line start, 2: at a line start after a
         # blank line, 3 and 4: after a comment at such a line start.
         after_line_break = (1, 2, 2, 1, 2)
@@ -126,8 +126,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         pending = None
         for token in tokens:
             if pending is not None:
-                open_bodies.passed_on = _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
-                yield open_bodies.passed_on
+                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
                 pending = None
             if follows_case and (token == '\n' or not token.isspace()):
                 open_bodies.start_line(self.context.current_line, token not in ('class', 'object'))
@@ -137,11 +136,8 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if not ends_line and (token.isspace() or token.startswith('/*')):
                     if not token.isspace():
                         yield token
-                    elif '\x85' in token:
-                        open_bodies.has_letter_as_space = True
                     continue
-                open_bodies.passed_on = code_reader.MemberName(end_word) if ends_line else end_word
-                yield open_bodies.passed_on
+                yield code_reader.MemberName(end_word) if ends_line else end_word
                 end_word = None
             if name_part is not None:
                 if name_part == '':
@@ -152,8 +148,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 elif (token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token))
                       or _symbolic_suffix(name_part) and _symbolic_suffix(token)):
                     name_part = token
-                    open_bodies.passed_on = _NameContinuation(token)
-                    yield open_bodies.passed_on
+                    yield _NameContinuation(token)
                     continue
                 else:
                     name_part = None
@@ -164,7 +159,6 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                     token = self._question_mark
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
-                        open_bodies.line += 1
                         if isinstance(token, _ReliableSource):
                             open_bodies.has_reliable_braces = True
                         if open_bodies.has_reliable_braces:
@@ -197,19 +191,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                 if line_start > 2 and '\n' in token:
                     last_line = token.rpartition('\n')[2]
                     open_bodies.indent = last_line[:-len(last_line.lstrip())]
-                open_bodies.passed_on = token
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
                 open_bodies.indent = ''
-                open_bodies.passed_on = token
                 yield token
-            else:
-                if line_start in (1, 2):
-                    open_bodies.indent += token
-                if '\x85' in token:
-                    # Scala takes this character for a letter.
-                    open_bodies.has_letter_as_space = True
+            elif line_start in (1, 2):
+                open_bodies.indent += token
         if pending is not None:
             yield pending
         if end_word is not None:
