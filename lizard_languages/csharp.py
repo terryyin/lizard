@@ -108,8 +108,9 @@ def _mark_switch_arms(tokens):
 # continuation and no comment in a directive.
 _DIRECTIVE_BRANCH = re.compile(
     r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
-# A ``:`` or ``name:`` that can follow a directive and its comments.
-_COLON_AFTER_LINE_END = re.compile(r"(?:\n|\*/)[^\S\n]*(?:[^\s:/]+[^\S\n]*)?:")
+# A ``?`` or ``? name`` before a directive or a comment. Few files have one, and a
+# search that starts at each ``?`` costs little.
+_SPLIT_QUESTION = re.compile(r"\?\s*(?:[^\s?:;,.(){}\"'/#]+\s*)?(?:#|//|/\*)")
 
 
 def _can_hide_branch(token, previous):
@@ -149,7 +150,7 @@ def _check_source(tokenize):
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
                 switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
-                split_names=_DIRECTIVE_BRANCH.search(source_code) and _COLON_AFTER_LINE_END.search(source_code))
+                split_names=_SPLIT_QUESTION.search(source_code))
         return tokens
     return generate_tokens
 
