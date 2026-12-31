@@ -60,6 +60,7 @@ end xml_util;
     ("if ready then log(q'[don't]'); if urgent then notify; end if; end if;", 2),
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
+    ('if ready then select id into id from jobs; if urgent then notify; end if; end if;', 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
     ('if ready then stop; for job in (select max(id) from jobs) loop if urgent then stop; '
      'if late then warn; end if; end if; end loop; end if;', 3),
