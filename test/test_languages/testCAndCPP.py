@@ -16,15 +16,50 @@ class Test_C_Token_extension(unittest.TestCase):
         self.assertEqual(["#include", "<value>", "x", "#include <other>"], tokens)
 
     def test_extension_replaces_parallel_states(self):
-        for replace, expected in ((lambda states: dict.fromkeys(states).keys(), ["first"]), (lambda _: [], [])):
+        def keep_as_keys(reader):
+            return dict.fromkeys(reader.parallel_states).keys()
+
+        def restore_at_first_token(reader):
+            states = reader.parallel_states
+
+            def first_token(token):
+                reader.parallel_states = states
+                for state in states:
+                    state(token)
+            return iter([first_token])
+
+        for replacement, expected in (
+                (keep_as_keys, ["first"]), (restore_at_first_token, ["first"]), (lambda _: [], [])):
             def extension(tokens, reader):
-                reader.parallel_states = replace(reader.parallel_states)
+                reader.parallel_states = replacement(reader)
                 return tokens
 
-            with self.subTest(expected=expected):
+            with self.subTest(replacement=replacement):
                 result = get_cpp_function_list_with_extension("int first() { return 7; }", extension)
 
                 self.assertEqual(expected, [fn.name for fn in result])
+
+    def test_extension_counts_tokens_before_the_reader(self):
+        class CheckCounter:
+            ordering_index = 0
+
+            def __call__(self, tokens, reader):
+                for token in tokens:
+                    if token == "CHECK":
+                        reader.context.add_condition()
+                    yield token
+
+        result = get_cpp_function_list_with_extension("""#define CHECK() if (stopped) return
+bool stopped = false;
+template<int> struct Tag {};
+auto stop() -> void { CHECK(); }
+auto make_tag() -> Tag<int{}> { return {}; }
+void neighbor() { CHECK(); }
+""", CheckCounter())
+
+        self.assertEqual(
+            [("stop", 2), ("make_tag", 1), ("neighbor", 2)],
+            [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
