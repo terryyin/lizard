@@ -224,7 +224,7 @@ class CSharpReader(CLikeReader):
             if token == '?':
                 names, split = 0, False
             elif names < 2:
-                text = str(token[:])    # A slice of a custom token has its plain text.
+                text = token.join(('', ''))   # the plain text of a custom token
                 if text.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(text, previous)
                 elif not (text.isspace() or text in _MORE_SPACES or
