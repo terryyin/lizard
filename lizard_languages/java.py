@@ -271,6 +271,22 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if self.class_name and self.context.current_function:
             self.context.current_function.name = f"{self.class_name}::{name}"
 
+    def _state_template_in_name(self, token):
+        # A type name follows, so `new` is not the end of a name such as `old$new`.
+        creates_object = self.last_token == 'new' and (token[0].isalpha() or token[0] in '_@')
+        if creates_object or token in (';', '{', '}'):
+            # The `<` was a comparison or a shift, e.g. `boolean small = WIDTH < 18;`.
+            self.br_count = 0
+            self._state = self._state_global
+            if creates_object:
+                self('new')
+            self(token)
+            return
+        super()._state_template_in_name(token)
+        if token == '@':
+            # The arguments of an annotation can contain braces, e.g. List<@Tags({"a"}) String>.
+            self._state = super()._state_template_in_name
+
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):
             self._java_after_unqualified_annotation = False
