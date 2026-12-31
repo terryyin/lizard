@@ -101,20 +101,24 @@ def test_csharp_colon_after_a_branch_that_ends_with_a_long_token(text):
         }""" % text) == [0]
 
 
-@pytest.mark.parametrize("line_end", ["\u2028", "\\\u2028"])
-def test_csharp_colon_after_a_branch_inside_a_string(line_end):
-    # C# reads no string in the branch that it skips, and U+2028 ends a line.
-    # Lizard ends this string at the quote before the colon.
+# C# reads no string in the branch that it skips, and U+2028 ends a line.
+# Lizard ends each string at the quote before the colon.
+@pytest.mark.parametrize("text", [
+    '"text\u2028#else\u2028 + ": 42" /* " */',
+    '"text\\\u2028#else\u2028 + ": 42" /* " */',
+    '@R"+(\u2028#else\u2028)+": 42" /* " */',      # a C++ raw string after ``@``
+])
+def test_csharp_colon_after_a_branch_inside_a_string(text):
     assert cognitive_with_changed_tokens("""
         class Example {
             object Run() {
                 return Read(value
 #if OLD
-                    ? "text%s#else\u2028 + ": 42" /* " */
+                    ? %s
 #endif
                     );
             }
-        }""" % line_end) == [0]
+        }""" % text) == [0]
 
 
 @pytest.mark.parametrize("hole_end", ["}", ":N2}"])
