@@ -235,15 +235,34 @@ def next(): Unit = ()'''))
     if (paid) order
     val$_\u2295 { if (late) refund(order) }''')
 
-    def test_a_control_character_in_a_name_is_not_a_space(self):
-        # Scala takes U+0085 for a letter.
-        self.assert_nesting((2, 2), '''
-    if (paid) order
-    val\x85_+ { if (late) refund(order) }''')
-        self.assert_nesting((3, 2), '''
-    if (paid) mark\x85"${"x//" match { case "x//"
+    def test_statements_after_a_control_character_in_a_name_keep_their_values(self):
+        # Scala takes U+0085 for a letter, but the tokenizer for a space.
+        for code in (
+                '''order
+    val\x85_+ { if (late) refund(order) }''',
+                '''mark\x85"${"x//" match { case "x//"
     if late => refund(order)
-    }}"''')
+    }}"''',
+                '''ship(order)
+    end if\x85"${"x//" match { case "x//"
+    if late => refund(order)
+    }}"'''):
+            with self.subTest(code):
+                self.assert_nesting((2, 2), '''
+    if (paid) ''' + code)
+
+    def test_a_control_character_stays_in_names_and_strings(self):
+        source = '''object Orders {
+  def max(): Int = 1
+  def `ma\x85`(): Int = max()
+  def pair() = ("x", "\x85")
+}'''
+        functions = FileAnalyzer(get_extensions(['cogc', 'halstead'])).analyze_source_code(
+            'a.scala', source).function_list
+        self.assertEqual(
+            [('max', 0), ('`ma\x85`', 0), ('pair', 0)],
+            [(function.name, function.cognitive_complexity) for function in functions])
+        self.assertEqual(3, functions[-1].halstead_N2)
 
     def test_statements_after_an_apostrophe_that_hides_code_keep_their_values(self):
         self.assert_nesting((2, 2), '''
