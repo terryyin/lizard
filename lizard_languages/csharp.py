@@ -229,12 +229,11 @@ class CSharpReader(CLikeReader):
                     self.has_split_name = True      # a custom token can hide a branch
                 elif token.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(token, previous)
-                elif not (token.isspace() or token in _MORE_SPACES or
-                          previous == '@' and _WORD.match(token)):
-                    names += 1      # ``@size`` is one name
-                    if names == 1:
-                        split = split or _BRANCH_IN_TOKEN.search(token)
-                    elif token == ':' and split:
+                elif not (token.isspace() or token in _MORE_SPACES):
+                    split = split or _BRANCH_IN_TOKEN.search(token)
+                    if previous != '@' or not _WORD.match(token):   # ``@size`` is one name
+                        names += 1
+                    if names == 2 and token == ':' and split:
                         self.has_split_name = True
                 previous = token
             yield token
