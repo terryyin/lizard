@@ -35,9 +35,17 @@ class _OpenBodies(list):
         # it that can enclose it, and so on, by (indentation, is_case).
         self.enclosing_lines = {}
 
+    def read_comment(self, token):
+        """The last line of a block comment can start with spaces."""
+        if '\n' in token:
+            last_line = token.rpartition('\n')[2]
+            self.indent = last_line[:-len(last_line.lstrip())]
+
     def start_line(self, number, is_case):
         """A line can enclose lines with more indentation. A `case` can
-        also enclose lines with the same indentation."""
+        also enclose lines with the same indentation. A line with the
+        indentation of the line above changes only the number, unless that
+        is a `case`."""
         lines = self.enclosing_lines
         while lines:
             last = next(reversed(lines))
