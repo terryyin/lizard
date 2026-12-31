@@ -189,7 +189,7 @@ the holder ends, also by `SIGKILL`, the second goes on without help.
 
 ### 6. Timed qualifications go through the command
 Type: Behavior
-Status: planned
+Status: done
 Proof: one real series on the shared Mac, started with the command line from `performance.md`: one `api` comparison of this checkout against itself on a small corpus, 12 launches. Retain `series.json`, the combined file and the terminal output under `.planning/evidence/seed-105/`, uncommitted.
 
 Behavior: given `performance.md` and the `lizard-process-pr` skill → when a
@@ -205,10 +205,14 @@ Mac and waits by itself while the 1-minute load is above 6.4. Check with
 waiting output is itself the observation for slice 3's promise on the real host,
 and the verdict waits for a quieter hour.
 
-Progress on 2026-12-31: the documentation is done. The real series started at
-10:51 with the command line from `performance.md`. After an hour on a busy
-machine it had 2 kept launches and 8 replaced for load, four of those with the
-verdict `passes`. The 12 kept launches and the verdict are still owed.
+Proof on 2026-12-31: the real series ran by itself from 10:51 to 12:11 with the
+command line from `performance.md` and exit code 0. Of 25 launches, 12 were kept
+and 13 replaced, all for load, with peaks of 6.49 to 17.29 against 6.4. Two kept
+launches were `bound-not-met` and six replaced ones had the verdict `passes`, so
+the result decided nothing. Verdict `passes`: change +0.14%, 95% interval
+[-0.88%, 1.17%]. Kept launches ran at loads of 3.43 to 6.29, so a quiet series
+does not wait for itself, and a launch took 52 to 64 seconds. Then
+`nix develop -c make`: 6152 passed, 6 skipped, style clean.
 
 ## Refinement and concerns
 
@@ -248,7 +252,7 @@ Disposition: proved by slice 3: `test/test_timing_series_command.py` `test_unusa
 ### G6. The real command is not seen to wait and then launch
 Reported: slice 3 — "No test shows the real command waiting and then launching; that sequence is proved only through `run_series`."
 Story clause: "Before each launch it waits until the machine is quiet."
-Disposition: proved by slice 6: the real series of 2026-12-31 on the shared Mac, `.planning/evidence/seed-105/`: 8 of its first 10 launches followed a wait of 30 to 1116 seconds at loads of 6.47 to 24.19, and each started at or below the limit of 6.4
+Disposition: proved by slice 6: the real series of 2026-12-31 on the shared Mac, `.planning/evidence/seed-105/`: 12 of its 25 launches followed a wait of 30 to 1116 seconds at loads of 6.47 to 24.19, and each started at or below the limit of 6.4
 
 ### G7. A killed series leaves its launch running
 Reported: slice 4 — "If the command is ended by SIGTERM or SIGKILL, its running benchmark is not stopped."
