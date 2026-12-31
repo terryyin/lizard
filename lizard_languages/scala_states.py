@@ -33,23 +33,28 @@ class _OpenBodies(list):
 
     def __init__(self):
         super().__init__()
-        # The number and indentation of the current line, after those of
-        # the closest line above it that can enclose it, and so on.
-        self._lines = []
+        # The number of the current line, after that of the closest line above
+        # it that can enclose it, and so on, by (indentation, is_case).
+        self.enclosing_lines = {}
 
     def start_line(self, number, is_case):
         """A line can enclose lines with more indentation. A `case` can
         also enclose lines with the same indentation."""
-        self.line += 1
-        lines = self._lines
-        while lines and lines[-1][1].startswith(self.indent) and (is_case or lines[-1][1:] != (self.indent, True)):
-            lines.pop()
-        lines.append((number, self.indent, is_case))
+        lines = self.enclosing_lines
+        while lines:
+            last = next(reversed(lines))
+            if not last[0].startswith(self.indent) or not is_case and last == (self.indent, True):
+                break
+            lines.popitem()
+        # Tabs and spaces can alternate. Then no line ends the others.
+        lines.pop((self.indent, is_case), None)
+        lines[self.indent, is_case] = number
 
     def is_enclosed_since(self, number):
         """Whether a line below line `number` can enclose the current code."""
-        lines = self._lines
-        return bool(lines) and (lines[-1][2] or len(lines) > 1 and lines[-2][0] > number)
+        lines = reversed(self.enclosing_lines.items())
+        (_, is_case), _ = next(lines, (('', False), 0))
+        return is_case or next(lines, ('', 0))[1] > number
 
 
 class ScalaStates(GoLikeStates):  # pylint: disable=R0903
@@ -234,12 +239,16 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self.next(self._state_global, token)
         elif token == ';' and self._brackets <= 0 and (self._has_more_lines or not self._open_dos):
             self._end_function_body()
-        elif token == 'def' and self.last_token[0] not in '"`':
-            # No expression goes on into a definition. After a quote, the
-            # word is text in a multi-line string, which the tokenizer
-            # splits, or a name in backticks.
-            self._end_function_body()
-            self.next(self._state_global, token)
+        elif token == 'def':
+            if self._has_more_lines or self.last_token[0] not in '"`':
+                # No expression goes on into a definition.
+                self._end_function_body()
+                self.next(self._state_global, token)
+            else:
+                # After a quote, the word is text in a multi-line string,
+                # which the tokenizer splits, or a name in backticks. It can
+                # also be a definition, so do not extend the body over it.
+                self._margin = None
 
     def _open_bracket(self):
         if self.last_token in _CONDITION_KEYWORDS:
@@ -272,7 +281,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
         elif self._state in (self._expect_function_body,):
-            if (self._has_using_clause and self._indent is not None
+            # Scala can take a mix of tabs and spaces for no more indentation.
+            if (self._has_using_clause and self._indent is not None and len(set(indent)) == 1
                     and indent != self._indent and indent.startswith(self._indent)):
                 self._margin = indent
                 self._method = self.context.current_function
@@ -286,12 +296,6 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             self._margin = None
             if not continues or self._has_more_lines and token not in ('.', 'match'):
                 self._end_function_body()
-
-    def end_body_before_comment(self):
-        """A directive on its own line below the first expression is for
-        the next method, as it is in a body without a `using` clause."""
-        if self._has_more_lines and self._brackets <= 0 and self._state in (self._function_body,):
-            self._end_function_body()
 
     def is_in_indented_body(self):
         return self._margin is not None and self._state in (self._function_body,)
