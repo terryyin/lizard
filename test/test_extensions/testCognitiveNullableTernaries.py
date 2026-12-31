@@ -124,19 +124,21 @@ def test_csharp_colon_after_a_branch_that_ends_with_an_interpolation(hole_end):
         }""" % hole_end) == [0]
 
 
-def test_csharp_verbatim_name_before_the_colon_of_another_branch():
+# Python does not accept every C# name, such as the second one.
+@pytest.mark.parametrize("name", ["size", "\u0e33"])
+def test_csharp_verbatim_name_before_the_colon_of_another_branch(name):
     assert cognitive_with_changed_tokens("""
         class Example {
             object Run() {
                 return Read(value
 #if DEBUG
-                    , out int? @size
+                    , out int? @%s
 #else
                     : 42
 #endif
                 );
             }
-        }""") == [0]
+        }""" % name) == [0]
 
 
 def cognitive_with_changed_tokens(source):
