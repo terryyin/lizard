@@ -80,6 +80,27 @@ void neighbor() { CHECK(); }
                     [("stop", 2), ("make_tag", 1), ("neighbor", 2)],
                     [(fn.name, fn.cyclomatic_complexity) for fn in result])
 
+    def test_extension_delays_tokens_to_the_end_of_the_line(self):
+        def lines(tokens, _):
+            line = []
+            for token in tokens:
+                line.append(token)
+                if token == "\n":
+                    yield from line
+                    line = []
+            yield from line
+        lines.ordering_index = 1
+
+        result = get_cpp_function_list_with_extension("""template<int> struct Tag {};
+auto reset() -> void
+{ using Result = Tag<int{1}>; }
+auto make_tag()
+-> Tag<int{1}> { return {}; }
+int neighbor() { return 0; }
+""", lines)
+
+        self.assertEqual(["reset", "make_tag", "neighbor"], [fn.name for fn in result])
+
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
         #tbd
