@@ -8,7 +8,6 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 
 - [login](seeds/SEED-100-ad-hoc-work.md#ad-hoc-work) — SEED-100#ad-hoc-work
 - [Run paired timing series through one shared runner](seeds/SEED-105-shared-timing-series-runner.md#shared-timing-series-runner) — SEED-105#shared-timing-series-runner ([plan](slice-plans/087-shared-timing-series-runner/PLAN.md))
-- [Make a new release, bump up the patch version. Collect what has been changed. Notify the issue or Pr contributors by replying in the thread. Do not send multiple message to the same person.](seeds/SEED-107-ad-hoc-work.md#ad-hoc-work) — SEED-107#ad-hoc-work
 
 ## Backlog list
 
