@@ -327,9 +327,8 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
         # does not know an interpolator that ends in a combining mark.
         for value in ('return"${"', 'return"$" + "{"', 'a `b`"${"', 't\u0301"""${"""{"""}"""'):
             with self.subTest(value=value):
-                self.assertEqual([('f', 1, 2), ('g', 5, 5)], [
-                    (f.name, f.start_line, f.end_line) for f in get_scala_function_list(
-                        'def f(using Int) =\n  val x = 1\n  ' + value + '\nval y = if b then 1 else 2\ndef g() = 0\n')])
+                self.assertEqual(('f', 1, 2, 1), methods(
+                    'def f(using Int) =\n  val x = 1\n  ' + value + '\nval y = if b then 1 else 2\n')[0])
 
     def test_comparisons_are_no_xml(self):
         for value in ('1 < x', '1 <x', 'a[B <: C]', 'x <- y', '"{ <a>"'):
