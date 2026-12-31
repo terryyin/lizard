@@ -174,7 +174,7 @@ def _check_source(tokenize):
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
                 switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
-                split_names=_SPLIT_QUESTION.search(source_code))
+                split_names=_SPLIT_QUESTION.search(source_code) is not None)
         return tokens
     return generate_tokens
 
@@ -221,19 +221,20 @@ class CSharpReader(CLikeReader):
         Later extensions can hold or copy tokens, so note it before them."""
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
-            if token == '?':
+            text = str(token)       # A custom token need not be a string.
+            if text == '?':
                 names, split = 0, False
             elif names < 2:
-                if token.startswith(('#', '//', '/*')):
-                    split = split or _can_hide_branch(token, previous)
-                elif not (token.isspace() or token in _MORE_SPACES or
-                          previous == '@' and (token[0].isalnum() or token[0] == '_')):
+                if text.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(text, previous)
+                elif not (text.isspace() or text in _MORE_SPACES or
+                          previous == '@' and (text[0].isalnum() or text[0] == '_')):
                     names += 1      # ``@size`` is one name
                     if names == 1:
-                        split = split or _BRANCH_IN_TOKEN.search(token)
-                    elif token == ':' and split:
+                        split = split or _BRANCH_IN_TOKEN.search(text)
+                    elif text == ':' and split:
                         self.has_split_name = True
-            previous = token
+            previous = text
             yield token
 
     @staticmethod
