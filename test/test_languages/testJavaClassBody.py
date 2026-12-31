@@ -412,7 +412,7 @@ class TestJavaFieldInitializers(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(
                     [(f"Texture::{name}", 2, 1, ["scale"]), ("Texture::height", 3, 1, [])],
-                    self.methods_in(f"int {name}(int scale) {{ return {name}; }}"))
+                    self.methods_in(f"int {name}(int scale) {{ return scale; }}"))
                 result = get_java_function_list(f"class {name} {{ {name}() {{ }} int size() {{ return 1; }} }}")
                 self.assertEqual([f"{name}::{name}", f"{name}::size"], [f.name for f in result])
 

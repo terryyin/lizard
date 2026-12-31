@@ -2,7 +2,7 @@ import unittest
 from collections import UserString
 from functools import lru_cache, partial
 from unittest.mock import patch
-from lizard import FileAnalyzer, get_extensions
+from lizard import FileAnalyzer, FileInfoBuilder, get_extensions
 from lizard_languages.java import JavaReader
 from .java_helpers import get_java_function_list
 
@@ -218,6 +218,49 @@ class Help {
         self.assert_functions_with_extension(
             [("A::f", 5), ("A::g", 5)],
             "class A { int $new = 1; boolean small = $new < 2; void f() { } void g() { } }", rebuilt, 1)
+        result = FileAnalyzer(get_extensions([rebuilt])).analyze_source_code(
+            "a.java", "@Deprecated class A { int $new = 1; void f() { if ($new < 2) return; } void g() { } }")
+        self.assertEqual(["A::f", "A::g"], [function.name for function in result.function_list])
+
+    def test_extension_can_read_other_code_with_the_reader(self):
+        def with_other_code(tokens, reader):
+            list(reader.generate_tokens("int x", token_class=lambda match: match.group()))
+            return tokens
+        self.assert_functions_with_extension(
+            [("A::f", 5)], r"class A { int size; boolean small = size \u003c 2; void f() { } }", with_other_code, 1)
+
+    def test_caller_with_a_custom_pattern_can_read_other_code(self):
+        context = FileInfoBuilder("a.java")
+        reader = JavaReader(context)
+        tokens = reader.generate_tokens("class A { int $new = 1; boolean small = $new < 2; void f() { } }", "|CUSTOM")
+        list(reader.generate_tokens("int x"))
+        for processor in get_extensions([]):
+            tokens = processor(tokens, reader)
+        list(reader(tokens, reader))
+        self.assertEqual(["A::f"], [function.name for function in context.fileinfo.function_list])
+
+    def test_a_reader_can_have_another_kind_of_state(self):
+        class TokenCounter:
+            __slots__ = ("count",)
+
+            def __init__(self):
+                self.count = 0
+
+            def __call__(self, token):
+                self.count += 1
+
+            def statemachine_before_return(self):
+                pass
+
+        class CountingReader(JavaReader):
+            ext = []
+
+            def __init__(self, context):
+                super().__init__(context)
+                self.parallel_states.append(TokenCounter())
+        with patch("lizard_core.file_analyzer.get_reader_for", return_value=CountingReader):
+            result = get_java_function_list("class A { int size = WIDTH < 2; void f() { } }")
+        self.assertEqual(["A::f"], [function.name for function in result])
 
     def test_extension_can_read_ahead(self):
         def one_ahead(tokens, _):
