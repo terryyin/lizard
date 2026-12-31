@@ -279,7 +279,8 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
                     and token not in ('with', 'match', 'forSome')):
                 self._end_signature(None)
         elif self._state in (self._expect_function_body,):
-            if (self._has_using_clause and self._indent is not None
+            # Scala can take a mix of tabs and spaces for no more indentation.
+            if (self._has_using_clause and self._indent is not None and len(set(indent)) == 1
                     and indent != self._indent and indent.startswith(self._indent)):
                 self._margin = indent
                 self._method = self.context.current_function
