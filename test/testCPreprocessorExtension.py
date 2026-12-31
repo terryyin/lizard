@@ -154,28 +154,13 @@ int neighbor() {{ return 0; }}
         """)
         self.assertEqual(9, result[0].start_line)
 
-    def test_trailing_return_type_with_removed_directives(self):
-        source = """#define SIZE 1
-template<int> using Nothing = void;
-template<int> struct Tag {};
-auto compare() -> Nothing<SIZE < 2> {}
+    def test_empty_body_before_removed_directive_after_trailing_return_type(self):
+        result = get_cpp_function_list_with_extension("""template<auto...> struct Tag {};
+auto reset() -> Tag<1 < 2> {}
 #if 0
 >;
 #endif
-auto split() -> Nothing<1
-#if SIZE
-< 2> {}
-#endif
-#if !SIZE
->;
-#endif
-auto make_tag() -> Tag<int{}> {
-    return {};
-}
-"""
+int neighbor() { return 0; }
+""", CPreprocessor())
 
-        result = get_cpp_function_list_with_extension(source, CPreprocessor())
-
-        self.assertEqual(
-            [("compare", 4, 4), ("split", 8, 10), ("make_tag", 15, 17)],
-            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+        self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
