@@ -61,6 +61,7 @@ end xml_util;
     ("if ready then log(q'[don't\nstop]'); if urgent then notify; end if; end if;", 2),
     ("if ready then end_if := 1; log('def'); if urgent then notify; end if; end if;", 2),
     ('if ready then id := id /\n2; id := id\n/ 2; if urgent then notify; end if; end if;', 2),
+    ('if ready then select id into id from jobs@remote; if urgent then notify; end if; end if;', 2),
     ("if ready then log('a\n/ b\n.c'); if urgent then notify; end if; end if;", 2),
     ('if ready then select id into id from jobs; if urgent then notify; end if; end if;', 2),
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
@@ -137,6 +138,14 @@ def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
 def test_an_end_if_from_a_substitution_closes_the_level(statement, finish):
     raw = 'if ready then ' + statement + '\nif urgent then notify; end if;'
     expanded = re.sub(r'&finish\.?', finish, raw)
+
+    assert (nesting_of(raw), nesting_of(expanded)) == ((1, 1), (1, 1))
+
+
+@pytest.mark.parametrize('command', ['@finish.sql', '@@finish.sql', '  @finish', '@"finish.sql"'])
+def test_an_end_if_from_an_included_file_closes_the_level(command):
+    raw = 'if ready then stop;\n' + command + '\nstop; if urgent then notify; end if;'
+    expanded = raw.replace(command, 'end if;')
 
     assert (nesting_of(raw), nesting_of(expanded)) == ((1, 1), (1, 1))
 
