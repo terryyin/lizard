@@ -51,8 +51,9 @@ class PLSQLOpenIfs(CodeStateMachine):
         if not word.strip():
             return
         line, self.line = self.line, getattr(self.context, "current_line", 0)
-        ends_input = self.is_lone and self.line != line
-        self.is_lone = word in ("/", ".") and self.line != line
+        starts_line = self.line != line
+        is_command = starts_line and (self.is_lone or word[0] == "@")
+        self.is_lone = starts_line and word in ("/", ".")
         last, self.last = self.last, word
         self._follow_sql(word)
         if last == ";" and word == "/":
@@ -62,7 +63,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             self.is_package = word == "package"
             if word not in _PACKAGE_HEADER:
                 self.next(self._state_in_doubt)
-        elif ends_input or _IN_DOUBT.search(word) or (last, word) in (("$", "if"), ("if", "$")):
+        elif is_command or _IN_DOUBT.search(word) or (last, word) in (("$", "if"), ("if", "$")):
             self.next(self._state_in_doubt)
         elif token == "END_IF" or (last, word) == ("end", "if"):
             self.open_ifs -= 1
