@@ -173,6 +173,10 @@ class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
                 self.assertEqual(['f', 'h'], self.names(
                     self.BODY + '  ' + modifier + ' /* #lizard forgives */ def g(x: Int) = x\n  g(x)\ndef h(x: Int) = x\n'))
 
+    def test_directive_above_a_method_with_an_inner_method_in_braces(self):
+        self.assertEqual(['g', 'h'], self.names(
+            '// #lizard forgives\n' + self.BODY + '  x.map { y => def g(x: Int) = x; g(y) }\ndef h(x: Int) = x\n'))
+
     def test_directive_inside_the_body(self):
         for body in ('  // #lizard forgives\n  val x = 1\n  x\n',
                      '  val x = 1 // #lizard forgives\n  x\n',
