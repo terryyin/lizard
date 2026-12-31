@@ -179,7 +179,7 @@ class JavaClassBodyStates(JavaStates):
             self.sub_state(JavaFunctionBodyStates(self.context, True), _after_init_block, token)
             return
 
-        if self.has_java_tokens and (
+        if not self.has_shared_tokens and (
                 token == '=' or (token == '(' and self._in_enum_constants and self._class_body_brace == 1)):
             self.sub_state(JavaInitializerStates(self.context))
             return

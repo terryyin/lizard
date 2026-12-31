@@ -242,7 +242,7 @@ class _JavaTokenizer:
     def reader_tokens(self, reader, source_code, addition='', token_class=None):
         is_default = not addition and token_class is None
         for state in reader.parallel_states:
-            state.has_java_tokens = is_default
+            state.has_shared_tokens = not is_default
         return _java_tokens(source_code) if is_default else self.shared_tokens(source_code, addition, token_class)
 
     @staticmethod
@@ -269,7 +269,9 @@ class JavaReader(CLikeReader):
 
     def __init__(self, context):
         super(JavaReader, self).__init__(context)
-        self.parallel_states = [JavaStates(context), TemplateIdentifierNestingStackStates(context)]
+        states = JavaStates(context)
+        states.has_shared_tokens = True
+        self.parallel_states = [states, TemplateIdentifierNestingStackStates(context)]
 
     @staticmethod
     def get_comment_from_token(token):
@@ -281,7 +283,8 @@ class JavaReader(CLikeReader):
 
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903
-    has_java_tokens = False
+    # On the class, because one more attribute on each state makes all of them slower.
+    has_shared_tokens = False
 
     def __init__(self, context):
         super(JavaStates, self).__init__(context)
@@ -297,7 +300,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self._annotation_depth = 0
 
     def sub_state(self, state, callback=None, token=None):
-        state.has_java_tokens = self.has_java_tokens
+        if self.has_shared_tokens:
+            state.has_shared_tokens = True
         super().sub_state(state, callback, token)
 
     def _consume_java_expression_tokens(self, token):
@@ -307,7 +311,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             return True
         if self.handling_method_ref:
             # Type arguments may come first, e.g. Type::<String>new
-            self.handling_method_ref = self.has_java_tokens and self._read_type_arguments(token)
+            self.handling_method_ref = not self.has_shared_tokens and self._read_type_arguments(token)
             return True
         if token == "." and not self.handling_dot_class:
             self.handling_dot_class = True
@@ -436,7 +440,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if token in _JAVA_STATEMENT_KEYWORDS:
             return
         if not self.in_record_constructor:  # Only process as potential function if not in record constructor
-            if self.has_java_tokens and _is_split_name(token):
+            # Most tokens are ASCII, and a comparison is faster than a call.
+            if (token[0] == '$' or token[0] > '\x7f') and not self.has_shared_tokens and _is_split_name(token):
                 self.try_new_function(token)
             else:
                 super(JavaStates, self)._state_global(token)
@@ -469,7 +474,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
             self.sub_state(body, callback, token)
         elif token == '(':  # Record parameters
             self._state = self._state_record_parameters
-        elif token[0].isalpha() or (self.has_java_tokens and _is_split_name(token)):
+        elif token[0].isalpha() or (_is_split_name(token) and not self.has_shared_tokens):
             if not self.class_name:  # Only set class name if not already set
                 self.class_name = token
 
@@ -510,7 +515,7 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         return True
 
     def _start_new(self):
-        self.next(self._state_new if self.has_java_tokens else self._state_custom_new)
+        self.next(self._state_custom_new if self.has_shared_tokens else self._state_new)
 
     # The next two states read the plain tokens of a custom tokenizer.
     def _state_custom_new(self, _):
