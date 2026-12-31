@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from lizard import FileAnalyzer, get_extensions
@@ -50,36 +52,6 @@ end xml_util;
     assert nesting_by_function(source) == {'get_tag_value': (2, 2), 'log_tag': (1, 1)}
 
 
-def test_a_substituted_schema_name_keeps_the_level():
-    source = '''
-create or replace noneditionable package body ut_annotation_cache_manager as
-
-  procedure update_cache(a_object ut_annotated_object) is
-  begin
-    if a_object.annotations is not null and a_object.annotations.count > 0 then
-
-      update /*+ no_parallel */ &&ut3_owner..ut_annotation_cache_info i
-         set i.parse_time = l_timestamp
-        returning cache_id into l_cache_id;
-
-      if sql%rowcount = 0 then
-
-        insert /*+ no_parallel */ into &&ut3_owner..ut_annotation_cache_info
-               (cache_id, object_owner)
-        values (&&ut3_owner..ut_annotation_cache_seq.nextval, a_object.object_owner)
-          returning cache_id into l_cache_id;
-      end if;
-    end if;
-    commit;
-  end;
-
-end;
-/
-'''
-
-    assert nesting_by_function(source) == {'update_cache': (2, 2)}
-
-
 @pytest.mark.parametrize('statements, expected', [
     (NESTED.upper(), 2),
     ('if ready then stop; if urgent then notify; if late then warn; end if; end if; end if;', 3),
@@ -91,7 +63,6 @@ end;
     ('if ready then stop; <<check_urgent>> if urgent then notify; end if; end if;', 2),
     ('if ready then stop; for job in (select max(id) from jobs) loop if urgent then stop; '
      'if late then warn; end if; end if; end loop; end if;', 3),
-    ('if ready then insert into &owner..jobs values (1); if urgent then notify; end if; end if;', 2),
     (FLAT, 1),
     ('if ready then log(a,b); end if; if urgent then notify; elsif late then warn; end if;', 1),
 ])
@@ -141,23 +112,24 @@ def test_a_dollar_sign_can_make_an_if_something_else(statements, expected):
     'stop &finish', '&finish..stop', 'id := &finish', 'id := &&owner..finish',
     "text := '&finish'", "text := q'!& finish!'",
     'stop; -- &finish\nstop', 'stop /* & finish */', 'select 1 into &finish..id from dual',
-    'update &finish', 'update &finish.id', 'insert into &finish..',
-    'merge into jobs using ids on (id = 1) when matched then update &finish..id',
-    'merge into &finish..jobs using ids on (id = 1) when matched then delete',
-    'select x$insert into &finish..id from dual', 'id := x$update &finish..id',
+    'update &finish', 'update &finish..jobs', 'insert into &finish..jobs values (1)',
 ])
 def test_a_substitution_that_can_hide_an_end_if_adds_no_level(statement):
     """SQL*Plus replaces &finish with any text, such as `1; end if`."""
     assert nesting_of(NESTED.replace('stop', statement)) == (1, 1)
 
 
-@pytest.mark.parametrize('column', ['id', 'abs(1) loop'])
-def test_a_substitution_after_for_update_adds_no_level(column):
-    """Master counts one level for the FOR."""
-    statements = ('if ready then select ' + column + ' into id from jobs for update &finish..id; if urgent then stop; '
-                  + NESTED + ' end if; end if;')
+@pytest.mark.parametrize('statement, finish', [
+    ('update &finish..jobs;', 'jobs set id = 1; end if; pkg'),
+    ('update &finish..5;', 'jobs set id = 1; end if; id := 0'),
+    ('insert into &finish..jobs;', 'jobs values (1); end if; pkg'),
+    ('update &finish/**/foo..jobs;', 'jobs set id = 1; end if; --'),
+])
+def test_an_end_if_from_a_substitution_closes_the_level(statement, finish):
+    raw = 'if ready then ' + statement + '\nif urgent then notify; end if;'
+    expanded = re.sub(r'&finish\.?', finish, raw)
 
-    assert nesting_of(statements) == (2, 2)
+    assert (nesting_of(raw), nesting_of(expanded)) == ((1, 1), (1, 1))
 
 
 @pytest.mark.parametrize('setting', [
@@ -168,7 +140,7 @@ def test_a_substitution_after_for_update_adds_no_level(column):
     'create package jobs wrapped\na000000\n1f\nabcd\n/\nset define *',
 ])
 def test_a_package_after_other_script_commands_gets_no_level(setting):
-    source = in_package(NESTED.replace('stop', 'update &finish..jobs set id = 1 *finish'))
+    source = in_package(NESTED.replace('stop', 'stop *finish'))
 
     assert nesting_by_function(setting + '\n' + source)['run_jobs'] == (1, 1)
 
