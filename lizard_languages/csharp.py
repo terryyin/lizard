@@ -115,6 +115,7 @@ _DIRECTIVE_BRANCH = re.compile(_BRANCH + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*
 # that it skips.
 _BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH
 _BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
+_WORD = re.compile(r"\w")
 # A ``?`` before a directive or a comment, or before a string that holds a branch.
 # At most one token is in between, of any kind, because an extension can make it a
 # name. Few files have one, and a search that starts at each ``?`` costs little.
@@ -222,19 +223,20 @@ class CSharpReader(CLikeReader):
         names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
         for token in tokens:
             if token == '?':
-                names, split = 0, False
-            elif names < 2:
-                text = token.join(('', ''))   # the plain text of a custom token
-                if text.startswith(('#', '//', '/*')):
-                    split = split or _can_hide_branch(text, previous)
-                elif not (text.isspace() or text in _MORE_SPACES or
-                          previous == '@' and (text[0].isalnum() or text[0] == '_')):
+                names, split, previous = 0, False, ''
+            elif names < 2 and not self.has_split_name:
+                if not isinstance(token, str):
+                    self.has_split_name = True      # a custom token can hide a branch
+                elif token.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(token, previous)
+                elif not (token.isspace() or token in _MORE_SPACES or
+                          previous == '@' and _WORD.match(token)):
                     names += 1      # ``@size`` is one name
                     if names == 1:
-                        split = split or _BRANCH_IN_TOKEN.search(text)
+                        split = split or _BRANCH_IN_TOKEN.search(token)
                     elif token == ':' and split:
                         self.has_split_name = True
-            previous = token
+                previous = token
             yield token
 
     @staticmethod
