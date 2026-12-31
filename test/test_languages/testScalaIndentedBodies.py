@@ -168,6 +168,13 @@ class TestDirectivesAroundAnIndentedBody(unittest.TestCase):
                     'def f(using Context) =\n  print(1); /* #lizard forgives */' + end +
                     'def g() = 0\ndef h(x: Int) = x\n'))
 
+    def test_directive_after_a_loop_and_a_semicolon(self):
+        for loop in ('while b do ()', 'for i <- List(1) do ()'):
+            with self.subTest(loop=loop):
+                self.assertEqual(['f', 'h'], self.names(
+                    'def f(using Context) =\n  ' + loop + '\n  print(1); /* #lizard forgives */ def g() = 0\n'
+                    '  g()\ndef h(x: Int) = x\n'))
+
     def test_other_comments_inside_the_body(self):
         for comment in ('// #lizard forgive global', '// see #lizard forgives', '/* text\n*/'):
             with self.subTest(comment=comment):
@@ -226,6 +233,19 @@ class TestLayoutsThatKeepTheirMeasurement(unittest.TestCase):
                 line = start.count('\n') + 1
                 self.assertEqual([('f', line, line + 1, 1)], methods(
                     start + 'def f(using Context) =\n        1\n        , if b then 1 else 2)\n'))
+
+    def test_comment_before_the_first_code_of_a_line(self):
+        # Spaces between a comment and the code are no indentation.
+        for blank in ('', '\n'):
+            for start, end in (('object A {\n  val a = List(new Object:\n' + blank + '    /* x */  ',
+                                '      1\n      , if b then 1 else 2)\n'),
+                               ('object A {\n  ', blank + '  /* x */   print(1)\n   val y = if b then 1 else 2\n'),
+                               ('object A {\n  ', blank + '    /* x\n*/   print(1)\n   val y = if b then 1 else 2\n')):
+                with self.subTest(blank=blank, start=start, end=end):
+                    line = start.count('\n') + 1
+                    last = line + end[:end.index('1')].count('\n') + 1
+
+                    self.assertEqual([('f', line, last, 1)], methods(start + 'def f(using Context) =\n' + end + '}\n'))
 
     def test_semicolon_ends_the_body(self):
         self.assertEqual([('f', 1, 2, 1), ('g', 4, 4, 1)], methods('''\
