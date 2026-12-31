@@ -95,6 +95,7 @@ def next(): Unit = ()'''))
         for start in (
                 'if (paid &&\n      late) then\n    ship(order)',
                 'if paid\n      && late then\n    ship(order)',
+                'print(paid)\n    if paid then return',
                 'print(paid, // now\n      late)\n    if paid then return',
                 'print { max(paid,\n      late) }\n    if paid then return',
                 'item => print(item,\n      late)\n    if paid then return',
@@ -168,6 +169,24 @@ def next(): Unit = ()'''))
     if paid then
         ship(order)
         if late then refund(order)''')
+
+    def test_a_comment_before_the_keyword_on_its_line(self):
+        self.assert_nesting((1, 1), '''
+    if (paid) ship(order)
+    /* late */ if (late) refund(order)''')
+        # The keyword has the indentation of the last line of the comment.
+        self.assert_nesting((2, 2), '''
+    if paid then
+      ship(order)
+    /* late
+      */ if (late) refund(order)''')
+
+    def test_statements_after_an_unmatched_closing_brace(self):
+        self.assertEqual([('process', 1, 1)], nesting('''}
+def process(order: Order): Unit = {
+  if (paid) ship(order)
+  if (late) refund(order)
+}'''))
 
     def test_a_line_with_more_indentation_stays_in_the_body(self):
         self.assert_nesting((2, 2), '''
@@ -272,6 +291,13 @@ def next(): Unit = ()'''))
             [('max', 0), ('ma\x85', 0), ('pair', 0)],
             [(function.name, function.cognitive_complexity) for function in functions])
         self.assertEqual(3, functions[-1].halstead_N2)
+
+    def test_a_control_character_in_a_string_or_a_comment_has_no_effect(self):
+        for code in ('print("\x85")', 'ship(order) /* \x85 */'):
+            with self.subTest(code):
+                self.assert_nesting((1, 1), '''
+    if (paid) ''' + code + '''
+    if (late) refund(order)''')
 
     def test_statements_after_an_apostrophe_that_hides_code_keep_their_values(self):
         self.assert_nesting((2, 2), '''
@@ -395,8 +421,7 @@ def next(): Unit = ()'''))
             ordering_index = 0
 
             def __call__(self, tokens, _reader):
-                for token in tokens:
-                    yield from (token, '') if token in ('pay', 'if') else (token,)
+                return [part for token in tokens for part in ((token, '') if token in ('pay', 'if') else (token,))]
 
         def record(tokens, _reader):
             for token in tokens:
@@ -404,7 +429,7 @@ def next(): Unit = ()'''))
                 yield token
 
         # The file ends with a keyword at the start of a line.
-        source = 'def pay(): Unit = {}\nif (paid) pay()\nif'
+        source = 'def pay(): Unit = {}\nif (paid) pay()\nif (late) pay()\nfor'
         results = []
         for extensions in ([], ['nd'], ['ns']):
             passed_on = []
