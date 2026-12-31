@@ -43,7 +43,7 @@ class PLSQLOpenIfs(CodeStateMachine):
             return
         before, last = self.words
         self.words = (last, word)
-        if (last, word) == (";", "/"):
+        if last == ";" and word in ("/", "."):
             self.is_package = False
         elif not self.is_package:
             self.is_package = word == "package"
