@@ -112,10 +112,12 @@ class TestIndentedBodyAfterUsingClause(unittest.TestCase):
 class TestEndMarkersInAnIndentedBody(unittest.TestCase):
 
     def test_end_marker_is_no_condition(self):
-        for marker in ('end if', 'end if // done', 'end /* the */ if /* done */', 'end while', 'end for'):
+        for head, marker in (('if x > 0 then', 'end if'), ('if x > 0 then', 'end if // done'),
+                             ('if x > 0 then', 'end /* the */ if /* done */'),
+                             ('while (x > 0)', 'end while'), ('for (i <- List(x))', 'end for')):
             with self.subTest(marker=marker):
                 self.assertEqual([('f', 1, 5, 2), ('g', 6, 6, 1)], methods(
-                    'def f(using Context) =\n  val x = 1\n  if x > 0 then\n    print(x)\n  ' + marker +
+                    'def f(using Context) =\n  val x = 1\n  ' + head + '\n    print(x)\n  ' + marker +
                     '\ndef g(x: Int) = x\n'))
 
     def test_end_as_a_name(self):
