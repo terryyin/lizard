@@ -288,7 +288,8 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         if token in ('@', '\\'):
             # Only an annotation can put a `(` in type arguments, e.g. List<@Size(1) String>.
             self._state = super()._state_template_in_name
-        if token in ('@', '\\') or not self.br_count:
+            self._template_tokens = None
+        elif not self.br_count:
             self._template_tokens = None
 
     def _read_as_comparison(self):
