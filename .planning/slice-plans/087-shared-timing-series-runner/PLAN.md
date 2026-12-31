@@ -125,7 +125,7 @@ a stated input that a qualification can lower. This blocks no slice.
 
 ### 1. A series runs its launches in rotation and judges every comparison
 Type: Behavior
-Status: planned
+Status: done
 Proof: `test/test_timing_series.py` through `run_series` with a scripted `launch` and a quiet `load`; the series record, the call order and the printed verdicts as mapped above.
 
 Behavior: given two comparisons and a launch count of 12 → when the series runs on
@@ -204,3 +204,20 @@ proof loop, and all on one model, the series with its record and its rule.
 
 This review found no remaining slice-specific concern. Slices 3 and 4 share the
 load reading; slice 3 introduces it and slice 4 adds readings during a launch.
+
+## Story obligations
+
+### G1. Two comparisons with one name share their report paths
+Reported: slice 1 — "two comparisons with the same name would share report paths"
+Story clause: "When every comparison has its launches, each one is judged by `combine_launches.py`."
+Disposition: receiving slice 2
+
+### G2. The default load limit has no test
+Reported: slice 1 — "The `--load-limit` default has no test."
+Story clause: "Planning chooses the measure of a quiet machine and its default limit from an observation on the shared Mac"
+Disposition: receiving slice 3
+
+### G3. A launch with an error report is kept until the rule's stop exists
+Reported: slice 1 — "Launch with an error report: it is recorded as `kept` for now and the series runs on."
+Story clause: "stops the series with that reason"
+Disposition: receiving slice 2
