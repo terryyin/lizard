@@ -256,9 +256,11 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             if self._margin is not None and not is_left and token not in ('}', 'def'):
                 self._has_more_lines = self._has_more_lines or not continues
                 return
-            if is_left and token not in ('.', 'match'):
-                continues = continues and not self._has_more_lines
+            if is_left:
+                # This line closes the indented lines. Only a selection from
+                # them can still belong to the method.
                 self._margin = None
+                continues = continues and (not self._has_more_lines or token in ('.', 'match'))
             if not continues:
                 self._end_function_body()
 
