@@ -29,9 +29,9 @@ _END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
 # Below the first `using`, the tokenizer can miss or invent a brace or the end
 # of a line. Every such place has one of these: a macro quote, an XML literal,
 # a substitution, a line end that only one of Scala and Lizard sees, or `.5`.
-# A directive or a mark of generated code acts on the method that is open.
+# Nothing is measured below a mark of generated code.
 _UNRELIABLE = re.compile(r"""'|</|/>|<[!?]|\$[{"]|\\\n|\r(?!\n)|\f|(?<!\d)\.\d"""
-                         '|#lizard forgive|GENERATED CODE|DO NOT EDIT')
+                         '|GENERATED CODE|DO NOT EDIT')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -197,7 +197,8 @@ def _marked(tokens, source_code):
     """The tokens. If an indented body below the first `using` is safe to
     read, the first code token says so."""
     start = source_code.find('using')
-    if start < 0 or _UNRELIABLE.search(source_code, start):
+    # A directive acts on the method that ends next, so no end may move.
+    if start < 0 or '#lizard forgive' in source_code or _UNRELIABLE.search(source_code, start):
         return tokens
     return chain(_mark_first_code(tokens), tokens)
 
