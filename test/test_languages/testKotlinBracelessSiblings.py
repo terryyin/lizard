@@ -88,6 +88,18 @@ def test_an_if_inside_a_guard_is_nested(body):
     assert nested_structures(source) == [('check', 2)]
 
 
+def test_a_guard_ends_before_an_if_after_an_assignment():
+    source = '''
+fun check() {
+    if (isClosed) return port
+    val first = ports
+    if (isEmpty) return first
+}
+'''
+
+    assert nested_structures(source) == [('check', 1)]
+
+
 def test_a_loop_with_a_guard_does_not_contain_the_next_if():
     source = '''
 fun check() {
