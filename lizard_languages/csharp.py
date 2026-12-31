@@ -109,8 +109,9 @@ def _mark_switch_arms(tokens):
 _DIRECTIVE_BRANCH = re.compile(
     r"#\s*(?:if|elif|else|endif)\b|\\\n|\r(?!\n)|[\x85\u2028\u2029]|^[^\S\n]*#.*/\*", re.M)
 # A ``?`` or ``? name`` before a directive or a comment. Few files have one, and a
-# search that starts at each ``?`` costs little.
-_SPLIT_QUESTION = re.compile(r"\?\s*(?:[^\s?:;,.(){}\"'/#]+\s*)?(?:#|//|/\*)")
+# search that starts at each ``?`` costs little. The tokenizer can also read a name
+# and a string as one word, the C++ raw string ``R"(text)"``.
+_SPLIT_QUESTION = re.compile(r"\?\s*(?:[^\s?:;,.(){}\"'/#]+\s*)?(?:#|//|/\*|R\")")
 
 
 def _can_hide_branch(token, previous):
