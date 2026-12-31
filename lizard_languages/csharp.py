@@ -122,7 +122,7 @@ _SPLIT_QUESTION = re.compile(r"""
     \?\s*(?:
         (?:(?: [^\s?:;,.(){}"'/#]+      # a word or an operator
              | [;,.(){/]+ | ["']
-             | \.?\d[\w.'+-]*
+             | @?\.?\d[\w.'+-]*
              | \$*"(?:[^"\\]|\\.)*"
              | \$*@[$@]*"[^"]*"
              | '(?:[^'\\]|\\.)*'
@@ -226,7 +226,7 @@ class CSharpReader(CLikeReader):
                 if token.startswith(('#', '//', '/*')):
                     split = split or _can_hide_branch(token, previous)
                 elif not (token.isspace() or
-                          previous == '@' and token.isidentifier()):
+                          previous == '@' and (token[0].isalnum() or token[0] == '_')):
                     names += 1      # ``@size`` is one name
                     if names == 1:
                         split = split or _BRANCH_IN_TOKEN.search(token)
