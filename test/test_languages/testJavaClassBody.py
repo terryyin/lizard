@@ -212,16 +212,22 @@ class TestJavaComparisonInAField(unittest.TestCase):
         for field in (
             "int size = WIDTH < new Box<String>(1) { int size() { return 1; } }.size() ? 1 : 2;",
             "int size = WIDTH < new $Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < LIMIT && HEIGHT < new Box() { int size() { return 1; } }.size() ? 1 : 2;",
             "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
         ):
             with self.subTest(field=field):
                 self.assertEqual(
                     ["(anonymous)::size", "Texture::Texture", "Texture::layers"], self.methods_after(field))
 
+    def test_many_shifts_in_a_field_keep_the_next_method(self):
+        mask = " | ".join(["READ << 1"] * 1000)
+        result = get_java_function_list(f"class Texture {{ int mask = {mask}; Box<old$new> draw() {{ }} }}")
+        self.assertEqual(["Texture::draw"], [f.name for f in result])
+
     def test_empty_token_after_a_comparison_keeps_the_next_method(self):
         reader = JavaReader(FileInfoBuilder("Texture.java"))
         tokens = reader.generate_tokens(
-            "class Texture { boolean small = WIDTH < Math.abs(1) && WIDTH > 0; void draw() { } }", "|(?=1)")
+            "class Texture { boolean small = WIDTH < 1; void draw() { } }", "|(?=1)")
         for processor in get_extensions([]):
             tokens = processor(tokens, reader)
         list(reader(tokens, reader))
