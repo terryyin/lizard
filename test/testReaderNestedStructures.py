@@ -92,6 +92,10 @@ class TestReaderNestedStructureKeywords(NestedStructuresTest):
         """)
         self.assertEqual([('Schedule::adjuster', 0)], result)
 
+    def test_erlang_brace_character_literal_keeps_the_next_structure(self):
+        self.assertEqual([('width', 1)], self.nested_structures(
+            'a.erl', "width(${, Compact) -> 10 - if Compact -> 2; true -> 0 end."))
+
     def test_reader_structure_words_do_not_leak_between_files(self):
         self.nested_structures('billing.php', '<?php function amount() { return 10; }')
         result = self.nested_structures('billing.py', """

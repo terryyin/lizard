@@ -76,7 +76,7 @@ class _EvaluatedReplacement(NamedTuple):
 
 def perl_tokens(source, addition, token_class, documentation):
     pattern = compiled_token_pattern(
-        r'|(?P<perl_documentation>' + documentation + ')' + addition + _TOKEN_ADDITION)
+        r'|(?P<perl_documentation>' + documentation + ')' + addition + _TOKEN_ADDITION, source)
     return _tokens_in_span(source, pattern, token_class, 0, len(source))
 
 

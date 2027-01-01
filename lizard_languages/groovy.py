@@ -345,7 +345,7 @@ class GroovyReader(CodeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        pattern = compiled_token_pattern(_GROOVY_TOKENS + addition)
+        pattern = compiled_token_pattern(_GROOVY_TOKENS + addition, source_code)
         pos = 0
         if source_code.startswith('#!'):
             pos = source_code.find('\n')

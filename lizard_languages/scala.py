@@ -32,9 +32,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     language_names = ['scala']
     interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'finally'))
 
     # Separated condition categories
-    _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
+    _control_flow_keywords = {'if', 'for', 'while', 'catch'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}  # Pattern matching
     _ternary_operators = set()
@@ -72,8 +74,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if substitution or RAW_QUOTES.search(source_code):
-                return tokens_with_interpolation(compiled_token_pattern(addition + STRING_DELIMITERS), source_code)
-        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+                pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
+                return tokens_with_interpolation(pattern, source_code)
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition, source_code)
         if not custom and source_code.count('/*') > 1:
             return tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.

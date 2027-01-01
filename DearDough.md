@@ -161,6 +161,17 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 - Execution: SEED-091#pr-820-go-if-initializers at `13e97311`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 
+- Response: SEED-105#shared-timing-series-runner at `d5d0b4b6` adds one shared command, `timing_series.py`. Its first real series settled a 3% gate on the busy shared host in 79 minutes, with 12 launches kept and 13 replaced for load. Still to observe: in the next three timed qualifications no session writes its own driver, load check or replacement rule, and no two series overlap.
+
+- Execution: SEED-102#go-declaration-without-body at `d38d8152`
+  - Timestamp: 2026-12-27T15:31:25+08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: commit `d38d8152`; the slice clock's first proof run at this time followed the coordinator's own edit; 0.8 active minutes in all.
+  - Observed effect: The coordinator wrote the only slice of a planned story itself. An independent agent did the refactor pass.
+  - Inference: `delegation.md` allows local work "only for a single interactive slice". The coordinator took a one-slice plan in a background session as that case. "Interactive" does not say whether this fits.
+
 ## DD-493 — Absolute one-second Svelte timing assertions fail `make` under host load
 
 Other. `testSvelte.py`'s linear-time tests assert under 1 s of wall-clock time. Under coverage at load average ~29, six to seven of them failed (1.4–2.8 s) in two `make` runs. They passed alone (92 in 2.4 s), and the full suite without coverage passed.
@@ -257,6 +268,14 @@ Concrete defect. The file-size check in the refactor checks needs a settled reor
 ### Occurrences
 - Execution: SEED-078#nd-without-logical-operators. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/dcd394e7534f5983b69531653f4b8dd26a64a36f/docs/maintainer/findings/ODF-516.md#evidence-2026-11-30-lizard-dd-498). Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-090#lambda-argument-statement-depth. [Account and evidence at ODF-516](https://github.com/terryyin/open-dough/blob/81b798e0ad72af42d5b12ece7eb64c998c2f4a74/docs/maintainer/findings/ODF-516.md#evidence-2026-12-21-lizard-dd-498). Source recovery: `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`.
+- Execution: SEED-104#gitignore-as-git at `8a1c0529`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-28; plan 086 at `eac13314`, Architecture: "No file that the plan expects to edit is over the file-size check"; `test/testFilesFilter.py` had 437 lines at the PR head that the plan reviewed.
+  - Observed effect: The refactor pass stopped after the correction was proved, and the developer had to allow the size before the commit.
+  - Inference: The plan may have judged the file size on master, where the file has 229 lines, and not on the contributor's head that the correction edits.
 
 ## ODF-622 — A conditional PR takeover was admitted after the contributor had already revised
 
@@ -288,6 +307,24 @@ Source recovery: `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`.
 - Execution: SEED-091#go-nesting-depth-remainders at `4b184176`. [Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-141.md#evidence-2026-12-27-lizard-odf-141). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 
 - Execution: SEED-091#pr-774-optional-recursion at `8aa0baeb`. [Account and evidence at ODF-141](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-141.md#evidence-2026-12-27-lizard-odf-141). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
+
+- Execution: SEED-102#go-declaration-without-body at `d38d8152`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-27; commit `d38d8152`, 22 changed lines in `lizard_languages/go.py`; the agent's usage record.
+  - Observed effect: The pass used 58,098 tokens and 115 seconds, and reran the full suite. It changed one docstring that the slice had made misleading.
+  - Inference: The docstring fix was worth having. The coordinator had already removed the one duplication before the pass.
+
+- Execution: SEED-105#shared-timing-series-runner at `518a9470`
+  - Timestamp: 2026-12-31, 10:12 to 11:53 +08:00
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: six passes, one per slice, before `518a9470`, `e7ac5587`, `c2cb453e`, `f26b1442`, `155fcf00` and `ac821dcf`; the agents' usage records.
+  - Observed effect: The passes used 61,331, 70,700, 69,327, 71,609, 69,337 and 68,001 tokens. Three of them (slices 1, 3 and 5) changed only names or one shared helper in test support. The other three split a test file at its size limit, split a function with three nested loops, and restored a rule that the new guidance had dropped. The coordinator had named the first two as candidates before the pass.
+  - Inference: The slices took 1.5 to 4.2 active minutes each, so a pass often cost about as many tokens as the slice's implementation (70,296 to 104,488).
 
 ## ODF-623 — A plan was assessed ready while its decisive premises predated a changed rule
 
@@ -414,9 +451,45 @@ Former local code: DD-511.
 [Account and evidence at ODF-652](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-652.md#evidence-2026-12-27-lizard-dd-511)
 Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 
+## DD-512 — "None yet." under Story obligations fails the obligation check
+
+Concrete defect. `story-obligations.md` says that a plan without obligations has zero entries. A plan written ready for execution had the section with only "None yet.", and the script refused it. ODF-381 is another refusal of prose by the same script.
+
+### Occurrences
+- Execution: SEED-102#go-declaration-without-body at `d38d8152`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-27; plan 085 at `c67b9cb5`, last section; `story-obligations.mjs list --slice 1` answered `malformed-obligations-section`.
+  - Observed effect: Delegation and delivery were refused until the coordinator removed the section from the plan.
+  - Inference: Planning did not run the check on the plan that it assessed as ready.
+- Execution: SEED-104#gitignore-as-git at `8a1c0529`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-28; plan 086 at `eac13314`, last sections; `story-obligations.mjs list --slice 1` answered `malformed-obligations-section`.
+  - Observed effect: The coordinator removed the line from the plan before the first delegation. Nothing was reworked.
+  - Inference: A second plan assessed as ready with this line, one day after the first, points at planning rather than at one plan.
+
+## DD-513 — A plan named the steps of a drop that a shared helper already did
+
+Other. The plan told the implementer to call two low-level operations "as the other readers drop theirs". `GoLikeStates`, the base class of the changed reader, already had `_abandon_bodyless_declaration`, which makes both calls and corrects two counts.
+
+### Occurrences
+- Execution: SEED-102#go-declaration-without-body at `d38d8152`
+  - Timestamp: unknown
+  - Tool: Claude Code
+  - Model: claude-opus-5-6
+  - Open Dough release: 0.3.125
+  - Evidence: 2026-12-27; plan 085 at `c67b9cb5`, Current decisions; `lizard_languages/golike.py`; the helper came with `72455e6a`, before the plan's premise revision `985e59e7`.
+  - Observed effect: The coordinator found the helper when it read the base class, and used it. Nothing was reworked.
+  - Inference: The scratch attempt proved the behavior, so no step in planning asked what the base class already offered.
+
 ## Retention
 
-- Highest allocated local number: 511
+- Highest allocated local number: 513
 - Shared-feedback adoption and compaction recovery (2026-12-27): `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`54445a8fc0d485f8d6336a41ee9d60e9f8f1abef:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-21): `038f924081d531a9f19a838811dfe856f972da02:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`81b798e0ad72af42d5b12ece7eb64c998c2f4a74:docs/maintainer/findings/`).
 - Shared-feedback adoption and compaction recovery (2026-12-07): `9d7d226098a950ac998274e41b2038f07e6329de:DearDough.md`; its rows are retained at the linked Open Dough finding owners (`4fa00c92ce212898b57d297bdd6f90f30223b52a:docs/maintainer/findings/`).

@@ -34,10 +34,10 @@ def _unicode_token(match):
 
 
 def _unicode_matches(source, addition):
-    pattern = clike_token_pattern(_JAVA_TEXT_BLOCK + addition)
-    baseline = clike_token_pattern(_JAVA_TEXT_BLOCK) if addition else pattern
+    pattern = clike_token_pattern(_JAVA_TEXT_BLOCK + addition, source)
+    baseline = clike_token_pattern(_JAVA_TEXT_BLOCK, source) if addition else pattern
     # Match corrected spans on the original string with the caller's capture groups.
-    whole_span = clike_token_pattern(r'|.+' + addition)
+    whole_span = clike_token_pattern(r'|.+' + addition, source)
     matches = pattern.finditer(source)
     match = next(matches, None)
     for start, end in _unicode_spans(source):
@@ -176,6 +176,9 @@ class JavaReader(CLikeReader):
 
 
 class JavaStates(CLikeStates):  # pylint: disable=R0903
+    _template_tokens = None
+    _is_comparison = False
+
     def __init__(self, context):
         super(JavaStates, self).__init__(context)
         self.class_name = None
@@ -270,6 +273,44 @@ class JavaStates(CLikeStates):  # pylint: disable=R0903
         self._state = self._state_function
         if self.class_name and self.context.current_function:
             self.context.current_function.name = f"{self.class_name}::{name}"
+
+    def _state_template_in_name(self, token):
+        if self._is_comparison:
+            self.next(self._state_global, token)
+            return
+        if token in ('@', '\\') or (self.br_count and self._template_tokens is None):
+            # An annotation, also with an escaped `@`, can put a `(` in type arguments, e.g. List<@Size(1) String>.
+            # An earlier call can leave a bracket open, e.g. min(COLOR >> 8, 255).
+            self._template_tokens = None
+            self.next(super()._state_template_in_name, token)
+            return
+        if self._template_tokens is None:
+            self._template_tokens = []
+        self._template_tokens.append(token)
+        if token in (';', '('):
+            self._read_as_comparison()
+            return
+        super()._state_template_in_name(token)
+        if not self.br_count:
+            self._template_tokens = None
+
+    def _read_as_comparison(self):
+        """The `<` was a comparison or a shift, e.g. `WIDTH < 18;`. Read the tokens after it again."""
+        tokens, self._template_tokens = self._template_tokens, None
+        self.br_count = 0
+        self._state = self._state_global
+        comparisons = []  # A `<` with no matching `>`. The others can start type arguments.
+        for index, token in enumerate(tokens):
+            if token == '<':
+                comparisons.append(index)
+            elif token == '>':
+                comparisons.pop()
+        comparisons = set(comparisons)
+        for index, token in enumerate(tokens):
+            self._is_comparison = index in comparisons
+            if token:  # A custom token pattern can match an empty string.
+                self(token)
+        self._is_comparison = False
 
     def _try_start_a_class(self, token, after_unqualified_annotation=False):
         if token in ("class", "enum", "interface"):

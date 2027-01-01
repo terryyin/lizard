@@ -241,5 +241,8 @@ class JavaScriptFunctionsMixin(
             self._prev_token = '.'
             self.next(self._state_global, token)
             return
+        if token == '<' and getattr(token, 'is_type_argument', False):
+            self.next(self._state_global, token)    # `read?.<() => void>(key)`
+            return
         self.last_tokens += token
         self._state = self._state_global

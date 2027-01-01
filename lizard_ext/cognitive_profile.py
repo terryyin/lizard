@@ -118,8 +118,7 @@ _PROFILES = {
                     lambda_style='cpp', **_C_LIKE),
     'objectivec': _Profile(loops=('foreach',), **_C_LIKE),
     'java': _Profile(lambda_style='arrow', **_C_LIKE),
-    'csharp': _Profile(loops=('foreach',), lambda_style='arrow',
-                       nullable_types=True, **_C_LIKE),
+    'csharp': _Profile(lambda_style='arrow', nullable_types=True, **_C_LIKE),
     'javascript': _Profile(**_JS_LIKE),
     'typescript': _Profile(**_JS_LIKE),
     'tsx': _Profile(**_JS_LIKE),
@@ -141,7 +140,8 @@ _PROFILES = {
                       newline_ends_statement=True),
     'rust': _Profile(switches=('match',), do_likes=('loop',),
                      ternary=False, paren_heads=False),
-    'scala': _Profile(switches=('match',), ternary=False, newline_ends_statement=True),
+    'scala': _Profile(switches=('match',), do_likes=('do',), ternary=False,
+                      newline_ends_statement=True),
     'groovy': _Profile(newline_ends_statement=True,
                        member_access=_MEMBER_ACCESS | {'?.', '*.'}, **_C_LIKE),
     'perl': _Profile(catches=('catch',),         # Try::Tiny
@@ -170,7 +170,7 @@ _PYTHON = _Profile(switches=('match',))
 _GATED_LANGUAGES = frozenset(('cpp', 'java', 'csharp', 'objectivec', 'ttcn'))
 
 _UNARY_OR_COALESCING = frozenset((
-    'not', '!', 'orelse', '.NOT.', '.not.', '??'))
+    'not', '!', 'orelse', '.NOT.', '.not.', '??', '%||%'))
 
 # After these the memory of the current logical operator sequence is
 # dropped, so that ``a && b; c && d`` counts as two sequences.

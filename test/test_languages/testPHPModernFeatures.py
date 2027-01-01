@@ -1,5 +1,5 @@
 import unittest
-from .php_helpers import get_php_function_list
+from .php_helpers import get_php_function_list, php_metrics
 
 
 class TestPHPModernFeatures(unittest.TestCase):
@@ -383,3 +383,22 @@ function trimLabel(string $label): string {
 """)
         self.assertEqual(['getLabel', 'Metadata::display', 'trimLabel'],
                          [f.name for f in functions])
+
+    def test_nullable_types_are_not_ternaries(self):
+        for signature in (
+                'function f(?int $id, ?App\\User $user = null): ?User',
+                'function f(#[Id] ?int $id, private readonly ?\\App\\User $user)',
+                'function f(/* id */ ?int &$id, ?string ...$names) : ?array'):
+            with self.subTest(signature=signature):
+                self.assertEqual([('f', 1, 0, 0, 0, [])],
+                                 php_metrics('<?php ' + signature + ' { return g(); }'))
+
+    def test_ternary_beside_nullable_types(self):
+        for ternary in ('$id ? $a : B', '$id ? A : $b', '$this->public ? a($b) : b()',
+                        '$id instanceof static ? \\App\\A : $b', '$id[0] ?A: $b'):
+            with self.subTest(ternary=ternary):
+                nullable, union = (
+                    php_metrics('<?php function f(' + type_name + ' $id) { return ' + ternary + '; }')
+                    for type_name in ('?int', 'int|null'))
+                self.assertEqual(2, nullable[0][1])
+                self.assertEqual(union, nullable)

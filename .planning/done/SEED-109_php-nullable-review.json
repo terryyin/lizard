@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-109#php-nullable-review",
+  "title": "Finish the PHP nullable type fix in PR #911 after maintainer approval",
+  "completedAt": "2027-01-01T07:53:09.617Z",
+  "developer": "Terry Yin"
+}

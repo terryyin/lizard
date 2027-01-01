@@ -1,5 +1,41 @@
 # Change Log
 
+## 1.26.3
+
+### Changes
+Many counts move closer to the source in this release. Some functions may newly cross a threshold, and others may drop below one.
+
+- Lizard no longer depends on `pathspec`. Its own `.gitignore` matcher follows Git's rules, so a file stays ignored when its parent directory is ignored, and allowlists such as `*`, `!*.go`, `!*/` select the same files as Git (PR #853).
+- Files that contain valid UTF-8 are read as UTF-8 on every system. On Windows, names such as `größe` are no longer cut short. Other files are still read in the system encoding (PR #910).
+- Code after a Go generated-code marker (`// Code generated ... DO NOT EDIT.`) is ignored, like code after `GENERATED CODE` (PR #868).
+- `#lizard forgives(length)` forgives only the listed metrics in Python, Ruby, R, Perl and GDScript, and works above a function in other languages. Lua and PL/SQL accept directives in `--` comments (PR #878).
+- A forgive directive between two Python or GDScript functions applies to the function below it (PR #876). In Kotlin, it applies to the declaration that follows an expression body (PR #786).
+- C# counts `foreach` loops and each switch expression arm except the discard `_` in CCN (PRs #873, #880).
+- C, C++ and Java count array, pointer and reference parameters such as `char *argv[]` (issue #869, PR #870).
+- PHP counts `and` and `or` like `&&` and `||` in CCN and cognitive complexity (PR #752).
+- `-ENS` counts Rust `match` and `loop` as nested structures (PR #861).
+
+### Bug Fixes
+- C and C++: keep the `catch` handlers of a function-try-block in their function (issue #113, PR #909). Preserve bodies after braces in trailing return types and functions near identifiers named `template`. Count `&&` correctly before nested assignments, in split macro arguments, in grouped operands and beside GNU label addresses (PRs #708, #721, #723, #785, #807, #813). `-Ecpre` recognizes directives with spaces after `#` (PR #767).
+- C#: statements in accessors and top-level code are no longer reported as functions, and nested strings in interpolated strings no longer end a method early (PRs #667, #885).
+- JavaScript and TypeScript: count conditions in template interpolations, and separate logical sequences and ternaries at the right statement, line break or class field (PRs #696, #732, #745, #804, #817). Recognize members named `interface`, identifiers named `elseif`, export aliases named like keywords, functions in destructuring default arrays, class field callbacks and awaited object methods (PRs #714, #725, #748, #749, #811, #818). Distinguish division from regular expressions in more places (PRs #709, #747).
+- JavaScript and TypeScript: recursion in cognitive complexity follows optional calls, destructured parameters and nested declarations (PRs #743, #774, #840).
+- TypeScript: skip ambient class signatures, and keep type aliases, generic arrow constraints, escaped names, abstract constructor types and call type arguments out of function and complexity results (PRs #736, #790, #792, #800, #838, #841, #844, #845, #864). Svelte skips `<script>` text inside markup expressions (PR #698).
+- Kotlin: read raw strings and string templates correctly, end expression bodies at the next statement, and report anonymous functions after a comma (PRs #657, #772, #810, #865).
+- Scala: read full method signatures, names in backticks, symbolic names and names with `$`, nested block comments, and code inside string interpolation (PRs #750, #823, #825, #826, #829, #830).
+- Go: count callback parameters once, and preserve function boundaries around array result types and declarations without a body (PRs #701, #846).
+- Rust: preserve function bodies after braced return types and `quote!` interpolation. Read ranges, float literals and `*=`, `/=`, `%=` as one token each, so token counts go down (PRs #697, #703, #858).
+- Python and other languages: keep parameter names when default values span several lines, and read names with combining marks as one word (PRs #705, #881).
+- PHP: read `#` comments as comments. An unqualified function call in a method is no longer counted as recursion (PRs #746, #879).
+- Ruby: count anonymous parameter slots and keep blocks in modifier conditions inside their method (PRs #731, #760).
+- Perl: handle `//` and `//=`, qualified names, package scopes, anonymous prototypes, nested subroutines and formats (PRs #763, #835, #836, #848, #851).
+- Erlang: report functions with guards, end functions at their own `end` or dot, and count each argument as one parameter (PRs #874, #875, #884).
+- R: read pipes and `%op%` operators as one token, and keep the previous statement out of function names (PRs #871, #901). R and PL/SQL no longer count spaces in NLOC and token count (PR #877).
+- Dart: a nullable generic type is no longer counted as a ternary (PRs #759, #891). GDScript reports one-line functions (PR #872). Lua reports colon methods with their full name and parameters (PR #722).
+- Nesting depth (ND) and nested structures (`-ENS`) follow `else if` chains, sibling statements, conditions that contain braces, and loop endings more accurately in C-family languages, Go, JavaScript, Kotlin, Lua, PHP, Python, Ruby, Rust, Scala and Swift (PRs #669, #726, #754, #756, #773, #781, #794, #801, #805, #809, #812, #814, #820, #822, #831).
+- Cognitive complexity ends logical sequences at statement breaks in Kotlin, Swift and Scala, and keeps them together across `?` in Scala and Rust (PRs #712, #733).
+- `-Eexitcount` counts returns separately in nested functions, and general fan-out from `-Eio` no longer depends on the other files in the run (PRs #702, #704).
+
 ## 1.26.2
 
 ### New Features
