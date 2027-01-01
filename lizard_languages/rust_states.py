@@ -242,7 +242,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                     RustStates(self.context, in_match_arms=True),
                     self._end_match)
         elif (token in self._SUBJECT_KEYWORDS_BEFORE_BLOCK
-              and not self._match_subject_nesting):
+              and not self._match_subject_nesting
+              and not getattr(token, 'is_member_name', False)):
             self._match_subject_blocks += 1
 
     def _end_match(self):
