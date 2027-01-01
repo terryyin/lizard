@@ -40,6 +40,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
     language_names = ['rust']
     nested_structure_keywords = frozenset((
         'if', 'else', 'for', 'while', 'loop', 'match'))
+    nested_functions_own_structures = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'for', 'while', 'loop', 'catch', 'where'}

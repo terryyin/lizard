@@ -72,6 +72,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._if_head = False
         self._continuation = False
         self._aliases = {}
+        self._template_opening = None
         self._block_closers = frozenset()
         self._starts_match_arm = None
         self._set_structure_keywords(self.structures)
@@ -94,6 +95,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._if_head = False
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._aliases = getattr(reader, 'structure_aliases', None)
+        self._template_opening = getattr(reader, 'template_opening', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
         self._starts_match_arm = getattr(reader, 'starts_match_arm', None)
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
@@ -107,7 +109,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
         self._matching_structure_keywords = self.matching_structures & structures
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
-            '{', ';', '}', 'else', '.', '?.'))
+            '{', ';', '}', '${', 'else', '.', '?.'))
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -145,6 +147,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._end_earlier_arms(token)
         elif token in ('.', '?.'):
             self._state = self._member_name
+        elif token == self._template_opening:
+            self._state = self._template_expression
         elif token in self._structure_keywords and not getattr(token, 'is_member_name', False):
             self._start_structure(token)
 
@@ -167,6 +171,11 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._open_if = (self._reuse_if_for_else and token == 'if'
                              and not self.structure_piles[-1])
             self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
+
+    def _template_expression(self, token):
+        """Skip the code in a template literal, which is one token, and its }."""
+        if token == '}':
+            self._state = self._state_global
 
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
