@@ -1,6 +1,7 @@
 import unittest
 from lizard import analyze_file
-from lizard_languages.ruby import RubyReader
+from lizard_languages.js_style_regex_context import _MARK_CACHE
+from lizard_languages.ruby import MyToken, RubyReader
 
 
 def get_ruby_function_list(source_code):
@@ -10,147 +11,225 @@ def get_ruby_function_list(source_code):
 
 class Test_Ruby_regex_literal_context(unittest.TestCase):
 
-    def test_heredoc_apostrophe_does_not_hide_later_regexp(self):
-        for opener in ("notice = <<~TEXT", "log <<~TEXT"):
-            with self.subTest(opener):
-                source = f'''def fallback(enabled)
-  {opener}
-    Here's the fallback notice.
-  TEXT
-  return // if enabled
-  notice
-end
-'''
-
-                function, = get_ruby_function_list(source)
-
-                self.assertEqual((7, 2), (function.end_line, function.cyclomatic_complexity))
-                self.assertIn('//', list(RubyReader.generate_tokens(source)))
-
-    def test_label_after_an_append_does_not_hide_a_regexp(self):
-        source = '''def enqueue(jobs, job, enabled)
-  jobs <<job
-  return // if enabled
-  job
-end
-'''
-
-        function, = get_ruby_function_list(source)
-
-        self.assertEqual((5, 2), (function.end_line, function.cyclomatic_complexity))
-        self.assertIn('//', list(RubyReader.generate_tokens(source)))
-
-    def test_heredoc_apostrophe_does_not_hide_an_appended_regexp(self):
-        source = '''def fallback(jobs, enabled)
-  notice = <<~TEXT
-    Here's the fallback notice.
-  TEXT
-  jobs << // if enabled
-  return // if jobs.empty?
-  notice
-end
-'''
-
-        function, = get_ruby_function_list(source)
-
-        self.assertEqual((8, 3), (function.end_line, function.cyclomatic_complexity))
-        self.assertEqual(2, list(RubyReader.generate_tokens(source)).count('//'))
-
-    def test_heredoc_opener_line_keeps_its_regexp(self):
-        source = '''def fallback(name, enabled)
-  raise Error, <<~TEXT if name =~ /can't|unless/
-    Here's the fallback notice.
-  TEXT
-  return // if enabled
-end
-'''
-
-        function, = get_ruby_function_list(source)
-
-        self.assertEqual((6, 3), (function.end_line, function.cyclomatic_complexity))
-        self.assertIn("/can't|unless/", list(RubyReader.generate_tokens(source)))
-
-    def test_empty_regex_keeps_later_conditions(self):
-        source = '''
-def fallback(queue, enabled)
-  queue << // if enabled
-  return //x if queue.empty?
-end
-
-def match_rules(text, enabled)
-  empty = //
-  text =~ // && enabled
-end
-'''
-
-        functions = get_ruby_function_list(source)
-
-        self.assertEqual([('fallback', 3), ('match_rules', 2)],
-                         [(f.name, f.cyclomatic_complexity) for f in functions])
-        regexps = [t for t in RubyReader.generate_tokens(source) if t in ('//', '//x')]
-        self.assertEqual(['//', '//x', '//', '//'], regexps)
-
-    def test_division_can_touch_a_nonempty_regexp(self):
-        source = 'def ratio(value, units)\n value//unit/.match?(units) if units\nend\n'
-
-        function, = get_ruby_function_list(source)
-
-        self.assertEqual(2, function.cyclomatic_complexity)
-
-    def test_statement_start_regex_and_continued_division_keep_separate_tokens(self):
+    def test_methods_that_return_an_extended_regexp_have_no_decisions(self):
+        # From Rails, activerecord postgresql/quoting.rb.
         source = r'''
-def cleanup_rule
-  fallback = 'tmp'
-  /\A#{fallback}(?:-end)?\z/
-end
+module Quoting # :nodoc:
+  def column_name_matcher
+    /
+      \A
+      (
+        (?:
+          # "schema_name"."table_name"."column_name"::type_name | function(one or no argument)::type_name
+          ((?:\w+\.|"\w+"\.){,2}(?:\w+|"\w+")(?:::\w+)? | \w+\((?:|\g<2>)\)(?:::\w+)?)
+        )
+        (?:(?:\s+AS)?\s+(?:\w+|"\w+"))?
+      )
+      (?:\s*,\s*\g<1>)*
+      \z
+    /ix
+  end
 
-def empty_rule(enabled)
-  notify
-  // if enabled
-end
+  def column_name_with_order_matcher
+    /
+      (?:\s+ASC|\s+DESC)?
+    /ix
+  end
 
-def ratio(value, factor, scale)
-  value \
-    / factor / scale
-end
-'''
-
-        tokens = [t for t in RubyReader.generate_tokens(source) if t.startswith('/')]
-        functions = get_ruby_function_list(source)
-
-        self.assertEqual([r'/\A#{fallback}(?:-end)?\z/', '//', '/', '/'], tokens)
-        self.assertEqual([1, 2, 1], [f.cyclomatic_complexity for f in functions])
-
-    def test_extended_multiline_regex_keeps_keywords_in_pattern_and_comments(self):
-        regexp = r'''/\A
-    (?<name>[a-z]+) # captured field
-    (?:end|next)?
-  \z/x'''
-        source = 'def header_rule\n  ' + regexp + '\nend\n'
-
-        function, = get_ruby_function_list(source)
-
-        self.assertEqual((6, 1), (function.end_line, function.cyclomatic_complexity))
-        self.assertIn(regexp, list(RubyReader.generate_tokens(source)))
-
-    def test_regexp_with_nested_literal_keeps_method_boundary(self):
-        source = r'''def key_pattern(key, namespace)
-  /.+\/#{Regexp.escape namespace.to_s}#{/%3A/i if namespace}#{Regexp.escape key}/
+  def quote(name)
+    name ? name : 'NULL'
+  end
 end
 '''
+        self.assertEqual([('column_name_matcher', 3, 16, 1),
+                          ('column_name_with_order_matcher', 18, 22, 1),
+                          ('quote', 24, 26, 2)],
+                         self.measures(source))
 
-        function, = get_ruby_function_list(source)
+    def test_text_of_a_returned_regexp_is_not_code(self):
+        for newline in '\n', '\r\n':
+            with self.subTest(newline=newline):
+                source = '''require "set"
+def self.rule
+  /
+    it's # an 'if' or an "end
 
-        self.assertEqual((1, 3), (function.start_line, function.end_line))
+\\/ (?:do|end)?
+/x
+end
+def after(a)
+  a ? 1 : 2
+end
+'''.replace('\n', newline)
 
-    def test_statement_start_regexp_counts_executable_interpolation(self):
-        regexp = '/#{prefix if enabled}(?:-end)?/'
-        source = "def substitution(enabled)\n  prefix = 'tmp'\n  " + regexp + '\nend\n'
+                self.assertEqual([('self.rule', 2, 8, 1), ('after', 9, 11, 2)], self.measures(source))
 
-        function, = get_ruby_function_list(source)
+    def test_def_in_text_does_not_return_a_regexp(self):
+        for opening, closing in (
+                ('usage = %q!', '!'), ('usage = /a', ''), ('usage = "', '"'), ("usage = '", "'"),
+                ('usage = `', '`'), ('puts <<~TEXT', 'TEXT'), ('=begin', '=end'),
+                (r'usage = "\"', '"'), (r"usage = '\'", "'"), ('usage = "#{"', '"}"'),
+                ('usage = [?\', "\'', '"]'), ('usage = [$\', "\'', '"]')):
+            with self.subTest(opening=opening):
+                source = opening + '''
+def rule
+  /
+''' + closing + '''
+def ratio(x, y)
+  x ? 1 : x/y
+end
+'''
+                self.assertEqual([('ratio', 5, 7, 2)], self.measures(source))
 
-        self.assertEqual((4, 2), (function.end_line, function.cyclomatic_complexity))
-        self.assertIn(regexp, list(RubyReader.generate_tokens(source)))
+    def test_def_in_text_after_a_returned_regexp_does_not_return_one(self):
+        source = '''def rule
+  /a?/
+end
+usage = %q!
+def example
+  /
+!
+def ratio(x, y)
+  x ? 1 : x/y
+end
+'''
+        self.assertEqual([('rule', 1, 3, 1), ('ratio', 8, 10, 2)], self.measures(source))
+
+    def test_condition_after_a_returned_regexp_keeps_its_decision(self):
+        source = 'def rule\n  /(?:a)|b?/.match(@name) ? 1 : 2 # yes/no\nend\n'
+
+        self.assertEqual([('rule', 1, 3, 2)], self.measures(source))
+
+    def test_returned_regexp_keeps_the_decision_in_its_interpolation(self):
+        source = "def rule\n  /\n    #{\n      @on ? 'a' : 'b'\n    }\n  /x\nend\n"
+
+        self.assertEqual([2], [ccn for *_, ccn in self.measures(source)])
+
+    def test_slash_of_a_global_variable_does_not_end_a_returned_regexp(self):
+        self.assertEqual([('rule', 1, 3, 1)], self.measures('def rule\n  /a#$/(?:b)/\nend\n'))
+
+    def test_slash_of_a_control_escape_does_not_end_a_returned_regexp(self):
+        for escape in r'\c/', r'\C-/', r'\M-/':
+            with self.subTest(escape=escape):
+                source = 'def rule\n  /"' + escape + """
+def fake
+  /xn # "
+end
+def real(x, y)
+  x ? 1 : x/y
+end
+"""
+                self.assertEqual([('rule', 1, 5, 1), ('real', 6, 8, 2)], self.measures(source))
+
+    def test_marker_text_in_a_returned_regexp_keeps_later_regexps(self):
+        for text in '<<', '__END__':
+            with self.subTest(text=text):
+                source = 'def rule\n  /' + text + """/
+end
+def check
+  text = %q{it's}
+  return /(?:x)?/
+end
+"""
+                self.assertEqual([('rule', 1, 3, 1), ('check', 4, 7, 1)], self.measures(source))
+
+    def test_returned_regexp_leaves_no_copy_of_the_source(self):
+        source = 'def rule\n  /a/\nend\n'
+        cached = len(_MARK_CACHE)
+
+        list(RubyReader.generate_tokens(source))
+
+        self.assertEqual(cached, len(_MARK_CACHE))
+
+    def test_tokens_after_a_returned_regexp_keep_their_positions(self):
+        tokens = RubyReader.generate_tokens('def rule\n  /a?/\nend\nx = 1\n')
+
+        self.assertEqual(
+            [('def', 0), ('rule', 4), ('/a?/', 11), ('end', 16), ('x', 20), ('=', 22), ('1', 24)],
+            [(token, token.begin) for token in tokens if token.strip()])
+
+    def test_data_after_a_returned_regexp_keeps_its_tokens(self):
+        data = '__END__\ndef rule\n  /\n    b\n  /x\nend\n'
+
+        tokens = list(RubyReader.generate_tokens('def rule\n  /a/\nend\n' + data))
+
+        self.assertEqual(['end', '\n'] + 6 * ['\n'], tokens[-8:])
+
+    def test_private_character_in_a_string_stays_before_a_returned_regexp(self):
+        source = 'icon = "\ue001"\ndef rule\n  /a/\nend\n'
+
+        self.assertEqual(source, "".join(RubyReader.generate_tokens(source)))
+
+    def test_private_character_before_an_interpolation_after_a_returned_regexp(self):
+        source = 'def rule\n  /a/\nend\ndef icon(x)\n  "\ue001#{x ? 1 : 2}"\nend\n'
+
+        self.assertEqual([('rule', 1, 3, 1), ('icon', 4, 6, 2)], self.measures(source))
+
+    def test_default_regexp_on_its_own_line_after_a_returned_regexp(self):
+        for name in 'f?', 'f!', 'self.f?':
+            for text in "%q{it's}", '%q{its}', "/z/; t = %q{it's}":
+                with self.subTest(name=name, text=text):
+                    source = f'def {name}\n  /a/\nend\ns = {text}\ndef g(x =\n  /b/)\n  x ? 1 : 2\nend\n'
+
+                    method = get_ruby_function_list(source)[1]
+
+                    self.assertEqual(('g x = /b/ )', ['x = /b/'], 5, 8, 2),
+                                     (method.long_name, method.full_parameters, method.start_line,
+                                      method.end_line, method.cyclomatic_complexity))
+
+    def test_token_type_and_offset_of_a_regexp_after_a_returned_regexp_with_a_quote(self):
+        for method in ("f\n/'/", 'f\n/"/', "f\n/\n  a'\n/x", "f\n/%q{it's}/", 'f\n/a/', 'f?\n/a/'):
+            for rest in ('x=/b/', 'def g(x=/b/)\nend', 'def g(x =\n  /b/)\nend', 'z=/z/\nx=/b/',
+                         "m = %q{it's}\nz=/z/\nu = %q{it's}\nx=/b/", "s = %q{it's}\ndef g(x =\n  /b/)\nend"):
+                source = 'def ' + method + '\nend\n' + rest
+                with self.subTest(source=source):
+                    tokens = list(RubyReader.generate_tokens(source))
+
+                    self.assertEqual({MyToken}, {type(token) for token in tokens})
+                    self.assertEqual(tokens, [source[token.begin:token.begin + len(token)] for token in tokens])
+                    self.assertIn('/b/', [token.strip() for token in tokens])
+
+    def test_regexp_in_a_heredoc_after_a_returned_regexp(self):
+        tokens = list(RubyReader.generate_tokens('def f?\n  /a/\nend\ns = <<~T\n  #{/b?/}\nT\n'))
+
+        self.assertIn('/b?/', tokens)
+
+    def test_marker_character_in_a_string_after_a_returned_regexp(self):
+        source = 'def rule\n  /"/\nend\ns = "\ue000"\nt = [1].map { return /b?/ }\n'
+
+        self.assertEqual(source, "".join(RubyReader.generate_tokens(source)))
+
+    def test_source_of_a_string_subclass_has_one_cached_copy(self):
+        class Source(str):
+            pass
+        source = Source('def ratio(a)\n  a / 2\nend\n')
+        list(RubyReader.generate_tokens(source))
+        cached = len(_MARK_CACHE)
+
+        list(RubyReader.generate_tokens(source))
+
+        self.assertEqual(cached, len(_MARK_CACHE))
+
+    def test_operator_method_after_a_call_is_not_a_returned_regexp(self):
+        source = 'builder.\ndef def\n  /(other)\n  other ? 1 : 2\nend\nhalf = 4 / 2\n'
+
+        self.assertEqual([(2, 5, 2)], [measures[1:] for measures in self.measures(source)])
+
+    def test_directive_in_a_returned_regexp_applies(self):
+        for directive, expected in ('lizard forgives', [('after', 6, 7, 1)]), ('GENERATED CODE', []):
+            with self.subTest(directive=directive):
+                source = 'def rule\n  /\n    a # ' + directive + '\n  /x\nend\ndef after\nend\n'
+
+                self.assertEqual(expected, self.measures(source))
+
+    def test_token_addition_applies_in_a_returned_regexp(self):
+        tokens = list(RubyReader.generate_tokens('def rule\n  /;;/\nend\n', '|;;'))
+
+        self.assertIn(';;', tokens)
+
+    def measures(self, source):
+        return [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                for f in get_ruby_function_list(source)]
 
     def test_return_regex_exposes_ternary_condition(self):
         functions = get_ruby_function_list(

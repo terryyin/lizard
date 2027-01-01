@@ -14,7 +14,6 @@ from .js_style_regex_context import (
     REGEX_TOKEN_PUNCT_JSX,
     mark_regex_literal_starts,
 )
-from .ruby_regexp import REGEX_TOKEN as RUBY_REGEX_TOKEN
 
 __all__ = (
     'REGEX_LITERAL',
@@ -36,12 +35,14 @@ def _unmark_regex_token(token):
     return replacement
 
 
-def js_style_regex_expression(func=None, *, language='js'):
+def _plain_parts(_token, texts):
+    return texts
+
+
+def js_style_regex_expression(func=None, *, language='js', parts_of=_plain_parts):
     jsx = language == 'jsx'
     token_punct = REGEX_TOKEN_PUNCT_JSX if jsx else REGEX_TOKEN_PUNCT
     token = REGEX_TOKEN_JSX if jsx else REGEX_TOKEN
-    if language == 'ruby':
-        token = RUBY_REGEX_TOKEN
 
     def decorator(generate_tokens):
         @wraps(generate_tokens)
@@ -52,7 +53,7 @@ def js_style_regex_expression(func=None, *, language='js'):
                 addition += r"|" + token_punct
                 return generate_tokens(marked, addition, token_class)
             addition += r"|" + token
-            return _yield_unmarked(generate_tokens(marked, addition, token_class))
+            return _yield_unmarked(generate_tokens(marked, addition, token_class), parts_of)
         return generate_tokens_with_regex
 
     if func is not None:
@@ -60,19 +61,20 @@ def js_style_regex_expression(func=None, *, language='js'):
     return decorator
 
 
-def _yield_unmarked(tokens):
+def _yield_unmarked(tokens, parts_of=_plain_parts):
+    """Call `parts_of` with a token to change and its new texts, in order."""
     marker = REGEX_START_MARKER
     findall = re.findall
     for token in tokens:
         if not isinstance(token, str):
             yield _unmark_regex_token(token)
             continue
-        if marker in token:
-            token = token.replace(marker, '/')
-        stripped = token.lstrip()
-        if stripped.startswith('/') and not token.startswith('/'):
-            prefix = token[:len(token) - len(stripped)]
-            yield from findall(r"\n|[^\S\n]+", prefix)
-            yield stripped
-        else:
+        text = token.replace(marker, '/') if marker in token else token
+        stripped = text.lstrip()
+        if stripped.startswith('/') and not text.startswith('/'):
+            prefix = text[:len(text) - len(stripped)]
+            yield from parts_of(token, findall(r"\n|[^\S\n]+", prefix) + [stripped])
+        elif text is token:
             yield token
+        else:
+            yield from parts_of(token, [text])

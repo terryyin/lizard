@@ -188,7 +188,7 @@ Apply [behavior and consumer review](#compare-behavior-and-consumers) and
 [qualification](#4-correct-and-qualify-only-the-authorized-scope) to this
 aggregate candidate. Reuse the execution's independent refactor and
 valid red/green proof. Evaluate performance for every repair: explain why it is
-unaffected, or use the [paired benchmark](references/performance.md) for material
+unaffected, or use [performance qualification](references/performance.md) for material
 runtime effects on affected consumers and applicable CLI workloads. Apply the
 story's bounds when specified; the runner's default is a screening result, not
 a new project policy. Record consequential regressions and inconclusive evidence.

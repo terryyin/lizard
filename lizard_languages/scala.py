@@ -72,8 +72,9 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
             addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if substitution or RAW_QUOTES.search(source_code):
-                return tokens_with_interpolation(compiled_token_pattern(addition + STRING_DELIMITERS), source_code)
-        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition)
+                pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
+                return tokens_with_interpolation(pattern, source_code)
+        pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition, source_code)
         if not custom and source_code.count('/*') > 1:
             return tokens_with_nested_comments(pattern, source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.

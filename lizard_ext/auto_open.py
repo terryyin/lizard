@@ -1,6 +1,5 @@
 '''Open file with automatic encoding'''
 import io
-import os
 import codecs
 
 
@@ -16,19 +15,29 @@ def auto_open(*args, **kwargs):
 
     So far it can handle:
         UTF-8 With BOM
+        UTF-8 on a system that uses another encoding, such as Windows
 
     '''
-    size = min(32, os.path.getsize(args[0]))
     with io.open(args[0], 'rb') as binary:
-        if binary.read(size).startswith(codecs.BOM_UTF8):
-            kwargs["encoding"] = 'utf-8-sig'
-            return io.open(*args, **kwargs)
+        content = binary.read()
+    if content.startswith(codecs.BOM_UTF8):
+        kwargs["encoding"] = 'utf-8-sig'
+    elif "encoding" not in kwargs and _is_utf8(content):
+        kwargs["encoding"] = 'utf-8'
     return io.open(*args, **kwargs)
 
 
-def auto_read(filename):
+def _is_utf8(content):
     try:
-        with auto_open(filename, 'r') as current_file:
+        content.decode('utf-8')
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def auto_read(filename, **kwargs):
+    try:
+        with auto_open(filename, 'r', **kwargs) as current_file:
             return current_file.read()
 
     except UnicodeDecodeError:

@@ -6,12 +6,12 @@ import re
 from itertools import chain, repeat
 
 from .rubylike import RubylikeReader, RubylikeStateMachine
+from .js_style_regex_context import _MARK_CACHE, REGEX_START_MARKER, REGEX_TOKEN
 from .js_style_regex_expression import _yield_unmarked, js_style_regex_expression
 from .js_style_regex_forward_scan import mark_forward
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
 from .ruby_nesting import NESTING_METRICS, CombinedNesting
 from .source_documentation import tokens_ignoring_documentation
-from .ruby_regexp import REGEX_TOKEN as RUBY_REGEX_TOKEN
 from .token_pattern import compiled_token_pattern, tokens_in_span
 
 
@@ -23,6 +23,19 @@ class MyToken(str):
     def __init__(self, value):
         super(MyToken, self).__init__()
         self.begin = value.start() if hasattr(value, 'start') else 0
+
+
+def _regexp_parts(token, texts):
+    """Give the texts of a token its class and their offsets."""
+    if not isinstance(token, MyToken):
+        yield from texts
+        return
+    begin = token.begin
+    for text in texts:
+        part = MyToken(text)
+        part.begin = begin
+        begin += len(text)
+        yield part
 
 
 class _HeredocLines(str):
@@ -74,9 +87,15 @@ def _any_delimited(one_line, name, excluded=''):
     return "(?:" + pairs + "|" + other + ")"
 
 
+# Without this, `//` hides the rest of its line, as a comment in C does.
+_EMPTY_REGEXP = r"//[imxounes]*(?=[ \t]*[,)\]}#])|//(?<!://)[imxounes]*(?=\.\w)"
+# `?(` as a value, as in `open ? ?( : ?)`. In `ready ?(a) : b`, a name comes first.
+_BRACKET_CHARACTER = (r"\?(?:(?<=[=,(\[{:|&+*<>]\?)|(?<=[=,(\[{:|&+*<>] \?)|(?<=[=,(\[{:|&+*<>]  \?)|(?<=\s\? \?))"
+                      r"[(\[{)\]}]")
 # A `%` right after an operand, as in `n%i==0`, is modulo. So is a bare
-# `%=`, as in `a %= 2`.
-_PERCENT_LITERAL = (r"(?<![\w)\]}])\%(?:[qQwWiIsx]" +
+# `%=`, as in `a %= 2`. The two literals above go with each use of this. Each
+# starts with a plain character, so that the lexer can skip it fast.
+_PERCENT_LITERAL = (_EMPTY_REGEXP + "|" + _BRACKET_CHARACTER + r"|\%(?<![\w)\]}]\%)(?:[qQwWiIsx]" +
                     _any_delimited(True, 'percent_typed') +
                     r"|" + _any_delimited(True, 'percent_bare', '=') +
                     r"|r" + _any_delimited(False, 'percent_regex') +
@@ -85,14 +104,28 @@ _CODE_TOKENS = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
                 # Keep the colon in ?:, ?\: and $: separate from multiplication.
                 r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
                 r"|" + _PERCENT_LITERAL)
+# The line after `def name` cannot start with a division. After `x.` at the end
+# of a line, `def def` calls a method, so its `/` can be the name of an operator.
+# A slash in `#$/`, `\c/`, `\C-/` or `\M-/` does not end the regexp.
+_RETURNED_REGEXP = re.compile(
+    r"def[ \t]+(?!def\b)(?:\w+\.)?\w+[?!]?[ \t]*\r?\n[ \t]*(/(?:\\[^cCM]|[^/\\#]|#(?![{$]))+/[a-z]*)", re.S)
+# Lines with nothing that could start a text over more than one line, except for
+# the text below. A `def` after them is code.
+_PLAIN_LINES = re.compile(
+    r"(?:(?:[\w \t.,:;()\[\]{}|&=<>!~*+^@-]|\"[^\"\\#\n]*\"|'[^'\\\n]*')*(?:#[^\n]*)?\r?\n)*[ \t]*")
+# Heredocs, documentation, data and directives change how the reader takes the
+# code after them. The last one is the character of the placeholder below.
+_FILE_MARKER = re.compile("<<|=begin|__END__|lizard forgive|GENERATED CODE|\ue001")
+# The start of the string that takes the place of a returned regexp.
+_REGEXP_PLACEHOLDER = '"\ue001'
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
 # `<<LABEL` starts a heredoc at the start of an expression. After a name and a
 # space, `puts <<~HELP`, it does if a label line follows. After any other value,
 # `@pages <<-delta`, it appends or shifts.
-HEREDOC_OPENER = (r"<<[-~]?(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`"
-                  r"|[^\W\d]\w*\b(?![?!]))")
+_HEREDOC_OPENER = (r"<<[-~]?(?:'[^\W\d]\w*'|\"[^\W\d]\w*\"|`[^\W\d]\w*`"
+                   r"|[^\W\d]\w*\b(?![?!]))")
 _OPENER_PARTS = re.compile(r"[<~-]|[^<~-]+")
 _SPACE = r"(?:[ \t]|\\\r?\n)"
 _EXPRESSION_START = re.compile(
@@ -108,7 +141,7 @@ _VARIABLE = (
     r"|\|[^|\n]*\bNAME\b[^|\n]*\||(?:=>|\bfor\b)\s*NAME\b")
 
 
-class Heredocs:
+class _Heredocs:
     """Tell the heredocs of a file from its appends and shifts."""
 
     def __init__(self, source):
@@ -186,9 +219,8 @@ class RubyReader(RubylikeReader):
                 yield _MethodName(token)
                 continue
             name_follows = token in name_before
-            if token[0] in '%/' and '#{' in token and (
-                    token.startswith(('%(', '%Q(')) or token[0] == '/' and _has_code(token)) and not any(
-                        isinstance(p, RubylikeStateMachine) and p.reads_signature() for p in self.parallel_states):
+            if token[0] == '%' and '#{' in token and token.startswith(('%(', '%Q(')) and not any(
+                    isinstance(p, RubylikeStateMachine) and p.reads_signature() for p in self.parallel_states):
                 parts = _interpolation_tokens(token)
                 if parts:
                     yield from self._code(_yield_unmarked(parts))
@@ -233,12 +265,27 @@ class RubyReader(RubylikeReader):
         return token
 
     @staticmethod
-    @js_style_regex_expression(language='ruby')
     def generate_tokens(source_code, addition='', token_class=None):
+        code, regexps = source_code, []
+        if not addition:
+            code, regexps = _take_out_returned_regexps(source_code)
+        tokens = RubyReader._code_tokens(code, addition, token_class)
+        if not regexps:
+            return tokens
+        # `code` is a new string, so no later call can use its marks.
+        _, marked = _MARK_CACHE.pop(('ruby', id(code)))
+        if marked is code and mark_forward(source_code, js_family=False) is not source_code:
+            # The marks were only in the regexps that are not in `code`.
+            tokens = _yield_unmarked(tokens, _regexp_parts)
+        return _put_back_returned_regexps(tokens, regexps)
+
+    @staticmethod
+    @js_style_regex_expression(language='ruby', parts_of=_regexp_parts)
+    def _code_tokens(source_code, addition='', token_class=None):
         addition = _CODE_TOKENS + addition
         if "<<" in source_code:
-            addition += "|" + HEREDOC_OPENER
-            heredocs = Heredocs(source_code)
+            addition += "|" + _HEREDOC_OPENER
+            heredocs = _Heredocs(source_code)
         documented = may_have_documentation(source_code)
         bracket_stack = []
         source = source_code
@@ -292,22 +339,48 @@ class RubyReader(RubylikeReader):
                 source, text, after_text = after_text, None, None
 
 
+def _take_out_returned_regexps(source):
+    """Put a string of the same length in place of each regexp on the line
+    after `def name`, until a line that could start a text. Return the new
+    source and the regexps."""
+    parts, regexps, begin = [], [], 0
+    if REGEX_START_MARKER in source:
+        return source, regexps
+    for method in _RETURNED_REGEXP.finditer(source):
+        if not _PLAIN_LINES.fullmatch(source, begin, method.start()) or _FILE_MARKER.search(
+                source, begin, method.end()):
+            break
+        parts += source[begin:method.start(1)], _REGEXP_PLACEHOLDER.ljust(len(method[1]) - 1, '_') + '"'
+        regexps.append(method[1])
+        begin = method.end()
+    return "".join(parts) + source[begin:] if regexps else source, regexps
+
+
+def _put_back_returned_regexps(tokens, regexps):
+    for regexp in regexps:
+        for token in tokens:
+            if token.startswith(_REGEXP_PLACEHOLDER):
+                begin, token = token.begin, MyToken(regexp)
+                token.begin = begin
+                yield token
+                break
+            yield token
+    yield from tokens
+
+
 def _heredoc_text_tokens(text):
     fragments = []
-    if '#{' in text and _has_code(text):
+    if '#{' in text and any(
+            marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
+            for marker in _INTERPOLATION_MARKERS.finditer(text)):
         fragments = _interpolation_tokens(text)
     return fragments or [_HeredocLines('\n' * text.count('\n'))]
-
-
-def _has_code(text):
-    return any(marker[0] == '#{' and not _HEREDOC_REFERENCE.match(text, marker.end())
-               for marker in _INTERPOLATION_MARKERS.finditer(text))
 
 
 def _interpolation_tokens(token):
     fragments = []
     start = 0
-    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + RUBY_REGEX_TOKEN)
+    pattern = compiled_token_pattern(r'|\#[^\n]*' + _CODE_TOKENS + '|' + REGEX_TOKEN, token)
     if '/' in token:
         # Each part after the first starts with an expression.
         token = '#{'.join(mark_forward(part, js_family=False) for part in token.split('#{'))
