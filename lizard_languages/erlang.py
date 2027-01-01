@@ -8,6 +8,17 @@ from lizard_languages.pygments_fragments import join_fragments, \
     lex_keeping_newlines
 
 
+def _join_floats(tokens):
+    """Pygments splits `1.5` into three tokens, but its dot ends no function."""
+    joined = []
+    for token in tokens:
+        if len(joined) > 1 and joined[-1] == '.' and token[0].isdigit():
+            joined[-2:] = [joined[-2] + '.' + token]
+        else:
+            joined.append(token)
+    return joined
+
+
 class ErlangReader(CodeReader):
     # pylint: disable=R0903
 
@@ -34,7 +45,8 @@ class ErlangReader(CodeReader):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        return join_fragments(lex_keeping_newlines(source_code, 'erlang'))
+        return iter(_join_floats(
+            join_fragments(lex_keeping_newlines(source_code, 'erlang'))))
 
 
 class ErlangStates(CodeStateMachine):
@@ -45,25 +57,40 @@ class ErlangStates(CodeStateMachine):
 
     variable_pattern = re.compile(r"[A-Z_][A-Za-z0-9_@]*$")
 
-    def __init__(self, context):
+    # Each of these is closed by its own `end`.
+    block_keywords = frozenset(('begin', 'case', 'if', 'maybe', 'receive', 'try'))
+
+    def __init__(self, context, in_fun=False):
         super(ErlangStates, self).__init__(context)
+        self._in_fun = in_fun
+        self._open_blocks = 0
         self.punctuated = False
         self._parameter = []
         self._parameter_name = ''
         self._pattern_depth = 0
 
     def _state_global(self, token):
-        if token == '-':
+        if token in self.block_keywords:
+            self._open_blocks += 1
+        if token == 'end':
+            self._end_block()
+        elif token == '-':
             self.punctuated = True
         elif self.func_name_pattern.match(token) and not self.punctuated:
             self.context.push_new_function(token)
             self._state = self._state_after_name
-        elif token == 'end':
-            self._state = self._state_nested_end
-        elif token == '.' or token == ';':
+        elif token == '.' or token == ';' and not self._open_blocks and not self._in_fun:
+            self._open_blocks = 0
             self.statemachine_return()
         else:
             self.punctuated = False
+
+    def _end_block(self):
+        self.punctuated = False
+        if self._open_blocks:
+            self._open_blocks -= 1
+        elif self._in_fun:
+            self.statemachine_return()
 
     def _state_after_name(self, token):
         if token == '(':
@@ -72,6 +99,9 @@ class ErlangStates(CodeStateMachine):
             self.lbr = 1
             self.rbr = 0
             self._start_parameter()
+        elif self.last_token == 'fun' and self.variable_pattern.match(token):
+            # A named fun, or the module in `fun M:f/1`.
+            self.context.add_to_long_function_name(" " + token)
         else:
             self.func_match_failed(token)
 
@@ -135,21 +165,18 @@ class ErlangStates(CodeStateMachine):
             self.punctuated = token == '-'
 
     def _state_func_first_line(self, _):
+        body = ErlangStates(
+            self.context, in_fun=self.context.current_function.name == 'fun')
+
         def callback():
             self._state = self._state_global
             self.context.end_of_function()
-
-        self.sub_state(self.statemachine_clone(), callback)
-        self.punctuated = False
-
-    def _state_nested_end(self, token):
-        if token == '.' or token == ',':
-            if (len(self.context.stacked_functions) > 1 and
-                    self.context.stacked_functions[-1].name == 'fun'):
+            if body.last_token == '.':
+                # The dot ends the enclosing functions too.
                 self.statemachine_return()
-                return
 
-        self._state = self._state_global
+        self.sub_state(body, callback)
+        self.punctuated = False
 
     def func_match_failed(self, token):
         self.punctuated = False

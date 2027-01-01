@@ -25,6 +25,9 @@ _KEYWORDS = (
     'stackalloc', 'static', 'string', 'struct', 'switch', 'this', 'throw',
     'true', 'try', 'typeof', 'uint', 'ulong', 'unchecked', 'unsafe',
     'ushort', 'using', 'virtual', 'void', 'volatile', 'while')
+# These start a statement and take parentheses. They cannot name a method.
+_STATEMENT_KEYWORDS = frozenset((
+    'if', 'for', 'foreach', 'while', 'switch', 'catch', 'lock', 'using', 'fixed'))
 _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
 _PLAIN_STRINGS = (
     r'|@"(?:""|[^"])*"'
@@ -139,7 +142,7 @@ class CSharpReader(CLikeReader):
     language_names = ['csharp']
 
     # Separated condition categories
-    _control_flow_keywords = {'if', 'for', 'while', 'catch'}
+    _control_flow_keywords = {'if', 'for', 'foreach', 'while', 'catch'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
@@ -490,6 +493,9 @@ class CSharpStates(CLikeStates):
                 self.class_name = self._enclosing_classes.pop()[0]
             elif self._open_braces > 0:
                 self._open_braces -= 1
+        if token in _STATEMENT_KEYWORDS or token == 'when' and self.last_token == ')':
+            # A statement in an accessor or at the top level, or a catch filter.
+            return
         if token in ("class", "struct", "record"):
             self._enclosing_classes.append(
                 (self.class_name, self._open_braces))
@@ -563,7 +569,7 @@ CSharpReader._token_marks = (CSharpReader.generate_tokens, _marked_tokens)
 
 def _token_spans(source, read):
     """Yield token iterators for ordinary code and interpolated strings."""
-    pattern = clike_token_pattern(_TOKEN_PATTERNS)
+    pattern = clike_token_pattern(_TOKEN_PATTERNS, source)
     pos = 0
     last_dollar = source.rfind('$') if _can_interpolate(source) else -1
     while pos <= last_dollar:

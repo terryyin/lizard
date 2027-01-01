@@ -83,10 +83,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
-            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN)
+            pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _rust_tokens(pattern.finditer(source_code))
         if token_class is None and raw_strings:
             token_class = _rust_token_text
