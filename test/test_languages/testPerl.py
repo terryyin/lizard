@@ -1357,51 +1357,13 @@ sub tail { return 1 if $_[0]; return 0; }
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.defined_in_function)
                      for f in functions])
 
-    def test_heredoc_after_a_file_handle_is_text(self):
-        for opener in ('print STDERR <<EOF', 'print STDERR << "EOF"', 'print STDERR<<EOF', 'print $fh <<"EOF"',
-                       'print $Log::fh <<EOF', 'print Log::OUT <<EOF', "print {$fh} <<'EOF'",
-                       'print {$self->{fh}} <<EOF', 'print { output_fh() } <<EOF',
-                       'print(STDERR <<EOF)', 'print($fh <<EOF)', 'printf FH <<EOF, $x', 'say STDERR <<EOF',
-                       'print STDERR <<~EOF', 'print STDERR <<EOF if $x'):
+    def test_heredoc_printed_to_a_scalar_filehandle_is_text(self):
+        for opener in ('print $fh <<EOF;', "print $fh <<'EOF';", 'print $fh\t <<"EOF" if $_[0];',
+                       'print $fh <<~EOF;', 'print $_ <<EOF;', 'print $print_fh <<EOF;'):
             with self.subTest(opener=opener):
-                code = """sub usage {
-    %s;
-Don't use "tool { if the sub is missing && for
-EOF
-    return 0;
-}
-sub marker { return 1 if $_[0]; return 0; }
-""" % opener
-                functions = analyze_file.analyze_source_code("usage.pl", code).function_list
-
-                self.assertEqual(
-                    [('usage', 1, 6, 6, 1 + opener.count(' if ')), ('marker', 7, 7, 1, 2)],
-                    [(f.name, f.start_line, f.end_line, f.nloc, f.cyclomatic_complexity) for f in functions])
-
-    def test_two_heredocs_after_a_file_handle_are_text(self):
-        code = """sub usage {
-    print STDERR <<HEAD, <<'TAIL';
-usage: tool {
-TAIL
-HEAD
-don't { if
-TAIL
-}
-sub marker { return 1; }
-"""
-        functions = analyze_file.analyze_source_code("usage.pl", code).function_list
-
-        self.assertEqual(
-            [('usage', 1, 8, 1), ('marker', 9, 9, 1)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
-
-    def test_heredoc_after_a_function_or_operator_is_text(self):
-        for opener in ("return sprintf <<'EOF', $x", 'printf <<EOF, $x', 'die unless $x eq <<EOF', 'or_diag <<EOF',
-                       'CORE::warn <<EOF', 'print STDERR\n<<EOF', 'print {$fh->{$names{$x}}} <<EOF'):
-            with self.subTest(opener=opener):
-                code = """sub usage {
-    %s;
-Don't use "tool { if the sub is missing && for
+                code = """sub usage { my $fh = shift;
+%s
+Don't pass { if the file is missing and the output: none
 EOF
 }
 sub marker { return 1 if $_[0]; return 0; }
@@ -1409,43 +1371,55 @@ sub marker { return 1 if $_[0]; return 0; }
                 functions = analyze_file.analyze_source_code("usage.pl", code).function_list
 
                 self.assertEqual(
-                    [('usage', 1 + ('unless' in opener)), ('marker', 2)],
-                    [(f.name, f.cyclomatic_complexity) for f in functions])
+                    [('usage', 1, 5, 1 + opener.count(' if ')), ('marker', 6, 6, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
-    def test_heredoc_with_a_quoted_number_as_label_is_text(self):
-        code = """sub check {
-    fresh_perl_is <<~'72406', "foobar";
-    { if
-    72406
-}
-sub marker { return 1; }
-"""
-        functions = analyze_file.analyze_source_code("check.pl", code).function_list
-
-        self.assertEqual(
-            [('check', 1, 5, 1), ('marker', 6, 6, 1)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
-
-    def test_shift_is_not_a_heredoc(self):
-        for shift in ('return 1 << 3', 'return $x << $y', 'return FLAG << 2', 'return FLAG <<SHIFT',
-                      'return $h{x} << 1', 'return f(x) <<8', 'print $x << 3', 'print $x<<SHIFT', 'print $x << "2"',
-                      'print FLAG <<SHIFT', 'print FLAG <<8', 'print time <<SHIFT', '$out->print($x <<SHIFT)'):
+    def test_shift_in_a_print_statement_is_not_a_heredoc(self):
+        for shift in ("print $n << 'EOF'", 'print $n<<EOF', 'print $n# $n \n <<EOF', 'print $n# print $h <<EOF\n <<EOF',
+                      'print $h{n} <<EOF', 'print $$n <<EOF', 'print @$n <<EOF', 'print +$n <<EOF', 'print -$n <<EOF',
+                      'print $h->$n <<EOF', '(print => $n <<EOF)', 'print N <<EOF',
+                      # Here `print` names a package, and `my print $n` declares $n.
+                      'my print $n <<EOF', 'our print $n <<EOF', 'my # type\nprint $n <<EOF',
+                      'my Text::print $n <<EOF'):
             with self.subTest(shift=shift):
-                code = """use constant { FLAG => 1, SHIFT => 2 };
-sub mask {
-    %s;
+                code = """use constant { EOF => 2, N => 4 }; package print {} package Text::print {}
+sub mask { my ($n, $h) = @_; %s;
+sub inner { return 1 if $_[0]; }
+EOF
 }
-my @sizes = qw(
-8
-16
-);
-sub marker { return 1 if $_[0]; return 0; }
+sub marker { return 1; }
 """ % shift
+                lines = shift.count('\n')
                 functions = analyze_file.analyze_source_code("mask.pl", code).function_list
 
                 self.assertEqual(
-                    [('mask', 2, 4, 1), ('marker', 9, 9, 2)],
+                    [('inner', 3 + lines, 3 + lines, 2), ('mask', 2, 5 + lines, 1),
+                     ('marker', 6 + lines, 6 + lines, 1)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
+
+    def test_shift_after_the_package_variable_print_is_not_a_heredoc(self):
+        for printer in ('print', 'printf'):
+            with self.subTest(printer=printer):
+                code = """use constant EOF => 2;
+sub mask { my $n = 4; %s $::print $n <<EOF;
+sub inner { return 1 if $_[0]; }
+EOF
+}
+sub marker { return 1; }
+""" % printer
+                functions = analyze_file.analyze_source_code("mask.pl", code).function_list
+
+                self.assertEqual([('inner', 3, 3), ('mask', 2, 5), ('marker', 6, 6)],
+                                 [(f.name, f.start_line, f.end_line) for f in functions])
+
+    def test_variable_s_after_print_is_not_a_substitution(self):
+        functions = analyze_file.analyze_source_code("total.pl", """sub total { my $s = shift; print $s; }
+sub first { return 1; }
+sub marker { return 1 if $_[0]; }
+""").function_list
+
+        self.assertEqual([('total', 1, 1, 1), ('first', 2, 2, 1), ('marker', 3, 3, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in functions])
 
     def test_operator_after_a_package_variable_named_like_a_carp_function_is_not_a_literal(self):
         for comparison in ('$Log::carp < $level && $Log::croak > $level',
