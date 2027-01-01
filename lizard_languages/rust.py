@@ -59,6 +59,10 @@ class RustReader(CodeReader, CCppCommentsMixin):
     def condition_nesting(self, depth_tokens):
         return RustConditionNesting(self.context, depth_tokens)
 
+    def starts_match_arm(self, token):
+        """Whether this "if" or "=>" is the first one of a match arm."""
+        return any(state.starts_match_arm(token) for state in self.parallel_states)
+
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         # Read an interpolation as a unit so the hash cannot start a directive.
