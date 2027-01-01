@@ -73,6 +73,35 @@ fun after() { }
         ''')
         self.assertEqual(["mark", "after"], [f.name for f in result])
 
+    def test_receiver_annotation_with_use_site_target(self):
+        result = get_kotlin_function_list('''
+fun @receiver:ColorInt Int.addAlpha(alpha: Float): Int {
+    return if (alpha < 1f) ColorUtil.withAlpha(this, alpha) else this
+}
+fun @receiver:androidx.annotation.IntRange(from = 0) Int.toAlpha() = this / 255f
+fun <T> @receiver:[NotEmpty Size(max = 5)] List<T>.middle(offset: Int): T = this[size / 2 + offset]
+fun after() { }
+        ''')
+        self.assertEqual(
+            [("addAlpha", ["alpha"], 2, 4, 2), ("toAlpha", [], 5, 5, 1),
+             ("middle", ["offset"], 6, 6, 1), ("after", [], 7, 7, 1)],
+            [(f.name, f.parameters, f.start_line, f.end_line, f.cyclomatic_complexity)
+             for f in result])
+
+    def test_receiver_annotation_target_in_a_class(self):
+        result = get_kotlin_function_list('''
+class BindingAdapter {
+    fun @receiver:IdRes Int.onClick(listener: (viewId: Int) -> Unit) {
+        clickListeners[this] = Pair(listener, false)
+    }
+
+    val headerCount: Int
+        get() = headers.size
+}
+        ''')
+        self.assertEqual([("onClick", ["listener"], 3, 5), ("get", [], 8, 8)],
+                         [(f.name, f.parameters, f.start_line, f.end_line) for f in result])
+
     def test_modifiers_and_expression_bodies(self):
         result = get_kotlin_function_list('''
 suspend fun Flow<Int>.sum(): Int = fold(0) { a, b -> a + b }
