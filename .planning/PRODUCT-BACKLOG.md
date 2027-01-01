@@ -7,6 +7,7 @@ Maintenance, bug fixing, and PR reviews. We accept PRs and issues that fix or im
 ## Taken
 
 - [login](seeds/SEED-100-ad-hoc-work.md#ad-hoc-work) — SEED-100#ad-hoc-work
+- [Use the process PR and process issues skills to process the open PR and issues that are new or updated in the past one week. They shall not be draft.](seeds/SEED-108-ad-hoc-work.md#ad-hoc-work) — SEED-108#ad-hoc-work
 
 ## Backlog list
 
