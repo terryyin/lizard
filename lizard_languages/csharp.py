@@ -294,6 +294,7 @@ class CSharpStates(CLikeStates):
         # type's own "{" is not counted; "{" seen in the global state is.
         self._enclosing_classes = []
         self._open_braces = 0
+        self._creation = None  # the candidate function of the latest `new T(`
         self.expression = _ExpressionBody(self)
 
     def try_new_function(self, name):
@@ -308,8 +309,24 @@ class CSharpStates(CLikeStates):
             self._state = self._state_constraints
         elif token == '=>':
             self._start_expression_body(method=True)
+        elif token in ('{', ':') and self.context.current_function is self._creation:
+            # An object initializer, or the next branch of a conditional.
+            self._leave_candidate()
+            self.next(self._state_object_initializer if token == '{'
+                      else self._state_global, token)
         else:
             super(CSharpStates, self)._state_dec_to_imp(token)
+
+    def _leave_candidate(self):
+        """Count the next tokens outside the candidate, which is no function."""
+        self.context.current_function = (
+            self.context.last_function or self.context.global_pseudo_function)
+
+    @CLikeStates.read_inside_brackets_then("{}", "_state_global")
+    def _state_object_initializer(self, _):
+        if not self.br_count:
+            # A directive in the initializer does not reach the next function.
+            self.context.forgive = False
 
     def _state_initialization_list(self, token):
         # A constructor can have an expression body after base(...) or this(...).
@@ -375,8 +392,42 @@ class CSharpStates(CLikeStates):
                 (self.class_name, self._open_braces))
             self.class_name = None
             self._state = self._state_class_declaration
+        elif token == 'interface':
+            self._leave_candidate()
+            self._state = self._state_interface_declaration
         else:
             super(CSharpStates, self)._state_global(_name(token))
+            if token == 'new':
+                self._state = self._state_created_type
+
+    def _state_created_type(self, token):
+        """Read the type in `new T(...)`. Before a member, `new` is a modifier."""
+        if token == '(':
+            self._state_created_name(token)
+        elif token not in ('class', 'struct', 'record', 'interface') and _name(token).isidentifier():
+            self._state = self._state_created_name
+        elif token != '@':
+            self.next(self._state_global, token)
+
+    def _state_created_name(self, token):
+        if token == '(':
+            self._creation = self.context.current_function
+            self.next(self._state_dec, token)
+        elif token in ('.', '::'):
+            self._state = self._state_created_type
+        elif token == '<':
+            self.next(self._state_created_type_arguments, token)
+        else:
+            self.next(self._state_global, token)
+
+    @CLikeStates.read_inside_brackets_then("<>", "_state_created_name")
+    def _state_created_type_arguments(self, _):
+        """Skip the type arguments in `new List<int>()`."""
+
+    @CLikeStates.read_until_then('{;')
+    def _state_interface_declaration(self, token, _):
+        """Skip constraints such as `where T : new()`, which create no object."""
+        self.next(self._state_global, token)
 
     def _state_class_declaration(self, token):
         if token == '(':  # Primary constructor
