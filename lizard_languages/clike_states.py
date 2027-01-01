@@ -19,6 +19,7 @@ class CLikeStates(CodeStateMachine):
         self.bracket_stack = []
         self._saved_tokens = []
         self._return_branches = []
+        self._void = False
 
     def try_new_function(self, name):
         self.context.try_new_function(name)
@@ -37,6 +38,10 @@ class CLikeStates(CodeStateMachine):
 
     def _state_function(self, token):
         if token == '(':
+            # Nothing is left from the declaration before, where a "<" in
+            # a default value ("int z = a < b ? 1 : 2") may be still open.
+            self.bracket_stack = []
+            self._void = False
             self.next(self._state_dec, token)
         elif token == '::':
             self.context.add_to_function_name(token)
@@ -71,16 +76,31 @@ class CLikeStates(CodeStateMachine):
 
     @CodeStateMachine.read_inside_brackets_then("()", "_state_dec_to_imp")
     def _state_dec(self, token):
+        if self._void:
+            # "void" alone means no parameters; before a "(" it is what
+            # a parameter of function type returns: void (*cb)(int)
+            self._void = False
+            if token == '(':
+                self.context.parameter('void')
         digraph = bracket_spelling(token)
         if token in self.parameter_bracket_open or digraph == '[':
             self.bracket_stack.append(token)
+        elif token == '>':
+            # Without a "<" to close it is an operator: "operator>>(a, b)".
+            if self.bracket_stack and self.bracket_stack[-1] == '<':
+                self.bracket_stack.pop()
         elif token in self.parameter_bracket_close or digraph == ']':
+            # A "<" still open was an operator: "int z = a < b ? 1 : 2".
+            while self.bracket_stack and self.bracket_stack[-1] == '<':
+                self.bracket_stack.pop()
             if self.bracket_stack:
                 self.bracket_stack.pop()
             else:
                 self.next(self._state_global)
         elif len(self.bracket_stack) == 1:
-            if token != 'void':  # void is a reserved keyword, meaning no parameters
+            if token == 'void':
+                self._void = True
+            else:
                 self.context.parameter(token)
             return
         self.context.add_to_long_function_name(token)
@@ -153,8 +173,10 @@ class CLikeStates(CodeStateMachine):
 
     def _state_old_c_params(self, token):
         self._saved_tokens.append(token)
-        if len(self._saved_tokens) == 2 and token in (';', '=', '{'):
-            self._saved_tokens = []  # one trailing specifier, e.g. override
+        if token in (';', '=', '{') and (
+                len(self._saved_tokens) == 2
+                or all(saved in ('override', 'final') for saved in self._saved_tokens[:-1])):
+            self._saved_tokens = []  # trailing specifiers, e.g. override final
             self._state_dec_to_imp(token)
         elif token == ';':
             self._saved_tokens = []
