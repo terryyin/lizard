@@ -4,7 +4,7 @@ import unittest
 from lizard import FileAnalyzer, get_extensions
 from lizard_core.file_info_builder import FileInfoBuilder
 from lizard_languages.scala import ScalaReader
-from .scala_helpers import get_scala_function_list, status_metrics
+from .scala_helpers import get_scala_function_list, nested_structures, status_metrics
 
 
 class TestScala(unittest.TestCase):
@@ -155,6 +155,33 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
                           ('visit', 1, 0), ('stop', 0, 1)],
                          [(f.name, f.max_nesting_depth, f.cognitive_complexity)
                           for f in result])
+
+    def test_ordinary_names_and_with_do_not_nest(self):
+        for source in (
+                'def size(): Int = { if (switch.isOn) 1 else 0 }',
+                'def size(): Int = { if (except.isEmpty) 1 else 0 }',
+                'def size(): Int = { if (elif.isEmpty) 1 else 0 }',
+                "def size(unit: Char): Int = (unit: @switch) match { case 'k' => if (binary) 1024 else 1000 }",
+                'def close(file: Reader with Closeable): Unit = { if (file.ready) { file.close() } }',
+                'def start(): Service = { new Service with Logging { if (ready) { log("ready") } } }',
+                'trait Worker extends Service with Logging { def stop(): Unit = { if (ready) { log("stop") } } }',
+                'given Service with { def stop(): Unit = { if (ready) { log("stop") } } }'):
+            with self.subTest(source=source):
+                self.assertEqual([1], nested_structures(source))
+
+    def test_control_structures_and_foreach_calls_nest(self):
+        for body in (
+                'if (open) { if (ready) { stop() } }',
+                'if (open) { stop() } else { if (ready) { stop() } }',
+                'for (job <- jobs) { if (ready) { stop() } }',
+                'jobs foreach { job => if (ready) { stop() } }',
+                'while (open) { if (ready) { stop() } }',
+                'do { if (ready) { stop() } } while (open)',
+                'try { if (ready) { stop() } }',
+                'try { stop() } catch { case e: Error => if (ready) { stop() } }',
+                'try { stop() } finally { if (ready) { stop() } }'):
+            with self.subTest(body=body):
+                self.assertEqual([2], nested_structures('def run(): Unit = { ' + body + ' }'))
 
     def test_question_marks_do_not_count_as_conditions(self):
         analyzer = FileAnalyzer(get_extensions(['ND', 'cognitive']))
