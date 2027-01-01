@@ -91,7 +91,8 @@ class FunctionSignature(SwiftLikeStates):
             self._state = self._after_receiver_annotation_name
 
     def _after_receiver_annotation_name(self, token):
-        if token == ".":
+        # A colon follows the target in `@receiver:Ann` and `@receiver:[Ann]`.
+        if token in (".", ":"):
             self._state = self._receiver_annotation
         elif token == "(":
             self.next(self._receiver_annotation_arguments, token)
