@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-108#ad-hoc-work",
+  "title": "Use the process PR and process issues skills to process the open PR and issues that are new or updated in the past one week. They shall not be draft.",
+  "completedAt": "2027-01-01T06:36:15.019Z",
+  "developer": "Terry Yin",
+  "agent": "Maria-chan",
+  "host": "codex",
+  "intentCoverage": {
+    "report": "Caught — SEED-108#ad-hoc-work, #896, candidate 424e39bf1e75012fb27e541d0797466a11d95936. In a temporary archive I set nested_functions_own_structures to False in lizard_languages/typescript.py:27. Both TS and TSX cases of test_type_literal_does_not_end_the_statement_around_the_call passed before the fault and failed at test/test_languages/testTypeScriptCallTypeArguments.py:107 with it. Independently, FileAnalyzer with ns on the same fixture showed the callback count rise from 1 to 2 while load stayed at 1. After restoration, all file hashes matched, both tests passed and both counts were 1. The archive was removed.\n\nNext proof action is to retain the revised assertion. The probe supports #896's existing fix and requires no additional repair.\n\nTest runtime measured by pytest was 0.54 s total (0.17 + 0.19 + 0.18).\nHuman effort unavailable because no human work was timed.\nAgent effort unavailable because no separate active-time measure was recorded.\n\n\n- **Invocation-to-report elapsed.** 29602 ms (measured), from 1798773905000 to 1798773934602 in Unix epoch ms. The end clock was sampled after writing the prepared report body.\n\nWrap-up disposition for 424e39bf — Caught. Retain the assertion. No follow-up is needed. The final ten-PR tree retained the callback ownership rule and assertion, and both tests passed.\n"
+  }
+}

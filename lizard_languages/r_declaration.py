@@ -75,23 +75,25 @@ class RDeclarationMixin:
         """Keep the token and its line. Line breaks do not reach the state machine."""
         self.recent_tokens.append((token, self.context.current_line))
 
-    def _start_declaration(self, allow_anonymous=True, before_start=None):
+    def _starts_with_digit(self, token):
+        """Whether the word that ends with the next token is a number."""
+        word = next(_recent_words([*self.recent_tokens, (token, self.context.current_line)]))
+        # A number has one dot at most. A long name may have lost its start.
+        return word.count('.') <= 1 and word.lstrip('.')[:1].isdigit()
+
+    def _start_declaration(self, allow_anonymous=True):
         """Start a function declaration when `function` is encountered."""
         func_names = extract_left_assignment_names(self.recent_tokens)
         if func_names is None:
             if not allow_anonymous:
-                return False
+                return
             func_names = ["(anonymous)"]
-
-        if before_start is not None:
-            before_start()
         self._begin_declaration(func_names)
-        return True
 
     def _begin_declaration(self, func_names):
         """Open the primary function, queue chained names, and consume params."""
-        self.context.restart_new_function(func_names[0])
-        self.additional_function_names = func_names[1:]
+        self.context.push_new_function(func_names[0])
+        self._open_body(func_names[1:])
         self._state = self._function_params
 
     def _function_params(self, token):
@@ -105,8 +107,8 @@ class RDeclarationMixin:
             self._state = self._read_params
         else:
             # Single expression function without parentheses - rare in R
-            self._state = self._function_body
-            self._function_body(token)
+            self._state = self._start_body
+            self._start_body(token)
 
     def _read_params(self, token):
         """Read function parameters until closing parenthesis."""
@@ -115,7 +117,9 @@ class RDeclarationMixin:
         if token == ')' and self._parameter_depth == 0:
             self._finish_parameter()
             self.context.add_to_long_function_name(")")
-            self._state = self._function_body
+            self._record_recent_token(token)
+            self._closed_header = True
+            self._state = self._start_body
         elif token == ',' and self._parameter_depth == 0:
             self._finish_parameter()
         else:

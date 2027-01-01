@@ -140,7 +140,8 @@ _PROFILES = {
                       newline_ends_statement=True),
     'rust': _Profile(switches=('match',), do_likes=('loop',),
                      ternary=False, paren_heads=False),
-    'scala': _Profile(switches=('match',), ternary=False, newline_ends_statement=True),
+    'scala': _Profile(switches=('match',), do_likes=('do',), ternary=False,
+                      newline_ends_statement=True),
     'groovy': _Profile(newline_ends_statement=True,
                        member_access=_MEMBER_ACCESS | {'?.', '*.'}, **_C_LIKE),
     'perl': _Profile(catches=('catch',),         # Try::Tiny
