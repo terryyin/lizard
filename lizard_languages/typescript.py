@@ -24,6 +24,9 @@ class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin)
     ext = ['ts']
     language_names = ['typescript', 'ts']
     semicolon_terminated_branches = True  # Includes implied semicolons.
+    nested_functions_own_structures = True
+    statements_outside_functions = True
+    template_opening = '${'  # Opens one token of code and a '}'.
     # JS/TS split templates into '${' + expression tokens; only TSX/JSX keep
     # atomic templates that need a backtick scan on the fast path.
     _scan_atomic_templates = False
@@ -53,6 +56,7 @@ class TypeScriptReader(TypeScriptPreprocessMixin, CodeReader, CCppCommentsMixin)
     def __init__(self, context):
         super().__init__(context)
         self.context.class_field_annotations = self._class_field_annotations
+        self.context.surely_typescript = True
         self.context.bare_recursive_functions = None
         self.parallel_states = [TypeScriptStates(context)]
         self._previous_token = None

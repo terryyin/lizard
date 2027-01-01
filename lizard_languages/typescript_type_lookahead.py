@@ -8,6 +8,7 @@ from .typescript_signatures import (
     ArrowParameterOpen, ArrowTypeParameter, arrow_type_parameter_bounds)
 from .typescript_tokens import CallTypeArgument, _COMMENT_STARTS
 from .typescript_type_arguments import TypeArguments, _read_type_arguments
+from .typescript_type_grammar import KEYWORD_TYPES, is_type_list
 
 
 _GENERIC_ARROW_PREFIXES = frozenset((
@@ -72,15 +73,30 @@ def confirmed_call_type_list(tokens, state):
     return tokens, False, _marked_type_list(tokens, length, CallTypeArgument)
 
 
+def _names_a_callee(state):
+    """Whether '<' can only specialize the token before it when types follow.
+    `size as number < limit` compares, and so does `size as Size` when '<' is
+    on the next line. The states read `static` and `async` as modifiers. Only
+    code that is surely TypeScript has type arguments."""
+    callee, context = state.last_token, state.context
+    return context.surely_typescript and (callee == '?.' or (
+        callee not in KEYWORD_TYPES and callee not in (')', ']', '!', 'static', 'async')
+        and context.fileinfo.token_count != context.tokens_before_break
+        and context.current_function.end_line == context.current_line))
+
+
 def call_type_argument_list(tokens, state, property_value=False):
-    """The length of the type arguments after an accepted '<' and before '(',
-    or 0, and whether they are plain references. Only a property value
-    accepts other types."""
+    """The length of the type arguments after an accepted '<' and before '('
+    or a template, or 0, and whether they are plain references. A property
+    value also accepts other types. After a name, a list with a function type
+    is accepted when all of it can only be types."""
     arguments = TypeArguments(qualify_query_operand=True)
     previous = before = None
     import_specifier_depth = 0
-    tokens = enumerate(tokens, 1)
-    for length, token in tokens:
+    function_type = False
+    code = []
+    for token in tokens:
+        code.append(token)
         if token.isspace():
             continue
         if import_specifier_depth:
@@ -97,15 +113,20 @@ def call_type_argument_list(tokens, state, property_value=False):
                 import_specifier_depth = 1
                 continue
         several = arguments.several
+        function_type = function_type or token == '=>'
         arguments, closed, simple = _read_type_arguments(arguments, token, state)
         if closed:
             # `this.score < this.min, other > (` is a comparison, not a call.
-            if not simple and not (property_value and several):
+            accepted = simple or property_value and several
+            if not (accepted or function_type):
                 break
-            for _, follower in tokens:
+            for follower in tokens:
                 if follower.isspace() or follower.startswith(_COMMENT_STARTS):
                     continue
-                return (length if follower == '(' else 0), simple
+                takes_types = (accepted and follower == '('
+                               or function_type and follower[0] in '(`'
+                               and _names_a_callee(state) and is_type_list(code))
+                return (len(code) if takes_types else 0), simple
             break
         if arguments is None:
             break
