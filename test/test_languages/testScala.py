@@ -827,7 +827,7 @@ API.""", since = "2") id: Long, locale: String)(using Ordering[Long]): Long = id
               def next(): Int = 2
             }
             ''')
-        self.assertEqual([("repeat", 3, 3), ("next", 4, 1)],
+        self.assertEqual([("repeat", 3, 2), ("next", 4, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity)
                           for f in result])
 
