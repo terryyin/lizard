@@ -12,7 +12,7 @@ from .typescript_signatures import ArrowParameterOpen, ArrowTypeParameter
 from .typescript_state_lifecycle import TypeScriptStateLifecycleMixin
 from .typescript_type_arguments import TypeArgumentContextMixin
 
-_TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/'))
+_TAIL_TOKENS = frozenset(('`', ':', ',', '!', '/', '@'))
 _BODY_AND_TAIL_TOKENS = _TAIL_TOKENS | {'{'}
 # These operators require a value on their right.
 _FUNCTION_OPERAND_PREFIXES = frozenset(('=', '||', '&&', '??', '?'))
@@ -219,6 +219,8 @@ class TypeScriptStates(TypeScriptStateLifecycleMixin, JavaScriptBindingsMixin,
                         self.next(self._read_declarator)
                 if self.as_object:
                     self._in_prop_value = self._default_value = False
+            elif token == '@' and self.as_object:
+                self.next(self._read_decorator)
         self.last_tokens = token
         # Don't overwrite _prev_token if it's 'new' (preserve for next token)
         if self._prev_token != 'new':

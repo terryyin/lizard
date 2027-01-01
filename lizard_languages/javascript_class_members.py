@@ -58,10 +58,25 @@ class JavaScriptClassMembersMixin:
                     state.last_token, state._prev_token,
                     getattr(state, '_postfix_operand', False))):
             return True
-        return (state.holds_members and state._state == state._state_global
+        return (state.holds_members
+                and state._state in (state._state_global, state._read_decorator)
                 and not state._in_prop_value and not state._default_value
                 and (state.as_class or state.last_token in _MEMBER_STARTS)
                 or state.as_class and getattr(state._state, 'can_end_class_field', False))
+
+    def _read_decorator(self, token):
+        """A "(" here calls the decorator, `@Input({transform: f}) size`.
+        It does not open the parameters of a method."""
+        if token == '(':
+            self.next(self._state_global)
+            self._read_parenthesis_group()
+            self._prev_token = token
+        elif self.last_token == '@' and is_identifier(token):
+            self.last_tokens = self._prev_token = token
+        elif token == '<' and self.context.class_field_annotations:
+            self._consume_generic_type_params(self._read_decorator)
+        elif not (token[0] == '<' and token[-1] == '>'):    # TSX: `<T>`
+            self.next(self._state_global, token)
 
     def _end_field_before_modifier(self):
         """A modifier at a line start begins the next class member, so a

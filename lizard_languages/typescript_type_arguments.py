@@ -65,7 +65,7 @@ class TypeArgumentContextMixin:  # pylint: disable=too-few-public-methods
             return False
         if self._state == self._field:
             return previous == '?.'
-        if self._state != self._state_global and not (
+        if self._state not in (self._state_global, self._read_decorator) and not (
                 isinstance(self._state, TypeScriptTypeAnnotationStates)
                 and self._state.runtime_assertion and self._state.accepts_type_arguments()):
             return False
