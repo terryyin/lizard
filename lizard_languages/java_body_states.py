@@ -76,6 +76,13 @@ class JavaClassBodyStates(JavaStates):
         super()._start_function(name)
         self._pending_member = self._enclosing_function is not None
 
+    def _state_dec(self, token):
+        # In a field initializer, a shift or comparison cannot close the call.
+        if token == '>' and (not self.bracket_stack or self.bracket_stack[-1] != '<'):
+            self.context.add_to_long_function_name(token)
+            return
+        super()._state_dec(token)
+
     def _state_entering_imp(self, token):
         self._pending_member = False
         self._pending_counts = (0, 0, 0)
