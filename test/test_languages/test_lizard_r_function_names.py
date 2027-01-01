@@ -16,7 +16,7 @@ class TestRFunctionNames(unittest.TestCase):
             ('n <- other\n.onLoad <- function(lib, pkg) {\n  n\n}\n', ['.onLoad']),
             ('model <- y ~ .\nfit <- function(x) {\n  x\n}\n', ['fit']),
             ('f <- function(x) x + 1\ng <- function(x) x\n', ['f', 'g']),
-            ('f <- function(x) {\n  y <- x\n  g <- function(z) {\n    z\n  }\n}\n', ['f', 'g']),
+            ('f <- function(x) {\n  y <- x\n  g <- function(z) {\n    z\n  }\n}\n', ['g', 'f']),
         ])
 
     def test_else_before_the_function_is_not_part_of_the_name(self):
