@@ -3,8 +3,8 @@ Language parser for PHP
 '''
 
 import re
-from functools import lru_cache
-from itertools import compress, product
+from functools import cached_property, lru_cache
+from itertools import compress, product, takewhile
 
 from .code_reader import CodeReader, MemberName, _STRUCTURE_KEYWORDS
 from .clike import CCppCommentsMixin
@@ -68,7 +68,7 @@ def _is_nullable_type(tokens, index, prefix):
 @lru_cache(maxsize=1)
 def _member_keywords(keywords, structures):
     # Reuse the case spellings across files with the same reader settings.
-    return keywords | structures
+    return keywords | structures | _OWN_CALL_WORDS
 
 
 class _AfterClosingTag(str):
@@ -83,9 +83,38 @@ class _AttributeStart(str):
     starts_attribute = True
 
 
+class _SourceText:
+    """The text of a file.  Only a metric that counts own calls reads it, once."""
+
+    def __init__(self, text):
+        self.text = text
+
+    @cached_property
+    def is_clear(self):
+        """Whether the tokenizer surely reads this text as PHP does."""
+        text = self.text
+        return not (
+            _UNCLEAR_TAG.search(text) or '%>' in text or _END_OF_CODE.search(text)
+            # It ends these strings at a quote inside an interpolation.
+            or '${' in text or '{$' in text and _OPEN_INTERPOLATION.search(text)
+            # For PHP, this ends a line.
+            or '\r' in text and text.count('\r') != text.count('\r\n')
+            # PHP reads other spaces as parts of a name.
+            or not text.isascii() and _OTHER_SPACE.search(text))
+
+
+class _FirstToken(str):
+    """The first token after a tag, which brings the text of the file."""
+    source_text = None
+
+
 class _OwnClass(str):
     """``self`` or ``static`` where a method plainly calls itself."""
-    calls_own_method = True
+    source_text = None
+
+    @property
+    def calls_own_method(self):
+        return self.source_text is not None and self.source_text.is_clear
 
 
 class _WordOperator(str):
@@ -98,116 +127,104 @@ _WORD_OPERATORS = {
     for spelling in product(*zip(word, word.upper()))}
 
 
-_METHOD = re.compile(r"function (\w+)\(")
-_METHOD_OR_SELF_CALL = re.compile(_METHOD.pattern + r"|(?:self|static)::(\w+)\(")
 _OWN_CLASS = frozenset(('self', 'static'))
-_INNER_SCOPES = frozenset(('function', 'fn', 'class', 'trait'))
-# The tokenizer ends these strings at a quote inside an interpolation.
-_SPLIT_STRING = re.compile(r"\$\{|\{\$(?!(?:[^'\"`{}/#\\]|'[^'\"{}\\]*')*\})")
-# It can also read text as code after a heredoc, a lone carriage return, the end of the code
-# or a tag of PHP 5.
-_UNCLEAR_TEXT = re.compile(
-    r"<<<|\r(?!\n)|__halt_compiler|</script\s*>|%>|<%|<script\s+language\s*=\s*['\"]?php", re.IGNORECASE)
-# Only this tag starts code in every PHP version, also without short tags.
-_CLEAR_TAG = re.compile(r"<\?php[ \t\r\n]", re.IGNORECASE)
+_TYPES = frozenset(('class', 'trait'))
+_FUNCTIONS = frozenset(_spellings(('function',)))
+# The reader finds no scope at these words.
+_OTHER_SCOPES = (_FUNCTIONS | frozenset(_spellings(('fn', 'class', 'trait')))) - _TYPES - {'function'}
+# A quote without an end is a token.  So is the start of a comment without an end.
+_UNCLEAR_SIGNS = frozenset(('"', "'", '`', '/', '#'))
+_OWN_CALL_WORDS = _OWN_CLASS | _OTHER_SCOPES | _UNCLEAR_SIGNS
+
+# Only ``<?php`` and a space start code in every PHP version, also without short tags.
+# The tokenizer can read text as code after a heredoc, the end of the code or a tag of PHP 5.
+_UNCLEAR_TAG = re.compile(
+    r"<(?:<<|\?(?!(?i:php)[ \t\r\n])|(?<=\?><)\?|%(?!\d+\$)"
+    r"|(?i:/script\s*>|script\s+language\s*=\s*['\"]?php))")
+_END_OF_CODE = re.compile(r"__(?i:halt_compiler)")
+_OPEN_INTERPOLATION = re.compile(r"\{\$(?!(?:[^'\"`{}/#\\]|'[^'\"{}\\]*')*\})")
+_OTHER_SPACE = re.compile(r"[^\S\x00-\x7f]")
 
 
-def _may_call_itself(source):
-    """Whether ``self::f(`` follows ``function f(``.  Most files stop here."""
-    method = ''
-    if 'self::' in source or 'static::' in source:
-        for match in _METHOD_OR_SELF_CALL.finditer(source):
-            if match[2] and match[2] == method:
-                return True
-            method = match[1] or method
-    return False
+class _OwnCalls:
+    """Marks ``self`` and ``static`` where a method plainly calls itself.
 
+    The reader passes the words of a file here in their order."""
 
-def _hides_code(token):
-    return token == '`' or token[0] == '"' and _SPLIT_STRING.search(token)
+    def __init__(self, source, tokens):
+        # An inline text can precede the first token.
+        self.source_text = next((token.source_text for token in source[:2] if type(token) is _FirstToken), None)
+        self.tokens = tokens
+        self.own_call = None        # The name of the current function and a parenthesis.
+        self.end = 0                # No arguments are read twice, for linear time.
+        self.functions = []
+        self.names = set()
 
+    def start_function(self, index):
+        self.functions.append(index)
+        self.own_call = self.tokens[index + 1:index + 3]
 
-class _SelfCalls:
-    """Mark ``self`` in ``self::f(...)`` when it calls the method ``f`` around it.
+    def read(self, index):
+        token = self.tokens[index]
+        if token in _OWN_CLASS:
+            if self.tokens[index + 2:index + 4] == self.own_call and self.tokens[index + 1] == '::':
+                self._read_call(index)
+        elif token in _OTHER_SCOPES:
+            if _adjacent_php_code(self.tokens, index, -1) not in _BEFORE_MEMBER_NAME:
+                self.own_call = None
+                if token in _FUNCTIONS:
+                    self.functions.append(index)
+        elif token == '/':
+            if _adjacent_php_code(self.tokens, index, 1)[:1] == '*':
+                self.source_text = None
+        elif token != '#' or getattr(token, 'starts_attribute', False):
+            self.source_text = None
 
-    A closure or a class inside the method can have another ``self``, so the rest
-    of that method is left out.  All code after text that the tokenizer can misread
-    is left out too, because the text can look like another method."""
+    def _read_call(self, index):
+        prefix = _adjacent_php_code(self.tokens, index, -1)
+        # This can be the end of a longer name, also after a character that PHP 7 ignores.
+        if prefix in MEMBER_ACCESS or prefix[0] == '\\' or not ' ' < prefix[-1] < '\x7f':
+            return
+        self.own_call = None        # The first call decides.
+        if index > self.end and self.source_text and self._is_plain(index):
+            self.tokens[index] = _OwnClass(self.tokens[index])
+            self.tokens[index].source_text = self.source_text
 
-    def __init__(self, source, pattern):
-        unclear = _UNCLEAR_TEXT.search(source)
-        self.source = source
-        self.pattern = pattern
-        self.limit = unclear.start() if unclear else len(source)
-        self.depth = 0
-        self.method = None          # ``::f(`` for the method ``f``, while it can be judged
-        self.method_depth = None    # the braces around it, also when it cannot
-        self.reference_end = 0
-        self.previous = ''
+    def _is_plain(self, call):
+        method = self.functions[-1]
+        head = list(takewhile('{'.__ne__, self.tokens[method:call]))
+        return (self._is_first_with_name(method)
+                and head.count('(') == head.count(')')
+                # A closing tag can end a method that has no body.
+                and _InlineText not in map(type, head)
+                and self._has_all_arguments(call + 3))
 
-    def read(self, match):
-        token = match[0]
-        first = token[0]
-        if first in ' \n\t\r/#' and (token.isspace() or token.startswith(_COMMENT_STARTS)):
-            return token
-        if token == '{':
-            self.depth += 1
-        elif token in ('}', ';'):
-            self.depth -= token == '}'
-            if self.depth == self.method_depth:
-                self.method = self.method_depth = None
-        elif first in '"`' and _hides_code(token):
-            self.limit = 0
-        elif self.method_depth is None:
-            if first in 'fF' and token.lower() == 'function':
-                method = _METHOD.match(self.source, match.start())
-                self.method = method and '::%s(' % method[1]
-                self.method_depth = self.depth
-        elif self.method and first in 'fFcCtTs' and match.start() < self.limit:
-            token = self._read_body(token, match.start())
-        self.previous = token
-        return token
+    def _is_first_with_name(self, method):
+        """A later function with the name can be in a class inside the first one."""
+        for index in self.functions[:-1]:
+            name = _adjacent_php_code(self.tokens, index, 1)
+            if name == '&':
+                name = _adjacent_php_code(self.tokens, index, 1, skip=1)
+            self.names.add(name.lower())
+        self.functions = [method]
+        return self.tokens[method + 1].lower() not in self.names
 
-    def _read_body(self, token, start):
-        if token.lower() in _INNER_SCOPES and self.previous != '::':
-            self.method = None
-        elif token in _OWN_CLASS and start >= self.reference_end and self._names_method(token, start):
-            calls = self._calls(start)
-            if calls is not False:
-                self.method = None      # The first call decides.
-            if calls:
-                return _OwnClass(token)
-        return token
-
-    def _names_method(self, receiver, start):
-        """Whether this is ``self::f(`` and not the end of a longer name."""
-        return (self.source.startswith(self.method, start + len(receiver))
-                and self.previous not in MEMBER_ACCESS
-                and not self.previous.startswith('\\')
-                and self.source[start - 1] < '\x7f')    # PHP 7.0 allows this byte in names.
-
-    def _calls(self, start):
-        """Whether this is a call and not a callable, as ``f(...)`` and ``f(?)`` are.
-
-        The result is None if the end of the arguments is not clear."""
+    def _has_all_arguments(self, start):
+        """``f(...)`` and ``f(?)`` are callables, not calls."""
         depth = 0
         previous = ''
-        calls = True
-        for match in self.pattern.finditer(self.source, self.source.index('(', start)):
-            token = match[0]
-            if (match.end() > self.limit or token == '?>' or _hides_code(token)
-                    or match.lastgroup == 'attribute_start'):
-                break
-            if token.isspace() or token.startswith(_COMMENT_STARTS):
+        for self.end in range(start, len(self.tokens)):
+            token = self.tokens[self.end]
+            if token == '\n' or token.startswith(_COMMENT_STARTS) and not getattr(token, 'starts_attribute', False):
                 continue
-            if depth == 1 and previous in ('...', '?') and token in (',', ')'):
-                calls = False
+            if (token in _UNCLEAR_SIGNS and token != '/' or previous == '/' and token[0] == '*'
+                    or depth == 1 and previous in ('...', '?') and token in (',', ')')):
+                return False
             depth += (token in ('(', '[', '{')) - (token in (')', ']', '}'))
             if not depth:
-                self.reference_end = match.end()
-                return calls
+                return token == ')'
             previous = token
-        return None
+        return False
 
 
 class PHPReader(CodeReader, CCppCommentsMixin):
@@ -237,10 +254,9 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
-        plain = addition == '' and token_class is None
-        own_calls = plain and _may_call_itself(source_code)
-        special_tokens = token_class is not None or own_calls or '#[' in source_code
-        if plain:
+        has_hook = token_class is not None or '#[' in source_code
+        special_tokens = is_first = True
+        if addition == '' and token_class is None:
             # Match delimiters and whitespace before trying PHP-specific rules.
             addition = r"|[()\[\]{},;\n]|[^\S\n]+"
         addition += r"|(?:\$\w+)"
@@ -255,14 +271,11 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         # A closing tag ends a line comment, but not a string or block comment.
         addition += r"|(?://|\#)[^\n]*?(?=\?>|\n|\Z)|\?>"
         pattern = compiled_token_pattern(addition, source_code)
-        self_calls = _SelfCalls(source_code, pattern) if own_calls else None
         current_pos = 0
         opening_tag = re.compile(r"\<\?(?:php)?")
         while match := opening_tag.search(source_code, current_pos):
             if source_code[current_pos:match.start()]:
                 yield _InlineText('"' + source_code[current_pos:match.start()] + '"')
-            if self_calls and not _CLEAR_TAG.match(source_code, match.start()):
-                self_calls = None
             for token_match in pattern.finditer(source_code, match.end()):
                 token = token_match[0]
                 if token == '?>':
@@ -273,11 +286,13 @@ class PHPReader(CodeReader, CCppCommentsMixin):
                         yield token_class(token_match)
                         continue
                     if token_match.lastgroup == 'attribute_start':
-                        self_calls = None   # Before PHP 8, this starts a comment.
                         yield _AttributeStart(token)
                         continue
-                    if self_calls:
-                        token = self_calls.read(token_match)
+                    if is_first:
+                        token = _FirstToken(token)
+                        token.source_text = _SourceText(source_code)
+                        is_first = False
+                        special_tokens = has_hook
                 yield token
             else:
                 return
@@ -305,8 +320,12 @@ class PHPReader(CodeReader, CCppCommentsMixin):
         keywords = _member_keywords(keywords, frozenset(self.nested_structure_keywords))
         word_positions = (
             position for position, token in enumerate(source) if token in _WORD_OPERATORS)
+        own_calls = _OwnCalls(source, tokens)
         for index in compress(range(len(tokens)), map(keywords.__contains__, tokens)):
             token = tokens[index]
+            if token in _OWN_CALL_WORDS:
+                own_calls.read(index)
+                continue
             prefix = _adjacent_php_code(tokens, index, -1)
             if token in _WORD_OPERATORS:
                 position = next(word_positions)
@@ -320,6 +339,10 @@ class PHPReader(CodeReader, CCppCommentsMixin):
             elif prefix in _BEFORE_MEMBER_NAME or (
                     prefix in ('(', ',') and _adjacent_php_code(tokens, index, 1) == ':'):
                 tokens[index] = MemberName(token)
+            elif token == 'function':
+                own_calls.start_function(index)
+            elif token in _TYPES:
+                own_calls.own_call = None
             elif _BRANCH_WORDS.get(token) in ('else', 'elseif') and prefix not in _STATEMENT_ENDS and (
                     not getattr(prefix, 'is_inline_text', False)
                     or _adjacent_php_code(tokens, index, -1, skip=1) not in _STATEMENT_ENDS):
