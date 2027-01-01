@@ -22,6 +22,8 @@ _COMMENT_SPACE = re.compile(r'\s+(?:#[^\n]*\s*)*')
 _LITERAL = re.compile(r'.+', re.DOTALL)
 _HEREDOC = re.compile(
     r"""<<(?P<indent>~?)(?:(?P<bare>\\?\w+)|[ \t]*(?P<quote>['"`])(?P<quoted>[^\n]*?)(?P=quote))""")
+# Perl reads `print $fh <<A` as a heredoc, but `print $n<<A` and `print $n << 'A'` as shifts.
+_PRINT_TO_SCALAR = re.compile(r'\$[^\W\d]\w*[ \t]+<<(?=\S)')
 _GLOB_OR_READLINE = re.compile(r'\*\w+|<<>>|<(?:\\[^\n]|[^<>\\\n])*>')
 _FORMAT_SPACE = r'\s*(?:\#[^\n]*\n\s*)*'
 _FORMAT_NAME = r"(?:::|')?(?:\w+(?:::|'))*\w+"
@@ -31,7 +33,11 @@ _FORMAT_LINE = re.compile(r'[^\n]*')
 _FORMAT_END = re.compile(r'\.[ \t\r]*')
 _FORMAT_FIELD = re.compile(r'[@^]')
 _FORMAT_STATEMENT_START = frozenset(('', ';', '{', '}', ':'))
-_SIGILS = frozenset(('$', '@', '%', '&', '$#'))
+# `$::print` is read as `$:`, `:` and `print`, so a ':' does not show that `print` starts a statement.
+_PRINT_STATEMENT_START = _FORMAT_STATEMENT_START - {':'}
+# Remembered instead of '$' after a `print` that starts a statement. `my print $n` declares $n.
+_PRINT_SIGIL = '$ '
+_SIGILS = frozenset(('$', '@', '%', '&', '$#', _PRINT_SIGIL))
 NAME_PREFIXES = _SIGILS | frozenset(('->', '::'))
 # Remembered instead of '::' so that Carp::croak still takes a term. $Carp::croak does not.
 _CARP_PREFIX = 'Carp::'
@@ -130,6 +136,8 @@ def _tokens_in_span(source, pattern, token_class, start, stop, *, value_depth=No
             if not (token.isspace() or token and token[0] == '#'):
                 if token == '::' and previous == 'Carp' and before_previous not in NAME_PREFIXES:
                     token = _CARP_PREFIX
+                elif token == '$' and previous == 'print' and before_previous in _PRINT_STATEMENT_START:
+                    token = _PRINT_SIGIL
                 before_previous, previous = previous, token if literal_end is None else None
         else:
             return stop
@@ -187,8 +195,8 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     if token[0].isalpha():
         return _quote_operator_end(source, match, previous)
     if not _expects_term_after(previous, before_previous):
-        if token == '<':
-            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs, needs_closing_line=True)
+        if token == '<' and before_previous == _PRINT_SIGIL and _prints_to_scalar(source, match.start()):
+            return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
         return None
     if token.startswith('/'):
         return _delimited_quote_end(source, '/', match.start(), match.endpos)
@@ -198,24 +206,18 @@ def _quote_end(source, match, previous, before_previous, heredocs):
     return _heredoc_opener_end(source, match.start(), match.endpos, heredocs)
 
 
-def _heredoc_opener_end(source, start, stop, heredocs, *, needs_closing_line=False):
+def _prints_to_scalar(source, start):
+    opener = _PRINT_TO_SCALAR.match(source, source.rfind('$', 0, start))
+    return opener is not None and opener.end() == start + 2
+
+
+def _heredoc_opener_end(source, start, stop, heredocs):
     heredoc = _HEREDOC.match(source, start, stop)
     if heredoc:
         label = heredoc['bare'].lstrip('\\') if heredoc['bare'] else heredoc['quoted']
-        # `print FH <<A` is a heredoc and `BITS <<A` is a shift. Only a heredoc has a closing line.
-        if needs_closing_line and not _has_closing_line(source, heredoc, label):
-            return None
         heredocs.append((label, bool(heredoc['indent'])))
         return heredoc.end()
     return None
-
-
-def _has_closing_line(source, heredoc, label):
-    if heredoc['bare'] and label[0].isdigit():
-        return False  # `$x <<8` is common, and a list can have a line with this number.
-    indent = r'[ \t]*' if heredoc['indent'] else ''
-    closing_line = re.compile(rf'\n{indent}{re.escape(label)}\r?(?:\n|\Z)')
-    return closing_line.search(source, heredoc.end(), heredoc.endpos) is not None
 
 
 def _quote_operator_end(source, match, previous):
