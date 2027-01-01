@@ -9,6 +9,8 @@ The code borrows heavily from implementation of Nesting Depth extension
 originally written by Mehrdad Meh and Terry Yin.
 """
 
+from functools import partial
+
 from lizard import FunctionInfo
 from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
@@ -70,6 +72,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     def __init__(self):
         super(LizardExtension, self).__init__(None)
         self._if_head = False
+        self._guard_body = None
         self._continuation = False
         self._aliases = {}
         self._template_opening = None
@@ -95,6 +98,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self._if_head = False
+        self._guard_body = getattr(reader, 'guard_body', None)
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._aliases = getattr(reader, 'structure_aliases', None)
         self._template_opening = getattr(reader, 'template_opening', None)
@@ -255,8 +259,18 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._state = self._after_head
         elif self._block_closers and token == ':':
             self._after_head(token)
+        elif self._guard_body and self._if_head and token == ')':
+            self._state = partial(self._in_guard, self._guard_body(self.context, self._global_tokens))
         else:
             self._state = self._state_global
+            self._state(token)
+
+    def _in_guard(self, guard, token):
+        """Read a ';' where an unbraced guard ends before the next `if`."""
+        if not guard.reads(token):
+            self._state = self._state_global
+            if guard.ends_before(token):
+                self._state(';')
             self._state(token)
 
     def _after_head(self, token):

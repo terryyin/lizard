@@ -9,6 +9,7 @@ from .clike import CCppCommentsMixin
 from .code_reader import CodeReader
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
 from .kotlin_expression_body import ExpressionBodyEnds, _code_tokens
+from .kotlin_guard import KotlinGuard
 from .kotlin_literals import TemplateTokens, string_tokens
 from .kotlin_states import KotlinStates
 from .kotlin_templates import TemplateStates
@@ -70,6 +71,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     ext = ['kt', 'kts']
     language_names = ['kotlin']
     reuse_if_for_plain_else = True
+    guard_body = KotlinGuard
     named_infix = True
     _comment_start = _comment_end = None
 
