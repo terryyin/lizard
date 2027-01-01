@@ -1,9 +1,21 @@
+import io
+import sys
+import traceback
+import tracemalloc
 import unittest
 from unittest.mock import patch
 
 from lizard import FileAnalyzer, condition_counter, get_extensions
 from lizard_ext.lizardmccabe import LizardExtension as SwitchCases
 from lizard_languages import CSharpReader
+
+
+def call_deep(depth, act):
+    return call_deep(depth - 1, act) if depth else act()
+
+
+class PlainTokens(list):
+    """Processors that read plain tokens. Only a real list gets marked tokens."""
 
 
 class TestCsharpNullableTypes(unittest.TestCase):
@@ -273,6 +285,93 @@ class Order
         with patch.object(CSharpReader, 'generate_tokens', staticmethod(generate_tokens)):
             function, = self.analyze('int?')
         self.assertEqual(('Load', 2), (function.name, function.cyclomatic_complexity))
+
+    def test_marks_need_no_more_stack_than_plain_tokens(self):
+        # Each extension reads the tokens one call deeper.
+        processors = get_extensions(['nd', 'cognitive', 'modified'])
+        for body in '=> n;', '{ int? x = n; return x; }', '=> new int?[n];':
+            with self.subTest(body=body):
+                source = 'class Shop { int? Price(int n) ' + body + ' }'
+                plain = self.read_near_recursion_limit(PlainTokens(processors), source)
+                marked = self.read_near_recursion_limit(processors, source)
+                self.assertEqual(plain, marked)
+                self.assertLessEqual({'Shop::Price', 'skipped'}, set(plain))
+
+    def test_source_with_deep_methods_is_not_skipped(self):
+        class DeepSearch(str):
+            def __contains__(self, text):
+                return call_deep(50, lambda: str.__contains__(self, text))
+
+        class DeepSlice(DeepSearch):
+            def __getitem__(self, place):
+                return call_deep(50, lambda: str.__getitem__(self, place))
+
+        for source in (DeepSearch('class Shop { string Show(int? n) => $"{n}"; }'),
+                       DeepSlice('class Shop { int? Show(int? n) => n; }')):
+            with self.subTest(source=source):
+                outcomes = self.read_near_recursion_limit(get_extensions([]), source)
+                self.assertEqual({'Shop::Show', 'error'}, set(outcomes))
+
+    def test_marks_need_no_more_stack_for_a_deep_source_method(self):
+        class DeepFind(str):
+            def rfind(self, *args):
+                return call_deep(50, lambda: str.rfind(self, *args))
+
+        source = DeepFind('class Shop { string Show(int? n) => $"{n}"; }')
+        plain = self.read_near_recursion_limit(PlainTokens(get_extensions([])), source)
+        marked = self.read_near_recursion_limit(get_extensions([]), source)
+        self.assertEqual(plain, marked)
+        self.assertLessEqual({'Shop::Show', 'skipped'}, set(plain))
+
+    def test_marks_need_little_memory_for_a_large_source(self):
+        if tracemalloc.is_tracing():
+            self.skipTest('Another caller measures the memory.')
+
+        class Source(str):
+            pass
+
+        analyzer = FileAnalyzer(get_extensions([]))
+        code = 'class Shop { int? Price() => 3; }\n// GENERATED CODE\n'
+        analyzer.analyze_source_code('shop.cs', code)  # Compile the patterns before the measurement.
+        for name, source in (('copy', Source(code + ' ' * 2000000)),
+                             ('directive', '#region /*' + 'x' * 400000 + '\n*/\n' + ' ' * 1000000 + code),
+                             ('lines', code.replace('? ', '?' + '\n' * 100000)),
+                             ('comment', code.replace('? ', '?/*' + '*\n' * 50000 + '*/')),
+                             ('parameters', code.replace('()', '(' + 'int a,\n' * 15000 + 'int b)'))):
+            with self.subTest(name=name):
+                tracemalloc.start()
+                try:
+                    function, = analyzer.analyze_source_code('shop.cs', source).function_list
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertEqual('Shop::Price', function.name)
+                self.assertLess(peak, 1500000)
+
+    def test_lookup_reads_whole_words_at_its_limit(self):
+        for gap in range(4990, 5002):
+            with self.subTest(gap=gap):
+                function, = self.analyze('class Shop { bool Show(bool ready) { return ready ? []'
+                                         + ' ' * gap + 'is null : true; } }')
+                self.assertEqual(2, function.cyclomatic_complexity)
+
+    @staticmethod
+    def read_near_recursion_limit(processors, source):
+        """The function that the analyzer finds with less and less free stack."""
+        def outcome(spare):
+            with patch('sys.stderr', io.StringIO()):
+                try:
+                    functions = call_deep(free - spare, lambda: FileAnalyzer(
+                        processors).analyze_source_code('shop.cs', source).function_list)
+                except RecursionError:
+                    return 'error'
+            return functions[0].name if functions else 'skipped'
+
+        free = sys.getrecursionlimit() - len(traceback.extract_stack())
+        # Python 3.13 adapts functions that run often, which can change their stack use.
+        for _ in range(2):
+            outcomes = [outcome(spare) for spare in range(100, 5, -1)]
+        return outcomes
 
     @staticmethod
     def count(processors, statement):
