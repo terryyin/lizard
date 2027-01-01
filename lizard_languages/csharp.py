@@ -169,7 +169,7 @@ class CSharpReader(CLikeReader):
     @staticmethod
     @_check_source
     def generate_tokens(source_code, addition='', token_class=None):
-        if token_class is None and _can_interpolate(source_code):
+        if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
             read = partial(tokens_in_span, token_class=re.Match.group)
             return chain.from_iterable(_token_spans(source_code, read))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
@@ -260,69 +260,66 @@ _NULLABLE_QUESTION = _NullableQuestion('?')
 def _tokens_in_span(pattern, source, start, end):
     """Read directives like the shared tokenizer, and mark nullable types.
 
-    A token class would add a Python call for every token.
+    Processors read these tokens near the end of the stack, so this function
+    does all its work itself. Another Python call could be one too many, and
+    so could `max` in Python 3.8 or a method that a subclass of `str` overrides.
     """
     matches = pattern.finditer(source, start, end)
     for match in matches:
         token = match[0]
-        if token == '?':
-            if _follows_type(source, match.start()):
-                token = _NULLABLE_QUESTION
-        elif token == '#':
+        if token == '#':
             for part in matches:
                 text = part[0]
                 if '\n' in text and '\\\n' not in text:
                     yield token
                     token = text
+                    del text  # A long comment must not stay in memory with the next tokens.
                     break
                 token += text
-        yield token
-
-
-def _follows_type(source, question):
-    """Whether this `?` makes the type before it nullable."""
-    match = _AFTER_NULLABLE.match(source, question + 1)
-    if match and (not match.lastindex or _ends_declaration(source, match.end())):
-        return True
-    if source[question + 1:question + 2] not in ('[', '('):
-        return False
-    # Read only the end of the line, so that a long line stays fast.
-    begin = max(0, question - 200)
-    begin = max(begin, source.rfind('\n', begin, question))
-    return _NAMES_TYPE.search(source, begin, question) is not None
-
-
-def _ends_declaration(source, start):
-    """Whether a value ends before a `:` that would make it a branch.
-
-    Code that this scan cannot read keeps its `?` as a decision.
-    """
-    value = source[start:start + _LONGEST_VALUE]
-    depth = questions = 0
-    creates = False
-    for match in _VALUE_PART.finditer(value):
-        token = match[0]
-        if token in _UNREADABLE:
-            break
-        if token in ('(', '[', '{'):
-            depth += 1
-        elif depth:
-            depth -= token in (')', ']', '}')
-        elif token in (')', ']', '}', ';'):
-            return True
-        elif token == 'new':
-            creates = True
         elif token == '?':
-            branch = _BRANCH.match(value, match.end())
-            # In `new int?(1)`, the `(` starts arguments, not a branch.
-            if branch and not (creates and branch[0].endswith('(')):
-                questions += 1
-        elif token == ':' and questions:
-            questions -= 1
-        # An arrow can follow the parameters of a lambda that returns a nullable type.
-        elif token == ':' or token == '=>' and questions:
-            break
-    return False
+            # The pattern remembers every space and comment that it reads, so limit the text.
+            # Ten more characters show whether the last word is complete.
+            limit = match.end() + _LONGEST_VALUE
+            after = _AFTER_NULLABLE.match(source, match.end(), limit + 10)
+            nullable = after is not None and after.end() <= limit
+            if nullable and after.lastindex:
+                # The code after `?` can also be a branch. It is a declaration if its
+                # value ends before a `:`. Code that this scan cannot read stays a branch.
+                value = str.__getitem__(source, slice(after.end(), after.end() + _LONGEST_VALUE))
+                nullable = creates = False
+                depth = questions = 0
+                for part in _VALUE_PART.finditer(value):
+                    text = part[0]
+                    if text in _UNREADABLE:
+                        break
+                    if text in ('(', '[', '{'):
+                        depth += 1
+                    elif depth:
+                        depth -= text in (')', ']', '}')
+                    elif text in (')', ']', '}', ';'):
+                        nullable = True
+                        break
+                    elif text == 'new':
+                        creates = True
+                    elif text == '?':
+                        branch = _BRANCH.match(value, part.end())
+                        # In `new int?(1)`, the `(` starts arguments, not a branch.
+                        if branch and not (creates and branch[0].endswith('(')):
+                            questions += 1
+                    elif text == ':' and questions:
+                        questions -= 1
+                    # An arrow can follow the parameters of a lambda that returns a nullable type.
+                    elif text == ':' or text == '=>' and questions:
+                        break
+            if not nullable and str.startswith(source, ('[', '('), match.end()):
+                # Read only the end of the line, so that a long line stays fast.
+                question = match.start()
+                begin = question - 200 if question > 200 else 0
+                line = str.rfind(source, '\n', begin, question)
+                nullable = _NAMES_TYPE.search(source, line if line > begin else begin, question)
+            if nullable:
+                token = _NULLABLE_QUESTION
+        yield token
 
 
 def _name(token):
@@ -534,10 +531,6 @@ _RAW_TEXT = re.compile(r'"+|\{+')
 _FORMAT_END = re.compile(r'\\.|}', re.S)
 
 
-def _can_interpolate(source_code):
-    return '$' in source_code and ('$"' in source_code or '$@"' in source_code)
-
-
 class _InterpolationPart(str):
     """Part of a literal after its first token, visible only to metrics."""
 
@@ -555,11 +548,17 @@ class _InterpolatedNullableQuestion(_InterpolationPart, _NullableQuestion):
 _INTERPOLATED_NULLABLE_QUESTION = _InterpolatedNullableQuestion('?')
 
 
-@_check_source
-def _marked_tokens(source_code, _addition, _token_class):
-    spans = _token_spans(source_code, _tokens_in_span)
-    # Without interpolation there is one span, and a loop reads it faster than a chain.
-    return chain.from_iterable(spans) if _can_interpolate(source_code) else next(spans)
+def _marked_tokens(source, tokens):
+    """Read a source with a `?` again to mark its nullable types, but keep
+    what the first tokenizer found in it."""
+    if str.__contains__(source, '?'):
+        if isinstance(tokens.raw, chain):
+            tokens.raw = chain.from_iterable(_token_spans(source, _tokens_in_span))
+        else:
+            # Without interpolation there is one span. A chain would need more stack.
+            pattern = clike_token_pattern(_TOKEN_PATTERNS, source)
+            tokens.raw = _tokens_in_span(pattern, source, 0, len(source))
+    return tokens
 
 
 # The analyzer replaces the first tokenizer by the second one, which marks nullable
@@ -571,7 +570,7 @@ def _token_spans(source, read):
     """Yield token iterators for ordinary code and interpolated strings."""
     pattern = clike_token_pattern(_TOKEN_PATTERNS, source)
     pos = 0
-    last_dollar = source.rfind('$') if _can_interpolate(source) else -1
+    last_dollar = source.rfind('$')
     while pos <= last_dollar:
         matches = _LITERAL.finditer(source, pos)
         opening = next((m for m in matches if m.lastgroup == 'literal'), None)

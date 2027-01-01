@@ -133,7 +133,7 @@ class FileAnalyzer(object):  # pylint: disable=R0903
             if _declares(make_reader, '_token_marks'):
                 plain_tokens, marked_tokens = make_reader._token_marks
                 if generate_tokens is plain_tokens and _all_shipped(processors):
-                    tokens = marked_tokens(code)
+                    tokens = marked_tokens(code, tokens)
             for processor in processors:
                 tokens = processor(tokens, reader)
                 defaults.extend(_default_values(processor))
