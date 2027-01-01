@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "identity": "SEED-106#ad-hoc-work",
+  "title": "Use the process pr and process issue skills to process open Pr and issues that are new or updated in the past week that are not draft",
+  "completedAt": "2026-12-31T01:31:08.901Z",
+  "developer": "Terry Yin",
+  "agent": "Julia-chan",
+  "host": "claude"
+}

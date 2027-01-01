@@ -12,6 +12,21 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         'unsafe', 'else', 'loop', 'async', 'move', 'const', '!'))
     # In a match subject, each of these takes an expression, then a block.
     _SUBJECT_KEYWORDS_BEFORE_BLOCK = frozenset(('if', 'while', 'for', 'match'))
+    # In a match arm, an `if` after one of these is not a guard.
+    _OPERAND_KEYWORDS = frozenset((
+        'return', 'break', 'yield', 'become', 'match', 'while', 'if', 'in', 'else', 'mut'))
+    # In a pattern, one of these comes before the last name or number.
+    # The first arm has no token before it.
+    _BEFORE_PATTERN_NAME = frozenset((
+        '', ',', '}', '|', '::', '&', '&&', '@', '-', '..', '...', '..=', 'ref', 'mut'))
+    # Whether an `if` outside parentheses came after the last such `=>`.
+    _guarded = False
+    # In match arms, the token before the last one.
+    _token_before_last = ''
+    # Whether a macro variable came after the last `,` or `}`. It can be
+    # an operator: 1 $plus if a { 1 } else { 2 }. The `if` or `=>` can also separate
+    # repetitions: 1 $($part)if+ { 1 } else { 2 }.
+    _after_macro_variable = False
 
     def __init__(self, context, in_match_arms=False):
         super().__init__(context)
@@ -26,12 +41,45 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
         self._else_pending = False
         self._paren_depth = 0
 
+    def starts_match_arm(self, token):
+        """Whether this "if" or "=>" is the first one of a match arm.
+
+        The state has not read the token yet.
+        """
+        state = self
+        while isinstance(state._state, RustStates):
+            state = state._state
+        if (not state._in_match_arms or state._paren_depth or state._after_macro_variable
+                or state._state != state._state_global):
+            return False
+        if token == '=>':
+            return not state._guarded
+        # The "if" of a guard follows a pattern. Any other "if" starts an operand.
+        # It can end the range `0..if a { 1 } else { 2 }`, so a `..` does not tell.
+        last = state.last_token
+        if last is None:
+            return False
+        if not (last[-1].isalnum() or last[-1] == '_'):
+            return last[-1] in ')]}"\'#'
+        # A label can also come before an operand: break 'label if a { 1 } else { 2 }.
+        return (last[0] != "'" and last not in self._OPERAND_KEYWORDS
+                and state._token_before_last in self._BEFORE_PATTERN_NAME)
+
     def _state_global(self, token):
+        if self._in_match_arms and not self._paren_depth:
+            self._token_before_last = self.last_token or ''
+            # `quote!` uses `#` for its variables.
+            if token[0] in '$#':
+                self._after_macro_variable = True
+            elif self.last_token in (',', '}') and token[0] not in '*+':
+                self._after_macro_variable = False
         if token == '=>':
             if self._in_match_arms:
                 if self._seen_match_arm:
                     self.context.add_condition()
                 self._seen_match_arm = True
+                if not (self._paren_depth or self._after_macro_variable):
+                    self._guarded = False
             return
         if token == 'match':
             self._match_subject_nesting = 0
@@ -157,6 +205,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             return True
         if token == 'if':
             self._if_body_depths.append(self._paren_depth)
+            if not self._paren_depth:
+                self._guarded = True
             return False
         if (token == '{' and self._if_body_depths
                 and self._paren_depth == self._if_body_depths[-1]):
@@ -192,7 +242,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                     RustStates(self.context, in_match_arms=True),
                     self._end_match)
         elif (token in self._SUBJECT_KEYWORDS_BEFORE_BLOCK
-              and not self._match_subject_nesting):
+              and not self._match_subject_nesting
+              and not getattr(token, 'is_member_name', False)):
             self._match_subject_blocks += 1
 
     def _end_match(self):

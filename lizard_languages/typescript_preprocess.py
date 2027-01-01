@@ -39,6 +39,7 @@ class TypeScriptPreprocessMixin:
         change between a newline and the next code token."""
         arrows = self.context.expression_arrows = []
         signatures = self.context.ended_signatures = []
+        self.context.tokens_before_break = None
         line_start = False
         state = self.parallel_states[0]
         marked_punctuation = _MARKED_PUNCTUATION
@@ -244,6 +245,9 @@ class TypeScriptPreprocessMixin:
                     if arrows or awaiting_line_token(state):
                         line_start = True
                     yield token
+                elif token != ' ' and token.strip(' \t'):   # such as U+2028
+                    self.context.tokens_before_break = (
+                        self.context.fileinfo.token_count + (keyword is not None))
             else:
                 if keyword is not None:
                     yield self._type_member_name(state, keyword)

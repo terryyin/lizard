@@ -45,6 +45,23 @@ class TestRTokenizer(unittest.TestCase):
         self.check_tokens(['x', ' ', '%in%', ' ', 'y'], 'x %in% y')
         self.check_tokens(['x', ' ', '%*%', ' ', 'y'], 'x %*% y')
         self.check_tokens(['x', ' ', '%>%', ' ', 'y'], 'x %>% y')
+        self.check_tokens(['n', ' ', '%%', ' ', '2', ' ', '%%', ' ', '3'], 'n %% 2 %% 3')
+
+    def test_operator_with_any_text_between_percent_signs(self):
+        for operator in ('%||%', '%|%', '%&&%', '%<>%', '%+%', '%!in%', '%w/o%', '%==%', '%"%'):
+            self.check_tokens(['x', ' ', operator, ' ', 'y'], 'x ' + operator + ' y')
+            self.check_tokens(['x', operator, 'y'], 'x' + operator + 'y')
+
+    def test_operator_ends_on_its_line(self):
+        self.check_tokens(['%', '\n', 'x', ' ', '%in%', ' ', 'y'], '%\nx %in% y')
+
+    def test_percent_signs_in_strings_and_comments(self):
+        self.check_tokens(['"50% "', '||', "' 5%'"], '"50% "||\' 5%\'')
+        self.check_tokens(['x', '# 5% ', '\n', '||', '# 5%'], 'x# 5% \n||# 5%')
+
+    def test_pipe(self):
+        self.check_tokens(['x', ' ', '|>', ' ', 'head', '(', ')'], 'x |> head()')
+        self.check_tokens(['x', '|', 'y', '>', '1'], 'x|y>1')
 
     def test_namespace_operators(self):
         """Test R namespace operators."""
@@ -584,6 +601,97 @@ class TestROperators(unittest.TestCase):
         current_ccn = functions[0].cyclomatic_complexity
         self.assertEqual(6, current_ccn,
                         "Vectorized operators represent conditional logic")
+
+    def test_pipe_is_a_call(self):
+        code = '''
+        public_names <- function(package) {
+            names <- package |> getNamespaceExports() |>
+                sort() |>
+                (\\(name) name[nzchar(name) | FALSE])()
+            names
+        }
+        next_one <- function(x) x |> head()
+        '''
+        self.assertEqual([("public_names", 2, 2), ("next_one", 8, 1)], self.measure(code))
+
+    def test_user_operator_is_a_call(self):
+        for operator in ('%|%', '%&&%', '%&%', '%|W|%', '%in%', '%%'):
+            code = "f <- function(x, y) {\n  x " + operator + " y || x\n}\ng <- function(x) x\n"
+            self.assertEqual([("f", 1, 2), ("g", 4, 1)], self.measure(code), operator)
+
+    def test_null_coalescing_counts_as_one_decision(self):
+        """`x %||% y` is `if (is.null(x)) y else x`, as `x ?? y` in other languages."""
+        code = '''
+        line_width <- function(data, params) {
+            data$linewidth %||% params$linewidth %||% 0.5
+        }
+        next_one <- function(x) x
+        '''
+        self.assertEqual([("line_width", 2, 3), ("next_one", 5, 1)], self.measure(code))
+
+    def test_nonstrict_ignores_null_coalescing(self):
+        result = FileAnalyzer(get_extensions(["nonstrict"])).analyze_source_code(
+            "a.R", "f <- function(x, y) {\n  if (x %||% y) 1\n}\n")
+        self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
+
+    def test_ignoreassert_ignores_null_coalescing_in_an_assertion(self):
+        result = FileAnalyzer(get_extensions(["ignoreassert"])).analyze_source_code(
+            "a.R", "f <- function(x, y) {\n  assert(x %||% y)\n  x %||% y\n}\n")
+        self.assertEqual([2], [f.cyclomatic_complexity for f in result.function_list])
+
+    def test_wordcount_leaves_out_pipes_and_null_coalescing(self):
+        result = FileAnalyzer(get_extensions(["wordcount"])).analyze_source_code("a.R", "x|>head()|>tail()%||%y")
+        self.assertEqual({"x": 1, "head": 1, "tail": 1, "y": 1}, result.wordCount)
+
+    def test_only_logical_operators_add_cognitive_complexity(self):
+        for expression, expected in (("x %||% y", 0), ("x |> head() |> tail()", 0), ("x %&&% y", 0),
+                                     ("x || y", 1), ("(x %||% y) || z", 1)):
+            result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+                "a.R", "f <- function(x, y, z) {\n  " + expression + "\n}\n")
+            self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], expression)
+
+    def test_a_line_break_ends_a_logical_sequence(self):
+        for statement in ("valid <- x |> isTRUE() && z", "valid <- x %||% FALSE && z", "valid <- isTRUE(x) && z"):
+            for line_end in ("\n", ";\n", "  \n", "  # why\n\n  # more\n"):
+                lines = ["a <- x && y", statement, "a && valid", ""]
+                self.assert_cognitive(3, line_end.join(lines))
+
+    def test_a_line_break_in_a_block_inside_brackets_ends_a_logical_sequence(self):
+        block = "{\n  a <- x && y\n  b <- x |> isTRUE() && z\n  a && b\n}"
+        for call in ("test_that('name', %s)", "x[[%s]]", "local(%s)", "outer(inner(%s))", "local({ local(%s) })"):
+            self.assert_cognitive(3, call % block)
+
+    def test_an_open_expression_continues_its_logical_sequence(self):
+        for expression in ("x &&\n  y |> isTRUE() &&\n  z", "x &&  # why\n\n  # more\n  y &&\n  z",
+                           "(x\n  && y\n  && z)", "local({ (x && y\n  && z) })", "x[y\n  && z\n  && x]",
+                           "x && !\n  y && z", "x && y %in%\n  z && x", "x && y |>\n  isTRUE() && z",
+                           "x && y$\n  name && z", "x && y ==\n  z && x"):
+            self.assert_cognitive(1, expression)
+
+    def test_a_function_inside_brackets_keeps_its_logical_sequence_over_lines(self):
+        result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+            "a.R", "Filter(function(x) x$a && x$b\n  && x$c, items)\n")
+        self.assertEqual([1], [f.cognitive_complexity for f in result.function_list])
+
+    def test_a_block_in_a_default_argument_follows_the_same_line_rules(self):
+        for start in ("f <- function(x, y, z, ok = {", "f <- \\(x, y, z, ok = {"):
+            for block, expected in (("x &&\n y && z", 1), ("x && y\n z |> isTRUE() && x\n x && y", 3),
+                                    ("x && y\n z %||% x && x\n x && y", 3)):
+                result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+                    "a.R", start + block + "}) ok\n")
+                self.assertEqual([expected], [f.cognitive_complexity for f in result.function_list], start + block)
+
+    def test_a_call_to_another_package_is_not_recursion(self):
+        self.assert_cognitive(1, "f(x)")
+        self.assert_cognitive(0, "pkg::f(x)")
+
+    def assert_cognitive(self, expected, body):
+        result = FileAnalyzer(get_extensions(["cognitive"])).analyze_source_code(
+            "a.R", "f <- function(x, y, z) {\n" + body + "\n}\n")
+        self.assertEqual([("f", expected)], [(f.name, f.cognitive_complexity) for f in result.function_list], body)
+
+    def measure(self, code):
+        return [(f.name, f.start_line, f.cyclomatic_complexity) for f in get_r_function_list(code)]
 
 
 class TestRFileExtensions(unittest.TestCase):

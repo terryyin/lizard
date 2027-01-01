@@ -1,4 +1,6 @@
 import unittest
+from lizard import FileInfoBuilder, get_extensions
+from lizard_languages import JavaReader
 from .java_helpers import get_java_function_list
 
 
@@ -182,3 +184,102 @@ public class Example {
             "static { try { } catch (Exception e) { } }",
         ):
             self.assertEqual([], get_java_function_list(code), code)
+
+
+class TestJavaComparisonInAField(unittest.TestCase):
+
+    def test_comparison_or_shift_in_a_field_keeps_the_next_methods(self):
+        for field in (
+            "static final boolean SCALE_TEXTURE = Build.VERSION.SDK_INT < 18;",
+            "static final int SLASH_AND_SPACE = (SLASH << 8) | SPACE;",
+            "static final boolean SMALL = WIDTH < LIMIT, FLAT = HEIGHT < LIMIT;",
+            "static final int[] MASKS = { READ << 1, WRITE << 2 };",
+            "boolean small = LIMIT < name.indexOf('@');",
+            "boolean small = WIDTH < new int[] { 1, 2 }.length;",
+            "boolean small = WIDTH < new int[(COUNT >> 1) << 1].length;",
+            "boolean small = WIDTH < new$ && (COUNT >> 1) < LIMIT;",
+            "boolean small = WIDTH < COUNT && size$new($new) > 1;",
+            "boolean small = WIDTH < Math.min(1 << 4, Math.abs(COUNT >>> 1));",
+            "int red = Math.min(COLOR >> 16, 255); List<String> names; int green = Math.min(COLOR >> 8, 255);",
+            "boolean ready = WIDTH < LIMIT && layers instanceof ArrayList<T$class> && layers.size() > 0;",
+            "Box<old$new> box; boolean small = WIDTH < LIMIT;",
+            "Box<old$class @Tag []> box; boolean small = WIDTH < LIMIT;",
+            "boolean small = WIDTH < new$ << (COUNT >> 1) && (HEIGHT >> 1) < LIMIT;",
+            "Predicate<Item> cheap = item -> { if (item.price < LIMIT) { log(item); } return true; };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(["Texture::Texture", "Texture::layers"], self.methods_after(field))
+
+    def test_anonymous_class_after_a_comparison_owns_its_methods(self):
+        for field in (
+            "int size = WIDTH < new Box<String>(1) { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < new $Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "int size = WIDTH < LIMIT && HEIGHT < new Box() { int size() { return 1; } }.size() ? 1 : 2;",
+            "Runnable draw = () -> { if (width < 1) { stop(); } }; Box box = new Box() { int size() { return 1; } };",
+        ):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    ["(anonymous)::size", "Texture::Texture", "Texture::layers"], self.methods_after(field))
+
+    def test_many_shifts_in_a_field_keep_the_next_method(self):
+        mask = " | ".join(["READ << 1"] * 1000)
+        result = get_java_function_list(f"class Texture {{ int mask = {mask}; Box<old$new> draw() {{ }} }}")
+        self.assertEqual(["Texture::draw"], [f.name for f in result])
+
+    def test_empty_token_after_a_comparison_keeps_the_next_method(self):
+        reader = JavaReader(FileInfoBuilder("Texture.java"))
+        tokens = reader.generate_tokens(
+            "class Texture { boolean small = WIDTH < 1; void draw() { } }", "|(?=1)")
+        for processor in get_extensions([]):
+            tokens = processor(tokens, reader)
+        list(reader(tokens, reader))
+        self.assertEqual(["Texture::draw"], [f.name for f in reader.context.fileinfo.function_list])
+
+    def test_comparisons_in_a_compact_constructor_keep_the_next_methods(self):
+        result = get_java_function_list("""record Partition(int epoch, int retries) {
+    Partition {
+        if (epoch < 0) { throw new IllegalArgumentException(); }
+        if (retries < LIMIT) { throw new IllegalArgumentException(); }
+    }
+    boolean failed() { return true; }
+}""")
+        self.assertEqual([("Partition::failed", 6)], [(f.name, f.start_line) for f in result])
+
+    def test_comparison_in_an_anonymous_class_stays_in_the_method(self):
+        result = get_java_function_list("""class Texture {
+    void redraw() {
+        post(new Task() { Runnable draw = () -> { if (width < 1) { draw(); } stop(); }; });
+    }
+    void clear() { post(new Task() { int[] masks = { READ << 1 }; }); }
+    void fill() { post(new Task() { boolean small = WIDTH < new Box() { int[] sizes; }.size(); }); }
+    void close() { }
+}""")
+        self.assertEqual(
+            [("Texture::redraw", 2, 4, 2, 40), ("Texture::clear", 5, 5, 1, 27),
+             ("Texture::fill", 6, 6, 1, 36), ("Texture::close", 7, 7, 1, 5)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.token_count) for f in result])
+
+    def test_type_arguments_in_a_member_are_not_a_comparison(self):
+        for member in (
+            'List<@Tags({"a"}) String> names() { return null; }',
+            'List<\\u0040Tags({"a"}) String> names() { return null; }',
+            "Map<String, old$new> names() { return null; }",
+            "List<new$Name> names() { return null; }",
+            "public <T$new extends old$new> List<T> names() { return null; }",
+            "Map<old$new @Tag [], String> names() { return null; }",
+        ):
+            with self.subTest(member=member):
+                result = get_java_function_list(
+                    f"class Texture {{ void redraw() {{ post(new Task() {{ {member} }}); }} }}")
+                self.assertEqual(
+                    [("(anonymous)::names", 8), ("Texture::redraw", 16)],
+                    [(f.name, f.token_count) for f in result])
+
+    @staticmethod
+    def methods_after(field):
+        result = get_java_function_list(f"""class Texture {{
+    {field}
+    <T> Texture(T source) {{ }}
+    <T> List<T> layers(Map<String, List<T>> byName) {{ return null; }}
+}}""")
+        return [f.name for f in result]
