@@ -81,7 +81,7 @@ class JavaClassBodyStates(JavaStates):
         if token == '>' and (not self.bracket_stack or self.bracket_stack[-1] != '<'):
             self.context.add_to_long_function_name(token)
             return
-        super()._state_dec(token)
+        JavaStates._state_dec(self, token)
 
     def _state_entering_imp(self, token):
         self._pending_member = False
@@ -151,7 +151,7 @@ class JavaClassBodyStates(JavaStates):
             self.next(self._state_new)
             return
 
-        super()._state_global(token)
+        JavaStates._state_global(self, token)
         d = _JAVA_BRACE_COUNT.get(token)
         if d is not None:
             self._class_body_brace += d
