@@ -17,10 +17,9 @@ scope: one story
 
 **Goal** — PHP users should see the same complexity for `?int` and `int|null`.
 The January 1 review (SEED-108) corrected [PR #911](https://github.com/terryyin/lizard/pull/911)
-at `ae20e8d6d449ae94ea707c361fbac9c4f9866fef`. GitHub has held
-[run 53076183512](https://github.com/terryyin/lizard/actions/runs/53076183512)
-for approval because this is a first-time contributor. A maintainer can
-review the diff and select **Approve and run**.
+at `ae20e8d6d449ae94ea707c361fbac9c4f9866fef`. After maintainer approval,
+[the second attempt](https://github.com/terryyin/lizard/actions/runs/53076183512/attempts/2)
+passed the change check, Ubuntu 3.13 build and CI proof on that commit.
 
 **Scope** — Check that #911 is open and ready for review. Verify the exact
 head, base, discussion and applicable checks before merging with the head
@@ -38,4 +37,17 @@ attributed nullable reference or promoted property adds no decision.
 tests with 6 skipped and `make` passed. Over 12 launches of 20 alternating
 pairs per workload, the PHP API on 63 inputs took 0.70% longer (95% interval
 +0.46% to +0.93%) and the 1,289-file CLI took 0.14% longer (−0.22% to
-+0.50%). Both upper bounds were below 3%. Hosted checks are still required.
++0.50%). Both upper bounds were below 3%.
+
+**Merge** — The PR was open and ready with no outstanding reviews or
+discussion. GitHub merged the verified head into `f6dbc1c8` as
+[`d052d28e`](https://github.com/terryyin/lizard/commit/d052d28efd44deaab0100ad9eb698ae599465b7d).
+The parents and tree matched the predicted merge. The only differences
+from the local proof tree were under `.planning`. No comment was posted.
+
+**Verification** — On the merged revision, all 23 targeted PHP tests passed.
+The full suite passed again with 6,643 tests and 6 skips, and `make` passed.
+The [master run](https://github.com/terryyin/lizard/actions/runs/53109180684)
+passed on Ubuntu and Windows with Python 3.8, 3.13 and 3.14, including
+the workflow's change check and CI proof. No web files changed, so the
+workflow skipped the web job.
