@@ -2,6 +2,12 @@
   "schemaVersion": 1,
   "records": [
     {
+      "fileName": "SEED-108_ad-hoc-work.json",
+      "identity": "SEED-108#ad-hoc-work",
+      "completedAt": "2027-01-01T06:36:15.019Z",
+      "blob": "2dd2f4e30d03e4569b308736159fe27f65cdc750"
+    },
+    {
       "fileName": "SEED-105_shared-timing-series-runner.json",
       "identity": "SEED-105#shared-timing-series-runner",
       "completedAt": "2026-12-31T04:17:06.405Z",
@@ -282,18 +288,6 @@
       "identity": "SEED-084#ad-hoc-work",
       "completedAt": "2026-12-03T02:04:33.738Z",
       "blob": "b60a78a00d0b9af55b966c7b8d8d009fb6cc9e0d"
-    },
-    {
-      "fileName": "SEED-083_ad-hoc-work.json",
-      "identity": "SEED-083#ad-hoc-work",
-      "completedAt": "2026-12-02T00:43:49.886Z",
-      "blob": "5312bad80878d8e86314e35a77d8072248d68707"
-    },
-    {
-      "fileName": "SEED-082_scala-typeless-abstract-def.json",
-      "identity": "SEED-082#scala-typeless-abstract-def",
-      "completedAt": "2026-12-01T05:31:14.876Z",
-      "blob": "da09483fbe4f2859d14be0cff434482799a055c1"
     }
   ],
   "unreadable": []
