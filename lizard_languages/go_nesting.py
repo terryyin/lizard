@@ -13,13 +13,11 @@ HEADER_KEYWORDS = ('if', 'for')
 _CLAUSE_KEYWORDS = ('case', 'default')
 # A bracket after an operand can index it. After these tokens a new
 # operand can start with an explicit type. An element type follows 'chan'.
-# The shared pattern splits '&^', '<<', '>>' and '<-'. A custom tokenizer
-# can add them as single tokens.
 _OPERAND_STARTS = frozenset((
-    'if', 'for', 'range', 'chan', ';', '(', '[', '{', ',', ':', '=', ':=',
+    'if', 'for', 'switch', 'range', 'chan', ';', '(', '[', '{', ',', ':', '=', ':=',
     '&&', '||', '==', '!=', '<', '<=', '>', '>=',
     '+', '-', '*', '/', '%', '&', '|', '^', '&^', '<<', '>>', '<-', '!',
-    '+=', '-=', '&=', '|=', '^=', '<<=', '>>=',
+    '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=', '&^=',
 ))
 _LOOKAHEAD_WORDS = SIGNATURE_KEYWORDS + ('map', 'struct', 'interface')
 _LOOKAHEAD_TOKENS = frozenset(_LOOKAHEAD_WORDS + ('[',))

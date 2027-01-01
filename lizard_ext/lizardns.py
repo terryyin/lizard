@@ -13,6 +13,7 @@ from functools import partial
 
 from lizard import FunctionInfo
 from lizard_languages.code_reader import CodeStateMachine
+from .head_up_to_brace import HeadUpToBrace
 from .indented_structures import count_indented_structures
 # Importing this module also adds the nesting-depth state to the analysis context.
 from .nesting_depth_context import patch_append_method
@@ -72,6 +73,9 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     def __init__(self):
         super(LizardExtension, self).__init__(None)
         self._if_head = False
+        self._head_up_to_brace = False
+        self._head = None
+        self._heads_around_literals = []
         self._guard_body = None
         self._continuation = False
         self._aliases = {}
@@ -98,6 +102,10 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self._if_head = False
+        self._head_up_to_brace = getattr(reader, 'structure_head_up_to_brace', False)
+        self._heads_around_literals = []
+        if self._head_up_to_brace:
+            reader.mark_literal_braces()
         self._guard_body = getattr(reader, 'guard_body', None)
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._aliases = getattr(reader, 'structure_aliases', None)
@@ -179,6 +187,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._open_if = False
             if token == '}':
                 self._pop_scope()
+                if self._resume_head():
+                    return
             self._state = self._block_ending
         elif token == '=>':
             self._end_earlier_arms(token)
@@ -207,7 +217,39 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._continuation = token == 'elseif'
             self._open_if = (self._reuse_if_for_else and token == 'if'
                              and not self.structure_piles[-1])
-            self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
+            if self._open_if:
+                self._state = self._in_if_expression_head
+            else:
+                self._start_structure_head()
+
+    def _start_structure_head(self):
+        if self._head_up_to_brace:
+            self.pile_up_within_block()
+            self._head = HeadUpToBrace(self.context.current_function)
+            self._state = self._in_head_up_to_brace
+        else:
+            self._state = self._in_structure_head
+
+    def _resume_head(self):
+        """Go back to the head around a function literal that has ended."""
+        if not self._heads_around_literals or (
+                self._heads_around_literals[-1][1] != len(self.structure_piles)):
+            return False
+        self._head = self._heads_around_literals.pop()[0]
+        self._state = self._in_head_up_to_brace
+        return True
+
+    def _in_head_up_to_brace(self, token):
+        """The `;` of `for i := 0; i < n; i++ {` does not end the structure."""
+        if self._head.opens_function_literal(token, self.context.current_function):
+            self._heads_around_literals.append((self._head, len(self.structure_piles)))
+            self._push_scope()
+            self._state = self._state_global
+        elif self._head.ends_with(token) or (
+                self._head.is_outside_brackets()
+                and token in self._structure_keywords):
+            self._state = self._state_global
+            self._state(token)
 
     def _template_expression(self, token):
         """Skip the code in a template literal, which is one token, and its }."""
@@ -237,7 +279,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
                 return
         self._if_head = token == 'if'
         self._continuation = True
-        self._state = self._in_structure_head
+        self._start_structure_head()
         if token != 'if':
             self._state(token)
 

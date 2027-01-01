@@ -394,3 +394,242 @@ class TestCppNestedStructures(unittest.TestCase):
         }
         """)
         self.assertEqual(2, result[0].max_nested_structures)
+
+
+class TestGoNestedStructures(unittest.TestCase):
+
+    def nested_structures(self, code):
+        analyzer = FileAnalyzer(get_extensions([NestedStructure()]))
+        functions = analyzer.analyze_source_code("a.go", code).function_list
+        return [(f.name, f.max_nested_structures) for f in functions]
+
+    def test_for_with_three_clauses(self):
+        self.assertEqual([('sum', 2)], self.nested_structures("""
+            func sum(n int) int {
+                total := 0
+                for i := 0; i < n; i++ {
+                    if i%2 == 0 {
+                        total += i
+                    }
+                }
+                return total
+            }
+            """))
+
+    def test_if_with_an_initial_statement(self):
+        self.assertEqual([('first', 2)], self.nested_structures("""
+            func first(m map[string]int) int {
+                if v, ok := m["a"]; ok {
+                    for v > 10 {
+                        v--
+                    }
+                    return v
+                }
+                return 0
+            }
+            """))
+
+    def test_switch_with_an_initial_statement(self):
+        self.assertEqual([('kind', 2)], self.nested_structures("""
+            func kind(a int) int {
+                switch b := a * 2; {
+                case b > 10:
+                    if a > 7 {
+                        return 2
+                    }
+                }
+                return 0
+            }
+            """))
+
+    def test_select_is_a_structure(self):
+        self.assertEqual([('drain', 2)], self.nested_structures("""
+            func drain(data <-chan int, done <-chan bool) int {
+                total := 0
+                for {
+                    select {
+                    case v := <-data:
+                        total += v
+                    case <-done:
+                        return total
+                    }
+                }
+            }
+            """))
+
+    def test_structures_after_a_for_with_three_clauses(self):
+        self.assertEqual([('twice', 1)], self.nested_structures("""
+            func twice(n int) int {
+                total := 0
+                for i := 0; i < n; i++ {
+                    total += i
+                }
+                if total > 10 {
+                    total = 10
+                } else {
+                    total = 0
+                }
+                return total
+            }
+            """))
+
+    def test_for_over_a_composite_literal(self):
+        self.assertEqual([('table', 2), ('sizes', 2)], self.nested_structures("""
+            func table(t *testing.T) {
+                for _, tt := range []struct {
+                    name string
+                    ok   bool
+                }{
+                    {"a", true},
+                    {"b", false},
+                } {
+                    if tt.ok {
+                        t.Log(tt.name)
+                    }
+                }
+            }
+
+            func sizes(m map[string][]pkg.Size) int {
+                for _, n := range []int{1, 2} {
+                    for _, s := range m[key(n)] {
+                        return s.n
+                    }
+                }
+                return 0
+            }
+            """))
+
+    def test_composite_literal_inside_square_brackets_in_a_head(self):
+        self.assertEqual([('dirty', 3), ('send', 2)], self.nested_structures("""
+            func dirty(f *file, mod string, h string) int {
+                for _, m := range f.mods {
+                    if !f.status[modSum{mod, h}].dirty {
+                        for mod != h {
+                            return 1
+                        }
+                    }
+                }
+                return 0
+            }
+            func send(c chan int, a []int) {
+                for ; ; c <- a[S{}.i] {
+                    if len(a) > 3 {
+                        return
+                    }
+                }
+            }
+            """))
+
+    def test_do_and_try_are_names(self):
+        self.assertEqual([('do', 0), ('run', 1)], self.nested_structures("""
+            func do(b int) {}
+
+            func run(c *Client) int {
+                if c.try() {
+                    return c.do(1)
+                }
+                return 0
+            }
+            """))
+
+    def test_function_literal_in_a_head(self):
+        self.assertEqual([('anonymous__0', 3), ('visit', 2)], self.nested_structures("""
+            func visit(path string) error {
+                if err := walk(path, func(done chan struct{}) {
+                    for range done {
+                        if ready() {
+                            return
+                        }
+                    }
+                }); err != nil {
+                    for retry() {
+                    }
+                }
+                return nil
+            }
+            """))
+
+    def test_function_literal_called_in_a_head(self):
+        self.assertEqual([('anonymous__0', 2), ('call', 2)], self.nested_structures("""
+            func call(a int) {
+                if v := func() int {
+                    if a > 1 {
+                        return 1
+                    }
+                    return 0
+                }(); v > 0 {
+                    for v < a {
+                        v++
+                    }
+                }
+            }
+            """))
+
+    def test_line_break_between_the_statement_and_the_condition(self):
+        self.assertEqual([('f', 3), ('g', 1)], self.nested_structures("""
+            func f(a []bool) {
+                if v := a[0]
+                v {
+                    if a[1] {
+                        if a[2] {
+                            return
+                        }
+                    }
+                }
+            }
+            func g(a []bool) {
+                if v := a[0]
+                v {
+                    return
+                }
+                if a[1] {
+                    return
+                }
+            }
+            """))
+
+    def test_literal_of_an_explicit_type_in_a_head(self):
+        for literal in ('[]Set[int]{{1}, {2}}', 'map[string]pkg.Set[int]{"a": {1}}', '[]func(){f1, f2}',
+                        '[]func(int) error{f1, f2}', '[]<-chan int{c1, c2}', '[]chan<- int{c1, c2}',
+                        '[]struct{ n int }{{1}, {2}}', '[...]int{1, 2}', '[]*Set[int]{{1}}'):
+            with self.subTest(literal=literal):
+                self.assertEqual([('f', 2)], self.nested_structures("""
+                    func f() {
+                        for _, x := range %s {
+                            if x != nil {
+                                use(x)
+                            }
+                        }
+                    }
+                    """ % literal))
+
+    def test_function_literal_that_returns_an_inline_type_in_a_head(self):
+        self.assertEqual([('anonymous__0', 2), ('f', 2)], self.nested_structures("""
+            func f(a, b bool) {
+                switch func() interface{} {
+                    if a {
+                        return 1
+                    }
+                    return nil
+                } {
+                case nil:
+                    if b {
+                        return
+                    }
+                }
+            }
+            """))
+
+    def test_switch_on_a_literal(self):
+        for literal in ('[2]int{a, b}', 'struct{ a, b int }{a, b}', '[]int{1, 2}[a]', 'map[int]int{1: 1}[a]'):
+            with self.subTest(literal=literal):
+                self.assertEqual([('f', 2)], self.nested_structures("""
+                    func f(a, b int, ok bool) {
+                        switch %s {
+                        case x:
+                            if ok {
+                                return
+                            }
+                        }
+                    }
+                    """ % literal))
