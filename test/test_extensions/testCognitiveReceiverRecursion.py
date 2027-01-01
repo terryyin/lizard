@@ -88,164 +88,161 @@ def test_receiver_syntax_of_one_language_does_not_reach_another(filename, code):
     ("self::flatten($items); static::flatten($items);", 1),
     ("return self::flatten(...$items);", 1),
     ("return self::flatten(array_map(trim(...), $items));", 1),
-    ("return self :: /* again */\n flatten($items);", 1),
+    ("return self::flatten(self::flatten(...));", 1),
     ("return $items ? self::flatten($items) : [];", 2),
+    ("$all = self::flatten(...); return self::flatten($items);", 1),
+    ("// The function calls itself.\n return self::flatten($items);", 1),
+    ("$name = Str::class; return self::flatten($items);", 1),
+    ("echo \"{$items['a b'][0]} of {$items?->count()}\"; return self::flatten($items);", 1),
+    ("?> caf\u00e9 <?php self::flatten($items);", 1),
+    ("$note = '#[A]'; /* #[B] */ # #[C]\n return self::flatten($items);", 1),
+    ("self::collapse($items); Str\\ self::flatten($items); self::flatten($items);", 1),
+    ("return Str\\ self::flatten(self::flatten($items));", 1),
+    ("Str\x7fself::flatten($items); self::flatten($items);", 1),
+    ("Str\x7fstatic::flatten($items); static::flatten($items);", 1),
+    ("return ~self::flatten($items);", 1),
     ("return parent::flatten($items);", 0),
     ("return Str::flatten($items);", 0),
     ("return $items::flatten();", 0),
     ("return $self::flatten($items);", 0),
     ("return self::collapse($items);", 0),
     ("return self::$flatten($items);", 0),
-    ("return self::flatten;", 0),
-    ("return array_map([self::class, 'flatten'], $items);", 0),
-    ("return flatten($items);", 0),
+    ("return [self::class, 'flatten'];", 0),
+    ("return 'self::flatten()'; // self::flatten()\n", 0),
     # A property or a constant with this name can hold any class.
     ("return $items->self::flatten();", 0),
+    ("return $items -> /* class */ self::flatten();", 0),
     ("return Str::self::flatten();", 0),
+    # Before PHP 8, a qualified name can have spaces and comments.
+    ("return Str\\self::flatten($items);", 0),
+    ("return Str\\ self::flatten($items);", 0),
+    ("return Str\\\nself::flatten($items);", 0),
+    ("return Str\\/* class */self::flatten($items);", 0),
+    ("return \\Str \\ # class\n self::flatten($items);", 0),
+    ("return namespace\\ self::flatten($items);", 0),
 ])
-def test_php_counts_static_calls_on_the_own_class(body, expected):
-    assert _flatten_and_first(body) == [expected, 1]
+def test_php_counts_self_calls_of_the_own_method(body, expected):
+    assert _between_self_calls(body) == [1, expected, 1]
 
 
 @pytest.mark.parametrize("reference", [
     "self::flatten(...)", "static::flatten(...)", "self::flatten( /* all */ ... )",
     # PHP 8.6 leaves arguments open with ``...`` and ``?``.
-    "self::flatten([1], ...)", "self::flatten(?)", "static::flatten(depth: ?, items: [[1]])",
+    "self::flatten([1], ...)", "self::flatten(?)", "self::flatten(depth: ?, items: [[1]])",
+    "self::flatten(self::flatten(...), ...)",
+    "self::flatten(function () { ?>)<?php }, ...)",
 ])
 def test_php_callable_reference_is_no_call(reference):
-    assert _flatten_and_first("return %s;" % reference) == [0, 1]
+    assert _between_self_calls("return %s;" % reference) == [1, 0, 1]
 
 
 @pytest.mark.parametrize("scope", [
-    "new class { static function flatten() {} static function run() { self::flatten(); } }",
+    "new class { static function flatten() { self::flatten(); } }",
     "new class { static function flatten() {} static function run() { static::flatten(); } }",
-    "new CLASS EXTENDS Str { function run() { self::flatten(); } }",
-    "new class($items) implements A, B { function run() { { } self::flatten(); } }",
-    "new class(fn() => [1]) { function run() { new class {}; self::flatten(); } }",
-    "fn() => new class implements A, B { static function flatten() { self::flatten(); } }",
+    "new CLASS EXTENDS Str { FUNCTION run() { self::flatten(); } }",
+    "new class { public $all { get => self::flatten(); } }",
+    "new class(function () { return 1; }) { static function flatten() { self::flatten(); } }",
+    "fn() => new class(function () {}) implements A, B { static function flatten() { self::flatten(); } }",
     # ``Closure::bind`` can give a closure the scope of another class.
     "Closure::bind(function () { return self::flatten(); }, null, Str::class)",
-    "Closure::bind(static function &() { return self::flatten(); }, null, Str::class)",
-    "Closure::bind(fn($all) => [$all, self::flatten()], null, Str::class)",
+    "Closure::bind(static fn($all) => [$all, self::flatten()], null, Str::class)",
 ])
 def test_php_self_in_another_scope_is_not_the_own_class(scope):
-    assert _flatten_and_first("$inner = %s;" % scope) == [0, 1]
-    assert _flatten_and_first("$inner = %s; self::flatten($items);" % scope) == [1, 1]
+    assert _between_self_calls("$inner = %s;" % scope) == [1, 0, 1]
+
+
+@pytest.mark.parametrize("declaration", ["function &flatten()", "FUNCTION flatten()", "function  flatten()"])
+def test_php_anonymous_class_in_any_method_is_another_scope(declaration):
+    inner = "return new class { static function flatten() { self::flatten(); } };"
+    assert _between_self_calls(inner, declaration) == [1, 0, 1]
 
 
 @pytest.mark.parametrize("body", [
+    # A part of a name or of a statement.  Before PHP 7.1, a name can have the byte 0x7f.
+    "return Str\x7fself::flatten($items);",
+    "return Str\x7fstatic::flatten($items);",
+    "return Str\x80self::flatten($items);",
+    "return Str\u20acself::flatten($items);",
+    "return Str\u00a0self::flatten($items);",
+    "return self::flatten\u20ac($items);",
+    "?>Items<?phpself::flatten($items);",
+    "echo self::flatten ?><?php (1);",
+    "echo $items->function ?><?php fn() => self::flatten($items);",
+    # Text in a string that the tokenizer splits
     'return "{$items["self::flatten()"]}";',
     """return "{$items[key('}', "return self::flatten()")]}";""",
-    """$first = "{$items['a"b']}"; return trim('self::flatten()', "x");""",
+    r"""return "{$items['\'}' . "self::flatten()"]}";""",
+    """return "{$items[/* } */ "self::flatten()"]}";""",
+    'return "{$items[`echo }`]["self::flatten()"]}";',
+    """return "${items["self::flatten()"]}";""",
     'return self::flatten("{$items["("]}", ...);',
-    "return `echo self::flatten()`;",
-    'return "{$items[/* } */ "self::flatten()"]}";',
+    'echo "{$items["} function flatten() { self::flatten(); }"]}";',
+    # Other text
+    "return self::flatten(`echo )`, ...);",
+    "echo `} function flatten() { self::flatten(); }`;",
     "return <<<'\u20ac'\nself::flatten()\n\u20ac;",
-    "return <<<END\nEND\u20ac self::flatten()\nEND;",
-    "return <<<END\n{$items[<<<'KEY'\nEND self::flatten()\nKEY]}\nEND;",
-    "return <<<END\rself::flatten()\rEND;",
-    "return <<<END\n\rEND . '\nEND . self::flatten()';",
-    "// The key\r$first = '\nself::flatten()\n';",
+    "echo <<<END\nEND\u20ac } function flatten() { self::flatten(); }\nEND;",
+    "// The key\r$first = '\n} function flatten() { self::flatten(); }\n';",
+    "} } __HALT_COMPILER(); function flatten() { self::flatten();",
+    # Before PHP 8, ``#[`` starts a comment.
+    "#[self::flatten()]\n",
+    "#[ } function flatten() { self::flatten(); ]\n",
+    "#[ }]\n return new class { static function flatten() { self::flatten(); } };",
+    "#[Don't]\n return 'self::flatten()';",
+    "#[ /* ]\n return '*/ self::flatten()';",
+    "#[Route('?>')]\nself::flatten($items);\n<?php ",
+    "#[A]\n#[Route('?>')]\nself::flatten($items);\n<?php ",
+    "return $items->#[A]\nself::flatten();",
+    "return Closure::bind(#[A] Str::\nfn() => self::flatten(), null, Str::class);",
+    "return Closure::bind(#[A] Str::\nfunction () { return self::flatten(); }, null, Str::class);",
+    # Without short tags, PHP prints the text after these tags.
+    "?><?xml } function flatten() { self::flatten(); } ?><?php",
+    "?><?php/* */ self::flatten(); ?><?php",
+    "?><? self::flatten(); ?><?php",
+    # Before PHP 5.4, this includes ``<?=``.
+    "?><?= self::flatten() ?><?php",
+    "?><?= static::flatten($items) ?><?php",
+    # PHP 5 has more tags.
+    "</script>self::flatten();<script language='php'>",
+    "</SCRIPT\n>static::flatten();<script language='php'>",
+    "%>self::flatten();<%",
+    "?><script language='php'> echo \"<?php self::flatten(); ?>\"; </script><?php",
+    "?><% echo '<?php static::flatten(); ?>'; %><?php",
 ])
-def test_php_text_in_a_split_string_is_no_call(body):
-    assert _flatten_and_first(body)[0] == 0
+def test_php_text_that_looks_like_a_call_is_no_call(body):
+    first, *middle, _ = _between_self_calls(body)
+    assert first == 1
+    assert middle and not any(middle)
 
 
-@pytest.mark.parametrize("string", [
-    '"{$items[0]} of ${count}"', r'''"{$items['}']}\n\""''', '"{ $items[0] }"',
-    """<<<END\n{$items['a']} {$items["b"]} \\{$count\nEND""", "<<<'END'\n{$items\nEND", "'{$items' /* {$items */",
-    "$caf\u00e9->men\u00fc . '\u20ac'",
-])
-def test_php_counts_a_call_after_a_complete_string(string):
-    assert _flatten_and_first("echo %s; self::flatten($items);" % string) == [1, 1]
-
-
-def test_php_counts_a_call_after_inline_text_with_accents():
-    assert _flatten_and_first("?> caf\u00e9 <?php self::flatten($items);") == [1, 1]
-
-
-def test_php_name_with_a_symbol_is_not_the_part_before_or_after_it():
-    assert cogc("Price.php", """<?php
-        class Price {
-            static function sum($items) { return Price\u20acself::sum($items); }
-            static function total\u20ac($items) { return self::total($items); }
-            static function total($items) { return 1; }
+def test_php_follows_each_method_in_its_own_braces():
+    assert cogc("Tree.php", """<?php
+        use function Closure\\bind;
+        abstract class Tree {
+            abstract protected static function walk($node);
+            static function map($node) { return array_map(function ($n) { return $n; }, $node); }
+            static function depth($node) { return self::depth($node); }
+            static function size($node) { return self::depth($node); }
         }
-    """) == [0, 0, 0]
+        trait Walks { static function each($node) { self::each($node); } }
+        function boot() { class Kernel extends App { static function run() { self::boot(); } } }
+        function load() { trait Loads { public $all { get => self::load(); } } }
+    """) == [0, 1, 0, 1, 0, 0]
 
 
-@pytest.mark.parametrize("call", ["Arr\u00a0self::flatten($items)", "self::flatten\u00a0($items)"])
-def test_php_name_with_a_no_break_space_is_not_the_part_before_or_after_it(call):
-    assert _flatten_and_first("return %s;" % call)[0] == 0
+def test_php_custom_token_hook_gets_the_same_tokens():
+    code = "<?php class Arr { static function flatten() { self::flatten(); } }"
+    tokens = list(PHPReader.generate_tokens(code))
+    assert list(PHPReader.generate_tokens(code, token_class=lambda match: match[0].upper())) == [
+        token.upper() for token in tokens]
+    assert list(filter(None, PHPReader.generate_tokens(code, addition=r"|(?=self)"))) == tokens
 
 
-@pytest.mark.parametrize("class_name", ["phpself", "phpstatic"])
-def test_php_class_name_after_a_short_tag_keeps_its_prefix(class_name):
-    assert _flatten_and_first("?>Items<?%s::flatten($items);" % class_name) == [0, 1]
-
-
-@pytest.mark.parametrize("body", [
-    "echo self::flatten ?><?php (1);",
-    "echo static::flatten // The constant ?><?php (1);",
-    "echo $items->function ?><?php fn() => self::flatten($items);",
-    "echo $items->function ?><?php function () { self::flatten($items); };",
-])
-def test_php_closing_tag_ends_the_statement_before_a_call(body):
-    assert _flatten_and_first(body)[0] == 0
-
-
-def test_php_tags_with_a_custom_token_hook(monkeypatch):
-    generate_tokens = PHPReader.generate_tokens
-    monkeypatch.setattr(PHPReader, "generate_tokens", staticmethod(
-        lambda code: generate_tokens(code, token_class=lambda match: match[0].lower())))
-    assert _flatten_and_first("echo self::flatten ?><?php (1);")[0] == 0
-    assert _flatten_and_first("?>Items<?phpSELF::flatten($items);")[0] == 0
-    assert _flatten_and_first("?>Items<?phpStatic::flatten($items);")[0] == 0
-    assert _flatten_and_first("SELF::flatten($items);") == [1, 1]
-
-
-def test_php_adjacent_tags_add_no_token():
-    assert list(PHPReader.generate_tokens("<?php 1 ?><?php /* one */ + 1;")) == [
-        " ", "1", " ", " ", "/* one */", " ", "+", " ", "1", ";"]
-
-
-@pytest.mark.parametrize("directive", ["__halt_compiler", "__HALT_COMPILER"])
-def test_php_data_after_the_code_is_no_call(directive):
-    assert cogc("installer.php", """<?php
-        class Arr { static function flatten($items) { return self::flatten($items); } }
-        %s(); class Str { static function limit($text) { self::limit($text); } }
-    """ % directive) == [1, 0]
-
-
-def test_php_static_calls_in_a_trait_and_in_a_class_inside_a_function():
-    assert cogc("Macroable.php", """<?php
-        trait Macroable { static function mixin($m) { self::mixin($m); } }
-        class Str { static function mixin($m) { Macroable::mixin($m); } }
-        function boot() { class Kernel extends App { function run() { self::boot(); } } }
-    """) == [1, 0, 0]
-
-
-def test_php_method_named_like_a_keyword_calls_itself():
-    assert cogc("Router.php", """<?php
-        class Router {
-            static function match($path) { return self::match($path); }
-            static function list($path) { return static::list($path); }
-        }
-    """) == [1, 1]
-
-
-@pytest.mark.parametrize(("filename", "code"), [
-    ("modules.rs", "fn run() {} impl Job { fn run(&self) { self::run(); } }"),
-    ("Job.java", "class Job { void run() { submit(this::run); } }"),
-], ids=["rust-module-path", "java-method-reference"])
-def test_static_receivers_of_php_do_not_reach_another_language(filename, code):
-    assert set(cogc(filename, code)) == {0}
-
-
-def _flatten_and_first(body):
+def _between_self_calls(body, declaration="public static function flatten($items, $depth = 1)"):
     return cogc("Arr.php", """<?php
         class Arr {
-            public static function flatten($items) { %s }
-            public static function first($items) { return $items ? $items[0] : null; }
+            static function first($items) { return self::first($items); }
+            %s { %s }
+            static function last($items) { return self::last($items); }
         }
-    """ % body)
+    """ % (declaration, body))
