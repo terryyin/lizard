@@ -200,6 +200,11 @@ class TestCppNestedStructureScopes(unittest.TestCase):
     ('if (rush) 10 else 0', 1),
     ('if (rush) 10 else if (pickup) 0 else (5 + (if (heavy) { if (insured) 4 else 3 } else 2))', 3),
     ('if (if (pickup) heavy else insured) 4 else 2', 2),
+    ('if (rush) 10 else { 0 }', 1),
+    ('if (rush) 10 else { if (heavy) { 4 } else { 2 } }', 2),
+    ('if (rush) 10 else { if (heavy) 4 else { if (insured) 2 else { 0 } } }', 3),
+    ('if (rush) { if (heavy) 14 else { 12 } } else { 0 }', 2),
+    ('maxOf(if (rush) 10 else { 0 }, if (heavy) 4 else { 2 })', 1),
 ))
 def test_conditional_expression_else(suffix, expression, depth):
     parameters = '(rush: Boolean, pickup: Boolean, heavy: Boolean, insured: Boolean)'
@@ -214,6 +219,59 @@ def test_conditional_expression_else(suffix, expression, depth):
     assert [(function.name, function.max_nested_structures) for function in functions] == [
         ('shippingTier', depth),
     ]
+
+
+@pytest.mark.parametrize('suffix', ('kt', 'scala'))
+def test_a_statement_after_a_braced_else_is_not_nested(suffix):
+    body = """{
+        if (rush) addFee(10) else { addFee(0) }
+        if (heavy) addFee(4)
+        else {
+            addFee(2)
+        }
+        while (hasDiscount()) { applyDiscount() }
+    }"""
+    if suffix == 'kt':
+        source = f'fun charge(rush: Boolean, heavy: Boolean) {body}'
+    else:
+        source = f'object Shipping {{ def charge(rush: Boolean, heavy: Boolean): Unit = {body} }}'
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+
+    functions = analyzer.analyze_source_code(f'shipping.{suffix}', source).function_list
+
+    assert [(f.name, f.max_nested_structures) for f in functions] == [('charge', 1)]
+
+
+@pytest.mark.parametrize('suffix', ('kt', 'scala'))
+def test_a_lambda_in_a_branch_before_a_braced_else(suffix):
+    body = """{
+        if (rush) parcels.map { if (it.heavy) { addFee(4) } } else { addFee(0) }
+        if (insured) addFee(1) else { parcels.map { if (it.heavy) { addFee(2) } } }
+    }"""
+    if suffix == 'kt':
+        source = f'fun charge(rush: Boolean, insured: Boolean) {body}'
+    else:
+        body = body.replace('{ if (it.heavy)', '{ parcel => if (parcel.heavy)')
+        source = f'object Shipping {{ def charge(rush: Boolean, insured: Boolean): Unit = {body} }}'
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+
+    functions = analyzer.analyze_source_code(f'shipping.{suffix}', source).function_list
+
+    assert [(f.name, f.max_nested_structures) for f in functions] == [('charge', 2)]
+
+
+def test_kotlin_if_after_an_empty_else_starts_a_new_statement():
+    source = """
+    fun charge(rush: Boolean, heavy: Boolean) {
+        if (rush) addFee(10) else;
+        if (heavy) addFee(4)
+    }
+    """
+    analyzer = FileAnalyzer(get_extensions(['ns']))
+
+    functions = analyzer.analyze_source_code('shipping.kt', source).function_list
+
+    assert [(f.name, f.max_nested_structures) for f in functions] == [('charge', 1)]
 
 
 def test_kotlin_if_after_a_lambda_call_starts_a_new_statement():
