@@ -50,11 +50,19 @@ class _NullableQuestionMark(MemberName):
 def _is_nullable_type(tokens, index, prefix):
     if prefix in ('(', ',', ':'):
         return True
-    # After a modifier or an attribute, only a type has a variable right after its name.
+    # An attribute or a modifier may precede the type. In a ternary such as
+    # "ok ? clone $obj : null", the variable does not end a declaration.
     end = index + 1
     while end < len(tokens) and (tokens[end] == '\\' or tokens[end].isidentifier()):
         end += 1
-    return index + 1 < end < len(tokens) and tokens[end].startswith('$')
+    if end == index + 1:
+        return False
+    if end < len(tokens) and tokens[end] == '&':
+        end += 1
+    if end < len(tokens) and tokens[end] == '...':
+        end += 1
+    return (end < len(tokens) and tokens[end].startswith('$')
+            and _adjacent_php_code(tokens, end, 1) in (',', ')', '=', ';', '{'))
 
 
 @lru_cache(maxsize=1)
