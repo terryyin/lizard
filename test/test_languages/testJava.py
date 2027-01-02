@@ -182,6 +182,48 @@ class Help {
         start = code.index(literal)
         self.assertEqual([('value', (start, start + len(literal)))], observed)
 
+    def test_custom_patterns_keep_their_matches_in_the_original_source(self):
+        class Matches(list):  # An empty list is false.
+            def __call__(self, match):
+                self.append(match)
+                return match.group()
+
+        class Pattern(str):  # Its value looks like the empty default.
+            def __bool__(self):
+                return False
+
+            def __eq__(self, other):
+                return True
+
+            def __ne__(self, other):
+                return False
+
+        for code, pattern, expected in (
+                ('class A {\rvoid f() {} }', r'\r', '\r'),
+                ('// doc\r\n// \\u002a', r'//[^\n]*', '// doc\r'),
+                (r'class\u0020 u002a {}', r'\\u0020 ', r'\u0020 ')):
+            with self.subTest(code=code):
+                matches, matches_without_addition = Matches(), Matches()
+
+                list(JavaReader.generate_tokens(code, '|(?P<custom>' + pattern + ')', matches))
+                list(JavaReader.generate_tokens(code, token_class=matches_without_addition))
+
+                self.assertIn(expected, [match.group('custom') for match in matches])
+                self.assertIs(code, matches[0].string)
+                self.assertIs(code, matches_without_addition[0].string)
+                self.assertIn(expected, JavaReader.generate_tokens(code, Pattern('|' + pattern)))
+
+    def test_escaped_space_before_a_name_like_an_escape(self):
+        result = get_java_function_list(r'class A { void\u0020u0022() {} }')
+        self.assertEqual(['A::u0022'], [f.name for f in result])
+
+    def test_carriage_return_ends_a_line(self):
+        for comment in ('// first', r'// \u0022', r'// \u002a'):
+            with self.subTest(comment=comment):
+                result = get_java_function_list(
+                    'class A { ' + comment + '\r// second\rint x;\nvoid f() {} }')
+                self.assertEqual([4], [f.start_line for f in result])
+
     def test_function_with_throws(self):
         result = get_java_function_list("void fun() throws e1, e2{}")
         self.assertEqual(1, len(result))

@@ -2,8 +2,7 @@
 
 from .cognitive_frames import BODY, BODY_PENDING, HEAD, _IF_LIKE
 from .cognitive_profile import (
-    _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _NULLABLE_TYPE_FOLLOWERS,
-    _is_word)
+    _EXPRESSION_BREAKERS, _NOT_TERNARY_NEXT, _is_word)
 
 
 class _BraceActions(object):
@@ -79,6 +78,9 @@ class _BraceActions(object):
         state = self.state
         if state.pending_ternary == 1:
             state.pending_ternary = 0
+            if token == 'super' and self.profile.super_branches:
+                state.pending_ternary = 2
+                return
             if token in self._not_ternary_next:
                 return
             if self.profile.nullable_types:
@@ -89,7 +91,11 @@ class _BraceActions(object):
                     return
         else:
             state.pending_ternary = 0
-            if token in _NULLABLE_TYPE_FOLLOWERS:
+            if state.prev == 'super':
+                if token not in self.profile.member_access:
+                    return              # ``List<@A(1) ? super T>``
+            elif token in self.profile.nullable_followers or \
+                    token == ':' and self.reader.has_split_name:
                 return
         self._start_ternary()
 
