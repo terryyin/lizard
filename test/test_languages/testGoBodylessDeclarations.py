@@ -1,4 +1,5 @@
 import pytest
+from lizard import FileAnalyzer, get_extensions
 from .testGo import get_go_function_list
 
 
@@ -88,3 +89,14 @@ def test_declaration_with_a_body_is_one_function(signature):
 @pytest.mark.parametrize('ending', ['', '\n', ';', ' // in asm_amd64.s\n'])
 def test_bodyless_declaration_at_end_of_file_is_not_reported(ending):
     assert functions('package p\nfunc e() {}\nfunc asm2()' + ending) == [('e', 2, 2, 1)]
+
+
+# As in plugin/plugin_dlopen.go and internal/syscall/unix/at_solaris.go of Go.
+@pytest.mark.parametrize('source', [
+    'package plugin\nfunc doInit(t []*initTask)\ntype initTask struct {\n}\n',
+    'package unix\nfunc rawSyscall6(trap uintptr) (r1 uintptr)\nconst (\n\tAT_EACCESS = 0x4\n)\n',
+], ids=['type', 'const'])
+def test_outside_extension_drops_a_bodyless_declaration_before_a_last_type_or_const(source):
+    analyzer = FileAnalyzer(get_extensions(['outside']))
+    result = analyzer.analyze_source_code('p.go', source).function_list
+    assert [f.name for f in result] == ['*global*']
