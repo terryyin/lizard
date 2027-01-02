@@ -1,5 +1,5 @@
 import unittest
-from lizard import analyze_file
+from lizard import FileAnalyzer, analyze_file, get_extensions
 from lizard_languages import CLikeReader
 from ..testHelpers import get_cpp_fileinfo, get_cpp_function_list, get_cpp_function_list_with_extension
 
@@ -1499,6 +1499,21 @@ int neighbor() { return 7; }
 
         self.assertEqual(("neighbor", 7), (result[-1].name, result[-1].start_line))
         self.assertEqual(2, len(result))
+
+    def test_custom_operator_without_a_hash_in_template_default(self):
+        class Plus(str):
+            __eq__ = str.__eq__  # Defining only __eq__ removes the hash.
+
+        def mark_operators(tokens, _):
+            return (Plus(token) if token == "+" else token for token in tokens)
+
+        analyzer = FileAnalyzer(get_extensions([mark_operators]))
+
+        result = analyzer.analyze_source_code(
+            "buffer.mm", "template<bool Fits = (2 > 1) + (4 < 5)> struct Buffer { int size() { return 1; } };\n"
+            "int neighbor() { return 7; }\n").function_list
+
+        self.assertEqual([("Buffer::size", 1), ("neighbor", 2)], [(fn.name, fn.start_line) for fn in result])
 
     def test_nested_template_function(self):
         result = get_cpp_function_list("template<typename T> class c { "
