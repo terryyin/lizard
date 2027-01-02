@@ -99,6 +99,79 @@ enum E {
         self.assertEqual(1, len(result))
         self.assertEqual('E::bar', result[0].name)
 
+    def test_declarations_after_annotation_arguments(self):
+        for annotation in ("@pragma('vm:prefer-inline')", "@Deprecated('old') @pragma('a', (1, 2))"):
+            with self.subTest(annotation=annotation):
+                result = get_dart_function_list('''
+class Option {
+  @pragma
+  bool get isSome => value != null;
+  @pragma
+  int? get value { if (a > 0) { return a; } return null; }
+  @pragma
+  final List<int> sizes = const [], counts = const [1, 2];
+  final int a, b;
+  @pragma
+  const Option(this.a, this.b);
+  @pragma
+  set size(int a) => print(a);
+  @pragma
+  Future<int> get later async => 1;
+  @pragma
+  int find(int a, int b) { return a; }
+}
+int last(int a) => a;
+'''.replace('@pragma', annotation))
+                self.assertEqual(
+                    [('Option::isSome', 1, 0, 4, 4), ('Option::value', 2, 0, 6, 6),
+                     ('Option::size=', 1, 1, 13, 13), ('Option::later', 1, 0, 15, 15),
+                     ('Option::find', 1, 2, 17, 17), ('last', 1, 1, 19, 19)],
+                    [(f.name, f.cyclomatic_complexity, f.parameter_count, f.start_line, f.end_line) for f in result])
+
+    def test_operator_in_a_field_after_annotation_arguments(self):
+        for value in ('width < height', 'one << 2', 'a < b && c > d', '() { if (a == b) return c < d; return e; }'):
+            with self.subTest(value=value):
+                result = get_dart_function_list('''
+class Q {
+  @A(1) static final x = @value;
+  int n(int a) { return a; }
+}
+@A(1) final z = @value;
+int last(int a) => a;
+'''.replace('@value', value))
+                self.assertEqual(
+                    [('Q::n', 1, 4, 4), ('last', 1, 7, 7)],
+                    [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in result])
+
+    def test_arrow_without_a_readable_getter_keeps_the_next_functions(self):
+        getter, case = '@A(1) get %s => w < h;', 'static final f = m[k] ?? switch (k) { A(b: 1) %s, _ => false };'
+        names = ('$', '$small', 'small$', '$async', '$small async', '$get async')
+        guards = ('when c => w < h', 'when w < h => c', 'when get! => w < h', 'when get && async => w < h',
+                  'when get is async => w < h', 'when get as async => w < h', 'as B => w < h',
+                  '&& final get when async => w < h')
+        for member in [getter % name for name in names] + [case % guard for guard in guards]:
+            with self.subTest(member=member):
+                result = get_dart_function_list('''
+class Q {
+  %s
+  int n(int a) { return a; }
+}
+int last(int a) { return a; }
+''' % member)
+                self.assertEqual(
+                    [('Q::n', 1, 4, 4), ('last', 1, 6, 6)],
+                    [(f.name, f.cyclomatic_complexity, f.start_line, f.end_line) for f in result])
+
+    def test_directive_before_an_annotation_forgives_its_declaration(self):
+        for declaration in ('int get size => 1;', 'int size() => 1;'):
+            with self.subTest(declaration=declaration):
+                result = get_dart_function_list('''
+// #lizard forgives
+@A(1) %s
+@A(1) int get next => 2;
+''' % declaration)
+                self.assertEqual(['next'], [f.name for f in result])
+
     def test_extension_method_stays_unqualified(self):
         result = get_dart_function_list('''
 extension on int {
