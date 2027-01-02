@@ -9,6 +9,8 @@ The code borrows heavily from implementation of Nesting Depth extension
 originally written by Mehrdad Meh and Terry Yin.
 """
 
+from functools import partial
+
 from lizard import FunctionInfo
 from lizard_languages.code_reader import CodeStateMachine
 from .indented_structures import count_indented_structures
@@ -70,9 +72,12 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
     def __init__(self):
         super(LizardExtension, self).__init__(None)
         self._if_head = False
+        self._guard_body = None
         self._continuation = False
         self._aliases = {}
+        self._template_opening = None
         self._block_closers = frozenset()
+        self._starts_match_arm = None
         self._set_structure_keywords(self.structures)
 
     def __call__(self, tokens, reader=None):
@@ -86,24 +91,31 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             return self._read_interpolations(tokens, reader)
         if hasattr(reader, 'implied_semicolons'):
             return self._unterminated_statements(tokens, reader)
+        if getattr(reader, 'functions_end_without_token', False):
+            return self._unterminated_functions(tokens, reader)
         return super(LizardExtension, self).__call__(tokens, reader)
 
     def _start_file(self, reader):
         super(LizardExtension, self)._start_file(reader)
         self._if_head = False
+        self._guard_body = getattr(reader, 'guard_body', None)
         self._reuse_if_for_else = getattr(reader, 'reuse_if_for_plain_else', False)
         self._aliases = getattr(reader, 'structure_aliases', None)
+        self._template_opening = getattr(reader, 'template_opening', None)
         self._block_closers = getattr(reader, 'alternative_ends', ())
+        self._starts_match_arm = getattr(reader, 'starts_match_arm', None)
         structures = getattr(reader, 'nested_structure_keywords', self.structures)
         if structures is not self._structure_keywords:
             self._set_structure_keywords(structures)
+        if self._starts_match_arm:
+            self._global_tokens |= {'=>'}
 
     def _set_structure_keywords(self, structures):
         self._structure_keywords = structures
         self._matching_structure_keywords = self.matching_structures & structures
         # The tokens that _state_global reads; it skips the others.
         self._global_tokens = frozenset(structures) | frozenset((
-            '{', ';', '}', 'else', '.', '?.'))
+            '{', ';', '}', '${', 'else', '.', '?.'))
 
     def _unterminated_statements(self, tokens, reader):
         """JavaScript ends a statement without a ';' too: read a ';'
@@ -118,6 +130,37 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
                 self._state(';')
             self._state(token)
             yield token
+
+    def _unterminated_functions(self, tokens, reader):
+        """`g <- function(x) if (x) 1` ends without a token that closes the
+        `if`. Each function counts its own structures, so set those of the
+        enclosing function aside, with the head that the function is in."""
+        self._start_file(reader)
+        context, enclosing, function = self.context, [], None
+        for token in tokens:
+            if context.current_function is not function:
+                function = context.current_function
+                self._change_function(enclosing, token, reader)
+            self._state(token)
+            yield token
+
+    def _change_function(self, enclosing, token, reader):
+        """Several functions can end before one token."""
+        depth = len(self.context.stacked_functions)
+        while len(enclosing) > depth:
+            self.structure_piles, head = enclosing.pop()
+            if head:
+                self._state, self.br_count = head
+            elif token in (',', ')', ']') and reader.previous_code_token != '}':
+                self._state = self._state_global
+            else:  # As after a block, also for an `else` of the enclosing function.
+                self._state = self._block_ending
+        if len(enclosing) < depth:
+            head = (self._state, self.br_count) if self.br_count else None
+            enclosing.append((self.structure_piles, head))
+            self.structure_piles = [0]
+            if head:
+                self._state, self.br_count = self._state_global, 0
 
     def _indented_structures(self, tokens, reader):
         self.context = reader.context
@@ -137,8 +180,12 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             if token == '}':
                 self._pop_scope()
             self._state = self._block_ending
+        elif token == '=>':
+            self._end_earlier_arms(token)
         elif token in ('.', '?.'):
             self._state = self._member_name
+        elif token == self._template_opening:
+            self._state = self._template_expression
         elif token in self._structure_keywords and not getattr(token, 'is_member_name', False):
             self._start_structure(token)
 
@@ -149,6 +196,8 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             return
         if self._aliases:
             token = self._aliases.get(token, token)
+        if self._starts_match_arm and token == 'if':
+            self._end_earlier_arms(token)
         if token in self._block_closers:
             self._state_global('}')
         elif token == 'else':
@@ -160,11 +209,21 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
                              and not self.structure_piles[-1])
             self._state = self._in_if_expression_head if self._open_if else self._in_structure_head
 
+    def _template_expression(self, token):
+        """Skip the code in a template literal, which is one token, and its }."""
+        if token == '}':
+            self._state = self._state_global
+
     def _member_name(self, token):
         """A member named like a structure, promise.catch(f), is not one."""
         self._state = self._state_global
         if token not in self._structure_keywords:
             self._state(token)
+
+    def _end_earlier_arms(self, token):
+        """The guard of a match arm has no block. Its level ends when the next arm starts."""
+        if self.structure_piles[-1] and self._starts_match_arm(token):
+            self.structure_piles[-1] = 0
 
     def _after_else(self, token):
         """Continue an `else if` chain or reuse an open `if` for plain `else`."""
@@ -172,7 +231,7 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             token = self._aliases.get(token, token)
         if self._open_if:
             self._open_if = False
-            if token not in ('if', '(', '->') and token not in self._branch_ends:
+            if token not in ('if', '(', '->'):
                 self._state = self._state_global
                 self._state(token)
                 return
@@ -200,8 +259,18 @@ class LizardExtension(StructureScopes):  # pylint: disable=R0903
             self._state = self._after_head
         elif self._block_closers and token == ':':
             self._after_head(token)
+        elif self._guard_body and self._if_head and token == ')':
+            self._state = partial(self._in_guard, self._guard_body(self.context, self._global_tokens))
         else:
             self._state = self._state_global
+            self._state(token)
+
+    def _in_guard(self, guard, token):
+        """Read a ';' where an unbraced guard ends before the next `if`."""
+        if not guard.reads(token):
+            self._state = self._state_global
+            if guard.ends_before(token):
+                self._state(';')
             self._state(token)
 
     def _after_head(self, token):

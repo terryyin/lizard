@@ -32,9 +32,11 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
     language_names = ['scala']
     interpolation_braces = INTERPOLATION_OPEN, INTERPOLATION_CLOSE
     reuse_if_for_plain_else = True
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'finally'))
 
     # Separated condition categories
-    _control_flow_keywords = {'if', 'for', 'while', 'catch', 'do'}
+    _control_flow_keywords = {'if', 'for', 'while', 'catch'}
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}  # Pattern matching
     _ternary_operators = set()

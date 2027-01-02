@@ -15,6 +15,7 @@ class RReader(CodeReader, ScriptLanguageMixIn):
     ext = ['r', 'R']
     language_names = ['r', 'R']
     keeps_spaces = True
+    functions_end_without_token = True
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'else if', 'for', 'while', 'repeat', 'switch',
@@ -45,13 +46,18 @@ class RReader(CodeReader, ScriptLanguageMixIn):
 
     @property
     def previous_code_token(self):
-        tokens = self.parallel_states[0].recent_tokens
-        return next((token for token, _ in reversed(tokens) if not token.isspace()), None)
+        return self.parallel_states[0].previous_code_token
 
     def preprocess(self, tokens):
-        """Preprocess tokens - for now just pass them through."""
+        """Offer each token to the function body that it may end, before
+        any counter charges it. The states never see a line break."""
+        states = self.parallel_states[0]
         for token in tokens:
+            if states.can_end and (token == '\n' or not token.isspace() and token[0] != '#'):
+                states.end_bodies_before(token)
             yield token
+        # Before an extension ends the current function itself.
+        states.statemachine_before_return()
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
@@ -59,6 +65,8 @@ class RReader(CodeReader, ScriptLanguageMixIn):
         # R-specific token patterns. The raw-string alternative is one token
         # and must precede generic strings, which stop at the first quote.
         r_patterns = (
+            # The end of a name with a keyword, as in is.function
+            r"|\.\.*(?:if|else|for|while|repeat|function)\b[\w.]*"
             r"""|[rR](?P<rq>["'])(?P<rd>-*)(?:\(.*?\)|\[.*?\]|\{.*?\}|\|.*?\|)(?P=rd)(?P=rq)"""
             r"|`(?:\\.|[^`\\])*`"  # Backtick-quoted identifiers
             r"|<-"          # Assignment operator <-
@@ -68,13 +76,39 @@ class RReader(CodeReader, ScriptLanguageMixIn):
             r"|\.\.\."      # Ellipsis for variable arguments
             r"|:::"         # Internal namespace operator (must come before ::)
             r"|::"          # Namespace operator
+            # The start of a name with a keyword, as in else.expr
+            r"|if\.[\w.]*|else\.[\w.]*|for\.[\w.]*|while\.[\w.]*|repeat\.[\w.]*|function\.[\w.]*"
         )
+        # Most tokens are blanks and names, so they come before the common patterns.
+        frequent_patterns = r"|[^\S\n]+|[\n(),{}]|[^\W\d]\w*"
 
         return ScriptLanguageMixIn.generate_common_tokens(
             source_code,
-            r_patterns + addition,
+            r_patterns + addition + frequent_patterns,
             token_class
         )
+
+
+_OPENING_BRACKETS = frozenset('([{')
+_CLOSING_BRACKETS = frozenset(')]}')
+_BODY_ENDS = _CLOSING_BRACKETS.union(',;')
+_DECLARATIONS = frozenset(('function', '\\'))
+# A line break after the backslash of a lambda is part of its token.
+_HEADERS = _DECLARATIONS.union(RReader.branch_headers, ('\\\n',))
+# The body states only record the other tokens.
+_STRUCTURE_TOKENS = _OPENING_BRACKETS | _CLOSING_BRACKETS | _DECLARATIONS | {'if', 'else'}
+
+
+class _Body:
+    """The body of a function that is still open."""
+
+    def __init__(self, function, depth, names, forgive):
+        self.function = function
+        self.depth = depth          # Number of brackets open around the function
+        self.names = names          # Other names of the function: `a <- b <- function`
+        self.forgive = forgive      # The waiting directive of the enclosing function
+        self.has_braces = False    # Whether the body starts with a brace that is still open
+        self.open_ifs = 0           # `if`s outside brackets that can take an `else`
 
 
 class RStates(RDeclarationMixin, CodeStateMachine):
@@ -83,132 +117,186 @@ class RStates(RDeclarationMixin, CodeStateMachine):
     def __init__(self, context):
         super(RStates, self).__init__(context)
         self.recent_tokens = deque(maxlen=MAX_RECENT_TOKENS)  # With their lines, to find function names
-        self.brace_count = 0  # Track brace nesting for function bodies
-        self.in_braced_function = False  # Track if current function uses braces
-        self.additional_function_names = []  # Store additional names for multiple assignment
+        self.can_end = False  # Whether the next token may be outside the innermost body
+        self._bodies = []  # Innermost last
+        self._brackets = []  # The open ones. 'header' stands for the '(' of a header.
+        self._closed_header = False  # Whether the last closed bracket was a header
+        self._line_ended = False  # Only an `else` continues the statement of the last line
+        # After a number and an `else` in one token, `1Lelse`: the body with
+        # the `if`, or True when that `if` is not in a body.
+        self._after_else = None
         self._parameter_depth = 0
         self._parameter_tokens = []
 
+    @property
+    def previous_code_token(self):
+        return next((token for token, _ in reversed(self.recent_tokens) if not token.isspace()), None)
+
     def _state_global(self, token):
         """Global state - looking for function definitions."""
+        if token not in _STRUCTURE_TOKENS:
+            self._record_recent_token(token)
+            return
+        self._follow_brackets(token)
         self._record_recent_token(token)
-
-        if token in ('function', '\\'):
+        if token in _DECLARATIONS:
             self._start_declaration(allow_anonymous=True)
 
-    def _end_enclosing_for_nested_declaration(self):
-        """Close the enclosing function before entering a nested declaration."""
-        self.context.end_of_function()
-        self.brace_count = 0
-        self.in_braced_function = False
+    def _follow_brackets(self, token):
+        if token == '(':
+            previous = self.last_token
+            if previous is not None and previous.isspace():
+                previous = self.previous_code_token
+            self._brackets.append('header' if previous in _HEADERS else token)
+        elif token in _OPENING_BRACKETS:
+            self._brackets.append(token)
+        elif token in _CLOSING_BRACKETS and self._brackets:
+            self._closed_header = self._brackets.pop() == 'header'
+
+    def _start_body(self, token):
+        """The first token of the body tells how it ends."""
+        if not token.isspace():
+            self._bodies[-1].has_braces = token == '{'
+            self.can_end = token != '{'
+            self._find_else_after_number(token)
+            self._state = self._function_body
+        self._function_body(token)
 
     def _function_body(self, token):
-        """In function body - track complexity and nested functions."""
-        # Note: Complexity conditions are automatically counted by the framework
-        # based on reader.conditions, so we don't need to manually count them here
+        """In function body - track where it ends and nested functions.
 
-        # Continue tracking tokens even in function body for nested function detection
+        The framework counts the conditions."""
+        if token not in _STRUCTURE_TOKENS:
+            self.recent_tokens.append((token, self.context.current_line))
+            return
+        self._follow_brackets(token)
         self._record_recent_token(token)
+        body = self._bodies[-1]
+        if len(self._brackets) == body.depth:
+            if token == '}' and body.has_braces:
+                body.has_braces = False
+                self.can_end = True
+                self._state = self._check_right_assignment
+            elif token == 'if':
+                body.open_ifs += 1
+            elif token == 'else':
+                body.open_ifs -= 1
+        # A function without a name belongs to the one around it.
+        if token in _DECLARATIONS:
+            self._start_declaration(allow_anonymous=False)
 
-        # Track braces
-        if token == '{':
-            if self.brace_count == 0:
-                self.in_braced_function = True
-            self.brace_count += 1
-        elif token == '}':
-            self.brace_count -= 1
-            if self.brace_count == 0 and self.in_braced_function:
-                # End of braced function
-                self._end_current_function()
-                return
+    def _open_body(self, other_names):
+        """The enclosing function keeps the directive that waits for its end."""
+        waiting = None
+        if self._bodies:
+            waiting, self.context.forgive = self.context.forgive, False
+        self._bodies.append(_Body(self.context.current_function, len(self._brackets), other_names, waiting))
+        self.can_end = False
 
-        # Handle nested functions - treat them as separate functions
-        if token in ('function', '\\'):
-            if self._start_declaration(
-                allow_anonymous=False,
-                before_start=self._end_enclosing_for_nested_declaration,
-            ):
-                return
+    def end_bodies_before(self, token):
+        """End the bodies that `token`, a line break or code, is not part of."""
+        while self.can_end and self._ends_body(token):
+            self._end_function()
+        if token != '\n' or not self.can_end:
+            self._line_ended = False
+            self._after_else = None
+        if token != '\n' and self.can_end:
+            self._find_else_after_number(token)
 
-        # For single-line functions without braces, end at newline
-        elif token == '\n' and not self.in_braced_function:
-            self._end_current_function()
+    def _find_else_after_number(self, token):
+        """The `else` in `1Lelse` ends the bodies inside its `if`."""
+        if token.endswith('else') and self._starts_with_digit(token):
+            body = next((body for body in reversed(self._bodies)
+                         if body.open_ifs and body.depth == len(self._brackets)), None)
+            if body:
+                body.open_ifs -= 1
+            self._after_else = body or True
 
-    def _end_current_function(self):
-        """End the current function and reset state."""
-        # Check if this might be a right assignment case
-        # We need to temporarily not end the function to see if there's a right assignment
-        self._state = self._check_right_assignment
-        self.brace_count = 0
-        self.in_braced_function = False
+    def _ends_body(self, token):
+        body = self._bodies[-1]
+        if len(self._brackets) > body.depth:
+            return False
+        if self._after_else:
+            return body is not self._after_else
+        if token in ('\n', '?'):
+            # Comment lines must not push out the last code token.
+            while self.recent_tokens[-1][0].isspace():
+                self.recent_tokens.pop()
+            previous = self.recent_tokens[-1][0]
+            # A header needs a body, also on the next line.
+            if (previous in _HEADERS or previous == ')' and self._closed_header
+                    or not RReader.ends_branch(previous, token)):
+                return False
+            if token == '?':  # It binds weaker than a function.
+                return True
+            # Inside parentheses, a line break is a space.
+            if self._brackets and self._brackets[-1] != '{':
+                return False
+            # Outside braces, an `else` cannot start a line.
+            self._line_ended = body.open_ifs > 0 and bool(self._brackets)
+            return not self._line_ended
+        if token == 'else':
+            return not body.open_ifs
+        return self._line_ended or token in _BODY_ENDS
+
+    def _end_function(self):
+        """End the innermost function, once for each of its names."""
+        body = self._bodies.pop()
+        if self._state in (self._function_params, self._read_params):
+            self.fold_into_enclosing_function()  # The file ends in the declaration.
+            body.names = ()
+        else:
+            if self.context.forgive is True:
+                body.names = ()  # The directive is for all names.
+            self.context.end_of_function()
+        self._leave_body(body)
+
+    def _leave_body(self, body):
+        """Go back to the enclosing function after `body`, whose function has ended."""
+        function = body.function
+        for name in body.names:
+            self.context.push_new_function(name)
+            self.context.current_function.cyclomatic_complexity = function.cyclomatic_complexity
+            self.context.current_function.forgiven_metrics = function.forgiven_metrics
+            self.context.current_function.start_line = function.start_line
+            self.context.current_function.end_line = function.end_line
+            self.context.end_of_function()
+        self._state = self._state_global
+        self.can_end = False
+        if self._bodies:
+            self._state = self._function_body
+            self.can_end = not self._bodies[-1].has_braces
+            self.context.forgive = body.forgive
+            self.context.current_function.end_line = function.end_line
 
     def _check_right_assignment(self, token):
-        """Check if there's a right assignment after function end."""
-        # Skip whitespace and comments
-        if token.isspace() or token == '\n' or token.startswith('#'):
-            return
-
-        # Look for right assignment operator
+        """After the closing brace: `->` names the function, and another
+        operator continues its body."""
         if token == '->':
+            self.can_end = False
             self._state = self._read_right_assignment_name
-            return
-
-        # If we encounter anything else, this is not a right assignment
-        # End the function and create additional functions for multiple assignments
-        self._finalize_function_with_multiple_assignments()
-        self._state = self._state_global
-        self._state_global(token)
-
-    def _finalize_function_with_multiple_assignments(self):
-        """End the current function and create additional functions for multiple assignments."""
-        # Get the current function's information before ending it
-        current_func = self.context.current_function
-
-        # End the current function
-        self.context.end_of_function()
-
-        # Create additional function entries for multiple assignments
-        if self.additional_function_names and current_func:
-            for func_name in self.additional_function_names:
-                # Create a new function with the same complexity and line info
-                self.context.restart_new_function(func_name)
-                # Copy the complexity from the original function
-                if hasattr(current_func, 'cyclomatic_complexity'):
-                    self.context.current_function.cyclomatic_complexity = current_func.cyclomatic_complexity
-                # Set the same line range
-                self.context.current_function.start_line = current_func.start_line
-                self.context.current_function.end_line = current_func.end_line
-                # End this function immediately
-                self.context.end_of_function()
-
-        # Clear the additional names
-        self.additional_function_names = []
+        elif not token.isspace():
+            self._state = self._function_body
+            self._function_body(token)
 
     def _read_right_assignment_name(self, token):
         """Read the function name after right assignment operator."""
-        # Skip whitespace
-        if token.isspace() or token == '\n':
+        if token.isspace():
             return
-
-        # This should be the function name
         if is_r_identifier_token(token):
-            # Update the current function's name
-            if self.context.current_function:
-                self.context.current_function.name = token
-
-            # End the function and create additional functions for multiple assignments
-            self._finalize_function_with_multiple_assignments()
-            self._state = self._state_global
-            return
-
-        # If we get something unexpected, treat as anonymous function
-        self._finalize_function_with_multiple_assignments()
-        self._state = self._state_global
-        self._state_global(token)
+            self.context.current_function.name = token
+            self._end_function()
+        else:
+            self._end_function()
+            self._state(token)
 
     def statemachine_before_return(self):
         """Called when processing is complete - end any open functions."""
-        if self._state in [self._function_body, self._check_right_assignment, self._read_right_assignment_name]:
-            # End any open function and process multiple assignments
-            if hasattr(self.context, 'current_function') and self.context.current_function:
-                self._finalize_function_with_multiple_assignments()
+        if self._bodies and self.context.current_function is not self._bodies[-1].function:
+            # After a generated-code marker, -Eoutside has ended the innermost
+            # function instead of the global one.
+            self._leave_body(self._bodies.pop())
+            self.statemachine_before_return()
+            self.context.end_of_function()
+        while self._bodies:
+            self._end_function()
