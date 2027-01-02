@@ -41,13 +41,11 @@ class FunctionSignature(SwiftLikeStates):
         'actual', 'context', 'import', 'package',
     } | _ACCESSORS | _ACCESSOR_MODIFIERS
 
-    def __init__(self, context):
-        super().__init__(context)
-        self._parameters = None
-        self._trailing_comma = False
-        self._type_depth = 0
-        self._type_annotated = False
-        self._accessor_name = None
+    _parameters = None
+    _trailing_comma = False
+    _type_depth = 0
+    _type_annotated = False
+    _accessor_name = None
 
     def _start_header(self):
         self._parameters = None
@@ -91,7 +89,8 @@ class FunctionSignature(SwiftLikeStates):
             self._state = self._after_receiver_annotation_name
 
     def _after_receiver_annotation_name(self, token):
-        if token == ".":
+        # A colon follows the target in `@receiver:Ann` and `@receiver:[Ann]`.
+        if token in (".", ":"):
             self._state = self._receiver_annotation
         elif token == "(":
             self.next(self._receiver_annotation_arguments, token)
