@@ -34,6 +34,9 @@ _AFTER_NULLABLE_OPERAND = frozenset((')', ']', '}', '>', ',', ';', ':', '?', '??
 _QUESTION_AFTER_TYPE_OR_BLOCK = re.compile(r'(?:>|\*/)\s*\?(?![?.])')
 _LINE_COMMENT = re.compile(r'//[^\n]*')
 _QUESTION_AFTER_SPACE = re.compile(r'\s*\?(?![?.])')
+# A name with `$` is more than one token and does not match.
+# In `get is async`, `get as async` and `get when async`, `get` is a variable.
+_ENDS_IN_GETTER = re.compile(r'(?:^|[^$] )get (?!(?:is|as|when) async$)[^\W\d]\w*(?: async)?$')
 
 
 class DartReader(CLikeReader):
@@ -321,6 +324,15 @@ class DartStates(CLikeStates):  # pylint: disable=R0903
             self._state = self._state_initialization_list
             return
         super(DartStates, self)._state_dec_to_imp(token)
+
+    def _state_old_c_params(self, token):
+        if token == '=>' and _ENDS_IN_GETTER.search(' '.join(self._saved_tokens[-3:])):
+            # `@Deprecated('') int get size => 1;`: the words were a declaration.
+            self._state = self._state_global
+            for saved in self._saved_tokens + [token]:
+                self._state(saved)
+            return
+        super(DartStates, self)._state_old_c_params(token)
 
     def _state_initialization_list(self, token):
         # Replace C++ init-list: at depth zero until '{', '=>', or ';'.
