@@ -41,13 +41,11 @@ class FunctionSignature(SwiftLikeStates):
         'actual', 'context', 'import', 'package',
     } | _ACCESSORS | _ACCESSOR_MODIFIERS
 
-    def __init__(self, context):
-        super().__init__(context)
-        self._parameters = None
-        self._trailing_comma = False
-        self._type_depth = 0
-        self._type_annotated = False
-        self._accessor_name = None
+    _parameters = None
+    _trailing_comma = False
+    _type_depth = 0
+    _type_annotated = False
+    _accessor_name = None
 
     def _start_header(self):
         self._parameters = None

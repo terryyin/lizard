@@ -22,8 +22,14 @@ class KotlinStates(FunctionSignature):  # pylint: disable=R0902,R0903
     def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None,
                  expression_bodies=None):
         super().__init__(context)
-        self._in_when_cases = in_when_cases
+        # Each `{` creates a state. Setting the signature fields here saves
+        # a second constructor call.
+        self._parameters = None
+        self._trailing_comma = False
+        self._type_depth = 0
+        self._type_annotated = False
         self._accessor_name = None
+        self._in_when_cases = in_when_cases
         self._accessor_declaration_scope = (
             accessor_declaration_scope or context.global_pseudo_function
         )
