@@ -161,8 +161,6 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-097#ruby-inline-modifier-before-end at `d255622d`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 - Execution: SEED-091#pr-820-go-if-initializers at `13e97311`. [Account and evidence at ODF-550](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-550.md#evidence-2026-12-27-lizard-odf-550). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 
-- Response: SEED-105#shared-timing-series-runner at `d5d0b4b6` adds one shared command, `timing_series.py`. Its first real series settled a 3% gate on the busy shared host in 79 minutes, with 12 launches kept and 13 replaced for load. Still to observe: in the next three timed qualifications no session writes its own driver, load check or replacement rule, and no two series overlap.
-
 - Execution: SEED-102#go-declaration-without-body at `d38d8152`
   - Timestamp: 2026-12-27T15:31:25+08:00
   - Tool: Claude Code
@@ -256,6 +254,8 @@ Source recovery: `2813a074e3be6a2d45a54d89dd178f392d9bb3a9:DearDough.md`.
 - Execution: SEED-091#pr-774-optional-recursion at `8aa0baeb`. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-557.md#evidence-2026-12-27-lizard-odf-557). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 - Execution: SEED-091#pr-822-condition-block-nesting at `5e31b82e`. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-557.md#evidence-2026-12-27-lizard-odf-557). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
 - Execution: SEED-091#pr-820-go-if-initializers at `13e97311`. [Account and evidence at ODF-557](https://github.com/terryyin/open-dough/blob/54445a8fc0d485f8d6336a41ee9d60e9f8f1abef/docs/maintainer/findings/ODF-557.md#evidence-2026-12-27-lizard-odf-557). Source recovery: `985e59e7f5473ad83031c70dca00fd1ef84c8970:DearDough.md`.
+
+- Response: SEED-105#shared-timing-series-runner at `d5d0b4b6` adds one shared command, `timing_series.py`. Its first real series settled a 3% gate on the busy shared host in 79 minutes, with 12 launches kept and 13 replaced for load. Still to observe: in the next three timed qualifications no session writes its own driver, load check or replacement rule, and no two series overlap.
 
 ## ODF-516 — An oversized-file edit reached delivery without a reorganization decision
 
