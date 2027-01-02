@@ -10,8 +10,18 @@ from .code_reader import CodeStateMachine
 from .swift_states import SwiftLikeStates, SwiftParameterList, is_identifier
 
 
-class ParameterList(SwiftParameterList):
+class ParameterList(SwiftParameterList):  # pylint: disable=R0902
     """Name a Kotlin parameter from its declaration, not from an annotation."""
+
+    # A type can start after one of these, as in `as () -> Unit`.
+    _BEFORE_TYPE = {'as', 'as?', 'is', '<', ',', '->', '.', ':'}
+
+    def __init__(self, context):
+        super().__init__(context)
+        self.when_groups = []
+        self._closed_group = None
+        self._before_type = False
+        self._annotated = False
 
     def _read_name(self, token, previous):
         if token == ':':
@@ -23,6 +33,42 @@ class ParameterList(SwiftParameterList):
         elif self.comma is not None and not self.angles and not self.context.current_function.name:
             # Anonymous functions may omit the type after a parameter name.
             self._start_parameter(None)
+
+    def count_when_arms(self, token, previous):
+        """Count the arms after the first of each `when` in a default value.
+
+        A default value is parameter text and starts no function, so the
+        states that read a `when` in a body cannot read it."""
+        groups = self.when_groups
+        closed, self._closed_group = self._closed_group, None
+        starts_type = self._starts_type(token, previous)
+        if token == 'when':
+            groups.append(token)
+        elif token == '{' and groups[-1] == 'when':
+            groups[-1] = 'first arm'
+        elif token in ('(', '{'):
+            groups.append('type' if starts_type else token)
+        elif token in (')', '}'):
+            self._closed_group = groups.pop()
+        elif token == '->' and closed != 'type':
+            # Not the arrow of a function type, so no annotated type is open.
+            self._annotated = False
+            if groups[-1] == 'next arm':
+                self.context.add_condition()
+            elif groups[-1] == 'first arm':
+                groups[-1] = 'next arm'
+
+    def _starts_type(self, token, previous):
+        """Tell if a `(` can start a function type. If in doubt, it can."""
+        before_type = self._before_type
+        self._before_type = token in self._BEFORE_TYPE or (
+            before_type and token in ('in', 'out', 'suspend'))
+        # `@Tag(1)` and `context(Scope)` can come before the type.
+        if token == '{':
+            self._annotated = False
+        elif (before_type and token == '@') or (previous == 'context' and token == '('):
+            self._annotated = True
+        return token == '(' and (before_type or self._annotated)
 
 
 class FunctionSignature(SwiftLikeStates):
@@ -73,6 +119,12 @@ class FunctionSignature(SwiftLikeStates):
         elif self._type_depth == 0:
             self._type_annotated = self.last_token == '@' or (
                 self._type_annotated and '.' in (token, self.last_token))
+
+    def _function_dec(self, token):
+        super()._function_dec(token)
+        parameters = self._parameters
+        if parameters and (token == 'when' or parameters.when_groups):
+            parameters.count_when_arms(token, self.last_token)
 
     def _receiver_type_end(self, token):
         # In `fun String.f()` and `fun List<T>?.f()`, the name read so far
