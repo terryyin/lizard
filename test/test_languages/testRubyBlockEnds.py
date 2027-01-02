@@ -116,7 +116,7 @@ end
             [('wait', 2, 9), ('drain', 11, 15), ('last', 17, 19)],
             [(f.name, f.start_line, f.end_line) for f in result])
 
-    def test_case_and_until_add_the_same_metrics_as_before(self):
+    def test_case_and_until_add_their_metrics(self):
         code = '''
 def route(kind, n)
   case kind
@@ -132,7 +132,7 @@ end
         analyzer = FileAnalyzer(get_extensions(['cognitive', 'nd', 'ns']))
         result = analyzer.analyze_source_code('a.rb', code).function_list
         self.assertEqual(
-            [('route', 2, 11, 4, 2, 1, 0)],
+            [('route', 2, 11, 4, 2, 1, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
               f.cognitive_complexity, f.max_nesting_depth,
               f.max_nested_structures) for f in result])

@@ -30,6 +30,7 @@ def test_conditions_in_separate_arguments_or_brackets_are_siblings(statement):
     ('f(x ? [a, b ? 1 : 2] : 3, c ? 4 : 5)', 2),
     ('(a ? b : c) ? 1 : 2', 2),
     ('x ? (y ? f(a, b ? 1 : 2) : 3) : 4', 3),
+    ('x unless g(f(a ? 1 : 2, b ? 3 : 4) ? 5 : 6, c ? 7 : 8)', 3),
 ])
 def test_a_condition_inside_another_one_nests(statement, depth):
     assert statement_depth(statement) == depth
@@ -42,7 +43,6 @@ def test_a_condition_inside_another_one_nests(statement, depth):
     'x if f(a ? 1 : 2, b ? 3 : 4)',
     'x if f a, b ? 1 : 2',
     'f(a ? 1 : 2) if b ? 3 : 4',
-    'x unless g(f(a ? 1 : 2, b ? 3 : 4) ? 5 : 6, c ? 7 : 8)',
 ])
 def test_a_modifier_covers_all_of_its_statement_and_no_more(statement):
     assert statement_depth(statement) == 2

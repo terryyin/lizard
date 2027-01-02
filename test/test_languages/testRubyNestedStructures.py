@@ -43,6 +43,26 @@ def test_only_enclosing_structures_add_a_level(statement, expected):
     assert structures(statement) == expected
 
 
+@pytest.mark.parametrize('statement, expected', [
+    ('unless ready\n    wait\n  end', (1, 1)),
+    ('unless ready\n    wait\n  else\n    run if fast\n  end', (2, 2)),
+    ('until ready\n    wait unless fast\n  end', (2, 2)),
+    ('until ready do wait end', (1, 1)),
+    ('unless a\n    until b\n      unless c\n        run\n      end\n    end\n  end', (3, 3)),
+    ('wait unless ready', (1, 1)),
+    ('(wait unless ready) until done', (2, 2)),
+    ('wait unless ready; run until done', (1, 1)),
+    ('begin\n    wait if slow\n  end until ready', (2, 2)),
+    ('state = unless ready then slow ? 1 : 2 end', (2, 1)),
+    ('until (slow ? a : b)\n    wait\n  end', (2, 1)),
+    ('jobs.unless; jobs.until', (0, 0)),
+])
+def test_unless_and_until_nest_like_if_and_while(statement, expected):
+    function = analyze_nesting(statement, ['nd', 'ns'])
+
+    assert (function.max_nesting_depth, function.max_nested_structures) == expected
+
+
 @pytest.mark.parametrize('extensions', [['nd', 'ns'], ['ns', 'nd']])
 def test_depth_and_structures_are_measured_together(extensions):
     function = analyze_nesting('jobs.each do |job|\n    job ? 1 : 2 if a\n    b ? c ? 1 : 2 : 3\n  end', extensions)
