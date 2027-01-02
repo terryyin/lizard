@@ -29,6 +29,15 @@ class TestRFunctionNames(unittest.TestCase):
             ('n <- 10\na.x <- .b <- c <- function() {\n  1\n}\n', ['a.x', '.b', 'c']),
         ])
 
+    def test_super_assignment_names_the_function(self):
+        self.check_names([
+            ('h <<- function(y) y\nafter <- function(x) x\n', ['h', 'after']),
+            ('h<<-function(y) y\n', ['h']),
+            ('h <<-  # cached\n  function(y) y\n', ['h']),
+            ('a.x <<- .b <- c <<- function() {\n  1\n}\n', ['a.x', '.b', 'c']),
+            ('f <- function(x) {\n  if (x < 0) .onResume <<- function() NULL\n}\n', ['.onResume', 'f']),
+        ])
+
     def test_is_function_call_is_not_a_declaration(self):
         self.check_names([
             ('f <- function(x) {\n  y <- is.function(x)\n  y\n}\n', ['f'])])
