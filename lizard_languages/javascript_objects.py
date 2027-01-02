@@ -1,7 +1,7 @@
 """JavaScript object members and computed names."""
 
 from .javascript_class_members import JavaScriptClassMembersMixin
-from .javascript_expression import active_js_state
+from .javascript_expression import active_js_state, parameter_group
 from .javascript_object_entry import JavaScriptObjectEntryMixin
 from .typescript_signatures import ArrowParameterOpen
 
@@ -101,9 +101,11 @@ class JavaScriptObjectsMixin(JavaScriptObjectEntryMixin, JavaScriptClassMembersM
                 self._consume_generic_type_params()
             return True
         elif token == '(':
-            if self._prev_token in ('.', 'new') or self.last_token == ')':
+            if (self._prev_token in ('.', 'new') or self.last_token == ')'
+                    or self._case_block and not parameter_group(self.last_token)):
                 # Calls, including calls through a grouped value, own
-                # their arguments and closing parenthesis.
+                # their arguments and closing parenthesis.  A block has no
+                # methods, so there a "(" after any operand is a call.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True

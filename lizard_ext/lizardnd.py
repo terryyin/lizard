@@ -180,7 +180,8 @@ class LizardExtension(object):  # pylint: disable=R0903
                         continue
                     else:
                         context.open_block()
-                elif token == '${' and context.current_function in recovered_groups:
+                elif token == '${' and grouped_owner:
+                    # The closing brace ends the interpolation, even outside a recovered group.
                     open_expression_brace(context.current_function)
                 if token == indent_indicator and \
                         context.get_condition_depth() == 0:
