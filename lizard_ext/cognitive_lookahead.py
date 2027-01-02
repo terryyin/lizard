@@ -24,10 +24,11 @@ class _NextTokenJudgments(object):
             if previous in profile.member_access or (
                     previous == '?.' and profile.optional_chaining
                     and state.prev2 not in (')', '!')):
-                calls = (previous != '::'
-                         and state.prev2 in profile.self_references
-                         and (not profile.self_is_parameter
-                              or function.parameters[:1] == [state.prev2]))
+                calls = getattr(state.prev2, 'calls_own_method', False) or (
+                    previous != '::'
+                    and state.prev2 in profile.self_references
+                    and (not profile.self_is_parameter
+                         or function.parameters[:1] == [state.prev2]))
             elif profile.methods_need_receiver and '::' in function.name:
                 calls = False
             else:
