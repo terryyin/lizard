@@ -132,6 +132,25 @@ class _StatementCounter(_BraceCounter):
 class _InfixCounter(_StatementCounter):
     """A named infix operator can continue on the next line."""
 
+    def __init__(self, reader, profile, gated):
+        super().__init__(reader, profile, gated)
+        self._brackets_end_expressions = getattr(reader, 'balanced_brackets', False)
+        self._groups = []       # (frames, their number) at each open bracket
+
+    def _open_bracket(self):
+        super()._open_bracket()
+        if self._brackets_end_expressions:
+            frames = self.state.frames
+            self._groups.append((frames, len(frames)))
+
+    def _close_bracket(self):
+        """A bracket also ends the expressions in it: show(if (a) b else c).
+        The reader can change the function between the two brackets."""
+        super()._close_bracket()
+        if self._groups:
+            frames, count = self._groups.pop()
+            del frames[count:]
+
     def _logical_operator(self, token):
         super()._logical_operator(token)
         if not self.state.pdepth:
