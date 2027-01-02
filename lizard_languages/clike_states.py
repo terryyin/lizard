@@ -312,7 +312,13 @@ class _CppTemplateAngles:
                 self._state = self._state_global
 
     def _read_template_angle(self, token):
-        if token not in _TEMPLATE_PUNCTUATION:
+        try:
+            is_punctuation = token in _TEMPLATE_PUNCTUATION
+        except TypeError:
+            # An extension can yield a string subclass with its own equality and no hash.
+            token = next((mark for mark in _TEMPLATE_PUNCTUATION if token == mark), None)
+            is_punctuation = token is not None
+        if not is_punctuation:
             # Names and literals only end the position after punctuation.
             self._after_template_group = False
             self._at_template_argument = False
