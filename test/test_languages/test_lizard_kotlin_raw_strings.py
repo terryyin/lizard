@@ -12,6 +12,8 @@ class TestLanguageRegression(unittest.TestCase):
           'line three"""; println(s) }\n'
           'fun g() {}',
           [('f', 1), ('g', 1)]),
+         ("""fun f() { quote('\\u201C','"'); if (ok) {} }\nfun g() { show("${x}") }""",
+          [('f', 2), ('g', 1)]),
          ('fun f() { val s = """text""""; if (ok) {} }\nfun g() {}',
           [('f', 2), ('g', 1)])]
         for source, expected in samples:
