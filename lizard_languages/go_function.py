@@ -19,7 +19,8 @@ def starts_declaration(source, position):
 
 
 class GoToken(str):
-    def __new__(cls, value, signature):
+    # Pickle passes only the text, then restores the attributes.
+    def __new__(cls, value, signature=None):
         token = str.__new__(cls, value)
         token.signature = signature
         return token
