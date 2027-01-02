@@ -1,11 +1,163 @@
 """Function recognition shared by C-like language readers."""
 
+import re
+from collections import deque
 from .code_reader import CodeStateMachine
 from .clike_brackets import bracket_spelling
 
 
 CPP_CONDITIONAL_START = frozenset(("if", "ifdef", "ifndef"))
 CPP_CONDITIONAL_DIRECTIVES = CPP_CONDITIONAL_START | {"elif", "elifdef", "elifndef", "else", "endif"}
+
+# Numbers, characters, constants and signs. A function body cannot hold only these.
+_VALUE = r"(?:\.?\d[\w.]*(?![\w.])|(?:true|false|nullptr)\b|(?<!\w)'(?:\\.|[^'\\\n])'|[ \t,+-])"
+_VALUES_TOKEN = re.compile(_VALUE + "+$")
+_ARGUMENT = r"\{" + _VALUE + r"*\}"
+_NAME = r"(?!(?:const|typename|template)\b)\w+"
+_ARGUMENT_AND_REST_OF_TYPE = re.compile(
+    _ARGUMENT + r"(?:\s*(?:[,<]\s*(?:(?:const|typename)\b\s*)*(?:::\s*)?" + _NAME +
+    r"|::\s*(?:template\b\s*)?" + _NAME + r"|>|\.\.\.|[*&]|" + _ARGUMENT + r"(?=\s*[>,])))*"
+    r"\s*>(?:\s*::\s*" + _NAME + r")?[\s*&]*[{;]")
+_LINE_SPLICE = re.compile(r"(?:\\|\?\?/)\s")
+# A single space, or a token without the characters that decide whether code is clear.
+_ORDINARY_TOKEN = re.compile(r"""[^\s'"\\/?#(){]+| """)
+_LONGEST_TYPE = 20000
+
+
+class ReturnArgumentBrace(str):
+    """A brace that starts an argument of the return type, not the body."""
+
+
+class ReturnTypeLookAhead:
+    """Finds the braces that start an argument of a return type, not the body.
+
+    The tokens that it reads before their turn wait in `ahead`. It keeps what it
+    learns about the braces in them, so it does not read them again for each
+    brace. A brace's place is the number of tokens up to it that were in `ahead`.
+    """
+
+    def __init__(self, tokens):
+        self.ahead = deque()
+        self._tokens = tokens
+        self._read = 0
+        self._arguments = set()
+        self._clear = set()
+        self._clear_end = 0
+
+    def starts_argument(self):
+        """Whether the brace before the next token starts an argument.
+
+        An angle before it can be a comparison, so an empty brace can be the body.
+        More of a type can follow a body only inside a macro call. Then the call
+        still has to close, and no directive can come before that. Such a call can
+        also split a brace at its commas and use only some of the parts.
+        """
+        place = self._read - len(self.ahead)
+        tokens = self._look_ahead()
+        text = "{"
+        for token in tokens:
+            text += token
+            if len(text) > _LONGEST_TYPE or not _VALUES_TOKEN.match(token):
+                break
+        if not text.endswith("}"):
+            return False
+        can_be_body = "," in text or not text[1:-1].strip()
+        if can_be_body and next((token for token in tokens if not token.isspace()), "") not in (">", ","):
+            return False
+        if place not in self._arguments:
+            self._arguments = self._read_type(place)
+        return place in self._arguments and (not can_be_body or self._is_clear(place))
+
+    def _read_type(self, place):
+        """The places of the argument braces from this one to the end of the type."""
+        code = ""
+        places = [place]
+        for token in self._look_ahead():
+            place += 1
+            if _is_comment(token):
+                if _is_unclear_comment(token):
+                    break
+                token = " "
+            code += token
+            # The type cannot hold these, and one of them comes before the next return type.
+            if token[0] in "();#":
+                break
+            if len(code) > _LONGEST_TYPE:
+                return set()
+            places += [place] * token.count("{")
+        argument = _ARGUMENT_AND_REST_OF_TYPE.match("{" + code)
+        return _braces_inside_angles(argument.group()[:-1], places) if argument else set()
+
+    def _is_clear(self, place):
+        """Whether the code after a brace shows that no macro call holds the brace."""
+        if place >= self._clear_end:
+            self._read_clear_code(place)
+        return place in self._clear
+
+    def _read_clear_code(self, place):
+        clear = [place]
+        # The number of clear braces before each open parenthesis.
+        opened = []
+        line_has_code = True
+        text = ""
+        for token in self._look_ahead():
+            place += 1
+            if _ORDINARY_TOKEN.fullmatch(token) and text[-1:] not in "\\/":
+                text = token
+                line_has_code = line_has_code or token != " "
+                continue
+            text = text[-3:] + token
+            code = " " if _is_comment(token) else token
+            if token[0] == "#":
+                # Only a # that starts its line starts a directive.
+                if line_has_code:
+                    clear = []
+                break
+            # The tokenizer can misread a quote.
+            if "'" in code or '"' in code or _LINE_SPLICE.search(text) or _is_unclear_comment(token):
+                clear = []
+                break
+            for parenthesis in re.findall("[()]", code):
+                if parenthesis == "(":
+                    opened.append(len(clear))
+                else:
+                    del clear[opened.pop() if opened else 0:]
+            if token == "{":
+                clear.append(place)
+            line_has_code = "\n" not in code and line_has_code or bool(code.rpartition("\n")[2].strip())
+        self._clear = set(clear)
+        self._clear_end = place
+
+    def _look_ahead(self):
+        yield from self.ahead
+        for token in self._tokens:
+            self.ahead.append(token)
+            self._read += 1
+            yield token
+
+
+def _is_comment(token):
+    return token.startswith(("//", "/*"))
+
+
+def _is_unclear_comment(token):
+    """Whether a compiler can end the comment at another place than the tokenizer."""
+    return _is_comment(token) and bool(_LINE_SPLICE.search(token)) or token.startswith("//") and "\r" in token[:-1]
+
+
+def _braces_inside_angles(code, places):
+    """The places of the braces that more angles close than open after them."""
+    inside = set()
+    places = places[:code.count("{")]
+    closing = 0
+    for bracket in reversed(re.findall("[<>{]", code)):
+        if bracket == "{":
+            place = places.pop()
+            if closing > 0:
+                inside.add(place)
+        else:
+            closing += 1 if bracket == ">" else -1
+    return inside
 
 
 # pylint: disable=R0903
@@ -136,9 +288,12 @@ class CLikeStates(CodeStateMachine):
             self.br_count += 1
         elif token == ')' and self.br_count:
             self.br_count -= 1
-        elif not self.br_count and token in (';', '{'):
+        elif not self.br_count and token in (';', '{') and not isinstance(token, ReturnArgumentBrace):
             self._state = self._state_dec_to_imp
             self._state(token)
+
+    def expects_return_brace(self):
+        return self._state == self._state_trailing_return and not self.br_count
 
     def read_preprocessor_branch(self, directive):
         in_return_type = self._state == self._state_trailing_return

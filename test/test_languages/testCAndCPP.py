@@ -1,4 +1,7 @@
+import sys
+import tracemalloc
 import unittest
+from time import process_time
 from lizard import analyze_file
 from lizard_languages import CLikeReader
 from ..testHelpers import get_cpp_fileinfo, get_cpp_function_list, get_cpp_function_list_with_extension
@@ -13,6 +16,92 @@ class Test_C_Token_extension(unittest.TestCase):
         tokens = list(reader.preprocess(["%include <value>", "x", "#include <other>"]))
 
         self.assertEqual(["#include", "<value>", "x", "#include <other>"], tokens)
+
+    def test_extension_replaces_parallel_states(self):
+        def keep_as_keys(reader):
+            return dict.fromkeys(reader.parallel_states).keys()
+
+        def restore_at_first_token(reader):
+            states = reader.parallel_states
+
+            def first_token(token):
+                reader.parallel_states = states
+                for state in states:
+                    state(token)
+            return iter([first_token])
+
+        for replacement, expected in (
+                (keep_as_keys, ["first"]), (restore_at_first_token, ["first"]), (lambda _: [], [])):
+            def extension(tokens, reader):
+                reader.parallel_states = replacement(reader)
+                return tokens
+
+            with self.subTest(replacement=replacement):
+                result = get_cpp_function_list_with_extension("int first() { return 7; }", extension)
+
+                self.assertEqual(expected, [fn.name for fn in result])
+
+    def test_tokens_counted_before_the_reader(self):
+        source = """#define CHECK() if (stopped) return
+bool stopped = false;
+template<int> struct Tag {};
+auto stop() -> void { CHECK(); }
+auto make_tag() -> Tag<int{}> { return {}; }
+void neighbor() { CHECK(); }
+"""
+
+        def count(token, reader):
+            if token == "CHECK":
+                reader.context.add_condition()
+            return token
+
+        def generator(tokens, reader):
+            return (count(token, reader) for token in tokens)
+
+        def forwarding_iterator(tokens, reader):
+            class Tokens:
+                def __iter__(self):
+                    return self
+
+                def __next__(self):
+                    return count(next(tokens), reader)
+
+                def __getattr__(self, name):
+                    return getattr(tokens, name)
+            return Tokens()
+
+        def token_class(_, reader):
+            return reader.generate_tokens(source, token_class=lambda match: count(match.group(), reader))
+
+        for extension in (generator, forwarding_iterator, token_class):
+            extension.ordering_index = 0
+            with self.subTest(extension=extension.__name__):
+                result = get_cpp_function_list_with_extension(source, extension)
+
+                self.assertEqual(
+                    [("stop", 2), ("make_tag", 1), ("neighbor", 2)],
+                    [(fn.name, fn.cyclomatic_complexity) for fn in result])
+
+    def test_extension_delays_tokens_to_the_end_of_the_line(self):
+        def lines(tokens, _):
+            line = []
+            for token in tokens:
+                line.append(token)
+                if token == "\n":
+                    yield from line
+                    line = []
+            yield from line
+        lines.ordering_index = 1
+
+        result = get_cpp_function_list_with_extension("""template<int> struct Tag {};
+auto reset() -> void
+{ using Result = Tag<int{1}>; }
+auto make_tag()
+-> Tag<int{1}> { return {}; }
+int neighbor() { return 0; }
+""", lines)
+
+        self.assertEqual(["reset", "make_tag", "neighbor"], [fn.name for fn in result])
 
     def test_connecting_macro(self):
         extended = CLikeReader(None).preprocess(("a##b c", ))
@@ -1661,6 +1750,37 @@ auto make_box(bool ready) -> decltype(Box{}) {
             [("make_box", 3, 6, 2)],
             [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
 
+    def test_braced_template_argument_in_trailing_return_type(self):
+        source = """template<class T> struct Box { T value; };
+struct Pair { int first, second; };
+struct Yes { constexpr operator bool() const { return true; } };
+template<auto...> struct Tag {};
+template<bool, class T> struct Select { using type = T; };
+auto declare_tag() -> RETURN_TYPE;
+auto make_tag(bool ready) -> RETURN_TYPE {
+    if (ready) { return {}; }
+    return {};
+}
+template<int Size>
+auto compare() -> Select<Size < 4, int> { return {}; }
+int neighbor() { return 0; }
+"""
+        for return_type in (
+                "Tag<Box{1}>", "Tag<Box<int>{true}>", "Tag<Box{'a'}>", "Tag<Box{1} /* version */>",
+                "Tag<Box{1}, Box{-2}, int{}>", "Tag<Box<int>{}, 2>", "Tag<Pair{1, 2}, 3>",
+                "typename Select<Yes{}, const ::Yes>::type",
+                "Select<Yes{}\n, Box<int>\n>"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
+
+                lines = return_type.count("\n")
+                start, end = 7 + lines, 10 + 2 * lines
+                self.assertEqual(
+                    [("Yes::operator bool", 3, 3, 1), ("make_tag", start, end, 2),
+                     ("compare", end + 2, end + 2, 1), ("neighbor", end + 3, end + 3, 1)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result],
+                )
+
     def test_ref_qualifiers(self):
         """C++11 ref qualifiers for member functions."""
         result = get_cpp_function_list("struct A { void foo() & {} };")
@@ -1773,6 +1893,230 @@ class Test_cpp11_Attributes(unittest.TestCase):
 
 
 class Test_Preprocessing(unittest.TestCase):
+
+    def test_bracket_digraph_in_trailing_return_type(self):
+        for subscript in ("[0]", "<:0:>", "[0:>"):
+            with self.subTest(subscript=subscript):
+                result = get_cpp_function_list(
+                    "int data[3];\n"
+                    "auto first() -> decltype(data" + subscript + ") { return data[0]; }\n"
+                    "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [("first", 2, 2), ("neighbor", 3, 3)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_unclear_brace_in_trailing_return_type(self):
+        source = """#define END_LIST }
+#define START_CALL call<int{
+template<auto...> struct Tag {};
+template<int> int call();
+auto reset() -> RETURN_TYPE
+int neighbor() { return 0; }
+"""
+        for return_type in (
+                "decltype(int{1%>) { return 1; }", "decltype(int{1 END_LIST) { return 1; }",
+                "Tag<int{1}, int{2%>> { return {}; }", "Tag<int{1}, int{2 END_LIST> { return {}; }",
+                "Tag<1 < 2> {}", "Tag<1 < 2> { START_CALL -1}>(); }", "Tag<1 < 2> { 0.1'2 + call<int{1'000}>(); }",
+                "Tag<1 < 2> {}\n::Tag<> read();", "Tag<1 < 2> {}\n#if 0\n>;\n#endif",
+                "\n#if WIDE\nTag<1 < 2> {}\n#else\nTag<2>;\n#endif"):
+            with self.subTest(return_type=return_type):
+                result = get_cpp_function_list(source.replace("RETURN_TYPE", return_type))
+
+                self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
+
+    def test_long_trailing_return_type_after_braced_argument(self):
+        source = """struct Text {};
+template<int, class...> struct Tag {};
+auto make_tag(bool ready) -> Tag<int{1}ARGUMENTS> {
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+"""
+
+        result = get_cpp_function_list(source.replace("ARGUMENTS", ", const ::Text" * 40))
+
+        self.assertEqual(
+            [("make_tag", 3, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_longest_trailing_return_type(self):
+        result = get_cpp_function_list(
+            "template<int> struct Tag {};\n"
+            "auto declare_tag() -> Tag<int{1}" + " " * 19996 + ">;\n"
+            "int neighbor() { return 0; }\n")
+
+        self.assertEqual(["neighbor"], [fn.name for fn in result])
+
+    def test_long_comment_in_body_after_braced_argument(self):
+        result = get_cpp_function_list("""template<int> struct Tag {};
+auto make_tag(bool ready) -> Tag<int{1}> {
+    /* NOTES */
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+""".replace("NOTES", "note " * 5000))
+
+        self.assertEqual(
+            [("make_tag", 2, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_memory_for_long_space_in_body_after_trailing_return_type(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("Another memory trace is active.")
+        source = "auto reset() -> void {" + " " * 500000 + "}\n"
+
+        tracemalloc.start()
+        try:
+            result = get_cpp_function_list(source)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        self.assertEqual(["reset"], [fn.name for fn in result])
+        self.assertLess(peak, 20 * len(source))
+
+    def test_braced_argument_far_before_the_end_of_the_file(self):
+        source = """template<class T> struct Box { T value; };
+template<auto...> struct Tag {};
+auto make_tag(bool ready) -> Tag<Box<int>{}, 2> {
+    if (ready) { return {}; }
+    return {};
+}
+""" + "int neighbor() { return 0; }\n" * 1000
+
+        result = get_cpp_function_list(source)
+
+        self.assertEqual(
+            [("make_tag", 3, 6, 2)] + [("neighbor", line, line, 1) for line in range(7, 1007)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_brace_character_in_expanded_argument(self):
+        result = get_cpp_function_list("""template<auto...> struct Tag {};
+template<class... Byte>
+auto make_tag(bool ready) -> Tag<Byte{'{'}...> {
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+""")
+
+        self.assertEqual(
+            [("make_tag", 3, 6, 2), ("neighbor", 7, 7, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_braced_arguments_around_unclear_code(self):
+        source = """template<class T> struct Box { T value; };
+struct Pair { int first, second; };
+template<auto...> struct Tag {};
+auto make_tag(bool ready) -> Tag<int{}, Pair{1, 2}, Box<int>{}> {
+    if (ready) { return {}; }
+    return {};
+}
+auto reset() -> Tag<1 < 2> {}
+#define LIMIT 3
+auto describe() -> Tag<int{1}, int{2}> { const char* text = "(/*"; return {}; }
+auto make_box(bool ready) -> Tag<Box<int>{}, 2> {
+    if (ready) { return {}; }
+    return {};
+}
+int neighbor() { return 0; }
+"""
+
+        result = get_cpp_function_list(source)
+
+        self.assertEqual(
+            [("make_tag", 4, 7, 2), ("reset", 8, 8, 1), ("describe", 10, 10, 1),
+             ("make_box", 11, 14, 2), ("neighbor", 15, 15, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_work_for_braced_arguments_grows_with_the_source(self):
+        def functions(count):
+            return "auto make_tag() -> Tag<Box<int>{}, 2> { return {}; }\n" * count
+
+        def functions_before_text(count):
+            return functions(count) + 'const char* name = "tags";\n'
+
+        def functions_with_empty_bodies(count):
+            return "auto make_tag() -> Tag<int{1}> {}\n" * count
+
+        def functions_in_macro_call(count):
+            return "JOIN \\\n(" + ",\n".join(["auto make_tag() -> Tag<int{1}> {}"] * count) + ")\n"
+
+        def arguments(count):
+            return "auto make_tag() -> Tag<" + "int{}, " * count + "2> { return {}; }\n"
+
+        def calls(source):
+            count = 0
+
+            def profile(_frame, event, _arg):
+                nonlocal count
+                count += event in ("call", "c_call")
+
+            previous = sys.getprofile()
+            sys.setprofile(profile)
+            try:
+                get_cpp_function_list(source)
+            finally:
+                sys.setprofile(previous)
+            return count
+
+        for repeat in (functions, functions_before_text, functions_with_empty_bodies,
+                       functions_in_macro_call, arguments):
+            with self.subTest(repeat=repeat.__name__):
+                calls(repeat(1))  # The first run also fills the caches.
+
+                once, twice = calls(repeat(150)), calls(repeat(300))
+
+                self.assertLess(twice, 2.2 * once)
+
+    def test_empty_body_in_macro_call_after_trailing_return_type(self):
+        source = """#define KEEP(first, ...) first
+template<auto...> struct Tag {};
+CALL auto reset() -> Tag<1 < 2> {}, REST)
+int neighbor() { return 0; }
+"""
+        for call in (
+                "KEEP \\\n(", "KEEP \\\n(/\\\n/ )\n", "double ratio = 0.1'2; KEEP(int n = 1'0;"):
+            for rest in (">;", "int>;", "int>; char close = ')';", "int>; /* ) */", "int>; #",
+                         'int>; const char* text = R"()\\\n"//)";', "int>; /\\\f\n/ (\n", "int>; /\\ \n/ (\n",
+                         "int>; /??/ \n/ (\n", "int>; // text\r", "int>; //\r/*\n(\n*/"):
+                with self.subTest(call=call, rest=rest):
+                    result = get_cpp_function_list(source.replace("CALL", call).replace("REST", rest))
+
+                    self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
+
+    def test_body_split_by_macro_call_after_trailing_return_type(self):
+        source = """#define JOIN(first, second, ...) first; second
+template<auto...> struct Tag {};
+JOIN \\
+(auto reset() -> Tag<1 < 2> BODY, int>;)
+int neighbor() { return 0; }
+"""
+        for body in ("{,}", "{ , }", "{1,}"):
+            with self.subTest(body=body):
+                result = get_cpp_function_list(source.replace("BODY", body))
+
+                self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
+
+    def test_comment_markers_in_text_after_braced_argument(self):
+        source = """template<auto> struct Tag {};
+auto make_tag() -> Tag<int{}> { const char* text = "MARKERS"; return {}; }
+int neighbor() { return 0; }
+"""
+
+        def analysis_time(marker):
+            code = source.replace("MARKERS", marker * 6000)
+            start = process_time()
+            get_cpp_function_list(code)
+            return process_time() - start
+
+        plain = min(analysis_time("..a") for _ in range(3))
+        markers = min(analysis_time("/*a") for _ in range(3))
+
+        self.assertLess(markers, 20 * plain)
 
     def test_alternative_groups_in_trailing_return_type(self):
         source = """template<class T>

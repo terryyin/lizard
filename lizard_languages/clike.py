@@ -4,10 +4,13 @@ Language parser for C, C++ -like languages.
 
 import re
 import itertools
+from types import GeneratorType
+from weakref import WeakSet
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
+from .clike_states import ReturnArgumentBrace, ReturnTypeLookAhead
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -30,9 +33,16 @@ class CCppCommentsMixin(object):  # pylint: disable=R0903
             return token[2:]
 
 
+# The token generators that run no other code when their tokens are read.
+_PLAIN_TOKENS = WeakSet()
+
+
 def clike_tokens(source_code, addition='', token_class=None):
     """The tokens of a C-like language, in which a // comment ends at its line."""
-    return tokens_in_span(clike_token_pattern(addition, source_code), source_code, 0, len(source_code), token_class)
+    tokens = tokens_in_span(clike_token_pattern(addition, source_code), source_code, 0, len(source_code), token_class)
+    if token_class is None:
+        _PLAIN_TOKENS.add(tokens)
+    return tokens
 
 
 def clike_token_pattern(addition='', source=''):
@@ -101,34 +111,63 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         pattern = self.macro_pattern
         custom = pattern is not _MACRO_PATTERN
         tilde = False
-        for token in tokens:
-            if token == '~':
-                tilde = True
-            elif tilde:
-                tilde = False
-                yield "~" + token
-            elif not token.isspace() or token == '\n':
-                macro = pattern.match(token) if custom or token[:1] == '#' else None
-                if macro:
-                    directive = macro.group(1)
-                    if branches is not None:
-                        _conditional_branch(directive, branches)
-                    if directive in CPP_CONDITIONAL_DIRECTIVES:
-                        for state in self.parallel_states:
-                            if isinstance(state, CLikeStates):
-                                state.read_preprocessor_branch(directive)
-                                break
-                    if directive in ('if', 'ifdef', 'elif'):
-                        self.context.add_condition()
-                    elif directive == 'include':
-                        yield "#include"
-                        yield macro.group(2) or "\"\""
-                    for _ in macro.group(2).split('\n')[1:]:
-                        yield '\n'
-                    if directive in MacroPrefixDefinitions.DIRECTIVES:
-                        self._read_macro_directive(directive, macro.group(2))
-                else:
-                    yield token
+        function_reader = self._reader_of_return_braces(tokens)
+        tokens = iter(tokens)
+        return_types = ReturnTypeLookAhead(tokens)
+        ahead = return_types.ahead
+        while True:
+            for token in itertools.chain(_drain(ahead), tokens) if ahead else tokens:
+                if token == '~':
+                    tilde = True
+                elif tilde:
+                    tilde = False
+                    yield "~" + token
+                elif not token.isspace() or token == '\n':
+                    macro = pattern.match(token) if custom or token[:1] == '#' else None
+                    if macro:
+                        directive = macro.group(1)
+                        if branches is not None:
+                            _conditional_branch(directive, branches)
+                        if directive in CPP_CONDITIONAL_DIRECTIVES:
+                            for state in self.parallel_states:
+                                if isinstance(state, CLikeStates):
+                                    state.read_preprocessor_branch(directive)
+                                    break
+                        if directive in ('if', 'ifdef', 'elif'):
+                            self.context.add_condition()
+                        elif directive == 'include':
+                            yield "#include"
+                            yield macro.group(2) or "\"\""
+                        for _ in macro.group(2).split('\n')[1:]:
+                            yield '\n'
+                        if directive in MacroPrefixDefinitions.DIRECTIVES:
+                            self._read_macro_directive(directive, macro.group(2))
+                    elif token == '{' and function_reader and function_reader.expects_return_brace():
+                        yield ReturnArgumentBrace(token) if return_types.starts_argument() else token
+                        break
+                    else:
+                        yield token
+            else:
+                return
+
+    def _reader_of_return_braces(self, tokens):
+        """The state that needs a look ahead at a return type's brace.
+
+        An extension before this reader can remove tokens, or count them for the
+        current function when they are read. So only plain tokens are read ahead.
+        """
+        # A wrapper can pass isinstance, so compare the exact type.
+        # pylint: disable-next=unidiomatic-typecheck
+        if type(tokens) is GeneratorType and tokens in _PLAIN_TOKENS and isinstance(self.parallel_states, tuple):
+            for state in self.parallel_states:
+                if isinstance(state, CppStates):
+                    return state
+        return None
+
+
+def _drain(ahead):
+    while ahead:
+        yield ahead.popleft()
 
 
 # pylint: disable=R0903

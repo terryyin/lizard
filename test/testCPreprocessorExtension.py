@@ -153,3 +153,14 @@ int neighbor() {{ return 0; }}
             }
         """)
         self.assertEqual(9, result[0].start_line)
+
+    def test_empty_body_before_removed_directive_after_trailing_return_type(self):
+        result = get_cpp_function_list_with_extension("""template<auto...> struct Tag {};
+auto reset() -> Tag<1 < 2> {}
+#if 0
+>;
+#endif
+int neighbor() { return 0; }
+""", CPreprocessor())
+
+        self.assertEqual(["reset", "neighbor"], [fn.name for fn in result])
