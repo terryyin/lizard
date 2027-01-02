@@ -145,6 +145,8 @@ class CSharpReader(CLikeReader):
     _logical_operators = {'&&', '||'}
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
+    # The expression bodies follow their own #if branches: all are read.
+    reads_one_unbalanced_branch = False
 
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)

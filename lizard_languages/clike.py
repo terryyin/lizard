@@ -7,7 +7,7 @@ import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
 from .clike_states import CppStates
-from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
+from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES, CPP_CONDITIONAL_START
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
 
@@ -52,6 +52,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     language_names = ['cpp', 'c']
     macro_pattern = _MACRO_PATTERN
     semicolon_terminated_branches = True
+    # Of the #if branches that leave brackets unbalanced, read only one.
+    reads_one_unbalanced_branch = True
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
@@ -101,8 +103,15 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
         pattern = self.macro_pattern
         custom = pattern is not _MACRO_PATTERN
         tilde = False
-        for token in tokens:
-            if token == '~':
+        if self.reads_one_unbalanced_branch:
+            tokens = _ConditionalBranches(tokens, self.macro_pattern)
+        else:
+            tokens = ((token, _ConditionalBranches.READ) for token in tokens)
+        for token, reading in tokens:
+            if reading == _ConditionalBranches.SKIPPED:
+                for _ in range(token.count('\n')):
+                    yield '\n'
+            elif token == '~':
                 tilde = True
             elif tilde:
                 tilde = False
@@ -111,9 +120,12 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 macro = pattern.match(token) if custom or token[:1] == '#' else None
                 if macro:
                     directive = macro.group(1)
-                    if branches is not None:
+                    # After an unbalanced branch, the code goes on from the
+                    # brackets it left open, not from those before the #if.
+                    restarts = reading == _ConditionalBranches.READ or directive == 'endif'
+                    if branches is not None and restarts:
                         _conditional_branch(directive, branches)
-                    if directive in CPP_CONDITIONAL_DIRECTIVES:
+                    if directive in CPP_CONDITIONAL_DIRECTIVES and restarts:
                         for state in self.parallel_states:
                             if isinstance(state, CLikeStates):
                                 state.read_preprocessor_branch(directive)
@@ -129,6 +141,175 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         self._read_macro_directive(directive, macro.group(2))
                 else:
                     yield token
+
+
+class _OpenConditional:  # pylint: disable=R0903
+    """The branches read so far of a conditional without its #endif."""
+
+    def __init__(self, directive, position):
+        self.branches = []
+        self.start_branch(directive, position)
+
+    def start_branch(self, directive, position):
+        self.branches.append(_Branch(directive, position))
+
+
+class _Branch:  # pylint: disable=R0903
+    """A branch: where it starts and ends, and the brackets it leaves open."""
+
+    _if_0 = re.compile(r"#\s*(?:el)?if\s+0(?:\s|/\*(?:[^*]|\*(?!/))*\*/)*(?://.*)?$", re.S)
+
+    def __init__(self, directive, position):
+        self.dead = self._if_0.match(directive) is not None
+        self.directive = self.end = position
+        self.size = 0
+        self.braces = self.parentheses = 0
+        self._names_namespace = False
+        # For each brace open in this branch, True if it is of a namespace.
+        self._open_braces = []
+
+    @property
+    def unbalance(self):
+        return self.braces, self.parentheses
+
+    def add(self, nested):
+        """Add a branch that is read of a conditional inside this one."""
+        self.size += nested.size
+        self.parentheses += nested.parentheses
+        for _ in range(nested.braces):
+            self._open_brace(False)
+        for _ in range(-nested.braces):
+            self._close_brace()
+
+    def _open_brace(self, of_namespace):
+        self._open_braces.append(of_namespace)
+        if not of_namespace:
+            self.braces += 1
+
+    def _close_brace(self):
+        if not (self._open_braces and self._open_braces.pop()):
+            self.braces -= 1
+
+    def read(self, token):
+        if token.isspace() or token.startswith(('//', '/*')):
+            return
+        self.size += 1
+        if token == '{':
+            self._open_brace(self._names_namespace)
+        elif token == '}':
+            self._close_brace()
+        elif token == '(':
+            self.parentheses += 1
+        elif token == ')':
+            self.parentheses -= 1
+        if token == 'namespace':
+            self._names_namespace = True
+        elif token in ('{', '}', ';', '(', ')', '='):
+            self._names_namespace = False
+
+
+class _ConditionalBranches:  # pylint: disable=R0903
+    """Follows #if, #else and #endif and tells how to read each token:
+    READ, SKIPPED, or AFTER_UNBALANCED for a directive that follows a
+    branch whose brackets are still open.
+
+    When the branches of a conditional each open a brace or a parenthesis
+    that is closed once after the #endif, as in
+
+        #ifdef A
+          if (x > 3) {
+        #else
+          if (x > 5) {
+        #endif
+
+    reading them all leaves a bracket open for the rest of the file. Of
+    the branches that open brackets only the longest is read, and so for
+    those that close them. The unbalanced branch of an "#if 0" is never
+    read. Balanced branches are all read, as before: they cannot open or
+    close anything for the code that follows. So are the branches that
+    only leave a namespace open: that cannot hide the code after them, and
+    each can hold most of the functions of a header.
+
+    Whether a branch is balanced is known at its end, so a conditional is
+    read up to its #endif before its tokens are passed on.
+    """
+
+    READ, AFTER_UNBALANCED, SKIPPED = range(3)
+
+    def __init__(self, tokens, macro_pattern):
+        self._tokens = iter(tokens)
+        self._macro_pattern = macro_pattern
+
+    def __iter__(self):
+        for token in self._tokens:
+            if self._directive(token) in CPP_CONDITIONAL_START:
+                yield from self._conditional(token)
+            else:
+                yield token, self.READ
+
+    def _directive(self, token):
+        if token.startswith('#'):
+            macro = self._macro_pattern.match(token)
+            if macro:
+                return macro.group(1)
+        return None
+
+    def _conditional(self, opening):
+        """The tokens from "opening" to its #endif, or to the end of the file."""
+        tokens = [opening]
+        late = set()
+        # Where a skipped part starts (1) and ends (-1). The parts can nest.
+        skips = {}
+        open_conditionals = [_OpenConditional(opening, 0)]
+        for token in self._tokens:
+            directive = self._directive(token)
+            conditional = open_conditionals[-1]
+            if directive in CPP_CONDITIONAL_START:
+                open_conditionals.append(_OpenConditional(token, len(tokens)))
+            elif directive in CPP_CONDITIONAL_DIRECTIVES:
+                conditional.branches[-1].end = len(tokens)
+                if directive == 'endif':
+                    self._close(open_conditionals, late, skips)
+                else:
+                    conditional.start_branch(token, len(tokens))
+            else:
+                conditional.branches[-1].read(token)
+            tokens.append(token)
+            if not open_conditionals:
+                break
+        while open_conditionals:
+            open_conditionals[-1].branches[-1].end = len(tokens)
+            self._close(open_conditionals, late, skips)
+        depth = 0
+        for position, token in enumerate(tokens):
+            depth += skips.get(position, 0)
+            yield token, (self.SKIPPED if depth else
+                          self.AFTER_UNBALANCED if position in late else self.READ)
+
+    @staticmethod
+    def _close(open_conditionals, late, skips):
+        """Choose the branches to read, and add them to the branch around."""
+        branches = open_conditionals.pop().branches
+        longest = {}
+        for branch in branches:
+            if branch.unbalance != (0, 0) and not branch.dead:
+                opens = branch.unbalance > (0, 0)
+                if opens not in longest or branch.size > longest[opens].size:
+                    longest[opens] = branch
+        is_late = False
+        for branch in branches:
+            if is_late:
+                late.add(branch.directive)
+            if branch.unbalance == (0, 0) or branch in longest.values():
+                is_late = is_late or branch.unbalance != (0, 0)
+                if open_conditionals:
+                    open_conditionals[-1].branches[-1].add(branch)
+            else:
+                start = branch.directive + 1
+                skips[start] = skips.get(start, 0) + 1
+                skips[branch.end] = skips.get(branch.end, 0) - 1
+        if is_late:
+            late.add(branches[-1].end)
 
 
 # pylint: disable=R0903
