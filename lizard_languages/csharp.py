@@ -31,7 +31,13 @@ _VERBATIM_KEYWORD = r"|@(?:" + "|".join(_KEYWORDS) + r")\b"
 _PLAIN_STRINGS = (
     r'|@"(?:""|[^"])*"'
     r'|(?P<csharp_quotes>"{3,})(?!").*?(?P=csharp_quotes)(?!")')
-_TOKEN_PATTERNS = _PLAIN_STRINGS + r"|(?:\?\?)" + _VERBATIM_KEYWORD
+# The rest of these lines is plain text, where a quote or `/*` starts nothing and
+# a backslash does not join the next line.
+_TEXT_DIRECTIVE = (
+    r'|\#[^\S\n]*(?:region|endregion|error|warning)\b[^\n\r\x85\u2028\u2029]*')
+# A custom token factory reads each part of a directive.
+_CUSTOM_TOKEN_PATTERNS = _PLAIN_STRINGS + r"|(?:\?\?)" + _VERBATIM_KEYWORD
+_TOKEN_PATTERNS = _CUSTOM_TOKEN_PATTERNS + _TEXT_DIRECTIVE
 
 
 class _SwitchArm(str):
@@ -168,6 +174,8 @@ class CSharpReader(CLikeReader):
     @staticmethod
     @_check_source
     def generate_tokens(source_code, addition='', token_class=None):
+        if token_class is not None:
+            return clike_tokens(source_code, _CUSTOM_TOKEN_PATTERNS, token_class)
         if token_class is None and '$' in source_code and ('$"' in source_code or '$@"' in source_code):
             return chain.from_iterable(_token_spans(source_code))
         return clike_tokens(source_code, _TOKEN_PATTERNS, token_class)
@@ -397,6 +405,7 @@ class CSharpStates(CLikeStates):
 _CODE_UNITS = (
     r'(?P<literal>\$+"{3,}|\$@"|@\$"|\$")'
     + _PLAIN_STRINGS
+    + _TEXT_DIRECTIVE
     + r'|#[^\n]*|//[^\n]*|/\*.*?\*/|"[^"\\]*(?:\\.[^"\\]*)*"|\'(?:\\.|[^\'\\])*\''
 )
 # Skip runs of code up to a possible string, comment or directive.
