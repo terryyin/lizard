@@ -103,13 +103,57 @@ def _mark_switch_arms(tokens):
         yield token
 
 
+# C# reads U+001A and U+FEFF as spaces, and Python does not.
+_MORE_SPACES = "\x1a\ufeff"
+_SPACES = r"[ \t\v\f\xa0\u1680\u2000-\u200a\u202f\u205f\u3000" + _MORE_SPACES + "]*"
+_BRANCH_WORD = "[#]" + _SPACES + r"(?:if|elif|else|endif)\b"
+# Where ``#if`` starts another branch, and where Lizard can hide code in a directive
+# or a comment: C# ends both at more characters than ``\n``, and has no line
+# continuation and no block comment in a directive.
+_DIRECTIVE_BRANCH = re.compile(_BRANCH_WORD + r"|\\\n|\r(?!\n)|[\x85\u2028\u2029]|/\*")
+# A branch that starts inside a comment or a string: C# reads neither in the code
+# that it skips.
+_BRANCH_LINE = r"[\n\r\x85\u2028\u2029]" + _SPACES + _BRANCH_WORD
+_BRANCH_IN_TOKEN = re.compile(_BRANCH_LINE)
+# A ``?`` before a directive or a comment, or before a string that holds a branch.
+# Besides ``@``, at most one token is in between, of any kind: an extension can make it a
+# name. Few files have one, and a search that starts at each ``?`` costs little.
+# ``R"`` starts a C++ raw string, which can join a name and a string.
+_SPLIT_QUESTION = re.compile(r"""
+    \?[\s@%(spaces)s]*(?:
+        (?:(?: [^\s@%(spaces)s?:;,.(){}"'/#]+     # a word or an operator
+             | [;,.(){/]+ | ["']
+             | \.?\d[\w.'+-]*
+             | (?:\$[$@]*)?"(?:[^"\\]|\\.)*"
+             | (?:\$[$@]*)?"[^"]*"
+             | '(?:[^'\\]|\\.)*'
+        )[\s@%(spaces)s]*)?(?:[#]|//|/\*|R")
+      | [:}]                            # the text after an interpolation hole
+      | <[^?;(){}"'/#]*\?               # a type argument list can be one token
+      | (?:\$[$@]*)?"(?:[^"\\]|\\.)*(?:""|\\?%(branch)s)
+      | (?:\$[$@]*)?"[^"]*(?:""|%(branch)s)
+      | '(?:[^'\\]|\\.)*\\?%(branch)s
+    )""" % {'branch': _BRANCH_LINE, 'spaces': _MORE_SPACES}, re.X | re.S)
+
+
+def _can_hide_branch(token, previous):
+    """Whether this directive or comment starts a branch or hides other code."""
+    if token.startswith('#'):
+        return _DIRECTIVE_BRANCH.search(token)
+    if token.startswith('//'):
+        return len(token.splitlines()) > 1
+    # A comment that starts in a directive hides the code after it.
+    return previous.startswith('#') or _BRANCH_IN_TOKEN.search(token)
+
+
 class _CheckedTokens:
     """A token iterator with what its source can contain."""
 
-    def __init__(self, tokens, branches, switch_expressions):
+    def __init__(self, tokens, branches, switch_expressions, split_names):
         self.raw = tokens
         self.branches = branches
         self.switch_expressions = switch_expressions
+        self.split_names = split_names
 
     def __iter__(self):
         return self
@@ -129,7 +173,8 @@ def _check_source(tokenize):
             return _CheckedTokens(
                 tokens,
                 branches=arrows and re.search(r'#\s*if\b', source_code),
-                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code))
+                switch_expressions=arrows and _SWITCH_EXPRESSION.search(source_code),
+                split_names=_SPLIT_QUESTION.search(source_code) is not None)
         return tokens
     return generate_tokens
 
@@ -146,6 +191,9 @@ class CSharpReader(CLikeReader):
     _case_keywords = {'case'}
     _ternary_operators = {'?', '??'}  # C# has both ?: and ?? (null-coalescing)
 
+    # Whether a branch started inside ``? name :`` so far in the file.
+    has_split_name = False
+
     def __init__(self, context):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
@@ -154,16 +202,41 @@ class CSharpReader(CLikeReader):
         ]
 
     def preprocess(self, tokens):
-        branches = switch_expressions = True
+        branches = switch_expressions = split_names = True
         if isinstance(tokens, _CheckedTokens):
             branches, switch_expressions = tokens.branches, tokens.switch_expressions
+            split_names = tokens.split_names
             tokens = tokens.raw
+        if split_names:
+            tokens = self._find_split_names(tokens)
         if branches:
             expression = self.parallel_states[0].expression
             tokens = expression.before_code(self._preprocess(tokens, expression))
         else:
             tokens = self._preprocess(tokens, None)
         return _mark_switch_arms(tokens) if switch_expressions else tokens
+
+    def _find_split_names(self, tokens):
+        """Note a ``:`` that can be in another ``#if`` branch than ``T?``.
+        Later extensions can hold or copy tokens, so note it before them."""
+        names, split, previous = 2, False, ''   # ``names`` counts from the last ``?``
+        for token in tokens:
+            if token == '?':
+                names, split, previous = 0, False, ''
+            elif names < 2 and not self.has_split_name:
+                # A custom token can change the methods of ``str``, or only look like one.
+                text = str.__str__(token) if issubclass(type(token), str) else None
+                if text is None:
+                    self.has_split_name = True      # it can hide a branch
+                elif text.startswith(('#', '//', '/*')):
+                    split = split or _can_hide_branch(text, previous)
+                elif not (text.isspace() or text in _MORE_SPACES or text == '@'):
+                    names += 1      # ``@size`` is one name
+                    split = split or _BRANCH_IN_TOKEN.search(text)
+                    if text == ':' and split:
+                        self.has_split_name = True
+                previous = text
+            yield token
 
     @staticmethod
     @_check_source
