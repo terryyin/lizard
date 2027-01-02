@@ -323,6 +323,93 @@ class Test_TypeScript_class_members(unittest.TestCase):
         self.assertIn("getUsers", names)
         self.assertIn("createUser", names)
 
+    def test_callbacks_in_member_decorators(self):
+        self.check_functions('''
+            class Menu {
+                @Input({transform: (value) => (value == null ? null : toBoolean(value))})
+                hasBackdrop;
+                @Column({ default: () => now() }) @Validate(size => size || 1) size = 2
+                @HostListener('click', ['$event'])
+                close(event) { return event ? 1 : 2; }
+                open() { return 1; }
+            }
+        ''', [('transform', 3, 2), ('default', 5, 1), ('(anonymous)', 5, 2),
+              ('close', 7, 2), ('open', 8, 1)])
+
+    def test_members_after_decorators_with_callbacks(self):
+        self.check_functions('''
+            class Photos {
+                @Get(r => r.id) static async load(r) { return r ? 1 : 2; }
+                @Cache() get first() { return 1; }
+                @Cache get last() { return 1; }
+                @Cache static clear() { return 1; }
+                @Cache async async() { return 1; }
+                @Cache catch(error) { return error || 1; }
+                @Get(r => r.id) ['computed']() { return 1; }
+                @Map(r => r.id) toId = (r) => r ? 1 : 2;
+                end() { return 1; }
+            }
+        ''', [('(anonymous)', 3, 1), ('load', 3, 2), ('get first', 4, 1),
+              ('get last', 5, 1), ('clear', 6, 1), ('async', 7, 1),
+              ('catch', 8, 2), ('(anonymous)', 9, 1), ('computed', 9, 1),
+              ('(anonymous)', 10, 1), ('toId', 10, 2), ('end', 11, 1)])
+
+    def test_type_arguments_of_a_member_decorator(self):
+        code = '''
+            class Menu {
+                @Input<boolean>({ transform: (value: string) => value || 1 })
+                open(): void { }
+            }
+        '''
+        self.check_functions(
+            code, [('transform', 3, 2), ('open', 4, 1)], ('a.ts', 'a.tsx'))
+
+    def test_members_of_an_object_type_in_a_member_decorator(self):
+        self.check_functions('''
+            function outer(k) {
+                class Menu {
+                    @Output<(a: { if(): void }) => void>() changed;
+                    open() { return 1; }
+                }
+                return k ? Menu : 1;
+            }
+        ''', [('open', 5, 1), ('outer', 2, 2)], ('a.ts', 'a.tsx'))
+
+    def test_forgiven_method_after_a_decorator_call(self):
+        self.check_functions('''
+            class Menu {
+                // #lizard forgives
+                @HostListener('click') close(event) { return event ? 1 : 2; }
+                open() { return 1; }
+            }
+        ''', [('open', 5, 1)])
+
+    def test_at_sign_in_jsx_text(self):
+        self.check_functions('''
+            const o = {
+                address: (r) => <b>{r.user}@{r.host}</b>,
+                next(r) { return r ? 1 : 2; }
+            };
+        ''', [('address', 3, 1), ('next', 4, 2)], ('a.tsx', 'a.jsx', 'a.js'))
+
+    def test_element_after_an_at_sign_in_jsx_text(self):
+        self.check_functions('''
+            const o = {
+                address: (r) => <b>{r.user}@<Host on={() => { if (r) { f(); } }}/></b>,
+                next(r) { return r ? 1 : 2; }
+            };
+        ''', [('(anonymous)', 3, 2), ('address', 3, 1), ('next', 4, 2)], ('a.js',))
+
+    def check_functions(self, code, expected,
+                        filenames=('a.ts', 'a.tsx', 'a.js', 'a.jsx')):
+        for filename in filenames:
+            with self.subTest(filename=filename):
+                functions = analyze_file.analyze_source_code(
+                    filename, code).function_list
+                self.assertEqual(expected, [
+                    (f.name, f.start_line, f.cyclomatic_complexity)
+                    for f in functions])
+
     def test_class_inheritance(self):
         code = '''
         class Base {
