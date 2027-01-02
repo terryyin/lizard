@@ -86,7 +86,14 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
 
     @CodeStateMachine.read_inside_brackets_then("()", '_expect_function_impl')
     def _function_dec(self, token):
-        if token not in '()':
+        if token in ('(', ')'):
+            return
+        if self.br_count > 1:
+            # A comma inside a function type does not start another parameter.
+            # Only the long name keeps these tokens, so the parameter still
+            # ends with its name: `function (uint, uint) pure f` in Solidity.
+            self.context.add_to_long_function_name(" " + token)
+        else:
             self.context.parameter(token)
 
     def _expect_function_impl(self, token):
