@@ -1,5 +1,5 @@
 import unittest
-from lizard import analyze_file
+from lizard import FileAnalyzer, analyze_file, get_extensions
 from lizard_languages import CLikeReader
 from ..testHelpers import get_cpp_fileinfo, get_cpp_function_list, get_cpp_function_list_with_extension
 
@@ -1309,6 +1309,211 @@ int update() {
                                        "template<> void f<double>() {}}")
         self.assertEqual(1, len(result))
         self.assertEqual("ns::f<double>", result[0].name)
+
+    def test_comparison_in_template_parameter_default(self):
+        result = get_cpp_function_list("""template <int Size, bool Inline = (Size < 64)>
+struct Buffer {
+    int capacity() const { return Size; }
+};
+
+int default_capacity() { return Buffer<32>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            [("Buffer::capacity", 3, 3), ("default_capacity", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_comparison_in_template_argument(self):
+        result = get_cpp_function_list("""#include <type_traits>
+
+template <typename T>
+using IsSmall = std::bool_constant<(sizeof(T) < 16)>;
+
+bool small_ints() { return IsSmall<int>::value; }
+""")
+
+        self.assertEqual(
+            [("small_ints", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_shift_in_qualified_template_name(self):
+        result = get_cpp_function_list("""template <int Capacity>
+struct Buffer {
+    int capacity() const { return Capacity; }
+};
+
+template <>
+int Buffer<(1024 >> 2)>::capacity() const {
+    return 256;
+}
+""")
+
+        self.assertEqual(
+            [("Buffer::capacity", 3, 3), ("Buffer<(1024>>2)>::capacity", 7, 9)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_function_after_comparison_with_grouped_right_operand(self):
+        result = get_cpp_function_list("""constexpr int width = 4, height = 2;
+constexpr bool fits = width < (height > 0);
+int capacity(int count) { return fits ? count : 0; }
+""")
+
+        self.assertEqual([("capacity", 1)], [(fn.name, fn.parameter_count) for fn in result])
+
+    def test_template_comparison_after_grouped_left_operand(self):
+        result = get_cpp_function_list("""template<bool Fits> struct Buffer { unsigned capacity() const; };
+template<int N> struct Size { static constexpr int value = N; };
+template<> unsigned Buffer<(4 > 2) < (1 << 1)>::capacity() const { return 64; }
+template<> unsigned Buffer<(4 > 2) < Size<(sizeof(int) < 8)>::value>::capacity() const { return 32; }
+unsigned capacity() { return Buffer<true>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            ["Buffer<(4>2)<(1<<1)>::capacity",
+             "Buffer<(4>2)<Size<(sizeof(int)<8)>::value>::capacity", "capacity"],
+            [fn.name for fn in result])
+
+    def test_joined_comparisons_in_template_argument(self):
+        result = get_cpp_function_list("""template<bool Fits> struct Buffer { unsigned capacity() const; };
+template<> unsigned Buffer<(sizeof(int) > 1) && (sizeof(int) < 16)>::capacity() const { return 64; }
+unsigned capacity() { return Buffer<true>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            ["Buffer<(sizeof(int)>1)&&(sizeof(int)<16)>::capacity", "capacity"],
+            [fn.name for fn in result])
+
+    def test_following_grouped_operands_in_template_specialization(self):
+        source = """template<bool Fits> struct Buffer { int capacity(int count) const; };
+template<> int Buffer<CONDITION>::capacity(int count) const {
+    return count;
+}
+int neighbor() { return 0; }
+"""
+        for condition in (
+                "(sizeof(int) < 64) ? (alignof(int) > 1) : false",
+                "(sizeof(int) < 64) ? false : (alignof(int) > 1)",
+                "(sizeof(int) < 64) & (alignof(int) > 1)"):
+            with self.subTest(condition=condition):
+                result = get_cpp_function_list(source.replace("CONDITION", condition))
+                qualified_name = "Buffer<" + condition.replace(" ", "") + ">::capacity"
+
+                self.assertEqual(
+                    [(qualified_name, 2, 4, 1), ("neighbor", 5, 5, 0)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
+
+    def test_grouped_operands_after_other_template_arguments(self):
+        source = """template<int...> struct Buffer { int capacity() const; };
+template<> int Buffer<ARGUMENTS>::capacity() const { return 64; }
+int neighbor() { return 7; }
+"""
+        for arguments in ("4, (sizeof(int) < 8)", "~(1 << 4)", "(4 > 2), [] { return 8; }()"):
+            with self.subTest(arguments=arguments):
+                result = get_cpp_function_list(source.replace("ARGUMENTS", arguments))
+                qualified_name = "Buffer<" + arguments.replace(" ", "") + ">::capacity"
+
+                self.assertEqual(
+                    [(qualified_name, 2), ("neighbor", 3)],
+                    [(fn.name, fn.start_line) for fn in result])
+
+    def test_alternative_groups_in_template_arguments(self):
+        for declaration, name in (
+                ("template<int N, int Width = %s>\nstruct Buffer { int width() { return Width; } };\n",
+                 "Buffer::width"),
+                ("template<>\nint width<%s>() { return 4; }\n", "width<(N+7(N+3)/4>")):
+            with self.subTest(name=name):
+                split = "\n#if WIDE\n(N + 7\n#else\n(N + 3\n#endif\n) / 4"
+                result = get_cpp_function_list(
+                    declaration % split + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 8), ("neighbor", 9)],
+                    [(fn.name.replace(" ", ""), fn.end_line) for fn in result])
+
+    def test_alternative_template_declarations_with_grouped_default(self):
+        for declaration, name in (
+                ("struct Buffer { int width() { return N; } };\n", "Buffer::width"),
+                ("int width() { return N; }\n", "width")):
+            with self.subTest(name=name):
+                result = get_cpp_function_list("""#if WIDE
+template<int N, bool Wide = (N > 8),
+#else
+template<int N, bool Wide = false,
+#endif
+         class T = int>
+""" + declaration + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 7), ("neighbor", 8)],
+                    [(fn.name, fn.start_line) for fn in result])
+
+    def test_comparison_at_the_end_of_an_alternative(self):
+        for source, functions in (
+                ("""constexpr bool selected = [] {
+#if STRICT
+    return true; }() && low < high;
+#else
+    return false; }() || low > high;
+#endif
+int neighbor() { return 7; }
+""", [("neighbor", 7)]),
+                ("""int total(int first
+#if STRICT
+) { return first; }
+constexpr bool ordered = low < high;
+#else
+, int second) { return first + second; }
+constexpr bool ordered = low > high;
+#endif
+int neighbor() { return 7; }
+""", [("total", 1), ("neighbor", 9)])):
+            with self.subTest(functions=functions):
+                result = get_cpp_function_list(source)
+
+                self.assertEqual(functions, [(fn.name, fn.start_line) for fn in result])
+
+    def test_template_after_an_alternative_with_an_open_group(self):
+        result = get_cpp_function_list("""#if WIDE
+template<int N, int Width = (N + 7
+#else
+template<int N, int Width = (N + 3
+#endif
+    ) / 4>
+struct Buffer { int width() { return Width; } };
+template<class T>
+struct Box { T value() { return {}; } };
+""")
+
+        self.assertEqual([("Buffer::width", 7), ("Box::value", 9)],
+                         [(fn.name, fn.start_line) for fn in result])
+
+    def test_alternative_calls_with_grouped_template_argument(self):
+        result = get_cpp_function_list("""#if WIDE
+int width<(4 > 2),
+#else
+int width<false,
+#endif
+    int>() { return 4; }
+int neighbor() { return 7; }
+""")
+
+        self.assertEqual(("neighbor", 7), (result[-1].name, result[-1].start_line))
+        self.assertEqual(2, len(result))
+
+    def test_custom_operator_without_a_hash_in_template_default(self):
+        class Plus(str):
+            __eq__ = str.__eq__  # Defining only __eq__ removes the hash.
+
+        def mark_operators(tokens, _):
+            return (Plus(token) if token == "+" else token for token in tokens)
+
+        analyzer = FileAnalyzer(get_extensions([mark_operators]))
+
+        result = analyzer.analyze_source_code(
+            "buffer.mm", "template<bool Fits = (2 > 1) + (4 < 5)> struct Buffer { int size() { return 1; } };\n"
+            "int neighbor() { return 7; }\n").function_list
+
+        self.assertEqual([("Buffer::size", 1), ("neighbor", 2)], [(fn.name, fn.start_line) for fn in result])
 
     def test_nested_template_function(self):
         result = get_cpp_function_list("template<typename T> class c { "

@@ -6,7 +6,7 @@ import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CppStates
+from .clike_states import CppStates, _CppTemplateAngles
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
@@ -115,9 +115,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         _conditional_branch(directive, branches)
                     if directive in CPP_CONDITIONAL_DIRECTIVES:
                         for state in self.parallel_states:
-                            if isinstance(state, CLikeStates):
+                            if isinstance(state, (CLikeStates, CLikeNestingStackStates)):
                                 state.read_preprocessor_branch(directive)
-                                break
                     if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
                     elif directive == 'include':
@@ -132,7 +131,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
 
 # pylint: disable=R0903
-class CLikeNestingStackStates(CodeStateMachine):
+class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
     """Machinery to track nesting levels of tokens.
 
     The main indicators of nesting are braces: '{' and '}'.
@@ -199,10 +198,15 @@ class CLikeNestingStackStates(CodeStateMachine):
             self._state = self._state_global
         self._state(token)
 
-    @CodeStateMachine.read_inside_brackets_then("<>", "_state_global")
-    def _read_template_parameters(self, _):
-        """Ignores template parameters."""
-        pass
+    def read_preprocessor_branch(self, directive):
+        self._read_template_branch(directive, self._read_template_parameters)
+
+    def _read_template_parameters(self, token):
+        if self._read_template_angle(token):
+            self._state = self._state_global
+            self._state_global(token)
+        elif not self.br_count:
+            self._state = self._state_global
 
     @CodeStateMachine.read_inside_brackets_then("[]", "_read_namespace")
     def _read_attribute(self, _):

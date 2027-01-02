@@ -271,10 +271,120 @@ class CLikeStates(CodeStateMachine):
         # Otherwise, continue in capture list
 
 
-class CppStates(CLikeStates):  # pylint: disable=R0903
+_ANGLE_CHANGE = {"<": 1, ">": -1}
+# The preprocessor can join a tilde to the following delimiter.
+_GROUP_CHANGE = {"(": 1, ")": -1, "~(": 1, "~)": -1, "[": 1, "]": -1, "~[": 1, "~]": -1}
+_EXPRESSION_OPERATORS = frozenset((
+    "+", "-", "*", "/", "%", "&", "|", "^", "&&", "||", "?", ":",
+    "==", "!=", "<=", ">=", "!", "and", "or", "bitand", "bitor", "xor", "not", "not_eq",
+))
+_TEMPLATE_PUNCTUATION = _EXPRESSION_OPERATORS.union(_ANGLE_CHANGE, _GROUP_CHANGE, "{};,=")
+
+
+class _CppTemplateAngles:
+    _template_group_depth = 0
+    _at_template_argument = False
+    _after_template_group = False
+    _in_grouped_expression = False
+    _in_comparison_operand = False
+    _template_braces = 0
+    _grouped_angle = False
+    _template_branches = ()
+    _TEMPLATE_POSITION = (
+        "_state", "br_count", "_template_group_depth", "_at_template_argument", "_after_template_group",
+        "_in_grouped_expression", "_in_comparison_operand", "_template_braces", "_grouped_angle")
+
+    def _read_template_branch(self, directive, *template_states):
+        in_template = self._state in template_states
+        if directive in CPP_CONDITIONAL_START:
+            start = {name: getattr(self, name) for name in self._TEMPLATE_POSITION} if in_template else None
+            self._template_branches += (start,)
+        elif self._template_branches:
+            if directive == "endif":
+                self._template_branches = self._template_branches[:-1]
+            elif in_template and self._template_branches[-1]:
+                # Each alternative continues from the position before the first one.
+                vars(self).update(self._template_branches[-1])
+            elif in_template:
+                # The previous alternative opened this template, so it ends there.
+                self.br_count = 0
+                self._reset_template_angles()
+                self._state = self._state_global
+
+    def _read_template_angle(self, token):
+        try:
+            is_punctuation = token in _TEMPLATE_PUNCTUATION
+        except TypeError:
+            # An extension can yield a string subclass with its own equality and no hash.
+            token = next((mark for mark in _TEMPLATE_PUNCTUATION if token == mark), None)
+            is_punctuation = token is not None
+        if not is_punctuation:
+            # Names and literals only end the position after punctuation.
+            self._after_template_group = False
+            self._at_template_argument = False
+            return False
+        if self._after_template_group:
+            if token == "<":
+                # A parenthesized left operand cannot introduce another angle list.
+                self._at_template_argument = True
+                self._in_grouped_expression = True
+                self._in_comparison_operand = True
+                return False
+            self._after_template_group = False
+            if token in _EXPRESSION_OPERATORS:
+                self._in_grouped_expression = True
+                self._at_template_argument = True
+                return False
+        if self._template_group_depth:
+            self._template_group_depth += _GROUP_CHANGE.get(token, 0)
+            if token in _ANGLE_CHANGE:
+                self._grouped_angle = True
+            if not self._template_group_depth:
+                self._after_template_group = True
+        elif ((self._at_template_argument and token in ("(", "~(")) or
+              (self._in_comparison_operand and token in ("[", "~["))):
+            self._template_group_depth = 1
+            self._at_template_argument = False
+        elif token == "{":
+            self._template_braces += 1
+        elif token == "}" and self._template_braces:
+            self._template_braces -= 1
+        elif token in (";", "}") and self._grouped_angle and not self._template_braces:
+            # A comparison such as width < (height > 0) can resemble a template.
+            self.br_count = 0
+            self._reset_template_angles()
+            return True
+        else:
+            self.br_count += _ANGLE_CHANGE.get(token, 0)
+            if self.br_count == 1 and token == ",":
+                self._in_comparison_operand = False
+                self._in_grouped_expression = False
+            # A second '<' could be part of an ungrouped comparison.
+            self._at_template_argument = (
+                (token in ("<", "=", ",") and (self.br_count == 1 or self._in_comparison_operand))
+                or (self._in_grouped_expression and self.br_count == 1 and token in _EXPRESSION_OPERATORS))
+        if not self.br_count:
+            self._reset_template_angles()
+        return False
+
+    def _reset_template_angles(self):
+        self._template_group_depth = 0
+        self._at_template_argument = False
+        self._after_template_group = False
+        self._in_grouped_expression = False
+        self._in_comparison_operand = False
+        self._template_braces = 0
+        self._grouped_angle = False
+
+
+class CppStates(CLikeStates, _CppTemplateAngles):  # pylint: disable=R0903
     _initializer_type = None
     _function_try = None
     _handler_end = None
+
+    def read_preprocessor_branch(self, directive):
+        super().read_preprocessor_branch(directive)
+        self._read_template_branch(directive, self._state_template_start, self._state_template_in_name)
 
     def _state_function(self, token):
         if token == "=":
@@ -346,12 +456,11 @@ class CppStates(CLikeStates):  # pylint: disable=R0903
             self._end_function_try()
 
     def _state_template_in_name(self, token):
-        if token == "<":
-            if not self.br_count:
-                self._state = self._state_template_start
-            self.br_count += 1
-        elif token == ">":
-            self.br_count -= 1
+        if token == "<" and not self.br_count:
+            self._state = self._state_template_start
+        if self._read_template_angle(token):
+            self._state = self._state_global
+            return
         self.context.add_to_function_name(token)
         if not self.br_count:
             self._state = self._state_function
@@ -370,6 +479,7 @@ class CppStates(CLikeStates):  # pylint: disable=R0903
             self._state = self._state_template_in_name
         else:
             self.br_count = 0
+            self._reset_template_angles()
             self._state = self._state_initializer
         self._state(token)
 
