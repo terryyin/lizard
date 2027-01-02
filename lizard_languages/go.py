@@ -14,6 +14,16 @@ from .token_pattern import compiled_token_pattern
 
 # One lookup passes most tokens on.
 _LOOKAHEAD_KEYWORDS = frozenset(HEADER_KEYWORDS + SIGNATURE_KEYWORDS)
+# Operators that the shared pattern splits. Go has no `<>` brackets, and no
+# `**`: `**int` is two `*`.
+_OPERATORS = r"|<-|<<=|>>=|&\^=|<<|>>|&\^|\*=|/=|%=|\*(?=\*)"
+# Float and imaginary literals: 1.5, 1., .5, 1.e3, 1e-3, 0x1p-2, 2.5i
+_FLOATS = (
+    r"|0[xX](?:[0-9a-fA-F_]+(?:\.[0-9a-fA-F_]*)?|\.[0-9a-fA-F_]+)[pP][-+]?\d[\d_]*i?"
+    r"|\d[\d_]*\.(?:\d[\d_]*(?:[eE][-+]?\d[\d_]*)?i?|[eE][-+]?\d[\d_]*i?|i(?!\w)|(?![\w.]))"
+    r"|\.\d[\d_]*(?:[eE][-+]?\d[\d_]*)?i?"
+    r"|\d[\d_]*[eE][-+]\d[\d_]*i?")
+_GO_TOKENS = r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+" + _OPERATORS + _FLOATS
 
 
 class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
@@ -22,11 +32,22 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     ext = ['go']
     language_names = ['go']
 
+    # `while` and `catch` are names in Go, and it has no `?`.
+    _control_flow_keywords = {'if', 'for'}
+    _ternary_operators = set()
+    # Nested structures: `do` and `try` are names too, as in `c.do(req)`.
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'switch', 'select'))
+    # A head has no parentheses. It runs up to the brace of its body, with `;`
+    # between its clauses.
+    structure_head_up_to_brace = True
+
     def __init__(self, context):
         super(GoReader, self).__init__(context)
         state = GoStates(context)
         self.parallel_states = [state]
         state.reading_tokens = False
+        state.marks_literal_braces = False
         # The analyzer consumes tokens lazily. It can tell us when a header
         # needs its braces marked. Standalone tokenizers mark all of them.
         if self.generate_tokens is GoReader.generate_tokens:
@@ -35,9 +56,10 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None, *, state=None):
         # Match common delimiters and whitespace before the shared operator list.
-        pattern = compiled_token_pattern(addition + r"|`[^`]*`|[(){}\[\],;\n]|[^\S\n]+", source_code)
+        pattern = compiled_token_pattern(addition + _GO_TOKENS, source_code)
         matches = pattern.finditer(source_code)
-        if state is None or not state.reading_tokens or addition or token_class is not None:
+        if (state is None or not state.reading_tokens or state.marks_literal_braces
+                or addition or token_class is not None):
             yield from mark_header_braces(matches, token_class)
             return
 
@@ -67,6 +89,11 @@ class GoReader(CodeReader, CCppCommentsMixin, GoNestingDepthMixin):
                         break
             else:
                 yield from mark_header_braces(matches, None, token, function)
+
+    def mark_literal_braces(self):
+        """Mark the braces of every explicit type, for an extension that
+        looks for the body of a structure. Call it before the first token."""
+        self.parallel_states[0].marks_literal_braces = True
 
     def preprocess(self, tokens):
         """Drop spaces. A line break can end an `array_literal` result with no body."""
