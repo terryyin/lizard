@@ -73,6 +73,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     reuse_if_for_plain_else = True
     guard_body = KotlinGuard
     named_infix = True
+    balanced_brackets = True  # Each bracket token has its partner.
     _comment_start = _comment_end = None
 
     # Separated condition categories

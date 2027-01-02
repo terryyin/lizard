@@ -10,7 +10,7 @@ from .token_pattern import tokens_from_matches, tokens_in_span
 _BACKTICK_NAME = re.compile(r'`[^`\r\n]+`')
 _CODE_MARKS = (
     r'//[^\r\n]*|/\*'
-    r"|'(?:\\.|[^'\\])'|" + _BACKTICK_NAME.pattern +
+    r"|'(?:\\u[0-9a-fA-F]{4}|\\.|[^'\\])'|" + _BACKTICK_NAME.pattern +
     r'|"(?:"")?'
 )
 _STRING_START = re.compile(_CODE_MARKS, re.S)
