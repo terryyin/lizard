@@ -1,6 +1,6 @@
 """R function declaration name recovery and parameter header consumption."""
 
-_LEFT_ASSIGNMENT_OPS = ('<-', '=')
+_LEFT_ASSIGNMENT_OPS = ('<-', '<<-', '=')
 # Enough for the pieces and spaces of a chain of assigned names.
 MAX_RECENT_TOKENS = 64
 
@@ -18,12 +18,13 @@ def _recent_words(recent_tokens):
     """Read the words back from the last one.
 
     The tokenizer splits `my.func` into pieces. Only adjacent pieces make
-    one name, so the end of the previous statement stays out of it.
+    one name, so the end of the previous statement stays out of it. It also
+    splits `<<-` into `<` and `<-`.
     """
     word = name_line = None
     for token, line in reversed(recent_tokens):
         is_piece = _is_name_piece(token)
-        if is_piece and name_line == line:
+        if is_piece and name_line == line or (token, word) == ('<', '<-'):
             word = token + word
             continue
         if word is not None:
