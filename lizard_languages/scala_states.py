@@ -4,6 +4,7 @@ Function state machine for Scala
 from . import code_reader
 from .golike import GoLikeStates
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
+from .scala_tokens import operator_parts
 
 # A line break inside a body does not end it before a token that cannot
 # start a statement, or after an operator that needs a right operand.
@@ -211,9 +212,10 @@ class ScalaStates(GoLikeStates):  # pylint: disable=R0903
             # Only one line break may come before a `{` argument, and a
             # `{` after a block starts a block of its own.
             return not (token == '{' and (after_blank_line or last == '}'))
-        if self._previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
+        *_, previous, last = [self._previous] + operator_parts(last)
+        if previous != '.' and (last in _CONTINUES_AT_LINE_END or last.startswith('#')):
             return True
-        if last == '>' and self._previous == '>':
+        if last == '>' and previous == '>':
             # A shift. One `>` can end an XML literal.
             return True
         if last in (')', '}') and self._after_condition:
