@@ -18,7 +18,8 @@ class LineStart(str):
 
     column = 0
 
-    def __new__(cls, value, column):
+    # Pickle passes only the text, then restores the attributes.
+    def __new__(cls, value, column=0):
         token = super().__new__(cls, value)
         token.column = column
         return token

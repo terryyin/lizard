@@ -54,7 +54,8 @@ _TOKEN_ADDITION = (
 class FormatBoundary(str):
     """Opaque picture text next to a value expression or the closing dot."""
 
-    def __new__(cls, text, after_value):
+    # Pickle passes only the text, then restores the attributes.
+    def __new__(cls, text, after_value=False):
         token = super().__new__(cls, text)
         token.after_value = after_value
         return token
