@@ -1,5 +1,6 @@
 """State machine for Rust functions, match arms and conditions."""
 
+from .code_reader import MemberName
 from .golike import GoLikeStates
 
 
@@ -81,6 +82,8 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
                 if not (self._paren_depth or self._after_macro_variable):
                     self._guarded = False
             return
+        if token == 'fn' and isinstance(token, MemberName):
+            return  # Token![fn] declares no function.
         if token == 'match':
             self._match_subject_nesting = 0
             self._match_subject_blocks = 0
@@ -198,12 +201,12 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             self._paren_depth += 1
         elif token in ')]' and self._paren_depth:
             self._paren_depth -= 1
-        if token == 'else':
+        if token == 'else' and not isinstance(token, MemberName):
             if not self._else_pending:
                 self.context.add_condition()
             self._else_pending = False
             return True
-        if token == 'if':
+        if token == 'if' and not isinstance(token, MemberName):
             self._if_body_depths.append(self._paren_depth)
             if not self._paren_depth:
                 self._guarded = True
