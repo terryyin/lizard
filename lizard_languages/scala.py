@@ -2,6 +2,7 @@
 Language parser for Scala
 '''
 import re
+from itertools import chain
 
 from .code_reader import CodeReader
 from .token_pattern import compiled_token_pattern, tokens_in_span
@@ -23,6 +24,19 @@ _SIGNATURE_TOKENS = (
     r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
+_END_MARKERS = frozenset(('if', 'while', 'for', 'try'))
+
+# An indented body needs all braces and line ends of the file. The tokenizer can
+# miss or invent one only in a file with a macro quote, an XML literal, a
+# substitution, a backslash before a line end, a line end that only Scala sees,
+# or `.5`.
+# A directive acts on the method that ends next, so no end may move. Nothing is
+# measured below a mark of generated code. An option in a `//> using` line can
+# turn indentation off.
+# Each alternative starts with a literal, so the search can skip the other
+# characters of the file.
+_UNRELIABLE = re.compile(r"""'|</|/>|<[!?]|\$[{"]|\\\n|\r(?!\n)|\f|\.(?<!\d\.)\d"""
+                         '|#lizard forgive|GENERATED CODE|DO NOT EDIT')
 
 
 class ScalaReader(CodeReader, CCppCommentsMixin):
@@ -75,13 +89,14 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
                         r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
             if substitution or RAW_QUOTES.search(source_code):
                 pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
-                return tokens_with_interpolation(pattern, source_code)
+                return _marked(tokens_with_interpolation(pattern, source_code), source_code)
         pattern = compiled_token_pattern(r'|""".*?"""(?!")' + addition, source_code)
         if not custom and source_code.count('/*') > 1:
-            return tokens_with_nested_comments(pattern, source_code)
+            return _marked(tokens_with_nested_comments(pattern, source_code), source_code)
         # Scala has no preprocessor: '#' is a type projection or an operator.
-        return tokens_in_span(pattern, source_code, 0, len(source_code),
-                              token_class, macros=False)
+        tokens = tokens_in_span(pattern, source_code, 0, len(source_code),
+                                token_class, macros=False)
+        return tokens if custom else _marked(tokens, source_code)
 
     def preprocess(self, tokens):
         """Drop spaces, and offer each line's first code token to the
@@ -89,61 +104,136 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         A '\n' is consumed by line_counter before the states see it."""
         open_bodies = self.parallel_states[0].open_bodies
         # 0: inside a line, 1: at a line start, 2: at a line start after a
-        # blank line, 3: after a comment at a line start, which is no blank.
-        after_line_break = (1, 2, 2, 1)
-        line_start = 0
+        # blank line, 3 and 4: after a comment at such a line start.
+        after_line_break = (1, 2, 2, 1, 2)
+        line_start = 1
+        is_reliable = open_bodies.has_reliable_braces
+        follows_case = follows_end = False
+        # The indentation of the line above, or None below a `case`.
+        indent_above = None
+        # In `end if`, the second word, until the next code shows that it is
+        # the last on its line. Then it is no condition.
+        end_word = None
         keywords = self._member_name_keywords()
         # After def, wait for the first name part across spaces and comments.
         # Subsequent parts of apply$default$3 or /% must be adjacent.
         name_part = None
         pending = None
+        # Whether one of the above waits for this token. Few tokens need it.
+        is_awaited = False
         for token in tokens:
-            if pending is not None:
-                yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
-                pending = None
-            if name_part is not None:
-                if name_part == '':
-                    if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+            if is_awaited:
+                if pending is not None:
+                    yield _LeadingInfixName(pending) if _symbolic_suffix(token) else pending
+                    pending = None
+                if follows_case and (token == '\n' or not token.isspace()):
+                    open_bodies.start_line(self.context.current_line, token not in ('class', 'object'))
+                    follows_case = False
+                if end_word is not None:
+                    ends_line = _ends_line(token)
+                    if not ends_line and (token.isspace() or token.startswith('/*')):
+                        if not token.isspace():
+                            yield token
+                        continue
+                    yield code_reader.MemberName(end_word) if ends_line else end_word
+                    end_word = None
+                if name_part is not None:
+                    if name_part == '':
+                        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                            name_part = token
+                            if token in keywords:
+                                token = code_reader.MemberName(token)
+                    elif (token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token))
+                          or _symbolic_suffix(name_part) and _symbolic_suffix(token)):
                         name_part = token
-                        if token in keywords:
-                            token = code_reader.MemberName(token)
-                elif (token == '$' or (name_part == '$' and re.fullmatch(r'\w+', token))
-                      or _symbolic_suffix(name_part) and _symbolic_suffix(token)):
-                    name_part = token
-                    yield _NameContinuation(token)
-                    continue
-                else:
-                    name_part = None
+                        yield _NameContinuation(token)
+                        continue
+                    else:
+                        name_part = None
+                if follows_end and not token.isspace() and not token.startswith(_COMMENT_STARTS):
+                    follows_end = False
+                    if not line_start and token in _END_MARKERS:
+                        end_word = token
+                        continue
+                is_awaited = follows_case or follows_end or name_part is not None
             if not token.isspace():
                 if token == 'def' and name_part is None:
                     name_part = ''
+                    is_awaited = True
                 elif token == '?' and type(token) is str:
                     token = self._question_mark
                 if line_start:
                     if not token.startswith(_COMMENT_STARTS):
+                        if not is_reliable and isinstance(token, _ReliableSource):
+                            is_reliable = open_bodies.has_reliable_braces = True
+                        if is_reliable:
+                            if token == 'case':
+                                follows_case = is_awaited = True
+                                indent_above = None
+                            elif open_bodies.indent != indent_above:
+                                indent_above = open_bodies.indent
+                                open_bodies.start_line(self.context.current_line, False)
+                            else:
+                                open_bodies.enclosing_lines[indent_above, False] = self.context.current_line
                         if open_bodies:
                             open_bodies[-1].end_body_before_line(
-                                token, line_start == 2)
-                        if '_' in token and line_start != 2:
+                                token, line_start in (2, 4))
+                            if token == 'end' and open_bodies and open_bodies[-1].is_in_indented_body():
+                                follows_end = is_awaited = True
+                        if '_' in token and line_start not in (2, 4):
                             # The tokenizer keeps ASCII operator suffixes with the name.
                             if _symbolic_suffix(token.rpartition('_')[2]):
                                 token = _LeadingInfixName(token)
                             elif token.endswith('_') and token.isidentifier():
                                 pending = token
+                                is_awaited = True
                                 line_start = 0
                                 continue
                         line_start = 0
-                    elif line_start == 1:
-                        line_start = 3
+                    else:
+                        if line_start < 3:
+                            line_start += 2
+                        open_bodies.read_comment(token)
                 elif '\n' in token and token.startswith('/*'):
                     # A block comment that ends on a later line.
                     line_start = 3
+                    open_bodies.read_comment(token)
                 yield token
             elif token == '\n':
                 line_start = after_line_break[line_start]
+                open_bodies.indent = ''
                 yield token
+            elif line_start in (1, 2):
+                open_bodies.indent += token
         if pending is not None:
             yield pending
+        if end_word is not None:
+            yield code_reader.MemberName(end_word)
+
+
+class _ReliableSource(str):
+    """The first code token of a source with reliable braces."""
+
+
+def _marked(tokens, source_code):
+    """The tokens. If an indented body is safe to read in this source, the
+    first code token says so."""
+    if 'using' not in source_code or _UNRELIABLE.search(source_code):
+        return tokens
+    return chain(_mark_first_code(tokens), tokens)
+
+
+def _mark_first_code(tokens):
+    """The tokens up to the first one that is no space or comment."""
+    for token in tokens:
+        if not token.isspace() and not token.startswith(_COMMENT_STARTS):
+            yield _ReliableSource(token)
+            return
+        yield token
+
+
+def _ends_line(token):
+    return token.startswith(('\n', '//')) or token.startswith('/*') and '\n' in token
 
 
 class _LeadingInfixName(str):
