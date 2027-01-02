@@ -1,11 +1,12 @@
 import multiprocessing
 from pathlib import Path
+import pickle
 import sys
 import time
 
 import pytest
 
-from lizard import analyze_files, get_extensions
+from lizard import FileAnalyzer, analyze_files, get_extensions
 
 
 def wait_for_file(path):
@@ -148,3 +149,20 @@ def test_unavailable_multiprocessing_uses_serial_analysis(
     assert [f.filename for f in result] == files
     assert [len(f.function_list) for f in result] == [1, 1]
     assert not (set(multiprocessing.active_children()) - before)
+
+
+@pytest.mark.parametrize('filename, code, attribute', [
+    ('each.go', 'var limit = 10\n\nfunc each(visit func(int)) {}\n', 'signature'),
+    ('total.fs', 'let total =\n    price + tax\n', 'column'),
+    ('invoice.pl', 'format INVOICE =\n@<<<<\n$name\n@<<<<\n$city\n.\n', 'after_value'),
+])
+def test_a_worker_can_send_back_tokens_that_carry_attributes(filename, code, attribute):
+    def marked_words(fileinfo):
+        return [(type(word), word, getattr(word, attribute))
+                for word in fileinfo.wordCount if hasattr(word, attribute)]
+
+    result = FileAnalyzer(get_extensions(['wordcount'])).analyze_source_code(filename, code)
+    returned = pickle.loads(pickle.dumps(result))
+
+    assert marked_words(result)
+    assert marked_words(returned) == marked_words(result)
