@@ -78,6 +78,21 @@ class Test_tokenizing_Ruby(unittest.TestCase):
         self.check_tokens(['a!'], r'''a!''')
         self.check_tokens(['a?'], r'''a?''')
 
+    def test_regexp_keeps_its_token_type_and_offset(self):
+        for source in ('x=/b/', 'return /b/', 'return  /b/ if c', 'x = [\n  /a/,\n\n\t/b/]\nreturn /c/',
+                       'x =\r\n  /a/\r\nreturn /c/', 'a / b\nreturn /c/\n'):
+            with self.subTest(source=source):
+                tokens = list(RubyReader.generate_tokens(source))
+
+                self.assertEqual(source, ''.join(tokens))
+                self.assertEqual({MyToken}, {type(token) for token in tokens})
+                self.assertEqual(tokens, [source[token.begin:token.begin + len(token)] for token in tokens])
+
+    def test_regexp_in_heredoc_text_with_an_interpolation(self):
+        tokens = list(RubyReader.generate_tokens('s = <<~T\n  return /b/ #{x + 1}\nT\n'))
+
+        self.assertIn('"\n  return /b/ "', tokens)
+
     def test_MyToken_serialization(self):
         # Test with regex match object
         match = re.match(r'\w+', 'test123')

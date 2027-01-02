@@ -1,7 +1,8 @@
 import unittest
 
 from lizard import analyze_file
-from lizard_languages import TypeScriptReader
+from lizard_languages import JavaScriptReader, TypeScriptReader
+from lizard_languages.tsx import TSXReader
 
 
 def get_ts_function_list(source_code):
@@ -204,6 +205,30 @@ class Test_tokenizing_TypeScript(unittest.TestCase):
     def test_unterminated_nested_template_finishes_without_recursion(self):
         source = '`${' * 1500 + 'x'
         self.check_tokens([source], source)
+
+    def test_regexp_with_a_token_class_that_cannot_be_rebuilt(self):
+        class NoOtherAttributes(type):
+            def __getattr__(cls, name):
+                raise LookupError(name)
+
+        class Token(str, metaclass=NoOtherAttributes):
+            __slots__ = ()
+
+            def __new__(cls, match, _required):
+                return super().__new__(cls, match[0])
+
+            def __getattr__(self, name):
+                raise LookupError(name)
+
+        source = 'x = [\n  /a/,\n /b/]; return /c/'
+        for reader in JavaScriptReader, TypeScriptReader, TSXReader:
+            with self.subTest(reader=reader.__name__):
+                tokens = list(reader.generate_tokens(source, token_class=lambda match: Token(match, None)))
+
+                self.assertEqual(list(reader.generate_tokens(source)), tokens)
+                self.assertEqual({'\n': str, '/a/': str, '/b/': str, '/c/': str, 'return': Token},
+                                 {str(token): type(token) for token in tokens
+                                  if token in ('\n', '/a/', '/b/', '/c/', 'return')})
 
     def test_token_class_receives_original_source_offsets(self):
         source = 'return `${x}`;'

@@ -6,7 +6,7 @@ import re
 from itertools import chain, repeat
 
 from .rubylike import RubylikeReader, RubylikeStateMachine
-from .js_style_regex_context import REGEX_TOKEN
+from .js_style_regex_context import _MARK_CACHE, REGEX_START_MARKER, REGEX_TOKEN
 from .js_style_regex_expression import _yield_unmarked, js_style_regex_expression
 from .js_style_regex_forward_scan import mark_forward
 from .ruby_documentation import may_have_documentation, pattern_for_fragment
@@ -23,6 +23,19 @@ class MyToken(str):
     def __init__(self, value):
         super(MyToken, self).__init__()
         self.begin = value.start() if hasattr(value, 'start') else 0
+
+
+def _regexp_parts(token, texts):
+    """Give the texts of a token its class and their offsets."""
+    if not isinstance(token, MyToken):
+        yield from texts
+        return
+    begin = token.begin
+    for text in texts:
+        part = MyToken(text)
+        part.begin = begin
+        begin += len(text)
+        yield part
 
 
 class _HeredocLines(str):
@@ -91,6 +104,20 @@ _CODE_TOKENS = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
                 # Keep the colon in ?:, ?\: and $: separate from multiplication.
                 r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
                 r"|" + _PERCENT_LITERAL)
+# The line after `def name` cannot start with a division. After `x.` at the end
+# of a line, `def def` calls a method, so its `/` can be the name of an operator.
+# A slash in `#$/`, `\c/`, `\C-/` or `\M-/` does not end the regexp.
+_RETURNED_REGEXP = re.compile(
+    r"def[ \t]+(?!def\b)(?:\w+\.)?\w+[?!]?[ \t]*\r?\n[ \t]*(/(?:\\[^cCM]|[^/\\#]|#(?![{$]))+/[a-z]*)", re.S)
+# Lines with nothing that could start a text over more than one line, except for
+# the text below. A `def` after them is code.
+_PLAIN_LINES = re.compile(
+    r"(?:(?:[\w \t.,:;()\[\]{}|&=<>!~*+^@-]|\"[^\"\\#\n]*\"|'[^'\\\n]*')*(?:#[^\n]*)?\r?\n)*[ \t]*")
+# Heredocs, documentation, data and directives change how the reader takes the
+# code after them. The last one is the character of the placeholder below.
+_FILE_MARKER = re.compile("<<|=begin|__END__|lizard forgive|GENERATED CODE|\ue001")
+# The start of the string that takes the place of a returned regexp.
+_REGEXP_PLACEHOLDER = '"\ue001'
 _UNESCAPED_INTERPOLATION = re.compile(r"(?<!\\)(?:\\\\)*#\{")
 
 
@@ -238,8 +265,23 @@ class RubyReader(RubylikeReader):
         return token
 
     @staticmethod
-    @js_style_regex_expression(language='ruby')
     def generate_tokens(source_code, addition='', token_class=None):
+        code, regexps = source_code, []
+        if not addition:
+            code, regexps = _take_out_returned_regexps(source_code)
+        tokens = RubyReader._code_tokens(code, addition, token_class)
+        if not regexps:
+            return tokens
+        # `code` is a new string, so no later call can use its marks.
+        _, marked = _MARK_CACHE.pop(('ruby', id(code)))
+        if marked is code and mark_forward(source_code, js_family=False) is not source_code:
+            # The marks were only in the regexps that are not in `code`.
+            tokens = _yield_unmarked(tokens, _regexp_parts)
+        return _put_back_returned_regexps(tokens, regexps)
+
+    @staticmethod
+    @js_style_regex_expression(language='ruby', parts_of=_regexp_parts)
+    def _code_tokens(source_code, addition='', token_class=None):
         addition = _CODE_TOKENS + addition
         if "<<" in source_code:
             addition += "|" + _HEREDOC_OPENER
@@ -295,6 +337,35 @@ class RubyReader(RubylikeReader):
                 if text is not None:
                     yield from _heredoc_text_tokens(text)
                 source, text, after_text = after_text, None, None
+
+
+def _take_out_returned_regexps(source):
+    """Put a string of the same length in place of each regexp on the line
+    after `def name`, until a line that could start a text. Return the new
+    source and the regexps."""
+    parts, regexps, begin = [], [], 0
+    if REGEX_START_MARKER in source:
+        return source, regexps
+    for method in _RETURNED_REGEXP.finditer(source):
+        if not _PLAIN_LINES.fullmatch(source, begin, method.start()) or _FILE_MARKER.search(
+                source, begin, method.end()):
+            break
+        parts += source[begin:method.start(1)], _REGEXP_PLACEHOLDER.ljust(len(method[1]) - 1, '_') + '"'
+        regexps.append(method[1])
+        begin = method.end()
+    return "".join(parts) + source[begin:] if regexps else source, regexps
+
+
+def _put_back_returned_regexps(tokens, regexps):
+    for regexp in regexps:
+        for token in tokens:
+            if token.startswith(_REGEXP_PLACEHOLDER):
+                begin, token = token.begin, MyToken(regexp)
+                token.begin = begin
+                yield token
+                break
+            yield token
+    yield from tokens
 
 
 def _heredoc_text_tokens(text):
