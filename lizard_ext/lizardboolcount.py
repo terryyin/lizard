@@ -5,6 +5,8 @@ This is an extension of lizard, that counts the amount of bool
 
 class LizardExtension(object):  # pylint: disable=R0903
 
+    _keeps_token_marks = True
+
     def __init__(self):
         self.total_bool = 0
         self.total_token = 0

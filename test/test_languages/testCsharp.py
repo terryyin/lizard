@@ -834,7 +834,7 @@ class Labels
 
         self.assertEqual([
             ('Labels::Format', 1, 0, 0, []),
-            ('Labels::Items', 7, 5, 3, [['?', 7]] * 5 + [['??', 7]]),
+            ('Labels::Items', 6, 4, 3, [['?', 7]] * 4 + [['??', 7]]),
             ('Labels::Next', 1, 0, 0, []),
         ], [(f.name, f.cyclomatic_complexity, f.max_nesting_depth,
              f.cognitive_complexity, f.complex_tags) for f in functions])

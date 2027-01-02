@@ -5,6 +5,7 @@ within the code.
 
 
 class LizardExtension(object):  # pylint: disable=R0903
+    _keeps_token_marks = True
     FUNCTION_INFO = {"dependency_count": {
         "caption": " dep cnt ", "default": 0}}
 

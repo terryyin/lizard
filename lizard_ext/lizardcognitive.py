@@ -44,6 +44,7 @@ DEFAULT_COGNITIVE_THRESHOLD = 15
 
 class LizardExtension(object):  # pylint: disable=R0903
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {
         "cognitive_complexity": {
             "caption": " CogC ",

@@ -12,6 +12,8 @@ class LizardExtension(object):  # pylint: disable=R0903
     Adds +1 for 'switch'/'match' (the block opener), subtracts -1 for each arm.
     """
 
+    _keeps_token_marks = True
+
     def __call__(self, tokens, reader):
         for token in tokens:
             if token in ('switch', 'match') and self._is_block_keyword(token, reader):

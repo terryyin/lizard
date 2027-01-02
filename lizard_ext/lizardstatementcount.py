@@ -5,6 +5,7 @@ This is an extension of lizard, that counts the statements in a function
 
 class LizardExtension:  # pylint: disable=R0903
 
+    _keeps_token_marks = True
     FUNCTION_INFO = {"statement_count": {
         "caption": "statements", "default": None}}
 
