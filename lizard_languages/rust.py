@@ -31,6 +31,19 @@ _ATTRIBUTE_OPEN = (
     r'|(?P<rust_attribute_hash>\#)(?=' + _ATTRIBUTE_TRIVIA +
     r'(?:!' + _ATTRIBUTE_TRIVIA + r')?\[)'
 )
+# A keyword alone between brackets is macro input, as in Token![fn]. Rust has no other
+# use for it there. A `return` or `break` can be alone, so they are not in this list.
+_LONE_KEYWORDS = ("else", "fn", "for", "if", "loop", "match", "try", "where", "while")
+# Start with one set of letters, so that `re` rejects most other tokens at once.
+# This also marks a name such as `en`, which changes nothing.
+_LONE_KEYWORD = (
+    "|[" + "".join(sorted({word[0] for word in _LONE_KEYWORDS})) +
+    "](?:" + "|".join(word[1:] for word in _LONE_KEYWORDS) +
+    r")(?=\s*[)\]}])(?P<rust_lone_keyword>)"
+)
+# Start with the opener, because it is rare. That keeps this search fast and linear.
+_MAY_HAVE_LONE_KEYWORD = re.compile(
+    r"[(\[{][ \t]*(?:" + "|".join(_LONE_KEYWORDS) + r")\s*[)\]}]")
 # A binder lists lifetimes: for<'a>, for<>, for<#[cfg(unix)] 'a>.
 # The pattern of a loop can start with a type: for <Unit as Shape>::EMPTY in shapes.
 # A comment stops at the next opener, and an attribute at a quote or a comment.
@@ -100,14 +113,15 @@ class RustReader(CodeReader, CCppCommentsMixin):
             addition += _RAW_STRING_TOKEN
         source_code = flatten_nested_comments(source_code)
         if token_class is None:
-            addition += _BINDER  # in every file, to compile no second pattern
+            addition += _BINDER + _LONE_KEYWORD  # in every file, to compile no second pattern
         if token_class is None and 'quote' in source_code and _QUOTE_PATH.search(source_code):
             pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _quote_tokens(_rust_tokens(pattern.finditer(source_code)))
         if token_class is None and '#' in source_code:
             pattern = compiled_token_pattern(addition + _ATTRIBUTE_OPEN, source_code)
             return _rust_tokens(pattern.finditer(source_code))
-        if token_class is None and (raw_strings or _MAY_HAVE_BINDER.search(source_code)):
+        if token_class is None and (raw_strings or _MAY_HAVE_BINDER.search(source_code)
+                                    or _MAY_HAVE_LONE_KEYWORD.search(source_code)):
             token_class = _rust_token_text
         return CodeReader.generate_tokens(source_code, addition, token_class)
 
@@ -164,8 +178,9 @@ def _rust_token_text(match):
     if match.lastgroup == 'rust_raw_hashes':
         # Extensions identify string tokens by the first quote.
         return '"' + token
-    if match.lastgroup == 'rust_binder':
-        # No metric counts a marked keyword as a loop.
+    if match.lastgroup == 'rust_binder' or (
+            match.lastgroup == 'rust_lone_keyword' and _follows_opener(match)):
+        # No metric counts a marked keyword as a structure.
         return MemberName(token)
     return token
 
@@ -184,6 +199,14 @@ def _rust_tokens(matches):
             yield from _read_attribute(match, matches)
         else:
             yield _rust_token_text(match)
+
+
+def _follows_opener(match):
+    # Stay on the line, because the line before can end with a comment.
+    source, start = match.string, match.start()
+    while start and source[start - 1] in ' \t':
+        start -= 1
+    return start > 0 and source[start - 1] in '([{'
 
 
 def _read_attribute(opener, matches):
