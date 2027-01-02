@@ -12,15 +12,10 @@ from .scala_states import (
     ScalaStates, _NameContinuation, _CONDITION_KEYWORDS,
     _CONTINUES_AT_LINE_END, _CONTINUES_FROM_LINE_START)
 from .scala_tokens import (
-    RAW_QUOTES, STRING_DELIMITERS, SUBSTITUTION, tokens_with_interpolation,
-    tokens_with_nested_comments)
+    LOGICAL_NAMES, RAW_QUOTES, SIGNATURE_TOKENS, STRING_DELIMITERS, SUBSTITUTION,
+    operator_parts, tokens_with_interpolation, tokens_with_nested_comments)
 __author__ = 'David Baum'
 
-# A type operator can contain '='. An identifier can end in an operator
-# after an underscore, as in `is_<:`. Keep hash operators such as #&& whole.
-_SIGNATURE_TOKENS = (
-    r'|=:=|<:<|=>>|\?=>'
-    r'|(?:#|[^\W\d][\w$]*_)(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])+')
 _QUOTED_ARGUMENT = r"'[^\W\d][\w$]*(?![\w$'])"
 _COMMENT_STARTS = ('//', '/*')
 
@@ -52,6 +47,7 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
 
     @staticmethod
     def ends_branch(previous, token):
+        previous = operator_parts(previous)[-1]
         return (previous not in _CONTINUES_AT_LINE_END and previous not in _CONDITION_KEYWORDS
                 and token not in _CONTINUES_FROM_LINE_START)
 
@@ -66,13 +62,13 @@ class ScalaReader(CodeReader, CCppCommentsMixin):
         substitution = SUBSTITUTION.search(source_code)
         if substitution and '${' in source_code and re.search(_QUOTED_ARGUMENT, source_code):
             addition = '|' + _QUOTED_ARGUMENT + r"|'(?=[{\[][^'])" + addition
-        addition = _SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
+        addition = SIGNATURE_TOKENS + r'|`[^`\r\n]+`' + addition
         if not custom:
             # Match common separators before trying the signature patterns.
             # A name ending in an underscore or followed by a dollar sign
             # can still be part of an operator definition.
-            addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=])|=>(?!>)|=(?![=:>])|\.(?!\.\.)'
-                        r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition)
+            addition = (r'|[^\S\n]+|[\n(){}\[\],;]|:(?![:=&|])|=>(?!>)|=(?![=:>&|])|\.(?!\.\.)'
+                        r'|[^\W\d]\w*(?<!_)(?![\w$])' + addition + LOGICAL_NAMES)
             if substitution or RAW_QUOTES.search(source_code):
                 pattern = compiled_token_pattern(addition + STRING_DELIMITERS, source_code)
                 return tokens_with_interpolation(pattern, source_code)

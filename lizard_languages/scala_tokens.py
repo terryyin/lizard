@@ -4,8 +4,22 @@ Source tokenizing for Scala string interpolation and nested comments
 import re
 
 from .interpolation_braces import INTERPOLATION_CLOSE, INTERPOLATION_OPEN
-from .token_pattern import tokens_in_span
+from .token_pattern import compiled_token_pattern, tokens_in_span
 
+_OPERATOR_CHARACTER = r'(?:(?!/[*/])[!#%&*+\-/:<=>?@\\^|~])'
+# A type operator can contain '='. An identifier can end in an operator
+# after an underscore, as in `is_<:`. Keep hash operators such as #&& whole.
+SIGNATURE_TOKENS = (
+    r'|=:=|<:<|=>>|\?=>'
+    r'|(?:#|[^\W\d][\w$]*_)' + _OPERATOR_CHARACTER + '+')
+# `|||` and `<||>` are no logical operators. `a ||= b` means `a = a || b`.
+# A `>` directly before `||`, and the one in `-->` and `?>`, can end an XML
+# literal. A comment cannot end in `--->`. `<:<` and `<?>` stay whole.
+# The limit of the prefix keeps a long run of these characters linear.
+LOGICAL_NAMES = (
+    r'|(?!(?:&&|\|\|)=?(?!' + _OPERATOR_CHARACTER + '))'
+    r'(?:(?:(?!#)' + _OPERATOR_CHARACTER + r'){1,9}?(?<!>))?(?:&&|\|\|)'
+    r'(?:<:<|#' + _OPERATOR_CHARACTER + r'+|(?!<\?>|(?<=[^-]--)>|(?<=\?)>|\\\n)' + _OPERATOR_CHARACTER + ')*')
 _COMMENT_BRACKETS = re.compile(r'/\*|\*/')
 _STRING_OPENERS = frozenset(('"', '"""'))
 STRING_DELIMITERS = r'|"""|(?<=[\w$`])"'
@@ -17,6 +31,14 @@ RAW_QUOTES = re.compile('"""')
 _INTERPOLATION = re.compile(r'\\[\\"]|\$\$|\$"|\$\{|"|\n')
 # Without a closing triple quote, any quote or line break ends the text.
 _UNCLOSED_RAW = re.compile(r'\\[\\"]|\$\$|\$\{|"|\n')
+
+
+def operator_parts(token):
+    """Split a name such as `|||` at its `||`. The last part decides whether
+    the code continues on the next line."""
+    if ('&&' in token or '||' in token) and re.match(_OPERATOR_CHARACTER, token):
+        return compiled_token_pattern(SIGNATURE_TOKENS).findall(token)
+    return [token]
 
 
 def tokens_with_interpolation(pattern, source):
