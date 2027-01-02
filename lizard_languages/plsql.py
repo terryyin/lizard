@@ -34,6 +34,7 @@ from .code_reader import CodeReader, CodeStateMachine
 from .clike import CCppCommentsMixin
 from .plsql_declarations import PLSQLDeclarationStates
 from .plsql_keywords import merge_compound_keywords
+from .plsql_open_ifs import PLSQLOpenIfs
 
 
 class PLSQLReader(CodeReader, CCppCommentsMixin):
@@ -57,7 +58,11 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
 
     def __init__(self, context):
         super(PLSQLReader, self).__init__(context)
+        self.open_ifs = None
         self.parallel_states = [PLSQLStates(context)]
+        if hasattr(context, "add_nd_condition"):  # A nesting extension was imported.
+            self.open_ifs = PLSQLOpenIfs(context)
+            self.parallel_states.insert(0, self.open_ifs)
         self._keyword_tokens = {
             keyword.upper() for keyword in self._build_conditions()}
 
@@ -93,9 +98,13 @@ class PLSQLReader(CodeReader, CCppCommentsMixin):
         PL/SQL uses -- for single-line comments (like SQL standard).
         """
         if token.startswith("--"):
-            return token[2:]
-        # Delegate to parent for /* */ and // comments
-        return super().get_comment_from_token(token)
+            comment = token[2:]
+        else:
+            # Delegate to parent for /* */ and // comments
+            comment = super().get_comment_from_token(token)
+        if comment is not None and self.open_ifs:
+            self.open_ifs.read_comment(token)
+        return comment
 
 
 class PLSQLStates(PLSQLDeclarationStates, CodeStateMachine):
