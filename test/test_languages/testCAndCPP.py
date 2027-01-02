@@ -1310,6 +1310,182 @@ int update() {
         self.assertEqual(1, len(result))
         self.assertEqual("ns::f<double>", result[0].name)
 
+    def test_comparison_in_template_parameter_default(self):
+        result = get_cpp_function_list("""template <int Size, bool Inline = (Size < 64)>
+struct Buffer {
+    int capacity() const { return Size; }
+};
+
+int default_capacity() { return Buffer<32>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            [("Buffer::capacity", 3, 3), ("default_capacity", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_comparison_in_template_argument(self):
+        result = get_cpp_function_list("""#include <type_traits>
+
+template <typename T>
+using IsSmall = std::bool_constant<(sizeof(T) < 16)>;
+
+bool small_ints() { return IsSmall<int>::value; }
+""")
+
+        self.assertEqual(
+            [("small_ints", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_shift_in_qualified_template_name(self):
+        result = get_cpp_function_list("""template <int Capacity>
+struct Buffer {
+    int capacity() const { return Capacity; }
+};
+
+template <>
+int Buffer<(1024 >> 2)>::capacity() const {
+    return 256;
+}
+""")
+
+        self.assertEqual(
+            [("Buffer::capacity", 3, 3), ("Buffer<(1024>>2)>::capacity", 7, 9)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_function_after_comparison_with_grouped_right_operand(self):
+        result = get_cpp_function_list("""constexpr int width = 4, height = 2;
+constexpr bool fits = width < (height > 0);
+int capacity(int count) { return fits ? count : 0; }
+""")
+
+        self.assertEqual([("capacity", 1)], [(fn.name, fn.parameter_count) for fn in result])
+
+    def test_template_comparison_after_grouped_left_operand(self):
+        result = get_cpp_function_list("""template<bool Fits> struct Buffer { unsigned capacity() const; };
+template<int N> struct Size { static constexpr int value = N; };
+template<> unsigned Buffer<(4 > 2) < (1 << 1)>::capacity() const { return 64; }
+template<> unsigned Buffer<(4 > 2) < Size<(sizeof(int) < 8)>::value>::capacity() const { return 32; }
+unsigned capacity() { return Buffer<true>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            ["Buffer<(4>2)<(1<<1)>::capacity",
+             "Buffer<(4>2)<Size<(sizeof(int)<8)>::value>::capacity", "capacity"],
+            [fn.name for fn in result])
+
+    def test_joined_comparisons_in_template_argument(self):
+        result = get_cpp_function_list("""template<bool Fits> struct Buffer { unsigned capacity() const; };
+template<> unsigned Buffer<(sizeof(int) > 1) && (sizeof(int) < 16)>::capacity() const { return 64; }
+unsigned capacity() { return Buffer<true>{}.capacity(); }
+""")
+
+        self.assertEqual(
+            ["Buffer<(sizeof(int)>1)&&(sizeof(int)<16)>::capacity", "capacity"],
+            [fn.name for fn in result])
+
+    def test_following_grouped_operands_in_template_specialization(self):
+        source = """template<bool Fits> struct Buffer { int capacity(int count) const; };
+template<> int Buffer<CONDITION>::capacity(int count) const {
+    return count;
+}
+int neighbor() { return 0; }
+"""
+        for condition in (
+                "(sizeof(int) < 64) ? (alignof(int) > 1) : false",
+                "(sizeof(int) < 64) ? false : (alignof(int) > 1)",
+                "(sizeof(int) < 64) & (alignof(int) > 1)"):
+            with self.subTest(condition=condition):
+                result = get_cpp_function_list(source.replace("CONDITION", condition))
+                qualified_name = "Buffer<" + condition.replace(" ", "") + ">::capacity"
+
+                self.assertEqual(
+                    [(qualified_name, 2, 4, 1), ("neighbor", 5, 5, 0)],
+                    [(fn.name, fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
+
+    def test_alternative_groups_in_template_arguments(self):
+        for declaration, name in (
+                ("template<int N, int Width = %s>\nstruct Buffer { int width() { return Width; } };\n",
+                 "Buffer::width"),
+                ("template<>\nint width<%s>() { return 4; }\n", "width<(N+7(N+3)/4>")):
+            with self.subTest(name=name):
+                split = "\n#if WIDE\n(N + 7\n#else\n(N + 3\n#endif\n) / 4"
+                result = get_cpp_function_list(
+                    declaration % split + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 8), ("neighbor", 9)],
+                    [(fn.name.replace(" ", ""), fn.end_line) for fn in result])
+
+    def test_alternative_template_declarations_with_grouped_default(self):
+        for declaration, name in (
+                ("struct Buffer { int width() { return N; } };\n", "Buffer::width"),
+                ("int width() { return N; }\n", "width")):
+            with self.subTest(name=name):
+                result = get_cpp_function_list("""#if WIDE
+template<int N, bool Wide = (N > 8),
+#else
+template<int N, bool Wide = false,
+#endif
+         class T = int>
+""" + declaration + "int neighbor() { return 7; }\n")
+
+                self.assertEqual(
+                    [(name, 7), ("neighbor", 8)],
+                    [(fn.name, fn.start_line) for fn in result])
+
+    def test_comparison_at_the_end_of_an_alternative(self):
+        for source, functions in (
+                ("""constexpr bool selected = [] {
+#if STRICT
+    return true; }() && low < high;
+#else
+    return false; }() || low > high;
+#endif
+int neighbor() { return 7; }
+""", [("neighbor", 7)]),
+                ("""int total(int first
+#if STRICT
+) { return first; }
+constexpr bool ordered = low < high;
+#else
+, int second) { return first + second; }
+constexpr bool ordered = low > high;
+#endif
+int neighbor() { return 7; }
+""", [("total", 1), ("neighbor", 9)])):
+            with self.subTest(functions=functions):
+                result = get_cpp_function_list(source)
+
+                self.assertEqual(functions, [(fn.name, fn.start_line) for fn in result])
+
+    def test_template_after_an_alternative_with_an_open_group(self):
+        result = get_cpp_function_list("""#if WIDE
+template<int N, int Width = (N + 7
+#else
+template<int N, int Width = (N + 3
+#endif
+    ) / 4>
+struct Buffer { int width() { return Width; } };
+template<class T>
+struct Box { T value() { return {}; } };
+""")
+
+        self.assertEqual([("Buffer::width", 7), ("Box::value", 9)],
+                         [(fn.name, fn.start_line) for fn in result])
+
+    def test_alternative_calls_with_grouped_template_argument(self):
+        result = get_cpp_function_list("""#if WIDE
+int width<(4 > 2),
+#else
+int width<false,
+#endif
+    int>() { return 4; }
+int neighbor() { return 7; }
+""")
+
+        self.assertEqual(("neighbor", 7), (result[-1].name, result[-1].start_line))
+        self.assertEqual(2, len(result))
+
     def test_nested_template_function(self):
         result = get_cpp_function_list("template<typename T> class c { "
                                        "template<typename S> void f() {} };")
@@ -1736,6 +1912,179 @@ class Test_cpp11_Attributes(unittest.TestCase):
             "struct A [[deprecated]] { void foo() {} };")
         self.assertEqual(1, len(result))
         self.assertEqual("A::foo", result[0].name)
+
+    def test_class_alignment(self):
+        source = """struct ATTRIBUTES CacheLine {
+    unsigned used;
+    unsigned size() const { return used; }
+};
+
+unsigned capacity() { return CacheLine{16}.size(); }
+"""
+        for attributes in ("alignas(32)", "[[nodiscard]] alignas(alignof(long long)) alignas(32)"):
+            with self.subTest(attributes=attributes):
+                result = get_cpp_function_list(source.replace("ATTRIBUTES", attributes))
+                self.assertEqual(
+                    [("CacheLine::size", 3, 3), ("capacity", 6, 6)],
+                    [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_anonymous_class_alignment(self):
+        result = get_cpp_function_list("""static struct alignas(32) {
+    unsigned used;
+    unsigned size() const { return used; }
+} cache{16};
+
+unsigned capacity() { return cache.size(); }
+""")
+
+        self.assertEqual(
+            [("size", 3, 3), ("capacity", 6, 6)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
+
+    def test_function_try_block_in_aligned_class(self):
+        result = get_cpp_function_list("""struct alignas(32) CacheLine {
+    CacheLine() try : used(load()) {
+    } catch (const Error &error) {
+        report(error);
+    }
+    unsigned size() const { return used; }
+};
+
+unsigned capacity() { return CacheLine{}.size(); }
+""")
+
+        self.assertEqual(
+            [("CacheLine::CacheLine", 2, 5, 2), ("CacheLine::size", 6, 6, 1), ("capacity", 9, 9, 1)],
+            [(fn.name, fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_c_tag_named_alignas(self):
+        source = """struct alignas { int bytes; } defaults;
+DECLARATION {
+    return defaults;
+}
+int neighbor(void) { return 1; }
+"""
+        for filename in ("settings.c", "settings.h"):
+            for declaration, parameter_count in (
+                    ("struct alignas (read_value)(int bytes)", 1), ("struct alignas (read_value(void))", 1)):
+                with self.subTest(filename=filename, declaration=declaration):
+                    result = analyze_file.analyze_source_code(
+                        filename, source.replace("DECLARATION", declaration)).function_list
+                    self.assertEqual(
+                        [(2, 4, parameter_count), (5, 5, 0)],
+                        [(fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
+
+    def test_c_tag_named_alignas_from_another_header(self):
+        for declaration in (
+                "(read_value)(void);", "(read_value(void));", "(value) = {1};", "(value), other;", "(value)[2];"):
+            for filename in ("settings.c", "settings.h"):
+                with self.subTest(filename=filename, declaration=declaration):
+                    result = analyze_file.analyze_source_code(filename, f"""// #lizard forgives
+struct alignas {declaration}
+int neighbor(void) {{ return 1; }}
+""").function_list
+                    self.assertEqual(["neighbor"], [fn.name for fn in result])
+
+    def test_parenthesized_function_with_c_tag_from_another_header(self):
+        result = analyze_file.analyze_source_code("settings.h", """struct alignas (read_value(int bytes)) {
+    struct alignas value = {bytes};
+    return value;
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+        self.assertEqual(
+            [(1, 4, 1), (5, 5, 0)],
+            [(fn.start_line, fn.end_line, fn.parameter_count) for fn in result])
+
+    def test_c_tag_named_alignas_with_old_parameters_or_macros(self):
+        for definition in (
+                "struct alignas (read_value(bytes)) int bytes; {",
+                "struct alignas (read_value PARAMETERS) {",
+                "struct alignas (read_value(int bytes)) NO_INLINE {"):
+            with self.subTest(definition=definition):
+                result = analyze_file.analyze_source_code("settings.h", definition + """
+    return bytes ? data : fallback;
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+                self.assertEqual(
+                    [(1, 3, 2), (4, 4, 1)],
+                    [(fn.start_line, fn.end_line, fn.cyclomatic_complexity) for fn in result])
+
+    def test_class_alignment_from_a_call(self):
+        for alignment in (
+                "std::max(size_t{64}, size_t{32})", "constexpr_max(kAlignment, alignof(Item))",
+                "sizeof(void*) * 2", "2 * kAlignment(8)"):
+            with self.subTest(alignment=alignment):
+                result = analyze_file.analyze_source_code("storage.h", "struct alignas(" + alignment + """) Storage {
+    int size() const { return 1; }
+};
+""").function_list
+
+                self.assertEqual([("Storage::size", 2)], [(fn.name, fn.start_line) for fn in result])
+
+    def test_class_alignment_from_a_plain_call(self):
+        for code in (
+                "class [[nodiscard]] alignas(max(kSmall, kLarge)) Matrix {",
+                "namespace math { struct alignas(cache_line()) Matrix {",
+                "namespace math { class alignas(unsigned __int128) Matrix {"):
+            with self.subTest(code=code):
+                result = analyze_file.analyze_source_code("matrix.h", code + """
+    int size() const { return 1; }
+};""").function_list
+
+                self.assertEqual(
+                    [("Matrix::size", 2)],
+                    [(fn.name.replace("math::", ""), fn.start_line) for fn in result])
+
+    def test_c_tag_named_alignas_in_extern_c(self):
+        result = analyze_file.analyze_source_code("settings.h", """extern "C" {
+struct alignas (read_value(int bytes)) NO_INLINE {
+    return bytes ? data : fallback;
+}
+int neighbor(void) { return 1; }
+}
+""").function_list
+
+        self.assertEqual([(2, 4), (5, 5)], [(fn.start_line, fn.end_line) for fn in result])
+
+    def test_function_returning_c_tag_array_from_another_header(self):
+        result = analyze_file.analyze_source_code("settings.h", """struct alignas (*find_values(int bytes))[2] {
+    return bytes ? values : 0;
+}
+int neighbor(void) { return 1; }
+""").function_list
+
+        self.assertEqual(
+            [(1, 3, 1, 2), (4, 4, 0, 1)],
+            [(fn.start_line, fn.end_line, fn.parameter_count, fn.cyclomatic_complexity) for fn in result])
+
+    def test_attribute_after_class_alignment(self):
+        result = get_cpp_function_list("""struct alignas(32) [[deprecated]] CacheLine {
+    unsigned size() const { return 32; }
+};
+""")
+
+        self.assertEqual(["CacheLine::size"], [fn.name for fn in result])
+
+    def test_alternative_alignments_in_a_function(self):
+        result = get_cpp_function_list("""void open() {
+    struct
+#if WIDE
+    alignas(64
+#else
+    alignas(32
+#endif
+    ) Line {};
+}
+void close() {}
+""")
+
+        self.assertEqual(
+            [("open", 1, 9), ("close", 10, 10)],
+            [(fn.name, fn.start_line, fn.end_line) for fn in result])
 
     def test_function(self):
         result = get_cpp_function_list("void foo() [[noreturn]] {}")

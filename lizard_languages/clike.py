@@ -6,7 +6,7 @@ import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CppStates
+from .clike_states import CppStates, _CppTemplateAngles
 from .clike_states import CLikeStates, CPP_CONDITIONAL_DIRECTIVES
 from .clike_brackets import COLON_PUNCTUATION
 from .clike_rvalue_ref import CppRValueRefStates, MacroPrefixDefinitions
@@ -59,6 +59,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                 CppStates(context),
                 CLikeNestingStackStates(context),
                 CppRValueRefStates(context, self.conditions))
+
+        self.parallel_states[1].function_reader = self.parallel_states[0]
 
     @property
     def cpp_operator_names(self):
@@ -115,9 +117,8 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
                         _conditional_branch(directive, branches)
                     if directive in CPP_CONDITIONAL_DIRECTIVES:
                         for state in self.parallel_states:
-                            if isinstance(state, CLikeStates):
+                            if isinstance(state, (CLikeStates, CLikeNestingStackStates)):
                                 state.read_preprocessor_branch(directive)
-                                break
                     if directive in ('if', 'ifdef', 'elif'):
                         self.context.add_condition()
                     elif directive == 'include':
@@ -132,7 +133,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
 
 
 # pylint: disable=R0903
-class CLikeNestingStackStates(CodeStateMachine):
+class CLikeNestingStackStates(CodeStateMachine, _CppTemplateAngles):
     """Machinery to track nesting levels of tokens.
 
     The main indicators of nesting are braces: '{' and '}'.
@@ -166,6 +167,7 @@ class CLikeNestingStackStates(CodeStateMachine):
         elif token == ".":
             self._state = self._dot
         elif token in self._TYPE_KEYWORDS:
+            self._type_keyword = token
             self._state = self._read_namespace
         elif token == "{":
             self.context.add_bare_nesting()
@@ -175,13 +177,47 @@ class CLikeNestingStackStates(CodeStateMachine):
     def _dot(self, _):
         self._state = self._state_global
 
+    function_reader = None
+    _type_keyword = None
+
     def _read_namespace(self, token):
         """Processes declarations right after namespace/class keywords."""
-        if token == "[":
+        if token == "alignas" and self.function_reader is not None and \
+                self.function_reader.expect_class_alignment(self._type_keyword):
+            self._state = self._read_alignment_or_type_name
+            return
+        elif token == "[":
             self._state = self._read_attribute
         else:
             self._state = self._read_namespace_name
         self._state(token)
+
+    def _read_alignment_or_type_name(self, token):
+        if token == "(":
+            self._state = self._read_alignment
+        else:
+            # Here alignas is a class name, so it is one in the whole file.
+            self.function_reader = None
+            self._state = self._read_namespace_name
+            self._state("alignas")
+        self._state(token)
+
+    @CodeStateMachine.read_inside_brackets_then("()", "_read_after_alignment")
+    def _read_alignment(self, _):
+        """Resume the class head after the alignment specifier."""
+
+    def _read_after_alignment(self, token):
+        if token == "[":
+            self._state = self._read_attribute_or_array_size
+        elif self.function_reader.in_class_head and token != "{":
+            self._state = self._read_namespace
+        else:
+            self._state = self._state_global
+        self._state(token)
+
+    @CodeStateMachine.read_inside_brackets_then("[]", "_read_after_alignment")
+    def _read_attribute_or_array_size(self, _):
+        """Skip the brackets after the alignment specifier."""
 
     @CodeStateMachine.read_until_then(')({;')
     def _read_namespace_name(self, token, saved):
@@ -199,10 +235,15 @@ class CLikeNestingStackStates(CodeStateMachine):
             self._state = self._state_global
         self._state(token)
 
-    @CodeStateMachine.read_inside_brackets_then("<>", "_state_global")
-    def _read_template_parameters(self, _):
-        """Ignores template parameters."""
-        pass
+    def read_preprocessor_branch(self, directive):
+        self._read_template_branch(directive, self._read_template_parameters)
+
+    def _read_template_parameters(self, token):
+        if self._read_template_angle(token):
+            self._state = self._state_global
+            self._state_global(token)
+        elif not self.br_count:
+            self._state = self._state_global
 
     @CodeStateMachine.read_inside_brackets_then("[]", "_read_namespace")
     def _read_attribute(self, _):
