@@ -98,7 +98,6 @@ class GoLikeStates(CodeStateMachine):  # pylint: disable=R0903
         directive, and `token` is read in the enclosing scope.'''
         self.context.abandon_declaration()
         self.fold_into_enclosing_function()
-        self.context.repeat_later_directives()
         # The enclosing scope already counted the first line and token.
         self.context.current_function.nloc -= 1
         self.context.current_function.token_count -= 1

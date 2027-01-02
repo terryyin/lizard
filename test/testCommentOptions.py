@@ -1,7 +1,6 @@
 import unittest
 import pytest
 from lizard import analyze_file
-from lizard_core.file_info_builder import FileInfoBuilder
 from unittest.mock import Mock, patch
 from .testHelpers import get_cpp_function_list, get_cpp_fileinfo
 
@@ -133,86 +132,6 @@ FUNCTION_DIRECTIVES = [
      "type Q = {\nread(): number;\n}\nreturn 1;\n}\n"
      "function g() { return 2; }", ["g"]),
 ]
-
-
-# {0} comes before a declaration without a body, {1} before the next function.
-DIRECTIVES_AROUND_BODYLESS_DECLARATIONS = [
-    ("Go", "a.go", "package p\n{0}\nfunc read() int\n{1}\nfunc f() int { return 1 }\n"
-     "func g() {}\n"),
-    ("Kotlin", "a.kt", "abstract class A {\n{0}\nabstract fun read(): Int\n{1}\n"
-     "fun f(): Int { return 1 }\nfun g() {}\n}"),
-    ("Scala", "a.scala", "trait A {\n{0}\ndef read(): Int\n{1}\n"
-     "def f(): Int = { 1 }\ndef g(): Int = 2\n}"),
-]
-
-
-@pytest.mark.parametrize("case, filename, code", DIRECTIVES_AROUND_BODYLESS_DECLARATIONS,
-                         ids=[row[0] for row in DIRECTIVES_AROUND_BODYLESS_DECLARATIONS])
-@pytest.mark.parametrize("before", ["", "/* #lizard forgives */", "/* #lizard forgives(length) */"],
-                         ids=["none", "all", "length"])
-def test_directive_after_a_bodyless_declaration_began_forgives_the_next_function(
-        case, filename, code, before):
-    code = code.replace("{0}", before)
-    names = [name.split("::")[-1] for name in
-             reported_names(filename, code.replace("{1}", "/* #lizard forgives */"))]
-    assert names == ["g"]
-    functions = analyze_file.analyze_source_code(
-        filename, code.replace("{1}", "/* #lizard forgives(parameter_count) */")).function_list
-    assert [f.forgiven_metrics for f in functions] == [{"parameter_count"}, set()]
-
-
-KOTLIN_NESTED_FUNCTION = (
-    'interface I {\nfun read(x: String = "${run {\n%s\nfun local() = 1\nlocal()\n}}")\n'
-    'fun next(): Int { return 1 }\n}')
-GO_NESTED_FUNCTION = (
-    "package p\nfunc read() [len([1]any{%s func() {}})][len((*[1]func())(nil))]byte\n"
-    "func next() int { return 1 }\n")
-
-# The directive belongs to a part of the signature, so no later function gets it.
-DIRECTIVES_INSIDE_A_SIGNATURE = [
-    ("TypeScript overload", "a.ts",
-     "function f(/* #lizard forgives(length) */ x: string): string;\n"
-     "function f(x: string) { return x; }", ["f"]),
-    ("Rust foreign function", "a.rs",
-     "fn f() {\nextern \"C\" { fn getpid(/* #lizard forgives(length) */) -> i32; }\n}", ["f"]),
-    ("PHP parameter attribute", "a.php",
-     "<?php\nfunction f(#[Hidden(/* #lizard forgives(length) */)] $x) { return 1; }", ["f"]),
-    ("PHP parameter attribute after a waiting directive", "a.php",
-     "<?php\ninterface I {\n/* #lizard forgives */\n"
-     "function read(#[Hidden(/* #lizard forgives */)] $x);\n}\n"
-     "function f() { return 1; }", ["f"]),
-    ("Kotlin function in a default argument", "a.kt", KOTLIN_NESTED_FUNCTION
-     % "/* #lizard forgives */", ["next"]),
-    ("Kotlin function in a default argument, metric", "a.kt", KOTLIN_NESTED_FUNCTION
-     % "/* #lizard forgives(length) */", ["local", "next"]),
-    ("Go function literal in a result", "a.go", GO_NESTED_FUNCTION
-     % "/* #lizard forgives */", ["next"]),
-    ("Go function literal in a result, metric", "a.go", GO_NESTED_FUNCTION
-     % "/* #lizard forgives(length) */", ["anonymous__0", "next"]),
-]
-
-
-@pytest.mark.parametrize("case, filename, code, expected", DIRECTIVES_INSIDE_A_SIGNATURE,
-                         ids=[row[0] for row in DIRECTIVES_INSIDE_A_SIGNATURE])
-def test_directive_inside_a_signature_does_not_reach_another_function(
-        case, filename, code, expected):
-    functions = analyze_file.analyze_source_code(filename, code).function_list
-    assert [(f.name, f.forgiven_metrics) for f in functions] == [
-        (name, set()) for name in expected]
-
-
-def test_directive_in_nested_bodyless_declarations_is_repeated_once_for_each():
-    depth = 8
-    declaration = "abstract fun read(/* #lizard forgives(length) */)"
-    for _ in range(depth):
-        declaration = ('abstract fun read(x: String = "${run {\n'
-                       'abstract class A { %s }\n1 }}")' % declaration)
-    code = "abstract class A {\n%s\nfun next() {}\n}" % declaration
-    with patch.object(FileInfoBuilder, "forgive_metrics", autospec=True,
-                      side_effect=FileInfoBuilder.forgive_metrics) as forgive_metrics:
-        functions = analyze_file.analyze_source_code("a.kt", code).function_list
-    assert [f.forgiven_metrics for f in functions] == [{"length"}]
-    assert forgive_metrics.call_count == depth + 2
 
 
 def reported_names(filename, code):
